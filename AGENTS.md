@@ -37,6 +37,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 Run the focused test first, then the full suite when the change affects core,
 persistence, deletion, restore, or shared UI state.
 
+The card's motion has a price list (instructions and main-thread time per
+change, in the owner's Chronicle, section 5, «Цена движения карточки»).
+After a change to the card's metrics, badge, bar or their animations, run
+`CardMotionBenchTests` as its header says and compare. It shows a window
+for about 6 minutes: ask the owner first. Compare instructions, not time.
+
 ## Interface copy
 
 - Russian is the source; every key exists in all seven languages
