@@ -328,6 +328,64 @@ final class CardMotionBenchTests: XCTestCase {
         ]
     }
 
+    /// Many downloads at once in the real list, fed by the store the way
+    /// the engine feeds it every second: the store's own rounding, speed
+    /// levels and simplification levels apply. 1, 5, 15, 25 downloads, and
+    /// 9 against 10 and 24 against 25 to see each simplification level come
+    /// in. The speed chips under the list are not part of it.
+    func testManyCardsInTheList() throws {
+        let runs: [(count: Int, mode: MetricsPresentationMode)] = [
+            (1, .simplified), (5, .simplified), (9, .simplified), (10, .simplified),
+            (15, .simplified), (24, .simplified), (25, .simplified),
+            (5, .detailed), (15, .detailed),
+        ]
+        // Without a window: the store must put 9 and 24 downloads on the
+        // level below the one 10 and 25 bring, and the numbers must move.
+        for (count, level) in [(9, CardSimplificationLevel.full), (10, .lighter), (24, .lighter), (25, .lightest)] {
+            let list = try ListBench(count: count, mode: .simplified, showsWindow: false)
+            let result = list.measureSeconds(3, settling: 0)
+            try? FileManager.default.removeItem(at: list.rootURL)
+            XCTAssertEqual(result.level, "\(level)", "\(count) downloads")
+            XCTAssertGreaterThan(result.changesPerSecond, 0, "\(count) downloads: the numbers must move")
+        }
+        guard try checkSteps([]) else { return }
+
+        var lines: [String] = []
+        for run in runs {
+            let list = try ListBench(count: run.count, mode: run.mode)
+            addTeardownBlock { [rootURL = list.rootURL] in
+                try? FileManager.default.removeItem(at: rootURL)
+            }
+            let result = list.measureSeconds(Self.realSecondCount)
+            list.close()
+            let perCard = result.instructions / Double(run.count)
+            lines.append(
+                "| \(run.count) | \(run.mode == .simplified ? "упрощённый" : "подробный") | \(result.level) | "
+                    + "\(Self.format(result.changesPerSecond, digits: 1)) | \(Self.format(result.instructions)) | "
+                    + "\(Self.format(perCard)) | \(Self.format(result.mainMilliseconds)) | "
+                    + "\(Self.format(result.mainMilliseconds / 10, digits: 1)) % |"
+            )
+        }
+
+        try writeReport(
+            title: "Много карточек в списке: цена секунды",
+            file: "card-motion-bench-list.md",
+            lines: [],
+            extra: """
+            Настоящий список (`TorrentListView`) с N загрузками на скорости; хранилище получает новые \
+            показания каждую секунду, как от движка. У каждой загрузки своя скорость (от 1,5 до 12 МБ/с) \
+            и своё колебание; время убывает, прогресс ползёт. \(Self.realSecondCount) секунд, в среднем за \
+            секунду, вычтен фон того же списка в покое. «Смен в секунду» — сколько чисел скорости и \
+            времени на всех карточках сменилось за секунду.
+
+            | Загрузок | Режим | Упрощение карточек | Смен чисел в секунду | Инструкции, млн/с | На карточку, млн/с | Главный поток, мс/с | Доля ядра |
+            |---|---|---|---|---|---|---|---|
+            \(lines.joined(separator: "\n"))
+            """,
+            bench: nil
+        )
+    }
+
     // MARK: - Steps
 
     /// Checks every step before a window comes on screen: a step that would
@@ -347,7 +405,7 @@ final class CardMotionBenchTests: XCTestCase {
 
     static let repeats = 10
     static let oneWayRepeats = 6
-    private static let realSecondCount = 20
+    static let realSecondCount = 20
 
     /// A download at about 5 МБ/с for `count` seconds: the speed wavers a
     /// little, the time left falls by a second and the progress creeps on.
@@ -396,16 +454,13 @@ final class CardMotionBenchTests: XCTestCase {
         return "| \(name) | \(changes) | \(format(instructions)) | \(format(main)) | \(format(main / 10, digits: 1)) % |"
     }
 
-    private func writeReport(title: String, file: String, lines: [String], extra: String, bench: CardBench) throws {
+    private func writeReport(title: String, file: String, lines: [String], extra: String, bench: CardBench?) throws {
         #if DEBUG
         let build = "оптимизированная с флагом DEBUG"
         #else
         let build = "Release"
         #endif
-        let report = """
-        # \(title)
-
-        Сборка: \(build). Окно активно: \(NSApp.isActive), ключевое: \(bench.window.isKeyWindow). \
+        let steps = lines.isEmpty ? "" : """
         Повторов на шаг: \(Self.repeats), на переход в одну сторону: \(Self.oneWayRepeats). Медианы. \
         Из шагов вычтен фон (обе строки «Стоит» вместе, по длине окна замера). «Движение» — сколько \
         главный поток ещё работал после смены. «Разброс» — половина межквартильного размаха инструкций.
@@ -413,6 +468,13 @@ final class CardMotionBenchTests: XCTestCase {
         | Шаг | Что на карточке | Инструкции, млн | Главный поток, мс | Движение, мс | Разброс, млн |
         |---|---|---|---|---|---|
         \(lines.joined(separator: "\n"))
+        """
+        let report = """
+        # \(title)
+
+        Сборка: \(build). Приложение активно: \(NSApp.isActive)\(bench.map { ", окно ключевое: \($0.window.isKeyWindow)" } ?? "").
+
+        \(steps)
 
         \(extra)
         """
@@ -439,7 +501,7 @@ final class CardMotionBenchTests: XCTestCase {
         return (sorted[sorted.count * 3 / 4] - sorted[sorted.count / 4]) / 2
     }
 
-    private static func format(_ value: Double, digits: Int = 2) -> String {
+    static func format(_ value: Double, digits: Int = 2) -> String {
         String(format: "%.\(digits)f", value)
     }
 }
@@ -883,5 +945,151 @@ private struct BenchPhaseLabel: View {
         Text(phase.text)
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
+    }
+}
+
+/// The real list with `count` downloads, fed every second the way the
+/// engine feeds the store.
+@MainActor
+private final class ListBench {
+    let rootURL: URL
+    private let store: AppStore
+    private let records: [TorrentRecord]
+    private let window: NSWindow
+    private var second = 0
+
+    init(count: Int, mode: MetricsPresentationMode, showsWindow: Bool = true) throws {
+        records = (0..<count).map { index in
+            makeTestRecord(originalName: "Загрузка \(index + 1)", status: .downloading, progress: 0.4)
+        }
+        var preferences = AppPreferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.metricsMode = mode
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+        rootURL = bundle.rootURL
+        store = bundle.store
+
+        let size = CGSize(width: 440, height: 640)
+        let visible = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 800, height: 800)
+        window = NSWindow(
+            contentRect: CGRect(
+                origin: CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2),
+                size: size
+            ),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Стенд списка: \(count) загрузок"
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = NSHostingView(
+            rootView: TorrentListView(searchText: "", bottomContentPadding: 0, onRemoveSelected: {})
+                .frame(width: size.width, height: size.height)
+                .background(ShatlColor.backgroundWindow)
+                .environmentObject(bundle.store)
+                .environmentObject(ShatlAccentState())
+                .shatlTypographyProfile(localeOverride: .russian)
+        )
+        if showsWindow {
+            window.orderFrontRegardless()
+        }
+    }
+
+    func close() {
+        window.orderOut(nil)
+    }
+
+    struct Result {
+        var instructions: Double
+        var mainMilliseconds: Double
+        var changesPerSecond: Double
+        var level: String
+    }
+
+    /// The list standing for a while, then `count` seconds of new numbers;
+    /// the average second, less a second of the list standing.
+    func measureSeconds(_ count: Int, settling: TimeInterval = 3) -> Result {
+        feedNextSecond()
+        RunLoop.current.run(until: Date().addingTimeInterval(settling))
+        let still = (0..<5).map { _ in Self.measure(seconds: 1) {} }
+        var samples: [(instructions: Double, main: Double)] = []
+        var changes = 0
+        for _ in 0..<count {
+            let before = shownNumbers()
+            samples.append(Self.measure(seconds: 1) { feedNextSecond() })
+            let after = shownNumbers()
+            changes += zip(before, after).filter { $0 != $1 }.count
+        }
+        let stillInstructions = still.map(\.instructions).sorted()[still.count / 2]
+        let stillMain = still.map(\.main).sorted()[still.count / 2]
+        let instructions = samples.map(\.instructions).reduce(0, +) / Double(count) - stillInstructions
+        let main = samples.map(\.main).reduce(0, +) / Double(count) - stillMain
+        let level = store.torrentRowPresentationModel(for: records[0].id).map { "\($0.state.simplification)" } ?? "?"
+        return Result(
+            instructions: instructions,
+            mainMilliseconds: main,
+            changesPerSecond: Double(changes) / Double(count),
+            level: level
+        )
+    }
+
+    /// Each download at its own speed, between 1.5 and 12 МБ/с, wavering
+    /// on its own beat; the time left falls by a second, progress creeps.
+    private func feedNextSecond() {
+        let snapshots = records.enumerated().map { index, record in
+            let base = 1.5 + Double((index * 7) % 23) * 0.46
+            let phase = Double(index) * 0.9
+            let wave = 0.06 * sin(Double(second) * 1.7 + phase) + 0.03 * sin(Double(second) * 4.3 + phase)
+            let speed = Int64(base * 1_048_576 * (1 + wave))
+            return EngineTorrentSnapshot(
+                id: record.id,
+                status: .downloading,
+                progress: 0.40 + Double(index) * 0.01 + Double(second) * 0.0004,
+                metrics: TorrentMetrics(
+                    downloadSpeedBytesPerSecond: speed,
+                    uploadSpeedBytesPerSecond: 256 * 1_024,
+                    etaSeconds: 2_400 + index * 97 - second,
+                    seeds: 40 + index,
+                    peers: 12 + index,
+                    uploadedBytes: 200_000_000,
+                    totalBytes: 7_700_000_000,
+                    selectedBytes: 7_700_000_000
+                ),
+                errorState: nil
+            )
+        }
+        second += 1
+        store.applySnapshotsForTesting(snapshots)
+    }
+
+    /// The speed and time every card shows now.
+    private func shownNumbers() -> [String] {
+        records.flatMap { record -> [String] in
+            let items = store.torrentRowPresentationModel(for: record.id)?.state.compactTransferMetricSet?.items ?? []
+            return items.map { "\($0.id):\($0.number ?? "")" }
+        }
+    }
+
+    private static func measure(seconds: TimeInterval, _ change: () -> Void) -> (instructions: Double, main: Double) {
+        let startTime = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let startInstructions = instructions()
+        change()
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        return (
+            Double(instructions() &- startInstructions) / 1_000_000,
+            Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startTime) / 1_000_000
+        )
+    }
+
+    private static func instructions() -> UInt64 {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+            }
+        }
+        return result == 0 ? info.ri_instructions : 0
     }
 }
