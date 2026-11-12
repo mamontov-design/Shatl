@@ -14,11 +14,12 @@ import XCTest
 /// pilot agreed within 2 % in instructions and differed by 10–15 % in time
 /// (2026-11-12).
 ///
-/// Each step goes back and forth between two states of the card, and a
-/// check makes sure only what the step names changes between them: a step
-/// that would also change an icon or a plate's width fails instead of
-/// measuring it. Setting a step up may change more; that move is not
-/// measured and is given time to end.
+/// A step goes back and forth between two states of the card, or, for a
+/// transition, goes one way each time, set up again unmeasured. A check
+/// makes sure only what a step names changes between its states: a step
+/// that would also change an icon or a plate's width fails before any
+/// window comes on screen. Setting a step up may change more; that move is
+/// not measured and is given time to end.
 ///
 /// It shows a window for minutes, so the ordinary test run skips it. Run it
 /// in an optimised build (the tests need the DEBUG flag; in the card it only
@@ -30,9 +31,11 @@ import XCTest
 ///       SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
 ///     TEST_RUNNER_SHATL_BENCH=1 xcodebuild test-without-building \
 ///       -xctestrun <folder>/Build/Products/<name>.xctestrun \
-///       -destination 'platform=macOS' -only-testing:ShatlTests/CardMotionBenchTests
+///       -destination 'platform=macOS' \
+///       -only-testing:ShatlTests/CardMotionBenchTests/<test>
 ///
-/// The report goes to the test's temporary folder and to the result bundle.
+/// `SHATL_BENCH=check` checks the steps without a window. Each report goes
+/// to the test's temporary folder and to the result bundle.
 @MainActor
 final class CardMotionBenchTests: XCTestCase {
     override func setUpWithError() throws {
@@ -41,9 +44,11 @@ final class CardMotionBenchTests: XCTestCase {
         }
     }
 
+    private static let mebibyte: Int64 = 1_024 * 1_024
+
     /// The compact card, the simplified mode unless a step says otherwise.
     func testCompactCardCatalog() throws {
-        let mebibyte: Int64 = 1_024 * 1_024
+        let mebibyte = Self.mebibyte
         let kibibyte: Int64 = 1_024
         let base = BenchState()
         // From 10 МБ/с the simplified mode shows even numbers only; minutes
@@ -124,72 +129,27 @@ final class CardMotionBenchTests: XCTestCase {
                 changes: [.etaNumber]
             ),
         ]
-
-        // Every step is checked before a window comes on screen: a step that
-        // would change more than it names stops the run at once.
-        for step in steps {
-            let changed = step.states.0.visibleDifference(from: step.states.1)
-            XCTAssertEqual(changed, step.changes, "\(step.name): \(step.shown)")
-        }
-        guard (testRun?.totalFailureCount ?? 0) == 0 else { return }
-        if ProcessInfo.processInfo.environment["SHATL_BENCH"] == "check" {
-            print(steps.map { "\($0.name): \($0.shown)" }.joined(separator: "\n"))
-            return
-        }
+        guard try checkSteps(steps) else { return }
 
         let bench = CardBench(state: base)
         defer { bench.close() }
-        var lines: [String] = []
-
-        // A card that has just come on screen settles for a while: its
-        // controls take their place a second after it appears.
-        bench.phase = "Замер: карточка стоит"
-        bench.settle(seconds: 5)
-        let stillFirst = (0..<Self.repeats).map { _ in bench.measure {} }
-
-        var stepRows: [(BenchStep, [BenchSample])] = []
-        for step in steps {
-            bench.phase = "Перестановка, не замеряется"
-            bench.show(step.states.0)
-            bench.settle(seconds: Self.settle)
-            bench.phase = "Замер: \(step.name)"
-            bench.settle(seconds: 0.5)
-            let samples = (0..<Self.repeats).map { index in
-                bench.measure { bench.show(index.isMultiple(of: 2) ? step.states.1 : step.states.0) }
-            }
-            stepRows.append((step, samples))
-        }
-
-        bench.phase = "Перестановка, не замеряется"
-        bench.show(base.with(\.simplification, .lighter))
-        bench.settle(seconds: Self.settle)
-        bench.phase = "Замер: карточка стоит, без тени"
-        bench.settle(seconds: 0.5)
-        let stillWithoutShadow = (0..<Self.repeats).map { _ in bench.measure {} }
-
-        bench.phase = "Перестановка, не замеряется"
-        bench.show(base)
-        bench.settle(seconds: Self.settle)
-        bench.phase = "Замер: карточка стоит"
-        bench.settle(seconds: 0.5)
-        let stillLast = (0..<Self.repeats).map { _ in bench.measure {} }
+        let stillFirst = bench.measureStill(state: base, settling: 5)
+        let stepRows = bench.run(steps)
+        let stillWithoutShadow = bench.measureStill(state: base.with(\.simplification, .lighter), label: "без тени")
+        let stillLast = bench.measureStill(state: base)
         let still = stillFirst + stillLast
 
-        lines.append(Self.row("Стоит: в начале", shown: "—", samples: stillFirst, still: nil))
-        lines.append(Self.row("Стоит: в конце", shown: "—", samples: stillLast, still: nil))
-        lines.append(Self.row("Стоит без тени (от 10 загрузок)", shown: "—", samples: stillWithoutShadow, still: nil))
-        for (step, samples) in stepRows {
-            lines.append(Self.row(step.name, shown: step.shown, samples: samples, still: still))
-        }
+        var lines = [
+            Self.row("Стоит: в начале", shown: "—", samples: stillFirst, still: nil),
+            Self.row("Стоит: в конце", shown: "—", samples: stillLast, still: nil),
+            Self.row("Стоит без тени (от 10 загрузок)", shown: "—", samples: stillWithoutShadow, still: nil),
+        ]
+        lines += stepRows.map { Self.row($0.0.name, shown: $0.0.shown, samples: $0.1, still: still, window: $0.0.window) }
 
         var secondLines: [String] = []
         for mode in [MetricsPresentationMode.simplified, .detailed] {
             let states = Self.realSeconds(mode: mode, count: Self.realSecondCount + 1)
-            bench.phase = "Перестановка, не замеряется"
-            bench.show(states[0])
-            bench.settle(seconds: Self.settle)
-            bench.phase = "Замер: настоящие секунды, \(mode == .simplified ? "упрощённый" : "подробный") режим"
-            bench.settle(seconds: 0.5)
+            bench.setUp(states[0], phase: "Замер: настоящие секунды, \(mode == .simplified ? "упрощённый" : "подробный") режим")
             var samples: [BenchSample] = []
             var changes: [BenchState.Part: Int] = [:]
             for index in 1..<states.count {
@@ -209,22 +169,185 @@ final class CardMotionBenchTests: XCTestCase {
             ))
         }
 
-        let report = Self.report(lines: lines, secondLines: secondLines, bench: bench)
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("card-motion-bench.md")
-        try report.write(to: url, atomically: true, encoding: .utf8)
-        let attachment = XCTAttachment(string: report)
-        attachment.name = "card-motion-bench.md"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        print("CardMotionBench report: \(url.path)")
+        try writeReport(
+            title: "Компактная карточка: цена движения",
+            file: "card-motion-bench.md",
+            lines: lines,
+            extra: """
+            ## Настоящие секунды
+
+            \(Self.realSecondCount) секунд загрузки на ~5 МБ/с: скорость слегка гуляет, время убывает на \
+            секунду, прогресс ползёт. В среднем за секунду, фон вычтен.
+
+            | Режим | Что менялось, секунд | Инструкции, млн/с | Главный поток, мс/с | Доля ядра |
+            |---|---|---|---|---|
+            \(secondLines.joined(separator: "\n"))
+            """,
+            bench: bench
+        )
+    }
+
+    /// The expanded card's cells, then the card's transitions: expanding and
+    /// collapsing, selection, finishing and coming back from it.
+    func testExpandedCardAndTransitions() throws {
+        let mebibyte = Self.mebibyte
+        let compact = BenchState()
+        let expanded = compact.with(\.isExpanded, true).with(\.peerTitle, .seedsAndPeers)
+        // Peers and amounts in the simplified mode: whole numbers under 10,
+        // fives under 100.
+        let steps: [BenchStep] = [
+            BenchStep(
+                "Раскрытая: скорость загрузки, 1 цифра",
+                expanded.with(\.speed, 4 * mebibyte), expanded.with(\.speed, 5 * mebibyte),
+                changes: [.speedNumber]
+            ),
+            BenchStep(
+                "Раскрытая: сиды, 1 цифра",
+                expanded.with(\.seeds, 4), expanded.with(\.seeds, 5),
+                changes: [.seedsNumber]
+            ),
+            BenchStep(
+                "Раскрытая: пиры, 1 цифра",
+                expanded.with(\.peers, 20), expanded.with(\.peers, 25),
+                changes: [.peersNumber]
+            ),
+            BenchStep(
+                "Раскрытая: скорость раздачи, 1 цифра",
+                expanded.with(\.upload, 4 * mebibyte), expanded.with(\.upload, 5 * mebibyte),
+                changes: [.uploadNumber]
+            ),
+            BenchStep(
+                "Раскрытая: «Отдано», 1 цифра",
+                expanded.with(\.uploaded, 7_000_000), expanded.with(\.uploaded, 8_000_000),
+                changes: [.uploadedNumber]
+            ),
+            BenchStep(
+                "Раскрытая: ячейка пиров уходит и возвращается",
+                expanded.with(\.peers, 20), expanded.with(\.peers, 0),
+                changes: [.peersNumber]
+            ),
+            BenchStep(
+                "Раскрытая: заголовок «Сиды и пиры» ↔ «Сиды»",
+                expanded.with(\.peerTitle, .seedsAndPeers), expanded.with(\.peerTitle, .seeds),
+                changes: [.peerTitle]
+            ),
+            BenchStep(
+                "Раскрытие карточки",
+                compact, expanded,
+                changes: nil, window: 3, oneWay: true, animation: ShatlMotion.cardLayout
+            ),
+            BenchStep(
+                "Сворачивание карточки",
+                expanded, compact,
+                changes: nil, window: 3, oneWay: true, animation: ShatlMotion.cardLayout
+            ),
+            BenchStep(
+                "Выбор карточки и снятие выбора",
+                compact.with(\.isSelected, false), compact.with(\.isSelected, true),
+                changes: [.selected]
+            ),
+        ] + Self.finishingSteps(compact)
+        guard try checkSteps(steps) else { return }
+
+        let bench = CardBench(state: compact)
+        defer { bench.close() }
+        let stillFirst = bench.measureStill(state: compact, settling: 5)
+        let stillExpanded = bench.measureStill(state: expanded, label: "раскрытая")
+        let stepRows = bench.run(steps)
+        let stillLast = bench.measureStill(state: compact)
+        let still = stillFirst + stillLast
+
+        var lines = [
+            Self.row("Стоит: в начале", shown: "—", samples: stillFirst, still: nil),
+            Self.row("Стоит: в конце", shown: "—", samples: stillLast, still: nil),
+            Self.row("Стоит раскрытая", shown: "—", samples: stillExpanded, still: nil),
+        ]
+        lines += stepRows.map { Self.row($0.0.name, shown: $0.0.shown, samples: $0.1, still: still, window: $0.0.window) }
+
+        try writeReport(
+            title: "Раскрытая карточка и переходы: цена движения",
+            file: "card-motion-bench-expanded.md",
+            lines: lines,
+            extra: """
+            Переходы мерятся в одну сторону: перед каждым замером карточка заново ставится в исходное \
+            состояние без замера. Окно замера у переходов длиннее: раскрытие и сворачивание — 3 с, \
+            завершение — 6 с, возврат — 3 с; фон вычтен по длине окна.
+            """,
+            bench: bench
+        )
+    }
+
+    /// Finishing and coming back alone, for a short run.
+    func testFinishingCard() throws {
+        let compact = BenchState()
+        let steps = Self.finishingSteps(compact)
+        guard try checkSteps(steps) else { return }
+
+        let bench = CardBench(state: compact)
+        defer { bench.close() }
+        let stillFirst = bench.measureStill(state: compact, settling: 5)
+        let stillFinished = bench.measureStill(state: compact.with(\.isFinished, true), label: "скачана", settling: 6.5)
+        let stepRows = bench.run(steps)
+        let stillLast = bench.measureStill(state: compact)
+        let still = stillFirst + stillLast
+
+        var lines = [
+            Self.row("Стоит: в начале", shown: "—", samples: stillFirst, still: nil),
+            Self.row("Стоит: в конце", shown: "—", samples: stillLast, still: nil),
+            Self.row("Стоит скачанная", shown: "—", samples: stillFinished, still: nil),
+        ]
+        lines += stepRows.map { Self.row($0.0.name, shown: $0.0.shown, samples: $0.1, still: still, window: $0.0.window) }
+
+        try writeReport(
+            title: "Завершение загрузки: цена движения",
+            file: "card-motion-bench-finishing.md",
+            lines: lines,
+            extra: """
+            Завершение идёт по шагам (`TorrentCardView`, `ShatlMotion`): скорость уходит, пауза 1,5 с, \
+            уходит бейдж, через 1 с полоска, через 1 с заголовок съезжает и бейдж встаёт рядом, \
+            через ~1,2 с возвращается кнопка; всё вместе около 5,2 с. Окно замера — 6 с; перед \
+            возвратом карточка ждёт 6,5 с, чтобы завершение доиграло.
+            """,
+            bench: bench
+        )
+    }
+
+    /// Finishing takes about 5.2 s in steps; coming back, one move.
+    private static func finishingSteps(_ compact: BenchState) -> [BenchStep] {
+        [
+            BenchStep(
+                "Завершение: «Скачивается» → «Скачана»",
+                compact.with(\.progress, 0.99), compact.with(\.isFinished, true),
+                changes: nil, window: 6, oneWay: true, setUpSettling: 3
+            ),
+            BenchStep(
+                "Возврат из «Скачана» в загрузку",
+                compact.with(\.isFinished, true), compact.with(\.progress, 0.99),
+                changes: nil, window: 3, oneWay: true, setUpSettling: 6.5
+            ),
+        ]
+    }
+
+    // MARK: - Steps
+
+    /// Checks every step before a window comes on screen: a step that would
+    /// change more than it names stops the run at once. Returns whether the
+    /// run should go on to measure.
+    private func checkSteps(_ steps: [BenchStep]) throws -> Bool {
+        for step in steps {
+            guard let changes = step.changes else { continue }
+            let changed = step.states.0.visibleDifference(from: step.states.1)
+            XCTAssertEqual(changed, changes, "\(step.name): \(step.shown)")
+        }
+        guard (testRun?.totalFailureCount ?? 0) == 0 else { return false }
+        return ProcessInfo.processInfo.environment["SHATL_BENCH"] != "check"
     }
 
     // MARK: - Script
 
-    private static let repeats = 10
+    static let repeats = 10
+    static let oneWayRepeats = 6
     private static let realSecondCount = 20
-    /// Seconds a step waits after the change that sets it up.
-    private static let settle: TimeInterval = 2.5
 
     /// A download at about 5 МБ/с for `count` seconds: the speed wavers a
     /// little, the time left falls by a second and the progress creeps on.
@@ -242,7 +365,15 @@ final class CardMotionBenchTests: XCTestCase {
 
     // MARK: - Report
 
-    private static func row(_ name: String, shown: String, samples: [BenchSample], still: [BenchSample]?) -> String {
+    /// A step against the card standing still: its windows are
+    /// `BenchSample.window` long, a step's may be longer.
+    private static func row(
+        _ name: String,
+        shown: String,
+        samples: [BenchSample],
+        still: [BenchSample]?,
+        window: TimeInterval = BenchSample.window
+    ) -> String {
         let main = median(samples.map(\.mainMilliseconds))
         let instructions = median(samples.map(\.millionInstructions))
         let active = median(samples.map(\.activeMilliseconds))
@@ -250,13 +381,12 @@ final class CardMotionBenchTests: XCTestCase {
         guard let still else {
             return "| \(name) | \(shown) | \(format(instructions)) | \(format(main)) | \(format(active, digits: 0)) | ±\(format(spread)) |"
         }
-        let stillMain = median(still.map(\.mainMilliseconds))
-        let stillInstructions = median(still.map(\.millionInstructions))
+        let scale = window / BenchSample.window
+        let stillMain = median(still.map(\.mainMilliseconds)) * scale
+        let stillInstructions = median(still.map(\.millionInstructions)) * scale
         return "| \(name) | \(shown) | \(format(instructions - stillInstructions)) | \(format(main - stillMain)) | \(format(active, digits: 0)) | ±\(format(spread)) |"
     }
 
-    /// A real second against a second of the card standing: the windows of
-    /// `still` are `BenchSample.window` long.
     private static func secondRow(_ name: String, changes: String, samples: [BenchSample], still: [BenchSample]) -> String {
         let scale = 1 / BenchSample.window
         let stillMain = median(still.map(\.mainMilliseconds)) * scale
@@ -266,33 +396,33 @@ final class CardMotionBenchTests: XCTestCase {
         return "| \(name) | \(changes) | \(format(instructions)) | \(format(main)) | \(format(main / 10, digits: 1)) % |"
     }
 
-    private static func report(lines: [String], secondLines: [String], bench: CardBench) -> String {
+    private func writeReport(title: String, file: String, lines: [String], extra: String, bench: CardBench) throws {
         #if DEBUG
         let build = "оптимизированная с флагом DEBUG"
         #else
         let build = "Release"
         #endif
-        return """
-        # Компактная карточка: цена движения
+        let report = """
+        # \(title)
 
         Сборка: \(build). Окно активно: \(NSApp.isActive), ключевое: \(bench.window.isKeyWindow). \
-        Повторов на шаг: \(repeats), окно замера: \(BenchSample.window) с. Медианы. Из шагов вычтен фон \
-        (обе строки «Стоит» вместе). «Движение» — сколько главный поток ещё работал после смены. \
-        «Разброс» — половина межквартильного размаха инструкций.
+        Повторов на шаг: \(Self.repeats), на переход в одну сторону: \(Self.oneWayRepeats). Медианы. \
+        Из шагов вычтен фон (обе строки «Стоит» вместе, по длине окна замера). «Движение» — сколько \
+        главный поток ещё работал после смены. «Разброс» — половина межквартильного размаха инструкций.
 
         | Шаг | Что на карточке | Инструкции, млн | Главный поток, мс | Движение, мс | Разброс, млн |
         |---|---|---|---|---|---|
         \(lines.joined(separator: "\n"))
 
-        ## Настоящие секунды
-
-        \(realSecondCount) секунд загрузки на ~5 МБ/с: скорость слегка гуляет, время убывает на секунду, \
-        прогресс ползёт. В среднем за секунду, фон вычтен.
-
-        | Режим | Что менялось, секунд | Инструкции, млн/с | Главный поток, мс/с | Доля ядра |
-        |---|---|---|---|---|
-        \(secondLines.joined(separator: "\n"))
+        \(extra)
         """
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(file)
+        try report.write(to: url, atomically: true, encoding: .utf8)
+        let attachment = XCTAttachment(string: report)
+        attachment.name = file
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        print("CardMotionBench report: \(url.path)")
     }
 
     private static func median(_ values: [Double]) -> Double {
@@ -320,11 +450,33 @@ private struct BenchState: Equatable {
     var speed: Int64 = 4 * 1_048_576
     var eta = 2_400
     var progress = 0.42
+    var seeds = 5
+    var peers = 20
+    var upload: Int64 = 512 * 1_024
+    var uploaded: Int64 = 200_000_000
     /// The level the speed icon shows; nil takes it from the speed.
     var speedLevel: TransferSpeedLevel?
+    /// The title over seeds and peers once it has settled; nil takes it from
+    /// the cells shown.
+    var peerTitle: PeerTitle?
     var isIdle = false
+    var isExpanded = false
+    var isSelected = false
+    /// Downloaded: «Скачана», the card on one line.
+    var isFinished = false
     var simplification = CardSimplificationLevel.full
     var mode = MetricsPresentationMode.simplified
+
+    enum PeerTitle: Equatable {
+        case seedsAndPeers, seeds
+
+        var settled: PeerGroupTitle {
+            switch self {
+            case .seedsAndPeers: PeerGroupTitle().following(seeds: 5, peers: 20, at: .now)
+            case .seeds: PeerGroupTitle().following(seeds: 5, peers: 0, at: .now)
+            }
+        }
+    }
 
     func with<Value>(_ path: WritableKeyPath<BenchState, Value>, _ value: Value) -> BenchState {
         var state = self
@@ -335,6 +487,7 @@ private struct BenchState: Equatable {
     /// The parts of the card a reader can see change.
     enum Part: String, CaseIterable {
         case speedNumber, speedIcon, speedWidth, etaNumber, etaWidth, percent, bar, badge, shadow, speedFolded
+        case seedsNumber, peersNumber, peerTitle, uploadNumber, uploadedNumber, expanded, selected, finished
 
         var title: String {
             switch self {
@@ -348,6 +501,14 @@ private struct BenchState: Equatable {
             case .badge: "бейдж"
             case .shadow: "тень"
             case .speedFolded: "скорость свёрнута"
+            case .seedsNumber: "сиды"
+            case .peersNumber: "пиры"
+            case .peerTitle: "заголовок сидов и пиров"
+            case .uploadNumber: "скорость раздачи"
+            case .uploadedNumber: "отдано"
+            case .expanded: "раскрыта"
+            case .selected: "выбрана"
+            case .finished: "скачана"
             }
         }
     }
@@ -358,49 +519,98 @@ private struct BenchState: Equatable {
         return Set(Part.allCases.filter { mine[$0] != theirs[$0] })
     }
 
+    var speedLevels: TransferSpeedLevels? {
+        guard speedLevel != nil || peerTitle != nil else { return nil }
+        return TransferSpeedLevels(download: speedLevel, peerGroupTitle: peerTitle?.settled ?? PeerGroupTitle())
+    }
+
     var visibleParts: [Part: String] {
+        let record = CardBench.record(for: self)
         let metrics = TorrentPresentation.compactTransferMetricSet(
-            for: CardBench.record(for: self),
+            for: record,
             mode: mode,
             localeOverride: .russian,
-            speedLevels: speedLevel.map { TransferSpeedLevels(download: $0) }
+            speedLevels: speedLevels
         )
         let speedItem = metrics?.items.first { $0.id == "download-speed" }
         let etaItem = metrics?.items.first { $0.id == "eta" }
+        let groups = isExpanded
+            ? TorrentPresentation.expandedMetricGroups(for: record, mode: mode, localeOverride: .russian, speedLevels: speedLevels)
+            : nil
+        let items = groups?.dynamicGroups.flatMap(\.items) ?? []
+        func number(_ id: String) -> String {
+            items.first { $0.id == id }.map { "\($0.number ?? "") \($0.unit ?? "")" } ?? ""
+        }
         return [
             .speedNumber: speedItem?.number ?? "",
             .speedIcon: speedItem?.iconName ?? "",
             .speedWidth: (speedItem?.number.map(MetricWidthAnimationPattern.forText) ?? "") + (speedItem?.unit ?? ""),
             .etaNumber: etaItem?.number ?? "",
             .etaWidth: (etaItem?.number.map(MetricWidthAnimationPattern.forText) ?? "") + (etaItem?.unit ?? ""),
-            .percent: "\(Int((progress * 100).rounded(.down)))",
-            .bar: "\(TorrentProgressBarSteps.displayedProgress(progress, simplification: simplification))",
+            .percent: isFinished ? "" : "\(Int((progress * 100).rounded(.down)))",
+            .bar: isFinished ? "" : "\(TorrentProgressBarSteps.displayedProgress(progress, simplification: simplification))",
             .badge: "\(isIdle)",
             .shadow: "\(simplification == .full)",
             .speedFolded: "\(simplification.foldsDownloadSpeed)",
+            .seedsNumber: number("seeds"),
+            .peersNumber: number("peers"),
+            .peerTitle: groups?.dynamicGroups.first { $0.id == "peers" }?.title ?? "",
+            .uploadNumber: number("upload-speed"),
+            .uploadedNumber: number("uploaded"),
+            .expanded: "\(isExpanded)",
+            .selected: "\(isSelected)",
+            .finished: "\(isFinished)",
         ]
     }
 
-    /// The speed and the time as the card shows them.
+    /// What the step's states show, briefly.
     var shownText: String {
         let parts = visibleParts
-        return "\(parts[.speedNumber] ?? "") / \(parts[.etaNumber] ?? "") / \(parts[.percent] ?? "")%"
+        var text = "\(parts[.speedNumber] ?? "") / \(parts[.etaNumber] ?? "") / \(parts[.percent] ?? "")%"
+        if isExpanded {
+            text += " / сиды \(parts[.seedsNumber] ?? "")/ пиры \(parts[.peersNumber] ?? "")"
+        }
+        if isFinished { text = "скачана" }
+        return text
     }
 }
 
 private struct BenchStep {
     let name: String
     let states: (BenchState, BenchState)
-    let changes: Set<BenchState.Part>
+    /// What may change between the states; nil for a transition, which
+    /// changes much by design and is not checked.
+    let changes: Set<BenchState.Part>?
+    let window: TimeInterval
+    /// A transition measured one way only, set up again before each time.
+    let oneWay: Bool
+    /// The animation the list wraps the change in, as for expanding.
+    let animation: Animation?
+    /// How long setting the step up takes to end; nil for the bench's
+    /// usual wait.
+    let setUpSettling: TimeInterval?
 
-    init(_ name: String, _ first: BenchState, _ second: BenchState, changes: Set<BenchState.Part>) {
+    init(
+        _ name: String,
+        _ first: BenchState,
+        _ second: BenchState,
+        changes: Set<BenchState.Part>?,
+        window: TimeInterval = BenchSample.window,
+        oneWay: Bool = false,
+        animation: Animation? = nil,
+        setUpSettling: TimeInterval? = nil
+    ) {
         self.name = name
         states = (first, second)
         self.changes = changes
+        self.window = window
+        self.oneWay = oneWay
+        self.animation = animation
+        self.setUpSettling = setUpSettling
     }
 
     var shown: String {
-        "\(states.0.shownText) ↔ \(states.1.shownText)"
+        "\(states.0.shownText) \(oneWay ? "→" : "↔") \(states.1.shownText)"
     }
 }
 
@@ -422,6 +632,8 @@ private final class CardBench {
     let window: NSWindow
     private let model: TorrentRowPresentationModel
     private let phaseModel = BenchPhase()
+    /// Seconds a step waits after the change that sets it up.
+    private static let settle: TimeInterval = 2.5
 
     /// What the bench does now, shown under the card; it changes only
     /// between measurements.
@@ -432,7 +644,7 @@ private final class CardBench {
 
     init(state: BenchState) {
         model = TorrentRowPresentationModel(state: Self.row(for: state))
-        let size = CGSize(width: 440, height: 170)
+        let size = CGSize(width: 440, height: 360)
         let visible = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 800, height: 600)
         window = NSWindow(
             contentRect: CGRect(
@@ -462,12 +674,58 @@ private final class CardBench {
         window.orderOut(nil)
     }
 
-    func show(_ state: BenchState) {
-        model.update(state: Self.row(for: state))
+    func show(_ state: BenchState, animation: Animation? = nil) {
+        if let animation {
+            withAnimation(animation) {
+                model.update(state: Self.row(for: state))
+            }
+        } else {
+            model.update(state: Self.row(for: state))
+        }
     }
 
     func settle(seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Puts the card in `state` unmeasured, waits for the move to end, and
+    /// names the next measurement under the card.
+    func setUp(_ state: BenchState, phase next: String, settling: TimeInterval = CardBench.settle) {
+        phase = "Перестановка, не замеряется"
+        show(state)
+        settle(seconds: settling)
+        phase = next
+        settle(seconds: 0.5)
+    }
+
+    /// The card standing still in `state`. A card that has just come on
+    /// screen settles for a while: its controls take their place a second
+    /// after it appears.
+    func measureStill(state: BenchState, label: String? = nil, settling: TimeInterval = CardBench.settle) -> [BenchSample] {
+        setUp(state, phase: "Замер: карточка стоит\(label.map { ", \($0)" } ?? "")", settling: settling)
+        return (0..<CardMotionBenchTests.repeats).map { _ in measure {} }
+    }
+
+    func run(_ steps: [BenchStep]) -> [(BenchStep, [BenchSample])] {
+        steps.map { step in
+            setUp(step.states.0, phase: "Замер: \(step.name)", settling: step.setUpSettling ?? CardBench.settle)
+            guard step.oneWay else {
+                let samples = (0..<CardMotionBenchTests.repeats).map { index in
+                    measure(window: step.window) {
+                        show(index.isMultiple(of: 2) ? step.states.1 : step.states.0, animation: step.animation)
+                    }
+                }
+                return (step, samples)
+            }
+            var samples: [BenchSample] = []
+            for index in 0..<CardMotionBenchTests.oneWayRepeats {
+                if index > 0 {
+                    setUp(step.states.0, phase: "Замер: \(step.name)", settling: step.setUpSettling ?? step.window)
+                }
+                samples.append(measure(window: step.window) { show(step.states.1, animation: step.animation) })
+            }
+            return (step, samples)
+        }
     }
 
     func measure(window: TimeInterval = BenchSample.window, _ change: () -> Void) -> BenchSample {
@@ -507,21 +765,22 @@ private final class CardBench {
 
     nonisolated static func record(for state: BenchState) -> TorrentRecord {
         let total: Int64 = 7_700_000_000
+        let progress = state.isFinished ? 1 : state.progress
         return TorrentRecord(
             id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
             attemptID: UUID(uuidString: "44444444-4444-4444-4444-444444444444")!,
             infoHash: "card-motion-bench",
             originalName: "Card Motion Bench",
             alias: nil,
-            progress: state.progress,
-            status: .downloading,
+            progress: progress,
+            status: state.isFinished ? .completed : .downloading,
             metrics: TorrentMetrics(
-                downloadSpeedBytesPerSecond: state.speed,
-                uploadSpeedBytesPerSecond: 512 * 1_024,
-                etaSeconds: state.eta,
-                seeds: 120,
-                peers: 24,
-                uploadedBytes: 200_000_000,
+                downloadSpeedBytesPerSecond: state.isFinished ? 0 : state.speed,
+                uploadSpeedBytesPerSecond: state.isFinished ? 0 : state.upload,
+                etaSeconds: state.isFinished ? nil : state.eta,
+                seeds: state.seeds,
+                peers: state.peers,
+                uploadedBytes: state.uploaded,
                 totalBytes: total,
                 selectedBytes: total
             ),
@@ -533,7 +792,7 @@ private final class CardBench {
             materializedSelectionFootprint: nil,
             persistentIssue: nil,
             runtimeErrorState: nil,
-            lastKnownProgress: state.progress,
+            lastKnownProgress: progress,
             resumeCheckpointedAt: nil,
             resumeCheckpointProgress: nil,
             stopAfterDownload: false
@@ -542,27 +801,35 @@ private final class CardBench {
 
     static func row(for state: BenchState) -> TorrentRowState {
         let record = record(for: state)
+        let statusKey: (String, String) = state.isFinished
+            ? ("torrent.status.completed", "Скачана")
+            : state.isIdle ? ("torrent.status.idle", "Простаивает") : ("torrent.status.downloading", "Скачивается")
         var row = TorrentRowState(
             id: record.id,
             title: "Стенд карточки",
             originalTitle: record.originalName,
             hasAlias: false,
             status: record.status,
-            statusTitle: state.isIdle
-                ? L10n.string("torrent.status.idle", localeOverride: .russian, defaultValue: "Простаивает")
-                : L10n.string("torrent.status.downloading", localeOverride: .russian, defaultValue: "Скачивается"),
+            statusTitle: L10n.string(statusKey.0, localeOverride: .russian, defaultValue: statusKey.1),
             progress: record.progress,
             compactTransferMetricSet: TorrentPresentation.compactTransferMetricSet(
                 for: record,
                 mode: state.mode,
                 localeOverride: .russian,
-                speedLevels: state.speedLevel.map { TransferSpeedLevels(download: $0) }
+                speedLevels: state.speedLevels
             ),
-            expandedMetricGroups: nil,
+            expandedMetricGroups: state.isExpanded
+                ? TorrentPresentation.expandedMetricGroups(
+                    for: record,
+                    mode: state.mode,
+                    localeOverride: .russian,
+                    speedLevels: state.speedLevels
+                )
+                : nil,
             metricsMode: state.mode,
             errorState: nil,
-            isSelected: false,
-            isExpanded: false,
+            isSelected: state.isSelected,
+            isExpanded: state.isExpanded,
             canToggleRunningState: true,
             canRemoveFromList: true,
             canRemoveWithFiles: true,
