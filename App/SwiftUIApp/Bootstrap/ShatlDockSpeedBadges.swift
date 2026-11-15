@@ -134,19 +134,19 @@ final class MacDockSpeedBadgeDisplay: DockSpeedBadgeDisplaying {
         } else {
             let content = view ?? DockSpeedBadgeView(frame: NSRect(origin: .zero, size: tile.size))
             content.autoresizingMask = [.width, .height]
-            content.icon = NSApp.applicationIconImage
             content.state = state
             view = content
             if tile.contentView !== content { tile.contentView = content }
             if appearanceObservation == nil {
                 appearanceObservation = DockIconAppearanceObserver { [weak self] appearance in
                     guard let self, let view else { return }
-                    view.appearance = NSAppearance(named: appearance.name)
+                    view.appearance = NSAppearance(named: appearance.badgeAppearanceName)
+                    view.refreshIcon()
                     NSApp.dockTile.display()
                 }
             }
             if let appearanceObservation {
-                content.appearance = NSAppearance(named: appearanceObservation.current.name)
+                content.appearance = NSAppearance(named: appearanceObservation.current.badgeAppearanceName)
             }
         }
         tile.display()

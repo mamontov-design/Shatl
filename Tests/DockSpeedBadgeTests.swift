@@ -208,7 +208,6 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertEqual(DockSpeedBadgeLayout.plateRects(for: .init(upload: value)).upload, rects.download)
 
         let view = DockSpeedBadgeView(frame: NSRect(x: 0, y: 0, width: 128, height: 128))
-        view.icon = NSApp.applicationIconImage
         view.state = state
         for appearanceName: NSAppearance.Name in [.aqua, .darkAqua] {
             view.appearance = try XCTUnwrap(NSAppearance(named: appearanceName))

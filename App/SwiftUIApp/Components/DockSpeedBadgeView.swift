@@ -29,13 +29,20 @@ enum DockSpeedBadgeLayout {
 
 @MainActor
 final class DockSpeedBadgeView: NSView {
-    var icon: NSImage?
+    // applicationIconImage is a rendered snapshot and can reflect the app's
+    // theme instead of Icon & widget style. Keep the system's live bundle
+    // icon so the background matches the Dock when our plates are absent.
+    private var icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
     var state = DockSpeedBadgeState()
     override var isFlipped: Bool { true }
 
+    func refreshIcon() {
+        icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        icon?.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        icon.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
 
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }

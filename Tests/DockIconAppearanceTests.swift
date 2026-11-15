@@ -7,26 +7,68 @@ import XCTest
 
 @MainActor
 final class DockIconAppearanceTests: XCTestCase {
+    func testUncoveredIconMatchesTheSystemBundleIconRegardlessOfAppOrBadgeTheme() throws {
+        let originalAppearance = NSApp.appearance
+        defer { NSApp.appearance = originalAppearance }
+        let frame = NSRect(x: 0, y: 0, width: 128, height: 128)
+        for appName: NSAppearance.Name in [.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: appName)
+            for badgeName: NSAppearance.Name in [.aqua, .darkAqua] {
+                let view = DockSpeedBadgeView(frame: frame)
+                view.appearance = NSAppearance(named: badgeName)
+                view.state = .init(
+                    download: .init(number: "8", unit: "Г"),
+                    upload: .init(number: "550", unit: "К")
+                )
+                let reference = SystemDockIconReferenceView(frame: frame)
+                reference.appearance = view.appearance
+                let expected = try uncoveredIconPixels(reference)
+                XCTAssertTrue(try uncoveredIconPixels(view) == expected,
+                              "The icon above the plates must match macOS, app=\(appName), badges=\(badgeName)")
+                view.refreshIcon()
+                XCTAssertTrue(try uncoveredIconPixels(view) == expected,
+                              "Refreshing a visible tile must keep the system icon variant")
+            }
+        }
+    }
+
+    private func uncoveredIconPixels(_ view: NSView) throws -> Data {
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        // Both plates begin below y=45. Compare only the exposed icon above
+        // them, including the squircle and its shadow, against IconServices.
+        let rows = Int(40 * CGFloat(bitmap.pixelsHigh) / view.bounds.height)
+        return Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: rows * bitmap.bytesPerRow)
+    }
+
     func testEveryIconStyleResolvesIndependentlyOfTheDesktopTheme() {
         for systemTheme: String? in [nil, "Dark"] {
-            for iconTheme: String? in [nil, "RegularLight", "ClearLight", "TintedLight", "FutureStyle"] {
+            for iconTheme: String? in [nil, "RegularLight", "TintedLight", "FutureStyle"] {
                 XCTAssertEqual(
                     DockIconAppearance.resolve(iconTheme: iconTheme, systemTheme: systemTheme), .light,
                     "\(iconTheme ?? "Default") must stay light even on a dark desktop"
                 )
             }
-            for iconTheme in ["RegularDark", "ClearDark", "TintedDark"] {
+            for iconTheme in ["RegularDark", "TintedDark"] {
                 XCTAssertEqual(DockIconAppearance.resolve(iconTheme: iconTheme, systemTheme: systemTheme), .dark)
             }
-            for iconTheme in ["RegularAutomatic", "ClearAutomatic", "TintedAutomatic"] {
+            for iconTheme in ["RegularAutomatic", "TintedAutomatic"] {
                 XCTAssertEqual(
                     DockIconAppearance.resolve(iconTheme: iconTheme, systemTheme: systemTheme),
                     systemTheme == "Dark" ? .dark : .light
                 )
             }
+            XCTAssertEqual(DockIconAppearance.resolve(iconTheme: "ClearLight", systemTheme: systemTheme), .clearLight)
+            XCTAssertEqual(DockIconAppearance.resolve(iconTheme: "ClearDark", systemTheme: systemTheme), .clearDark)
+            XCTAssertEqual(
+                DockIconAppearance.resolve(iconTheme: "ClearAutomatic", systemTheme: systemTheme),
+                systemTheme == "Dark" ? .clearDark : .clearLight
+            )
         }
-        XCTAssertEqual(DockIconAppearance.light.name, .aqua)
-        XCTAssertEqual(DockIconAppearance.dark.name, .darkAqua)
+        XCTAssertEqual(DockIconAppearance.light.badgeAppearanceName, .aqua)
+        XCTAssertEqual(DockIconAppearance.dark.badgeAppearanceName, .darkAqua)
+        XCTAssertEqual(DockIconAppearance.clearLight.badgeAppearanceName, .darkAqua)
+        XCTAssertEqual(DockIconAppearance.clearDark.badgeAppearanceName, .darkAqua)
     }
 
     func testVisibleBadgesFollowChangesWithoutSpeedUpdatesAndStopObservingWhenReleased() async throws {
@@ -73,12 +115,38 @@ final class DockIconAppearanceTests: XCTestCase {
         await fulfillment(of: [try XCTUnwrap(changed)], timeout: 3)
         XCTAssertEqual(changes, [.dark, .light, .dark])
 
+        changed = expectation(description: "Clear Light refreshes the icon even though the plates stay light")
+        iconTheme = "ClearLight"
+        await fulfillment(of: [try XCTUnwrap(changed)], timeout: 3)
+        XCTAssertEqual(observer?.current, .clearLight)
+        XCTAssertEqual(observer?.current.badgeAppearanceName, .darkAqua)
+
+        changed = expectation(description: "Automatic Clear refreshes its dark icon with the same light plates")
+        iconTheme = "ClearAutomatic"
+        await fulfillment(of: [try XCTUnwrap(changed)], timeout: 3)
+        XCTAssertEqual(observer?.current, .clearDark)
+        XCTAssertEqual(observer?.current.badgeAppearanceName, .darkAqua)
+        let expectedChanges: [DockIconAppearance] = [.dark, .light, .dark, .clearLight, .clearDark]
+        XCTAssertEqual(changes, expectedChanges)
+
         observer = nil
         XCTAssertNil(weakObserver, "The polling task must not retain its observer")
         let readsBeforeRelease = reads
         systemTheme = nil
         try await Task.sleep(for: .milliseconds(1_100))
         XCTAssertEqual(reads, readsBeforeRelease)
-        XCTAssertEqual(changes, [.dark, .light, .dark])
+        XCTAssertEqual(changes, expectedChanges)
+    }
+}
+
+@MainActor
+private final class SystemDockIconReferenceView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath).draw(
+            in: bounds, from: .zero, operation: .sourceOver, fraction: 1,
+            respectFlipped: true, hints: nil
+        )
     }
 }

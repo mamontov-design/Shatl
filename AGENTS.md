@@ -79,8 +79,14 @@ something new shows a part listed here, add the place to its line.
 - Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
   independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
   light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
+  Clear Light and Clear Dark both use light plates (the dark token variant),
+  including Clear Automatic. Their distinct icon styles still trigger a redraw.
   The two preferences are read once a second only while badges are visible;
-  unchanged colours do not redraw the Dock.
+  an unchanged icon appearance does not redraw the Dock.
+  The icon beneath them comes from `NSWorkspace.icon(forFile:)` for the app
+  bundle, refreshed on icon appearance changes. `NSApp.applicationIconImage`
+  is a snapshot: with a light system and dark icons it stayed light while
+  the normal Dock icon was dark (owner's check, 2026-11-15).
 - Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts

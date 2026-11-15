@@ -9,18 +9,29 @@ import AppKit
 enum DockIconAppearance: Equatable {
     case light
     case dark
+    case clearLight
+    case clearDark
 
-    var name: NSAppearance.Name { self == .dark ? .darkAqua : .aqua }
+    /// The dark token variant paints light plates. Both Clear variants use
+    /// those plates; their separate identities still refresh the system icon
+    /// when it changes between light and dark without a palette change.
+    var badgeAppearanceName: NSAppearance.Name { self == .light ? .aqua : .darkAqua }
 
     static func resolve(iconTheme: String?, systemTheme: String?) -> Self {
         switch iconTheme {
-        case "RegularDark", "ClearDark", "TintedDark":
+        case "ClearLight":
+            return .clearLight
+        case "ClearDark":
+            return .clearDark
+        case "ClearAutomatic":
+            return systemTheme == "Dark" ? .clearDark : .clearLight
+        case "RegularDark", "TintedDark":
             return .dark
-        case "RegularAutomatic", "ClearAutomatic", "TintedAutomatic":
+        case "RegularAutomatic", "TintedAutomatic":
             return systemTheme == "Dark" ? .dark : .light
         default:
             // Default removes the key: it means light icons even on a dark
-            // desktop. Explicit *Light and unknown values use that default.
+            // desktop. RegularLight, TintedLight and unknown values use it too.
             return .light
         }
     }
@@ -45,8 +56,8 @@ enum DockIconAppearance: Equatable {
 
 /// There is no public icon-style change notification. Read just the two
 /// preference values once a second, only while custom badges are visible.
-/// A constant speed still follows appearance changes; unchanged colours
-/// never redraw the Dock. No preferences are written.
+/// A constant speed still follows appearance changes; an unchanged icon
+/// appearance never redraws the Dock. No preferences are written.
 @MainActor
 final class DockIconAppearanceObserver {
     private(set) var current: DockIconAppearance
