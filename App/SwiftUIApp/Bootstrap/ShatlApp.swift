@@ -11,6 +11,7 @@ struct ShatlApp: App {
     @StateObject private var accentState = ShatlAccentState()
     @StateObject private var updaterController: ShatlUpdaterController
     @StateObject private var dockSpeedBadges = ShatlDockSpeedBadges()
+    @StateObject private var menuBarSpeeds = ShatlMenuBarSpeeds()
 
     init() {
         let launchMode = ShatlLaunchMode.current
@@ -68,7 +69,7 @@ struct ShatlApp: App {
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
-            ShatlCommands(store: store, dockSpeedBadges: dockSpeedBadges)
+            ShatlCommands(store: store, dockSpeedBadges: dockSpeedBadges, menuBarSpeeds: menuBarSpeeds)
         }
 
         // Opened only by the add flow: no item in the Window menu, which would
@@ -136,6 +137,7 @@ struct ShatlApp: App {
             Color.clear
         } else {
             MainWindowView()
+                .modifier(ShatlMenuBarConnection(store: store, controller: menuBarSpeeds))
                 .environmentObject(store)
                 .environmentObject(accentState)
                 .environmentObject(updaterController)

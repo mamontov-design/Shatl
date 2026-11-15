@@ -776,7 +776,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             for: totals, mode: preferences.metricsMode, localeOverride: preferences.localeOverride
         ))
         dockSpeedBadges.update(
-            totals: totals, mode: preferences.metricsMode, locale: preferences.localeOverride
+            totals: totals, locale: preferences.localeOverride
         )
     }
 

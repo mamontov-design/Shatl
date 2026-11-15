@@ -489,3 +489,12 @@
 
 "menu.debug.dock_speed_badges" = "Testgeschwindigkeiten im Dock anzeigen";
 "menu.debug.message_block" = "Meldungsblock testen";
+
+// Aggregate speeds in the menu bar.
+"menu.status.show" = "Shatl anzeigen";
+"menu.status.stop_all" = "Alle Downloads stoppen";
+"menu.status.start_all" = "Alle Downloads starten";
+"menu.status.settings" = "Einstellungen…";
+"menu.status.quit" = "Shatl beenden";
+"menu.status.speeds" = "Shatl. Download: %@. Upload: %@.";
+"menu.debug.menu_bar_speeds" = "Testgeschwindigkeiten in der Menüleiste anzeigen";

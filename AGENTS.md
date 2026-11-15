@@ -71,11 +71,15 @@ something new shows a part listed here, add the place to its line.
 - Metric formats (`MetricsDisplayRules`, `Metrics`): the card's speed set,
   expanded groups and speed chips; the Dock's compact speed badges
   (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
-  colour tokens from `components / other / badge-speed`);
+  colour tokens from `components / other / badge-speed`); the menu bar's
+  one-line speeds (`MenuBarSpeedState`, `MenuBarSpeedImage`,
+  `MenuBarSpeedNumbersView`);
   the add window's file sizes, summary and
   low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
+  Dock and menu bar always use simplified values, independently of the
+  window's setting; only the menu bar shows zero speeds and faint padding zeroes.
 - Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
   independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
   light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
@@ -87,6 +91,27 @@ something new shows a part listed here, add the place to its line.
   bundle, refreshed on icon appearance changes. `NSApp.applicationIconImage`
   is a snapshot: with a light system and dark icons it stayed light while
   the normal Dock icon was dark (owner's check, 2026-11-15).
+- Menu bar speeds (`ShatlMenuBarSpeeds`): a fixed-width `NSStatusItem`.
+  A template image draws the two translucent halves, arrows and units;
+  `MenuBarSpeedNumbersView` supplies live 11 pt numbers in the same cells,
+  with native `numericText` and `ShatlMotion.metricResize`. Reduce Motion
+  and `rollsNumberChanges` control rolling. The hosting view passes clicks
+  through and does not apply extra vibrancy: primary text follows the
+  button appearance, multiplied by the template alpha (0.85 for real digits,
+  0.3 for one or two padding zeroes, 0.4 for all three zeroes). Only outer
+  corners are rounded, with a 1 pt gap between flat inner edges. Both fills
+  stay visible while the menu is open (owner's choice after trying a hidden
+  fill). Each half has 5 pt left and 6 pt right padding. At zero speed all
+  three zeroes are faint and the unit is an en dash; VoiceOver still speaks
+  the actual zero speed with full units.
+  AppKit supplies wallpaper contrast and pressed colours,
+  independently of Shatl's theme and the Dock icon style. The app owns the
+  controller so closing the window keeps updates alive; only a live launch
+  connects it. The simple native menu acts through AppStore without changing
+  the selection. Prototype: Dock and menu bar are both enabled, with separate
+  Debug previews and no Settings controls. The eventual Settings choice is
+  mutually exclusive: speeds in Dock or in the menu bar; choosing Dock must
+  remove the status item entirely (owner's decision, 2026-11-16).
 - Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts
@@ -223,7 +248,7 @@ something new shows a part listed here, add the place to its line.
   stop rolling and the bar steps 10 %); the level enters each card through
   its row inputs. Digits roll only while "Анимировать смену чисел" is on
   (`AppPreferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
-  the speed chips follow it too), and its "i" names the count of 25
+  the speed chips and menu bar follow it too), and its "i" names the count of 25
   (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
   the code kept (`AppPreferences.showsNumberAnimationSetting`); while
   hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody

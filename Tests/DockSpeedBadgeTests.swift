@@ -28,9 +28,9 @@ final class DockSpeedBadgeTests: XCTestCase {
     func testOneTransferShowsInDockButDoesNotAddAWindowChip() {
         let totals = TorrentTransferTotals(records: [record(.downloading, 8_000_000, 2_000_000)])
         let model = DockSpeedBadgeModel()
-        model.update(totals: totals, mode: .detailed, locale: .russian)
-        XCTAssertEqual(model.state.download, DockSpeedBadgeValue(number: "8", unit: "М"))
-        XCTAssertEqual(model.state.upload, DockSpeedBadgeValue(number: "2", unit: "М"))
+        model.update(totals: totals, locale: .russian)
+        XCTAssertEqual(model.state.download, DockSpeedBadgeValue(number: "7", unit: "М"))
+        XCTAssertEqual(model.state.upload, DockSpeedBadgeValue(number: "1", unit: "М"))
         XCTAssertTrue(TorrentPresentation.bottomTransferChips(for: totals, mode: .detailed).isEmpty)
 
         let several = TorrentTransferTotals(records: [
@@ -92,28 +92,28 @@ final class DockSpeedBadgeTests: XCTestCase {
         func update(_ speed: Int64, _ seconds: Int) {
             model.update(
                 totals: TorrentTransferTotals(records: [record(.downloading, speed, 0)]),
-                mode: .detailed, locale: .russian, at: now.advanced(by: .seconds(seconds))
+                locale: .russian, at: now.advanced(by: .seconds(seconds))
             )
         }
         update(8_000_000, 0)
         update(0, 1)
-        XCTAssertEqual(model.state.download?.number, "8")
+        XCTAssertEqual(model.state.download?.number, "7")
         model.refresh(at: now.advanced(by: .seconds(5)))
-        XCTAssertEqual(model.state.download?.number, "8")
+        XCTAssertEqual(model.state.download?.number, "7")
         model.refresh(at: now.advanced(by: .seconds(6)))
         XCTAssertNil(model.state.download)
         update(12_000_000, 7)
         XCTAssertNil(model.state.download)
         model.refresh(at: now.advanced(by: .seconds(10)))
-        XCTAssertEqual(model.state.download?.number, "12")
+        XCTAssertEqual(model.state.download?.number, "10")
     }
 
     func testStoppingClearsHeldSpeedsImmediatelyAndDoesNotShowZeros() {
         let model = DockSpeedBadgeModel()
-        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 8_000_000, 1_000)]), mode: .detailed, locale: .russian)
-        model.update(totals: TorrentTransferTotals(records: [record(.stopped, 8_000_000, 1_000)]), mode: .detailed, locale: .russian)
+        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 8_000_000, 1_000)]), locale: .russian)
+        model.update(totals: TorrentTransferTotals(records: [record(.stopped, 8_000_000, 1_000)]), locale: .russian)
         XCTAssertTrue(model.state.isEmpty)
-        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 0, 0)]), mode: .detailed, locale: .russian)
+        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 0, 0)]), locale: .russian)
         XCTAssertTrue(model.state.isEmpty)
     }
 
@@ -123,10 +123,10 @@ final class DockSpeedBadgeTests: XCTestCase {
         let observation = model.$state.dropFirst().sink { _ in publications += 1 }
         defer { observation.cancel() }
         for speed: Int64 in [10_000_000, 10_000_001, 10_000_002] {
-            model.update(totals: TorrentTransferTotals(records: [record(.downloading, speed, 0)]), mode: .detailed, locale: .russian)
+            model.update(totals: TorrentTransferTotals(records: [record(.downloading, speed, 0)]), locale: .russian)
         }
         XCTAssertEqual(publications, 1)
-        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 10_000_002, 0)]), mode: .detailed, locale: .english)
+        model.update(totals: TorrentTransferTotals(records: [record(.downloading, 10_000_002, 0)]), locale: .english)
         XCTAssertEqual(publications, 2)
         XCTAssertEqual(model.state.download?.unit, "M")
     }
@@ -135,10 +135,10 @@ final class DockSpeedBadgeTests: XCTestCase {
         let model = DockSpeedBadgeModel()
         model.update(totals: TorrentTransferTotals(records: [
             record(.downloading, 8_000_000, 1_000_000), record(.downloading, 0, 0),
-        ]), mode: .detailed, locale: .russian)
+        ]), locale: .russian)
         model.update(totals: TorrentTransferTotals(records: [
             record(.stopped, 8_000_000, 1_000_000), record(.downloading, 0, 0),
-        ]), mode: .detailed, locale: .russian)
+        ]), locale: .russian)
         XCTAssertTrue(model.state.isEmpty, "A manual stop must not leave the stopped transfer's speed over an idle one")
     }
 
@@ -163,7 +163,7 @@ final class DockSpeedBadgeTests: XCTestCase {
         bundle.store.applySnapshotsForTesting([EngineTorrentSnapshot(
             id: first.id, status: first.status, progress: first.progress, metrics: metrics, errorState: nil
         )])
-        XCTAssertEqual(display.states.last?.download?.number, "12")
+        XCTAssertEqual(display.states.last?.download?.number, "10")
         XCTAssertEqual(display.states.count, 2)
         XCTAssertEqual(publications, 0)
     }
@@ -179,18 +179,18 @@ final class DockSpeedBadgeTests: XCTestCase {
         let controller = ShatlDockSpeedBadges(display: display)
         controller.connect(to: bundle.store)
         controller.setPreviewing(true)
-        XCTAssertEqual(display.states.last?.download?.number, "123")
+        XCTAssertEqual(display.states.last?.download?.number, "116")
         controller.advancePreview()
-        XCTAssertEqual(display.states.last?.download?.number, "8,4")
+        XCTAssertEqual(display.states.last?.download?.number, "8")
         let records = [record(.downloading, 24_000_000, 0)]
         bundle.store.torrents = records
-        XCTAssertEqual(display.states.last?.download?.number, "8,4", "Real updates must not interrupt preview")
+        XCTAssertEqual(display.states.last?.download?.number, "8", "Real updates must not interrupt preview")
         for _ in 0..<9 { controller.advancePreview() }
         XCTAssertTrue(display.states.contains { $0.download == nil && $0.upload != nil })
         XCTAssertTrue(display.states.contains { $0.download != nil && $0.upload == nil })
         XCTAssertTrue(display.states.contains { $0.isEmpty })
         controller.setPreviewing(false)
-        XCTAssertEqual(display.states.last?.download?.number, "24")
+        XCTAssertEqual(display.states.last?.download?.number, "22")
         XCTAssertEqual(bundle.store.torrents, records)
         XCTAssertEqual(bundle.store.preferences, preferences)
         let count = display.states.count

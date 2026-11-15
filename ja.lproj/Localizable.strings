@@ -481,3 +481,12 @@
 
 "menu.debug.dock_speed_badges" = "Dockにテスト速度を表示";
 "menu.debug.message_block" = "メッセージブロックをテスト";
+
+// Aggregate speeds in the menu bar.
+"menu.status.show" = "Shatlを表示";
+"menu.status.stop_all" = "すべてのダウンロードを停止";
+"menu.status.start_all" = "すべてのダウンロードを開始";
+"menu.status.settings" = "設定…";
+"menu.status.quit" = "Shatlを終了";
+"menu.status.speeds" = "Shatl。ダウンロード：%@。アップロード：%@。";
+"menu.debug.menu_bar_speeds" = "メニューバーにテスト速度を表示";

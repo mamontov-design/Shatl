@@ -505,3 +505,12 @@
 
 "menu.debug.dock_speed_badges" = "Показать тестовые скорости в Dock";
 "menu.debug.message_block" = "Проверить блок сообщения";
+
+// Aggregate speeds in the menu bar.
+"menu.status.show" = "Показать Shatl";
+"menu.status.stop_all" = "Остановить все загрузки";
+"menu.status.start_all" = "Запустить все загрузки";
+"menu.status.settings" = "Настройки…";
+"menu.status.quit" = "Выйти из Shatl";
+"menu.status.speeds" = "Shatl. Скачивание: %@. Раздача: %@.";
+"menu.debug.menu_bar_speeds" = "Показать тестовые скорости в строке меню";

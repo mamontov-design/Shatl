@@ -18,33 +18,30 @@ nonisolated struct DockSpeedBadgeState: Equatable, Sendable {
     static func speeds(
         download: Int64,
         upload: Int64,
-        mode: MetricsPresentationMode,
         locale: AppLocaleOverride
     ) -> Self {
-        let rules = MetricsDisplayRules.rules(for: mode, localeOverride: locale)
+        // Space outside the window is limited, regardless of its precision setting.
+        let rules = MetricsDisplayRules.rules(for: .simplified, localeOverride: locale)
         return Self(download: rules.dockSpeed(download), upload: rules.dockSpeed(upload))
     }
 }
 
-/// Publishes only changes the Dock can show, independently of the window.
+/// Publishes compact speeds for the Dock and menu bar, independently of the window.
 /// The existing runtime tick advances the quiet/waking spells; no new timer.
 @MainActor
 final class DockSpeedBadgeModel {
     @Published private(set) var state = DockSpeedBadgeState()
     private var totals = TorrentTransferTotals()
-    private var mode = MetricsPresentationMode.simplified
     private var locale = AppLocaleOverride.system
     private var download = Direction()
     private var upload = Direction()
 
     func update(
         totals: TorrentTransferTotals,
-        mode: MetricsPresentationMode,
         locale: AppLocaleOverride,
         at now: ContinuousClock.Instant = .now
     ) {
         self.totals = totals
-        self.mode = mode
         self.locale = locale
         refresh(at: now)
     }
@@ -61,7 +58,6 @@ final class DockSpeedBadgeModel {
                 runningCount: totals.runningUploadCount,
                 at: now
             ),
-            mode: mode,
             locale: locale
         )
         guard next != state else { return }

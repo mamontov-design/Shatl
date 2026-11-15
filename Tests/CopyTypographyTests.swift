@@ -63,6 +63,9 @@ final class CopyTypographyTests: XCTestCase {
     /// rewrites its own and takes them off this list.
     func testAppNameOnlyWhereItSaysWhichApp() throws {
         let whichApp: Set<String> = [
+            "menu.status.show",                       // identifies the app in the system menu bar
+            "menu.status.quit",
+            "menu.status.speeds",
             "session.load.unsupported.message",       // a list saved by another version
             "single_instance.already_running.title",  // a second copy
             "single_instance.already_running.message",

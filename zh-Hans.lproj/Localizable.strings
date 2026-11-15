@@ -481,3 +481,12 @@
 
 "menu.debug.dock_speed_badges" = "在 Dock 中显示测试速度";
 "menu.debug.message_block" = "测试消息块";
+
+// Aggregate speeds in the menu bar.
+"menu.status.show" = "显示 Shatl";
+"menu.status.stop_all" = "停止所有下载";
+"menu.status.start_all" = "开始所有下载";
+"menu.status.settings" = "设置…";
+"menu.status.quit" = "退出 Shatl";
+"menu.status.speeds" = "Shatl。下载：%@。上传：%@。";
+"menu.debug.menu_bar_speeds" = "在菜单栏显示测试速度";

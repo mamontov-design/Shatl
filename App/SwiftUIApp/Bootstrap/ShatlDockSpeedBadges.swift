@@ -23,7 +23,6 @@ final class ShatlDockSpeedBadges: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var preferencesObservation: AnyCancellable?
     private var previewStep = 0
-    private var previewMode = MetricsPresentationMode.simplified
     private var previewLocale = AppLocaleOverride.system
     #endif
 
@@ -39,7 +38,6 @@ final class ShatlDockSpeedBadges: ObservableObject {
         #if DEBUG
         preferencesObservation = store.$preferences.sink { [weak self] preferences in
             guard let self else { return }
-            previewMode = preferences.metricsMode
             previewLocale = preferences.localeOverride
             if isPreviewing { showPreviewStep() }
         }
@@ -100,7 +98,7 @@ final class ShatlDockSpeedBadges: ObservableObject {
 
     private func showPreviewStep() {
         let speeds = Self.previewSpeeds[previewStep]
-        show(.speeds(download: speeds.0, upload: speeds.1, mode: previewMode, locale: previewLocale))
+        show(.speeds(download: speeds.0, upload: speeds.1, locale: previewLocale))
     }
 
     private static let previewSpeeds: [(Int64, Int64)] = [
