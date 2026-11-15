@@ -168,6 +168,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     @Published private(set) var selectedTorrentNavigationAvailability = TorrentNavigationAvailability()
 
     let torrentTransferSummary = TorrentTransferSummaryModel()
+    let dockSpeedBadges = DockSpeedBadgeModel()
     /// When each card shows its new numbers; the list tells it how fast it
     /// moves. See the type.
     let rowUpdateConductor: TorrentRowUpdateConductor
@@ -770,8 +771,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             torrentRowInputsByID[record.id] = inputs
         }
 
-        let chips = bottomTransferChips
-        torrentTransferSummary.update(chips: chips)
+        let totals = TorrentTransferTotals(records: torrents)
+        torrentTransferSummary.update(chips: TorrentPresentation.bottomTransferChips(
+            for: totals, mode: preferences.metricsMode, localeOverride: preferences.localeOverride
+        ))
+        dockSpeedBadges.update(
+            totals: totals, mode: preferences.metricsMode, locale: preferences.localeOverride
+        )
     }
 
     /// Before the rows: the level enters every card through its inputs.
@@ -3283,6 +3289,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     private func applySnapshots(_ snapshots: [EngineTorrentSnapshot]) {
+        // Even identical snapshots advance the Dock's quiet/waking spells.
+        defer { dockSpeedBadges.refresh() }
         guard !snapshots.isEmpty else { return }
 
         let snapshotsByID = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })

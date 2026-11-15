@@ -479,4 +479,5 @@
 "add_torrent.review.metadata.reconnect.message" = "インターネットに接続し、「再試行」をクリックしてファイル一覧をもう一度取得してください。";
 "add_torrent.review.metadata.stop" = "停止してウインドウを閉じる";
 
+"menu.debug.dock_speed_badges" = "Dockにテスト速度を表示";
 "menu.debug.message_block" = "メッセージブロックをテスト";

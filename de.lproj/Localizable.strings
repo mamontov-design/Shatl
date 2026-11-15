@@ -487,4 +487,5 @@
 "add_torrent.review.metadata.reconnect.message" = "Stellen Sie eine Internetverbindung her und klicken Sie auf „Wiederholen“, um die Dateiliste erneut anzufordern.";
 "add_torrent.review.metadata.stop" = "Stoppen und Fenster schließen";
 
+"menu.debug.dock_speed_badges" = "Testgeschwindigkeiten im Dock anzeigen";
 "menu.debug.message_block" = "Meldungsblock testen";

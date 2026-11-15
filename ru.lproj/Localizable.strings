@@ -503,4 +503,5 @@
 "add_torrent.review.metadata.reconnect.message" = "Подключитесь к интернету и нажмите «Повторить», чтобы снова запросить список файлов.";
 "add_torrent.review.metadata.stop" = "Остановить и закрыть окно";
 
+"menu.debug.dock_speed_badges" = "Показать тестовые скорости в Dock";
 "menu.debug.message_block" = "Проверить блок сообщения";

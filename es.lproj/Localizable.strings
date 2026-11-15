@@ -487,4 +487,5 @@
 "add_torrent.review.metadata.reconnect.message" = "Conéctate a internet y pulsa «Reintentar» para volver a solicitar la lista de archivos.";
 "add_torrent.review.metadata.stop" = "Detener y cerrar la ventana";
 
+"menu.debug.dock_speed_badges" = "Mostrar velocidades de prueba en el Dock";
 "menu.debug.message_block" = "Probar el bloque de mensajes";

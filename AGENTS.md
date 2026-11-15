@@ -69,10 +69,18 @@ something new shows a part listed here, add the place to its line.
   onboarding's expanded-card step; Figma `components / torrent-card`. Its
   corner radius also shapes the demo cards' shadow.
 - Metric formats (`MetricsDisplayRules`, `Metrics`): the card's speed set,
-  expanded groups and speed chips; the add window's file sizes, summary and
+  expanded groups and speed chips; the Dock's compact speed badges
+  (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
+  colour tokens from `components / other / badge-speed`);
+  the add window's file sizes, summary and
   low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
+- Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
+  independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
+  light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
+  The two preferences are read once a second only while badges are visible;
+  unchanged colours do not redraw the Dock.
 - Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts

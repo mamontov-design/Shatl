@@ -46,6 +46,13 @@ private nonisolated extension NSColor {
 /// `line-message/background` there is `lineMessageBackground` here. Views
 /// use only these.
 enum ShatlColor {
+    /// Figma: background/dock-badge and speed/{icon,text}/dock-badge*.
+    /// The plate is inverted; numbers and units have separate contrast.
+    static let backgroundDockBadge = Color(light: ShatlPalette.gray12, dark: ShatlPalette.grayDark12)
+    static let speedIconDockBadge = Color(light: ShatlPalette.gray9, dark: ShatlPalette.grayDark9)
+    static let speedTextDockBadgeNumber = Color(light: ShatlPalette.gray1, dark: ShatlPalette.grayDark1)
+    static let speedTextDockBadgeUnit = Color(light: ShatlPalette.gray8, dark: ShatlPalette.grayDark8)
+
     /// The app's accent: the `AccentColor` asset (gray 12 in light, gray-dark
     /// 12 in dark) unless the user picked an accent in System Settings.
     static let accent = Color.accentColor

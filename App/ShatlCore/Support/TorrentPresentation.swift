@@ -493,41 +493,33 @@ nonisolated enum TorrentPresentation {
         mode: MetricsPresentationMode,
         localeOverride: AppLocaleOverride = .russian
     ) -> [BottomTransferChipPresentation] {
+        bottomTransferChips(for: TorrentTransferTotals(records: records), mode: mode, localeOverride: localeOverride)
+    }
+
+    nonisolated static func bottomTransferChips(
+        for totals: TorrentTransferTotals,
+        mode: MetricsPresentationMode,
+        localeOverride: AppLocaleOverride = .russian
+    ) -> [BottomTransferChipPresentation] {
         var chips: [BottomTransferChipPresentation] = []
-
-        let downloadingRecords = records.filter {
-            $0.status == .downloading && $0.metrics.downloadSpeedBytesPerSecond > 0
-        }
-
-        if downloadingRecords.count > 1 {
-            let totalDownloadSpeed = downloadingRecords.reduce(Int64(0)) {
-                $0 + $1.metrics.downloadSpeedBytesPerSecond
-            }
+        if totals.movingDownloadCount > 1 {
             chips.append(
                 bottomTransferChip(
                     kind: .download,
                     iconName: "square.and.arrow.down.fill",
-                    bytesPerSecond: totalDownloadSpeed,
+                    bytesPerSecond: totals.downloadBytesPerSecond,
                     mode: mode,
                     localeOverride: localeOverride
                 )
             )
         }
 
-        let uploadingRecords = records.filter {
-            ($0.status == .downloading || $0.status == .seeding)
-                && $0.metrics.uploadSpeedBytesPerSecond > 0
-        }
-
-        if uploadingRecords.count > 1 {
-            let totalUploadSpeed = uploadingRecords.reduce(Int64(0)) {
-                $0 + $1.metrics.uploadSpeedBytesPerSecond
-            }
+        if totals.movingUploadCount > 1 {
             chips.append(
                 bottomTransferChip(
                     kind: .upload,
                     iconName: "square.and.arrow.up.fill",
-                    bytesPerSecond: totalUploadSpeed,
+                    bytesPerSecond: totals.uploadBytesPerSecond,
                     mode: mode,
                     localeOverride: localeOverride
                 )

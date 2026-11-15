@@ -25,6 +25,40 @@ nonisolated struct MetricsDisplayRules: Sendable {
         }
     }
 
+    /// The Dock has a separate, short spelling: one localized unit letter,
+    /// whole hundreds of megabytes, and gigabytes for higher speeds.
+    /// Window metric rules stay intact.
+    nonisolated func dockSpeed(_ bytesPerSecond: Int64) -> DockSpeedBadgeValue? {
+        guard bytesPerSecond > 0 else { return nil }
+        let value = Double(bytesPerSecond)
+        if mode == .simplified, bytesPerSecond >= 1_000 * 1_048_576 {
+            return DockSpeedBadgeValue(
+                number: formatDecimal(max(1, (value / 1_073_741_824).rounded(.down)), maximumFractionDigits: 0),
+                unit: String(L10n.string("unit.gigabyte", localeOverride: localeOverride, defaultValue: "ГБ").prefix(1))
+            )
+        }
+        if mode == .detailed, bytesPerSecond >= 99_950_000 {
+            // Rounding 999.5 MB must promote the unit, not produce 1 000 MB.
+            let usesGigabytes = bytesPerSecond >= 999_500_000
+            let amount = usesGigabytes ? max(1, value / 1_000_000_000) : value / 1_000_000
+            return DockSpeedBadgeValue(
+                number: formatDecimal(amount, maximumFractionDigits: amount < 100 ? 1 : 0),
+                unit: String(L10n.string(
+                    usesGigabytes ? "unit.gigabyte" : "unit.megabyte",
+                    localeOverride: localeOverride,
+                    defaultValue: usesGigabytes ? "ГБ" : "МБ"
+                ).prefix(1))
+            )
+        }
+        let full = formatSpeed(bytesPerSecond)
+        guard let separator = full.lastIndex(where: { $0.isWhitespace }) else { return nil }
+        let speedUnit = String(full[full.index(after: separator)...])
+        return DockSpeedBadgeValue(
+            number: String(full[..<separator]),
+            unit: String(speedUnit.prefix(1))
+        )
+    }
+
     nonisolated func formatBytes(_ bytes: Int64, purpose: MetricsBytePurpose) -> String {
         switch mode {
         case .simplified:

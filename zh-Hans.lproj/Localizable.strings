@@ -479,4 +479,5 @@
 "add_torrent.review.metadata.reconnect.message" = "连接到互联网，然后点按“重试”以重新请求文件列表。";
 "add_torrent.review.metadata.stop" = "停止并关闭窗口";
 
+"menu.debug.dock_speed_badges" = "在 Dock 中显示测试速度";
 "menu.debug.message_block" = "测试消息块";

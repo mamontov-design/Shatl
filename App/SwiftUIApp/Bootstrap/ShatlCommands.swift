@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ShatlCommands: Commands {
     @ObservedObject var store: AppStore
+    @ObservedObject var dockSpeedBadges: ShatlDockSpeedBadges
     #if DEBUG
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -18,6 +19,11 @@ struct ShatlCommands: Commands {
 
         #if DEBUG
         CommandMenu("settings.tab.debug") {
+            Toggle("menu.debug.dock_speed_badges", isOn: Binding(
+                get: { dockSpeedBadges.isPreviewing },
+                set: { dockSpeedBadges.setPreviewing($0) }
+            ))
+
             Button("menu.debug.message_block") {
                 openWindow(id: "debug-message-block")
             }

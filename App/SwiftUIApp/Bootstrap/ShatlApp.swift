@@ -10,6 +10,7 @@ struct ShatlApp: App {
     @StateObject private var store: AppStore
     @StateObject private var accentState = ShatlAccentState()
     @StateObject private var updaterController: ShatlUpdaterController
+    @StateObject private var dockSpeedBadges = ShatlDockSpeedBadges()
 
     init() {
         let launchMode = ShatlLaunchMode.current
@@ -67,7 +68,7 @@ struct ShatlApp: App {
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
-            ShatlCommands(store: store)
+            ShatlCommands(store: store, dockSpeedBadges: dockSpeedBadges)
         }
 
         // Opened only by the add flow: no item in the Window menu, which would
@@ -144,6 +145,9 @@ struct ShatlApp: App {
                 .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
                 .onAppear {
+                    if ShatlLaunchMode.current == .live {
+                        dockSpeedBadges.connect(to: store)
+                    }
                     appDelegate.terminationHandler = store
                     appDelegate.userAttentionHandler = store
                     appDelegate.terminationFailurePresenter = ShatlTerminationAlertPresenter { [weak store = store] in
