@@ -308,7 +308,7 @@
 "add_torrent.error.generic.message.several" = "Passez à un autre téléchargement et ajoutez à nouveau ce fichier ou ce lien. Si l’erreur se reproduit, téléchargez à nouveau le fichier .torrent ou recopiez le lien magnet depuis sa source.";
 
 "settings.tab.downloads" = "Téléchargements";
-"settings.tab.appearance" = "Apparence";
+"settings.tab.appearance" = "Affichage";
 "settings.tab.data" = "Données";
 "settings.tab.about" = "À propos";
 "settings.tab.debug" = "Débogage";
@@ -378,6 +378,7 @@
 "settings.downloads.network.port_status.closed" = "Le port est fermé";
 
 "settings.appearance.theme.section" = "Thème";
+"settings.appearance.theme.caption" = "Avec « Comme le système », le thème suit l’apparence de macOS.";
 "settings.appearance.monochrome.toggle" = "Utiliser l’apparence monochrome";
 "settings.appearance.monochrome.info.help" = "En savoir plus sur les nuances de gris";
 "settings.appearance.monochrome.popover.title" = "Nuances de gris";
@@ -498,3 +499,15 @@
 "menu.status.quit" = "Quitter Shatl";
 "menu.status.speeds" = "Shatl. Téléchargement : %@. Envoi : %@.";
 "menu.debug.menu_bar_speeds" = "Afficher les vitesses de test dans la barre des menus";
+
+"settings.appearance.speeds.section" = "Vitesses totales";
+
+"settings.appearance.speeds.window" = "Fenêtre Shatl seule";
+
+"settings.appearance.speeds.menuBar" = "Barre des menus";
+
+"settings.appearance.speeds.dock" = "Dock";
+
+"settings.appearance.speeds.caption" = "La fenêtre principale affiche la vitesse totale de réception lorsque deux téléchargements ou plus reçoivent des données, et la vitesse totale d’envoi lorsque deux ou plus en envoient. L’option choisie ne change pas ce comportement.";
+
+"settings.appearance.metrics.popover.external_speeds" = "Dans le Dock et la barre des menus, les vitesses (dont l’affichage s’active séparément) sont toujours simplifiées, quel que soit le réglage de précision des valeurs.";

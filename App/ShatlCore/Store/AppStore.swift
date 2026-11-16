@@ -3289,7 +3289,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     private func applySnapshots(_ snapshots: [EngineTorrentSnapshot]) {
-        // Even identical snapshots advance the Dock's quiet/waking spells.
+        // Identical snapshots still advance activity and publish due speeds
+        // to the Dock and menu bar after their two-second interval.
         defer { dockSpeedBadges.refresh() }
         guard !snapshots.isEmpty else { return }
 

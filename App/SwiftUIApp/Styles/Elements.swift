@@ -1022,6 +1022,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
     var imageContainerHeight: CGFloat? = nil
     var imageContentVerticalPadding: CGFloat? = nil
     var overlaysSelectionMark = false
+    var symbolName: String? = nil
     let action: () -> Void
     @ViewBuilder var content: Content
     @State private var isActivationPulseActive = false
@@ -1085,9 +1086,17 @@ struct ShatlSettingsInputCard<Content: View>: View {
         }
     }
 
-    private var imageContainer: some View {
+    private var imagePlate: some View {
         VStack(spacing: 0) {
-            if overlaysSelectionMark {
+            if let symbolName {
+                Image(systemName: symbolName)
+                    .renderingMode(.template)
+                    .font(.system(size: 24, weight: .regular))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(symbolColor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(true)
+            } else if overlaysSelectionMark {
                 content
                     .frame(maxWidth: .infinity, alignment: .center)
             } else if usesCompactImageContainer {
@@ -1114,8 +1123,20 @@ struct ShatlSettingsInputCard<Content: View>: View {
         .padding(.bottom, imageContainerBottomPadding)
         .frame(maxWidth: .infinity)
         .frame(height: imageContainerHeight)
-        .background(imageBackground)
-        .clipShape(imageContainerShape)
+    }
+
+    private var imageContainer: some View {
+        Group {
+            if symbolName != nil {
+                // The glyph fits inside the plate. Shape only the background:
+                // clipping SF Symbols loses some tints in AppKit snapshots.
+                imagePlate.background(imageContainerShape.fill(imageBackground))
+            } else {
+                imagePlate
+                    .background(imageBackground)
+                    .clipShape(imageContainerShape)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             selectMark
                 .padding(.top, selectMarkInset)
@@ -1128,6 +1149,13 @@ struct ShatlSettingsInputCard<Content: View>: View {
             }
         }
         .animation(ShatlMotion.cardState, value: isSelected)
+    }
+
+    private var symbolColor: Color {
+        ShatlColor.InputCardActivationPulse.iconColor(
+            selected: isSelected, active: isActivationPulseActive, hue: activationPulseHue,
+            systemAccent: usesSystemAccent, monochrome: usesMonochrome, accent: accent
+        )
     }
 
     private var usesCompactImageContainer: Bool {
@@ -1259,6 +1287,16 @@ struct ShatlSettingsInputCard<Content: View>: View {
         activationPulseTask?.cancel()
         activationPulseTask = nil
         isActivationPulseActive = false
+    }
+}
+
+extension ShatlSettingsInputCard where Content == EmptyView {
+    /// All symbol selectors share geometry, typography and pulse behaviour.
+    /// Custom illustrations (the performance meters) keep their existing path.
+    init(localizedTitle: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) {
+        self.init(localizedTitle: localizedTitle, isSelected: isSelected, imageContainerHeight: 73,
+                  action: action, content: { EmptyView() })
+        symbolName = systemImage
     }
 }
 

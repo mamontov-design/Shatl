@@ -324,7 +324,7 @@
 "add_torrent.error.generic.message.several" = "Перейдите к другой загрузке, а этот файл или ссылку добавьте ещё раз. Если ошибка повторится, скачайте .torrent‑файл или скопируйте magnet‑ссылку из источника заново.";
 
 "settings.tab.downloads" = "Загрузки";
-"settings.tab.appearance" = "Внешний вид";
+"settings.tab.appearance" = "Отображение";
 "settings.tab.data" = "Данные";
 "settings.tab.about" = "О программе";
 "settings.tab.debug" = "Отладка";
@@ -394,6 +394,7 @@
 "settings.downloads.network.port_status.closed" = "Порт закрыт";
 
 "settings.appearance.theme.section" = "Тема";
+"settings.appearance.theme.caption" = "В режиме «Как в системе» тема меняется вместе с оформлением macOS.";
 "settings.appearance.monochrome.toggle" = "Использовать монохромное оформление";
 "settings.appearance.monochrome.info.help" = "Подробнее об оттенках серого";
 "settings.appearance.monochrome.popover.title" = "Оттенки серого";
@@ -514,3 +515,15 @@
 "menu.status.quit" = "Выйти из Shatl";
 "menu.status.speeds" = "Shatl. Скачивание: %@. Раздача: %@.";
 "menu.debug.menu_bar_speeds" = "Показать тестовые скорости в строке меню";
+
+"settings.appearance.speeds.section" = "Общие скорости";
+
+"settings.appearance.speeds.window" = "Только окно Shatl";
+
+"settings.appearance.speeds.menuBar" = "Строка меню";
+
+"settings.appearance.speeds.dock" = "Панель Dock";
+
+"settings.appearance.speeds.caption" = "В главном окне общая скорость скачивания показывается при двух и более скачиваемых загрузках, а раздачи — при двух и более раздаваемых. Выбранный вариант на это не влияет.";
+
+"settings.appearance.metrics.popover.external_speeds" = "В Dock и строке меню скорости (их отображение включается отдельно) всегда показываются в упрощённом виде независимо от настройки точности значений.";

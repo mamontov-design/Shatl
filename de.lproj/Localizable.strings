@@ -378,6 +378,7 @@
 "settings.downloads.network.port_status.closed" = "Port ist geschlossen";
 
 "settings.appearance.theme.section" = "Design";
+"settings.appearance.theme.caption" = "Mit „Wie im System“ folgt das Design dem Erscheinungsbild von macOS.";
 "settings.appearance.monochrome.toggle" = "Monochromes Erscheinungsbild verwenden";
 "settings.appearance.monochrome.info.help" = "Mehr über die Graustufen";
 "settings.appearance.monochrome.popover.title" = "Graustufen";
@@ -498,3 +499,15 @@
 "menu.status.quit" = "Shatl beenden";
 "menu.status.speeds" = "Shatl. Download: %@. Upload: %@.";
 "menu.debug.menu_bar_speeds" = "Testgeschwindigkeiten in der Menüleiste anzeigen";
+
+"settings.appearance.speeds.section" = "Gesamtgeschwindigkeiten";
+
+"settings.appearance.speeds.window" = "Nur Shatl-Fenster";
+
+"settings.appearance.speeds.menuBar" = "Menüleiste";
+
+"settings.appearance.speeds.dock" = "Dock";
+
+"settings.appearance.speeds.caption" = "Im Hauptfenster erscheint die gesamte Downloadgeschwindigkeit, wenn mindestens zwei Downloads Daten empfangen, und die gesamte Uploadgeschwindigkeit, wenn mindestens zwei Daten senden. Die gewählte Option hat darauf keinen Einfluss.";
+
+"settings.appearance.metrics.popover.external_speeds" = "Im Dock und in der Menüleiste werden Geschwindigkeiten (separat aktivierbar) unabhängig von der eingestellten Genauigkeit immer vereinfacht angezeigt.";

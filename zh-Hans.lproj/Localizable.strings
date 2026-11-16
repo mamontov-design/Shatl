@@ -300,7 +300,7 @@
 "add_torrent.error.generic.message.several" = "请先转到其他下载，然后再次添加此文件或链接。如果错误再次出现，请重新下载 .torrent 文件，或从来源重新复制 magnet 链接。";
 
 "settings.tab.downloads" = "下载";
-"settings.tab.appearance" = "外观";
+"settings.tab.appearance" = "显示";
 "settings.tab.data" = "数据";
 "settings.tab.about" = "关于";
 "settings.tab.debug" = "调试";
@@ -370,6 +370,7 @@
 "settings.downloads.network.port_status.closed" = "端口已关闭";
 
 "settings.appearance.theme.section" = "主题";
+"settings.appearance.theme.caption" = "选择“跟随系统”时，主题会随 macOS 的外观变化。";
 "settings.appearance.monochrome.toggle" = "使用单色外观";
 "settings.appearance.monochrome.info.help" = "了解灰度";
 "settings.appearance.monochrome.popover.title" = "灰度";
@@ -490,3 +491,15 @@
 "menu.status.quit" = "退出 Shatl";
 "menu.status.speeds" = "Shatl。下载：%@。上传：%@。";
 "menu.debug.menu_bar_speeds" = "在菜单栏显示测试速度";
+
+"settings.appearance.speeds.section" = "总速度";
+
+"settings.appearance.speeds.window" = "仅 Shatl 窗口";
+
+"settings.appearance.speeds.menuBar" = "菜单栏";
+
+"settings.appearance.speeds.dock" = "程序坞";
+
+"settings.appearance.speeds.caption" = "当至少两个下载正在接收数据时，主窗口会显示总下载速度；当至少两个下载正在发送数据时，会显示总上传速度。所选选项不影响此行为。";
+
+"settings.appearance.metrics.popover.external_speeds" = "程序坞和菜单栏中的速度（需单独启用显示）始终以简化形式显示，不受数值精度设置影响。";

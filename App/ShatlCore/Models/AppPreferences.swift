@@ -53,6 +53,16 @@ nonisolated enum AppPerformanceProfile: String, CaseIterable, Codable, Sendable,
 
 }
 
+/// External speeds supplement the window. A single choice keeps Dock and
+/// menu bar mutually exclusive; old installations opt in just like new ones.
+nonisolated enum SpeedDisplayLocation: String, CaseIterable, Codable, Sendable, Identifiable {
+    case window
+    case menuBar
+    case dock
+
+    var id: String { rawValue }
+}
+
 nonisolated enum AppLocaleOverride: String, CaseIterable, Codable, Sendable, Identifiable {
     case system
     case english = "en"
@@ -126,6 +136,7 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     var usesUnrestrictedPerformanceMode: Bool
     var theme: AppTheme
     var metricsMode: MetricsPresentationMode
+    var speedDisplayLocation: SpeedDisplayLocation = .window
     /// On by default since 1.0.6. See `hasAppliedSpeedColorsDefault`.
     var colorizesDownloadSpeed: Bool = true
     /// Speed colours came on by default in 1.0.6. Preferences saved before
@@ -200,6 +211,7 @@ extension AppPreferences {
         case usesUnrestrictedPerformanceMode
         case theme
         case metricsMode
+        case speedDisplayLocation
         case colorizesDownloadSpeed
         case hasAppliedSpeedColorsDefault
         case animatesNumberChanges
@@ -260,6 +272,8 @@ extension AppPreferences {
         usesUnrestrictedPerformanceMode = false
         theme = try container.decode(AppTheme.self, forKey: .theme)
         metricsMode = try container.decode(MetricsPresentationMode.self, forKey: .metricsMode)
+        let savedSpeedLocation = try container.decodeIfPresent(String.self, forKey: .speedDisplayLocation)
+        speedDisplayLocation = savedSpeedLocation.flatMap(SpeedDisplayLocation.init(rawValue:)) ?? .window
         usesMonochromeAppearance = try container.decodeIfPresent(Bool.self, forKey: .usesMonochromeAppearance) ?? false
         let savedColorizesDownloadSpeed = try container.decodeIfPresent(Bool.self, forKey: .colorizesDownloadSpeed) ?? true
         if try container.decodeIfPresent(Bool.self, forKey: .hasAppliedSpeedColorsDefault) ?? false {

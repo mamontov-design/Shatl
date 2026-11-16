@@ -1144,7 +1144,7 @@ struct ShatlPerformanceProfileSpeedometer: View {
 
 }
 
-private struct AppearanceSettingsTab: View {
+struct AppearanceSettingsTab: View {
     @Environment(\.shatlAccent) private var shatlAccent
     @EnvironmentObject private var store: AppStore
     @Environment(\.colorScheme) private var colorScheme
@@ -1153,19 +1153,29 @@ private struct AppearanceSettingsTab: View {
     @State private var downloadSpeedPreviewPulseTrigger = 0
     @State private var previewFocus: TorrentCardPreviewFocus?
     @State private var previewFocusReleaseTask: Task<Void, Never>?
+    @State private var systemThemeSymbol = MacDeviceSymbol.fallback
 
     var body: some View {
-        VStack(spacing: 8) {
-            previewCardContainer
-
+        ScrollView {
             VStack(spacing: 8) {
-                metricsModeSection
-                themeSection
+                previewCardContainer
+
+                VStack(spacing: 8) {
+                    metricsModeSection
+                    themeSection
+                    speedLocationSection
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
         }
-        .padding(.top, 0)
+        // At the top, the lower edge crosses the theme plates near their middle,
+        // inviting a scroll. Reserve room for chrome on smaller displays too.
+        .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+        .task {
+            guard ShatlLaunchMode.current != .unitTestHost else { return }
+            systemThemeSymbol = await MacDeviceSymbol.current()
+        }
         .onDisappear {
             previewFocusReleaseTask?.cancel()
             previewFocus = nil
@@ -1278,21 +1288,34 @@ private struct AppearanceSettingsTab: View {
 
             HStack(alignment: .top, spacing: 8) {
                 ForEach(AppTheme.allCases) { theme in
-                    // As tall as the preview's window shows down to 4 pt
-                    // under its first panel.
                     ShatlSettingsInputCard(
                         localizedTitle: theme.settingsTitleKey,
-                        isSelected: store.preferences.theme == theme,
-                        imageContainerHeight: 81
+                        systemImage: theme == .system ? systemThemeSymbol : theme == .light ? "sun.max" : "moon",
+                        isSelected: store.preferences.theme == theme
                     ) {
                         store.preferences.theme = theme
-                    } content: {
-                        ThemeAppearanceDemo(
-                            theme: theme
-                        )
                     }
                 }
             }
+            ShatlSettingsParameterCaption(localizedText: "settings.appearance.theme.caption")
+        }
+    }
+
+    private var speedLocationSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ShatlSettingsParameterHeader(localizedTitle: "settings.appearance.speeds.section")
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(SpeedDisplayLocation.allCases) { location in
+                    ShatlSettingsInputCard(
+                        localizedTitle: "settings.appearance.speeds.\(location.rawValue)",
+                        systemImage: location.settingsSymbol,
+                        isSelected: store.preferences.speedDisplayLocation == location
+                    ) {
+                        store.preferences.speedDisplayLocation = location
+                    }
+                }
+            }
+            ShatlSettingsParameterCaption(localizedText: "settings.appearance.speeds.caption")
         }
     }
 
@@ -1640,6 +1663,7 @@ private struct MetricsPresentationInfoPopover: View {
             popoverText("settings.appearance.metrics.popover.precision")
             popoverText("settings.appearance.metrics.popover.eta")
             popoverText("settings.appearance.metrics.popover.unchanged")
+            popoverText("settings.appearance.metrics.popover.external_speeds")
         }
         .padding(16)
         .frame(width: 340, alignment: .leading)
@@ -1651,6 +1675,16 @@ private struct MetricsPresentationInfoPopover: View {
             .foregroundStyle(ShatlColor.typographyPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension SpeedDisplayLocation {
+    var settingsSymbol: String {
+        switch self {
+        case .window: "interface.window"
+        case .menuBar: "menubar.rectangle"
+        case .dock: "dock.rectangle"
+        }
     }
 }
 

@@ -308,7 +308,7 @@
 "add_torrent.error.generic.message.several" = "Go to another download, and add this file or link again. If the error repeats, download the .torrent file or copy the magnet link from the source again.";
 
 "settings.tab.downloads" = "Downloads";
-"settings.tab.appearance" = "Appearance";
+"settings.tab.appearance" = "Display";
 "settings.tab.data" = "Data";
 "settings.tab.about" = "About";
 "settings.tab.debug" = "Debug";
@@ -378,6 +378,7 @@
 "settings.downloads.network.port_status.closed" = "Port is closed";
 
 "settings.appearance.theme.section" = "Theme";
+"settings.appearance.theme.caption" = "With “System” selected, the theme changes with the macOS appearance.";
 "settings.appearance.monochrome.toggle" = "Use monochrome appearance";
 "settings.appearance.monochrome.info.help" = "Learn about shades of gray";
 "settings.appearance.monochrome.popover.title" = "Shades of gray";
@@ -498,3 +499,15 @@
 "menu.status.quit" = "Quit Shatl";
 "menu.status.speeds" = "Shatl. Download: %@. Upload: %@.";
 "menu.debug.menu_bar_speeds" = "Show Test Speeds in the Menu Bar";
+
+"settings.appearance.speeds.section" = "Total speeds";
+
+"settings.appearance.speeds.window" = "Shatl Window Only";
+
+"settings.appearance.speeds.menuBar" = "Menu Bar";
+
+"settings.appearance.speeds.dock" = "Dock";
+
+"settings.appearance.speeds.caption" = "The main window shows the total download speed when two or more downloads are receiving data, and the total upload speed when two or more are sending data. This is independent of the selected option.";
+
+"settings.appearance.metrics.popover.external_speeds" = "In the Dock and menu bar, speeds (enabled separately) always use simplified values regardless of the value precision setting.";

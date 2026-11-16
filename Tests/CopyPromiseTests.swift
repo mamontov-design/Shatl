@@ -11,6 +11,25 @@ import XCTest
 /// shows up in are listed in `AGENTS.md`, "What shows what".
 @MainActor
 final class CopyPromiseTests: XCTestCase {
+    func testTotalSpeedCaptionCountsMovingDownloadsAndUploadsSeparately() {
+        let caption = russian("settings.appearance.speeds.caption")
+        XCTAssertTrue(caption.contains("при двух и более скачиваемых загрузках"))
+        XCTAssertTrue(caption.contains("при двух и более раздаваемых"))
+        func record(_ status: TorrentStatus, download: Int64, upload: Int64) -> TorrentRecord {
+            var value = makeTestRecord(status: status)
+            value.metrics.downloadSpeedBytesPerSecond = download
+            value.metrics.uploadSpeedBytesPerSecond = upload
+            return value
+        }
+        let downloading = record(.downloading, download: 8_000_000, upload: 0)
+        let seeding = record(.seeding, download: 0, upload: 1_000_000)
+        XCTAssertTrue(TorrentPresentation.bottomTransferChips(for: [downloading, seeding], mode: .simplified).isEmpty)
+        XCTAssertEqual(TorrentPresentation.bottomTransferChips(for: [downloading, downloading], mode: .simplified).count, 1)
+        XCTAssertEqual(TorrentPresentation.bottomTransferChips(for: [seeding, seeding], mode: .simplified).count, 1)
+        XCTAssertTrue(russian("settings.appearance.metrics.popover.external_speeds").contains("отображение включается отдельно"))
+        XCTAssertEqual(AppPreferences.defaultValue.speedDisplayLocation, .window)
+    }
+
     /// Settings → Appearance → "i" by the simplified mode: every example
     /// pair is what the simplified and the detailed mode show.
     func testThePrecisionPopoverQuotesTheFormatter() {

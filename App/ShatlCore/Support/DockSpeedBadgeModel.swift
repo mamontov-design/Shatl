@@ -27,26 +27,39 @@ nonisolated struct DockSpeedBadgeState: Equatable, Sendable {
 }
 
 /// Publishes compact speeds for the Dock and menu bar, independently of the window.
-/// The existing runtime tick advances the quiet/waking spells; no new timer.
+/// Activity still follows each runtime tick; visible speeds update every two
+/// seconds. Transfer starts/stops, presence and locale changes stay immediate.
+/// No additional timer.
 @MainActor
 final class DockSpeedBadgeModel {
+    static let updateInterval: Duration = .seconds(2)
     @Published private(set) var state = DockSpeedBadgeState()
     private var totals = TorrentTransferTotals()
     private var locale = AppLocaleOverride.system
     private var download = Direction()
     private var upload = Direction()
+    private var lastPublishedAt: ContinuousClock.Instant?
 
     func update(
         totals: TorrentTransferTotals,
         locale: AppLocaleOverride,
         at now: ContinuousClock.Instant = .now
     ) {
+        let localeChanged = self.locale != locale
+        let runningCountChanged = self.totals.runningDownloadCount != totals.runningDownloadCount
+            || self.totals.runningUploadCount != totals.runningUploadCount
         self.totals = totals
         self.locale = locale
-        refresh(at: now)
+        refreshState(at: now, immediately: localeChanged || runningCountChanged)
     }
 
     func refresh(at now: ContinuousClock.Instant = .now) {
+        refreshState(at: now, immediately: false)
+    }
+
+    private func refreshState(at now: ContinuousClock.Instant, immediately: Bool) {
+        // Observe even the samples we do not publish: otherwise the existing
+        // quiet/waking delays would change along with the display cadence.
         let next = DockSpeedBadgeState.speeds(
             download: download.follow(
                 speed: totals.downloadBytesPerSecond,
@@ -61,6 +74,13 @@ final class DockSpeedBadgeModel {
             locale: locale
         )
         guard next != state else { return }
+        let presenceChanged = (next.download == nil) != (state.download == nil)
+            || (next.upload == nil) != (state.upload == nil)
+        if !immediately, !presenceChanged, let lastPublishedAt,
+           now - lastPublishedAt < Self.updateInterval {
+            return
+        }
+        lastPublishedAt = now
         state = next
     }
 

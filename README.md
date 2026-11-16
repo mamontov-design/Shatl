@@ -31,7 +31,9 @@ settings, and follow progress without unnecessary visual noise.
 - **Choose before downloading.** Open a `.torrent` file or magnet link, inspect
   its contents, select only the files you need, and choose where to save them.
 - **See the right amount of detail.** Use simplified metrics for an at-a-glance
-  view or switch to detailed values when precision matters.
+  view or switch to detailed values when precision matters. Settings → Display
+  also lets you show total speeds in the Dock or menu bar, always in simplified
+  form. By default, total speeds appear only in the main window.
 - **Tune performance in one step.** Pick Halo, Orbit, or Nova instead of editing
   low-level libtorrent settings by hand.
 - **Make downloads recognizable.** Give a torrent a clear alias while keeping

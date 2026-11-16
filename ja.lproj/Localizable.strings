@@ -300,7 +300,7 @@
 "add_torrent.error.generic.message.several" = "ほかのダウンロードに移り、このファイルまたはリンクをもう一度追加してください。エラーが繰り返される場合は、.torrentファイルをダウンロードし直すか、magnetリンクを入手元からコピーし直してください。";
 
 "settings.tab.downloads" = "ダウンロード";
-"settings.tab.appearance" = "外観";
+"settings.tab.appearance" = "表示";
 "settings.tab.data" = "データ";
 "settings.tab.about" = "情報";
 "settings.tab.debug" = "デバッグ";
@@ -370,6 +370,7 @@
 "settings.downloads.network.port_status.closed" = "ポートは閉じています";
 
 "settings.appearance.theme.section" = "テーマ";
+"settings.appearance.theme.caption" = "「システムに合わせる」では、macOSの外観に合わせてテーマが切り替わります。";
 "settings.appearance.monochrome.toggle" = "モノクロ表示を使用";
 "settings.appearance.monochrome.info.help" = "グレースケールについて";
 "settings.appearance.monochrome.popover.title" = "グレースケール";
@@ -490,3 +491,15 @@
 "menu.status.quit" = "Shatlを終了";
 "menu.status.speeds" = "Shatl。ダウンロード：%@。アップロード：%@。";
 "menu.debug.menu_bar_speeds" = "メニューバーにテスト速度を表示";
+
+"settings.appearance.speeds.section" = "合計速度";
+
+"settings.appearance.speeds.window" = "Shatlウインドウのみ";
+
+"settings.appearance.speeds.menuBar" = "メニューバー";
+
+"settings.appearance.speeds.dock" = "Dock";
+
+"settings.appearance.speeds.caption" = "メインウインドウには、2件以上のダウンロードがデータを受信している場合に合計ダウンロード速度が、2件以上がデータを送信している場合に合計アップロード速度が表示されます。選択した項目はこの動作に影響しません。";
+
+"settings.appearance.metrics.popover.external_speeds" = "Dockとメニューバーの速度（表示は別途有効にします）は、数値の精度設定にかかわらず常に簡略表示されます。";

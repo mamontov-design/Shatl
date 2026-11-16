@@ -56,6 +56,7 @@ final class MenuBarSpeedTests: XCTestCase {
     func testRealSpeedsIgnoreWindowPrecisionAndDoNotPublishTheWholeStore() {
         var preferences = AppPreferences.defaultValue
         preferences.metricsMode = .detailed
+        preferences.speedDisplayLocation = .menuBar
         preferences.localeOverride = .russian
         var record = makeTestRecord()
         record.metrics.downloadSpeedBytesPerSecond = 8_400_000
@@ -77,6 +78,8 @@ final class MenuBarSpeedTests: XCTestCase {
         bundle.store.applySnapshotsForTesting([EngineTorrentSnapshot(
             id: record.id, status: record.status, progress: record.progress, metrics: record.metrics, errorState: nil
         )])
+        XCTAssertEqual(display.states.last?.download.number, "008")
+        bundle.store.dockSpeedBadges.refresh(at: .now.advanced(by: .seconds(2)))
         XCTAssertEqual(display.states.last?.download.number, "010")
         XCTAssertEqual(display.states.count, count + 1)
         XCTAssertEqual(publications, 0)
@@ -87,7 +90,9 @@ final class MenuBarSpeedTests: XCTestCase {
 
     #if DEBUG
     func testPreviewIsIndependentOfDockAndReturnsToNewestRealSpeeds() {
-        let bundle = makeBundle([])
+        var initialPreferences = AppPreferences.defaultValue
+        initialPreferences.speedDisplayLocation = .menuBar
+        let bundle = makeBundle([], preferences: initialPreferences)
         let preferences = bundle.store.preferences
         let display = MenuBarDisplaySpy()
         let controller = ShatlMenuBarSpeeds(display: display)
@@ -181,4 +186,5 @@ private final class MenuBarDisplaySpy: MenuBarSpeedDisplaying {
     var states: [MenuBarSpeedState] = []
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) { connections += 1 }
     func show(_ state: MenuBarSpeedState) { states.append(state) }
+    func hide() { }
 }

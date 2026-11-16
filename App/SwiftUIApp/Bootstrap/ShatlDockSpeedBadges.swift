@@ -15,13 +15,14 @@ protocol DockSpeedBadgeDisplaying: AnyObject {
 final class ShatlDockSpeedBadges: ObservableObject {
     private let display: any DockSpeedBadgeDisplaying
     private var observation: AnyCancellable?
+    private var preferencesObservation: AnyCancellable?
     private var realState = DockSpeedBadgeState()
     private var shownState = DockSpeedBadgeState()
+    private var location = SpeedDisplayLocation.window
 
     #if DEBUG
     @Published private(set) var isPreviewing = false
     private var previewTask: Task<Void, Never>?
-    private var preferencesObservation: AnyCancellable?
     private var previewStep = 0
     private var previewLocale = AppLocaleOverride.system
     #endif
@@ -32,16 +33,23 @@ final class ShatlDockSpeedBadges: ObservableObject {
 
     func connect(to store: AppStore) {
         guard observation == nil else { return }
-        observation = store.dockSpeedBadges.$state.sink { [weak self] state in
-            self?.receive(state)
-        }
-        #if DEBUG
         preferencesObservation = store.$preferences.sink { [weak self] preferences in
             guard let self else { return }
+            #if DEBUG
+            let locationChanged = location != preferences.speedDisplayLocation
+            #endif
+            location = preferences.speedDisplayLocation
+            #if DEBUG
             previewLocale = preferences.localeOverride
-            if isPreviewing { showPreviewStep() }
+            if locationChanged { setPreviewing(false) }
+            #endif
+            refresh()
         }
-        #endif
+        observation = store.dockSpeedBadges.$state.sink { [weak self] state in
+            guard let self else { return }
+            realState = state
+            refresh()
+        }
     }
 
     isolated deinit {
@@ -50,12 +58,14 @@ final class ShatlDockSpeedBadges: ObservableObject {
         #endif
     }
 
-    private func receive(_ state: DockSpeedBadgeState) {
-        realState = state
+    private func refresh() {
         #if DEBUG
-        guard !isPreviewing else { return }
+        if isPreviewing {
+            showPreviewStep()
+            return
+        }
         #endif
-        show(state)
+        show(location == .dock ? realState : .init())
     }
 
     private func show(_ state: DockSpeedBadgeState) {
@@ -72,7 +82,7 @@ final class ShatlDockSpeedBadges: ObservableObject {
         previewTask = nil
         isPreviewing = enabled
         guard enabled else {
-            show(realState)
+            refresh()
             return
         }
         previewStep = 0
@@ -80,7 +90,7 @@ final class ShatlDockSpeedBadges: ObservableObject {
         previewTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .seconds(1.5))
+                    try await Task.sleep(for: DockSpeedBadgeModel.updateInterval)
                 } catch {
                     return
                 }

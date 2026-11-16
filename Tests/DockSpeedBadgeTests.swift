@@ -131,6 +131,39 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertEqual(model.state.download?.unit, "M")
     }
 
+    func testBothDirectionsPublishTheNewestSampleEveryTwoSeconds() {
+        let model = DockSpeedBadgeModel()
+        let now = ContinuousClock.now
+        var publications: [DockSpeedBadgeState] = []
+        let observation = model.$state.dropFirst().sink { publications.append($0) }
+        defer { observation.cancel() }
+        func update(_ download: Int64, _ upload: Int64, _ seconds: Double) {
+            model.update(
+                totals: TorrentTransferTotals(records: [record(.downloading, download * 1_048_576, upload * 1_048_576)]),
+                locale: .russian, at: now.advanced(by: .seconds(seconds))
+            )
+        }
+        update(8, 1, 0)
+        update(10, 2, 1)
+        update(12, 3, 1.8)
+        XCTAssertEqual(model.state.download?.number, "8")
+        XCTAssertEqual(model.state.upload?.number, "1")
+        XCTAssertEqual(publications.count, 1)
+
+        // A tick without a changed snapshot must flush the latest sample,
+        // not the first value held back during the interval.
+        model.refresh(at: now.advanced(by: .seconds(2)))
+        XCTAssertEqual(model.state.download?.number, "12")
+        XCTAssertEqual(model.state.upload?.number, "3")
+        XCTAssertEqual(publications.count, 2)
+        update(24, 4, 3)
+        XCTAssertEqual(model.state.download?.number, "12")
+        update(30, 5, 4)
+        XCTAssertEqual(model.state.download?.number, "30")
+        XCTAssertEqual(model.state.upload?.number, "5")
+        XCTAssertEqual(publications.count, 3)
+    }
+
     func testStoppingTheOnlyMovingTransferClearsBadgeWhileAnotherWaitsForPeers() {
         let model = DockSpeedBadgeModel()
         model.update(totals: TorrentTransferTotals(records: [
@@ -142,8 +175,26 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertTrue(model.state.isEmpty, "A manual stop must not leave the stopped transfer's speed over an idle one")
     }
 
+    func testStoppingAndRestartingOneOfSeveralTransfersRefreshesTotalsImmediately() {
+        let model = DockSpeedBadgeModel()
+        let now = ContinuousClock.now
+        func update(_ firstStatus: TorrentStatus, _ seconds: Double) {
+            model.update(totals: TorrentTransferTotals(records: [
+                record(firstStatus, 8 * 1_048_576, 0),
+                record(.downloading, 12 * 1_048_576, 0),
+            ]), locale: .russian, at: now.advanced(by: .seconds(seconds)))
+        }
+        update(.downloading, 0)
+        XCTAssertEqual(model.state.download?.number, "20")
+        update(.stopped, 0.5)
+        XCTAssertEqual(model.state.download?.number, "12", "The stopped transfer must leave the total immediately")
+        update(.downloading, 1)
+        XCTAssertEqual(model.state.download?.number, "20")
+    }
+
     func testSnapshotsReachDockWithoutAWindowOrPublishingTheWholeStore() {
         var preferences = AppPreferences.defaultValue
+        preferences.speedDisplayLocation = .dock
         preferences.metricsMode = .detailed
         preferences.localeOverride = .russian
         let first = record(.downloading, 8_000_000, 0)
@@ -163,6 +214,8 @@ final class DockSpeedBadgeTests: XCTestCase {
         bundle.store.applySnapshotsForTesting([EngineTorrentSnapshot(
             id: first.id, status: first.status, progress: first.progress, metrics: metrics, errorState: nil
         )])
+        XCTAssertEqual(display.states.last?.download?.number, "7")
+        bundle.store.dockSpeedBadges.refresh(at: .now.advanced(by: .seconds(2)))
         XCTAssertEqual(display.states.last?.download?.number, "10")
         XCTAssertEqual(display.states.count, 2)
         XCTAssertEqual(publications, 0)
@@ -171,6 +224,7 @@ final class DockSpeedBadgeTests: XCTestCase {
     #if DEBUG
     func testDebugPreviewCyclesWithoutChangingTransfersAndReturnsToNewestRealSpeed() {
         var preferences = AppPreferences.defaultValue
+        preferences.speedDisplayLocation = .dock
         preferences.metricsMode = .detailed
         preferences.localeOverride = .russian
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [], preferences: preferences)

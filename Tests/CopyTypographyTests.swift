@@ -63,6 +63,7 @@ final class CopyTypographyTests: XCTestCase {
     /// rewrites its own and takes them off this list.
     func testAppNameOnlyWhereItSaysWhichApp() throws {
         let whichApp: Set<String> = [
+            "settings.appearance.speeds.window",      // distinguishes the app window from macOS surfaces
             "menu.status.show",                       // identifies the app in the system menu bar
             "menu.status.quit",
             "menu.status.speeds",

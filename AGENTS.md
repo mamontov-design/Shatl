@@ -65,7 +65,7 @@ promises behaviour is checked against the code in `CopyPromiseTests`. When
 something new shows a part listed here, add the place to its line.
 
 - Download card (`TorrentCardView`): the list (`TorrentListView`), and the
-  demo card (`TorrentCardPreviewView`) in Settings → Appearance and in the
+  demo card (`TorrentCardPreviewView`) in Settings → Display and in the
   onboarding's expanded-card step; Figma `components / torrent-card`. Its
   corner radius also shapes the demo cards' shadow.
 - Metric formats (`MetricsDisplayRules`, `Metrics`): the card's speed set,
@@ -80,6 +80,9 @@ something new shows a part listed here, add the place to its line.
   shows; README ("simplified metrics").
   Dock and menu bar always use simplified values, independently of the
   window's setting; only the menu bar shows zero speeds and faint padding zeroes.
+  Their shared model observes every runtime tick but publishes numeric changes
+  every two seconds. Transfer starts/stops, badge presence and locale changes remain
+  immediate; Debug previews use the same two-second interval.
 - Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
   independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
   light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
@@ -103,15 +106,33 @@ something new shows a part listed here, add the place to its line.
   stay visible while the menu is open (owner's choice after trying a hidden
   fill). Each half has 5 pt left and 6 pt right padding. At zero speed all
   three zeroes are faint and the unit is an en dash; VoiceOver still speaks
-  the actual zero speed with full units.
+  the actual zero speed with full units. There is no hover tooltip repeating
+  the visible speeds (owner's choice, 2026-11-16).
   AppKit supplies wallpaper contrast and pressed colours,
   independently of Shatl's theme and the Dock icon style. The app owns the
   controller so closing the window keeps updates alive; only a live launch
   connects it. The simple native menu acts through AppStore without changing
-  the selection. Prototype: Dock and menu bar are both enabled, with separate
-  Debug previews and no Settings controls. The eventual Settings choice is
-  mutually exclusive: speeds in Dock or in the menu bar; choosing Dock must
-  remove the status item entirely (owner's decision, 2026-11-16).
+  the selection. Settings → Display → Total speeds stores one
+  `SpeedDisplayLocation`: window only (default, including older preferences),
+  menu bar, or Dock. It supplements the window's existing chips, whose threshold
+  of two moving transfers is counted per direction. Disabled Dock badges clear
+  their custom tile and appearance observer; the disabled menu bar removes its
+  status item and numbers host entirely. Debug previews temporarily override the
+  location without saving it; changing the location ends them. The precision
+  popover also says external speeds are enabled separately and always simplified.
+- Settings symbol selectors (`ShatlSettingsInputCard`): themes and speed location
+  use one centred outline SF Symbol in a 73 pt plate, 24 pt Regular, primary typography when selected
+  and secondary otherwise. The symbol shares the plate's pulse state and hue: step 9
+  over light step 2 / dark A3, or the macOS accent; monochrome keeps it grey.
+  Shape the symbol plate's background without clipping the glyph: AppKit's
+  snapshot path turns some clipped SF Symbols white (`InputCardActivationPulseTests`).
+  Performance selectors keep their speedometers. Old theme artwork stays in the
+  project until the owner approves its removal. `MacDeviceSymbol` reads the
+  hardware family once off the UI thread, retaining only the symbol and falling
+  back to desktopcomputer; tests do not launch its hardware probe. The Display
+  tab has a 485 pt scrolling viewport (owner's adjustment), reduced on smaller
+  screens. A caption under the themes explains that System follows macOS and
+  separates their labels from the Total speeds group.
 - Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts

@@ -382,6 +382,20 @@ extension ShatlColor {
             Color(light: ShatlPalette.purple2, dark: ShatlPalette.purpleDarkA3),
             Color(light: ShatlPalette.plum2, dark: ShatlPalette.plumDarkA3),
         ]
+        /// Same hue order as the plates; the symbol shares their pulse clock.
+        static let iconHues = [
+            Color(light: ShatlPalette.iris9, dark: ShatlPalette.irisDark9),
+            Color(light: ShatlPalette.violet9, dark: ShatlPalette.violetDark9),
+            Color(light: ShatlPalette.purple9, dark: ShatlPalette.purpleDark9),
+            Color(light: ShatlPalette.plum9, dark: ShatlPalette.plumDark9),
+        ]
+
+        static func iconColor(selected: Bool, active: Bool, hue: Int,
+                              systemAccent: Bool, monochrome: Bool, accent: Color) -> Color {
+            guard active else { return selected ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary }
+            if monochrome { return ShatlColor.typographyPrimary }
+            return systemAccent ? accent : iconHues[hue]
+        }
     }
 }
 

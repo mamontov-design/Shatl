@@ -9,6 +9,7 @@ import SwiftUI
 protocol MenuBarSpeedDisplaying: AnyObject {
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void)
     func show(_ state: MenuBarSpeedState)
+    func hide()
 }
 
 /// App-owned: updates continue with the main window closed. Construction is
@@ -21,6 +22,7 @@ final class ShatlMenuBarSpeeds: ObservableObject {
     private var realState = DockSpeedBadgeState()
     private var shownState: MenuBarSpeedState?
     private var locale = AppLocaleOverride.system
+    private var location = SpeedDisplayLocation.window
 
     #if DEBUG
     @Published private(set) var isPreviewing = false
@@ -35,9 +37,16 @@ final class ShatlMenuBarSpeeds: ObservableObject {
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) {
         guard observation == nil else { return }
         display.connect(to: store, openMain: openMain, openSettings: openSettings)
-        preferencesObservation = store.$preferences.map(\.localeOverride).removeDuplicates().sink { [weak self] locale in
+        preferencesObservation = store.$preferences.sink { [weak self] preferences in
             guard let self else { return }
-            self.locale = locale
+            self.locale = preferences.localeOverride
+            #if DEBUG
+            let locationChanged = location != preferences.speedDisplayLocation
+            #endif
+            location = preferences.speedDisplayLocation
+            #if DEBUG
+            if locationChanged { setPreviewing(false) }
+            #endif
             refresh()
         }
         observation = store.dockSpeedBadges.$state.sink { [weak self] state in
@@ -54,6 +63,15 @@ final class ShatlMenuBarSpeeds: ObservableObject {
     }
 
     private func refresh() {
+        var enabled = location == .menuBar
+        #if DEBUG
+        enabled = enabled || isPreviewing
+        #endif
+        guard enabled else {
+            if shownState != nil { display.hide() }
+            shownState = nil
+            return
+        }
         var speeds = realState
         #if DEBUG
         if isPreviewing {
@@ -78,7 +96,7 @@ final class ShatlMenuBarSpeeds: ObservableObject {
         guard enabled else { return }
         previewTask = Task { [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                do { try await Task.sleep(for: DockSpeedBadgeModel.updateInterval) } catch { return }
                 guard let self, isPreviewing else { return }
                 advancePreview()
             }
@@ -135,10 +153,14 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
     private var openSettings: (() -> Void)?
 
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) {
-        guard statusItem == nil else { return }
+        guard self.store == nil else { return }
         self.store = store
         self.openMain = openMain
         self.openSettings = openSettings
+    }
+
+    private func installItemIfNeeded() {
+        guard statusItem == nil, let store else { return }
         let item = NSStatusBar.system.statusItem(withLength: MenuBarSpeedImage.width)
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -167,13 +189,23 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
     }
 
     func show(_ state: MenuBarSpeedState) {
+        installItemIfNeeded()
         guard let button = statusItem?.button else { return }
         button.image = MenuBarSpeedImage.make(
             state, height: NSStatusBar.system.thickness, includesNumbers: numbersHost == nil
         )
         numbersModel?.show(state)
-        button.toolTip = state.accessibilityLabel
+        button.toolTip = nil
         button.setAccessibilityLabel(state.accessibilityLabel)
+    }
+
+    func hide() {
+        animationObservation = nil
+        numbersHost?.removeFromSuperview()
+        numbersHost = nil
+        numbersModel = nil
+        if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+        statusItem = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
