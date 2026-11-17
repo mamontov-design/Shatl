@@ -123,7 +123,9 @@ something new shows a part listed here, add the place to its line.
 - Settings symbol selectors (`ShatlSettingsInputCard`): themes and speed location
   use one centred outline SF Symbol in a 73 pt plate, 24 pt Regular, primary typography when selected
   and secondary otherwise. Speed-location symbols render hierarchically;
-  theme symbols stay monochrome. The symbol shares the plate's pulse state and hue: step 9
+  theme symbols stay monochrome. Each click, including the selected card,
+  triggers the symbol's native bounce unless Reduce Motion is enabled.
+  The symbol shares the plate's pulse state and hue: step 9
   over light step 2 / dark A3, or the macOS accent; monochrome keeps it grey.
   Shape the symbol plate's background without clipping the glyph: AppKit's
   snapshot path turns some clipped SF Symbols white (`InputCardActivationPulseTests`).

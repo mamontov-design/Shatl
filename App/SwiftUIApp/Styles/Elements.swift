@@ -1016,6 +1016,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
     @Environment(\.shatlAccent) private var accent
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: ShatlTextContent
     let isSelected: Bool
     var isEnabled = true
@@ -1026,6 +1027,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
     var symbolRenderingMode: SymbolRenderingMode = .monochrome
     let action: () -> Void
     @ViewBuilder var content: Content
+    @State private var symbolBounceTrigger = 0
     @State private var isActivationPulseActive = false
     /// The hue of the last wink, kept while it fades.
     @State private var activationPulseHue = 0
@@ -1095,6 +1097,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                     .font(.system(size: 24, weight: .regular))
                     .symbolRenderingMode(symbolRenderingMode)
                     .foregroundStyle(symbolColor)
+                    .symbolEffect(.bounce, value: symbolBounceTrigger)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(true)
             } else if overlaysSelectionMark {
@@ -1253,6 +1256,9 @@ struct ShatlSettingsInputCard<Content: View>: View {
     }
 
     private func activate() {
+        if symbolName != nil, !reduceMotion {
+            symbolBounceTrigger += 1
+        }
         startActivationPulse()
         action()
     }
