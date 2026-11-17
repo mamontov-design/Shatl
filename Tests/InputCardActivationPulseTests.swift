@@ -83,11 +83,16 @@ final class InputCardActivationPulseTests: XCTestCase {
     }
 
     func testEverySelectorSymbolActuallyRendersInItsSelectionToken() throws {
+        let speedSymbols = Set(SpeedDisplayLocation.allCases.map(\.settingsSymbol))
+        let symbols = ["desktopcomputer", "macbook", "macmini", "macstudio", "sun.max", "moon"]
+            + SpeedDisplayLocation.allCases.map(\.settingsSymbol)
         for scheme: ColorScheme in [.light, .dark] {
             for selected in [false, true] {
-                for name in ["desktopcomputer", "macbook", "macmini", "macstudio", "sun.max", "moon", "interface.window", "menubar.rectangle", "dock.rectangle"] {
+                for name in symbols {
                     let card = ShatlSettingsInputCard(localizedTitle: "settings.appearance.theme.light",
-                                                     systemImage: name, isSelected: selected, action: {})
+                                                     systemImage: name,
+                                                     symbolRenderingMode: speedSymbols.contains(name) ? .hierarchical : .monochrome,
+                                                     isSelected: selected, action: {})
                         .environment(\.colorScheme, scheme)
                         .frame(width: 130, height: 120, alignment: .top)
                     let host = NSHostingView(rootView: card)

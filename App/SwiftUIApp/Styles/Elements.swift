@@ -1023,6 +1023,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
     var imageContentVerticalPadding: CGFloat? = nil
     var overlaysSelectionMark = false
     var symbolName: String? = nil
+    var symbolRenderingMode: SymbolRenderingMode = .monochrome
     let action: () -> Void
     @ViewBuilder var content: Content
     @State private var isActivationPulseActive = false
@@ -1092,7 +1093,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                 Image(systemName: symbolName)
                     .renderingMode(.template)
                     .font(.system(size: 24, weight: .regular))
-                    .symbolRenderingMode(.monochrome)
+                    .symbolRenderingMode(symbolRenderingMode)
                     .foregroundStyle(symbolColor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(true)
@@ -1293,10 +1294,17 @@ struct ShatlSettingsInputCard<Content: View>: View {
 extension ShatlSettingsInputCard where Content == EmptyView {
     /// All symbol selectors share geometry, typography and pulse behaviour.
     /// Custom illustrations (the performance meters) keep their existing path.
-    init(localizedTitle: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) {
+    init(
+        localizedTitle: String,
+        systemImage: String,
+        symbolRenderingMode: SymbolRenderingMode = .monochrome,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) {
         self.init(localizedTitle: localizedTitle, isSelected: isSelected, imageContainerHeight: 73,
                   action: action, content: { EmptyView() })
         symbolName = systemImage
+        self.symbolRenderingMode = symbolRenderingMode
     }
 }
 

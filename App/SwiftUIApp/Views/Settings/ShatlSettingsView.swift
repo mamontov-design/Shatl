@@ -1309,6 +1309,7 @@ struct AppearanceSettingsTab: View {
                     ShatlSettingsInputCard(
                         localizedTitle: "settings.appearance.speeds.\(location.rawValue)",
                         systemImage: location.settingsSymbol,
+                        symbolRenderingMode: .hierarchical,
                         isSelected: store.preferences.speedDisplayLocation == location
                     ) {
                         store.preferences.speedDisplayLocation = location
@@ -1682,8 +1683,8 @@ extension SpeedDisplayLocation {
     var settingsSymbol: String {
         switch self {
         case .window: "interface.window"
-        case .menuBar: "menubar.rectangle"
-        case .dock: "dock.rectangle"
+        case .menuBar: "menubar.arrow.up.rectangle"
+        case .dock: "dock.arrow.down.rectangle"
         }
     }
 }
