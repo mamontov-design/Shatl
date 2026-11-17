@@ -1097,7 +1097,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                     .font(.system(size: 24, weight: .regular))
                     .symbolRenderingMode(symbolRenderingMode)
                     .foregroundStyle(symbolColor)
-                    .symbolEffect(.bounce, value: symbolBounceTrigger)
+                    .symbolEffect(.bounce.down, value: symbolBounceTrigger)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(true)
             } else if overlaysSelectionMark {
