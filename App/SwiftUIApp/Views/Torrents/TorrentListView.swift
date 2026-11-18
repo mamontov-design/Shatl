@@ -124,6 +124,12 @@ struct TorrentListView: View {
                                     },
                                     onStartSelected: { store.startSelectedTorrent() },
                                     onStopSelected: { store.stopSelectedTorrent() },
+                                    onSetStopAfterDownload: { enabled in
+                                        Task { await store.setStopAfterDownload(enabled, for: torrentID) }
+                                    },
+                                    onSetGroupSeeding: { ids, seeds in
+                                        Task { await store.setStopAfterDownload(!seeds, for: ids) }
+                                    },
                                     onCollapse: { store.collapseExpanded(for: torrentID) },
                                     onRecheckFolder: { store.recheckUnavailableFolder(id: torrentID) },
                                     onRetry: { store.retryAfterRuntimeError(id: torrentID) },

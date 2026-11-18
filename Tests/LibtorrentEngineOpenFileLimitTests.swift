@@ -32,6 +32,7 @@ final class LibtorrentEngineOpenFileLimitTests: XCTestCase {
             withTorrentFilePath: fixture.entry.archivedTorrentPath,
             suggestedSavePath: fixture.entry.suggestedSavePath,
             stopAfterDownload: false,
+            sequentialDownload: false,
             selectedFileIndices: [0],
             recordIdentifier: recordID,
             shouldStart: false

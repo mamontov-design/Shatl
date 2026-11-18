@@ -13,6 +13,8 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var progress: Double
     var canonicalSavePath: String
     var stopAfterDownload: Bool
+    /// Absent in older sessions: ordinary piece selection.
+    var sequentialDownload: Bool? = nil
     var selectedFileIndices: [Int]
     var selectedFileRelativePaths: [String]? = nil
     var selectedFileCount: Int

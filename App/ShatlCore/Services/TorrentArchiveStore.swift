@@ -6,7 +6,7 @@ import Foundation
 /// Stores local `.torrent` files for reliable session restoration.
 /// The archive does not depend on the user's original source file.
 actor TorrentArchiveStore {
-    private let directories: ShatlDirectories
+    nonisolated let directories: ShatlDirectories
     private let fileManager: FileManager
 
     init(directories: ShatlDirectories, fileManager: FileManager = .default) {

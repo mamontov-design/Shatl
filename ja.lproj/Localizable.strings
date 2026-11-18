@@ -232,7 +232,7 @@
 "add_torrent.review.download_to_folder" = "「%@」にダウンロード";
 "add_torrent.review.set_as_default_folder" = "デフォルトに設定";
 "add_torrent.review.folder_not_selected" = "フォルダが選択されていません";
-"add_torrent.review.stop_after_download" = "ダウンロード完了後にシードを停止";
+"add_torrent.review.seed_after_download" = "ダウンロード完了後もシードする";
 "add_torrent.review.use_alias" = "エイリアス";
 "add_torrent.review.alias_placeholder" = "ダウンロード名を入力…";
 "add_torrent.review.confirm" = "ダウンロード";
@@ -503,3 +503,77 @@
 "settings.appearance.speeds.caption" = "メインウインドウには、2件以上のダウンロードがデータを受信している場合に合計ダウンロード速度が、2件以上がデータを送信している場合に合計アップロード速度が表示されます。選択した項目はこの動作に影響しません。";
 
 "settings.appearance.metrics.popover.external_speeds" = "Dockとメニューバーの速度（表示は別途有効にします）は、数値の精度設定にかかわらず常に簡略表示されます。";
+
+"settings.tab.behavior" = "動作";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = ".torrentファイルを削除";
+"settings.behavior.remove_torrent.trash" = "ゴミ箱に移動";
+"settings.behavior.remove_torrent.permanently" = "完全に削除";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = ".torrentファイルをゴミ箱に移動できませんでした";
+"original_removal.title.trash.several" = ".torrentファイルをゴミ箱に移動できませんでした";
+"original_removal.title.permanently.one" = ".torrentファイルを削除できませんでした";
+"original_removal.title.permanently.several" = ".torrentファイルを削除できませんでした";
+"original_removal.single.access" = "ダウンロードはリストに追加されましたが、macOSが元の.torrentファイル「%@」の削除を許可しませんでした。「Finderに表示」をクリックして手動で削除してください。Finderでも削除できない場合は、そのメッセージが原因を調べる手掛かりになります。";
+"original_removal.single.readOnly" = "ダウンロードはリストに追加されました。元の.torrentファイル「%@」は読み出し専用のディスクに残っており、現在このMacからは削除できません。今後は.torrentファイルをMacの「ダウンロード」フォルダに保存し、そこから開くこともできます。";
+"original_removal.single.changed" = "ダウンロードはリストに追加されました。追加ウインドウを開いたあとにファイル「%@」が変更されたため、そのまま残されています。「Finderに表示」をクリックし、手動で削除する前にファイルを確認してください。";
+"original_removal.single.unverifiable" = "ダウンロードはリストに追加されました。「%@」が追加時に開いたものと同じファイルか確認できなかったため、そのまま残されています。「Finderに表示」をクリックし、手動で削除する前にファイルを確認してください。";
+"original_removal.single.unknown" = "ダウンロードはリストに追加されましたが、元の.torrentファイル「%@」は残っています。原因は特定できませんでした。「Finderに表示」をクリックして手動で削除してください。このフォルダのファイルで問題が繰り返される場合は、今後の.torrentファイルをMacの「ダウンロード」フォルダに保存し、そこから開くこともできます。";
+"original_removal.remaining.one" = "ダウンロードはリストに追加されました。元の.torrentファイル%d個は削除されませんでした。";
+"original_removal.remaining.few" = "ダウンロードはリストに追加されました。元の.torrentファイル%d個は削除されませんでした。";
+"original_removal.remaining.many" = "ダウンロードはリストに追加されました。元の.torrentファイル%d個は削除されませんでした。";
+"original_removal.remaining.other" = "ダウンロードはリストに追加されました。元の.torrentファイル%d個は削除されませんでした。";
+"original_removal.reason.access.one" = "%d個のファイルの削除が許可されませんでした。";
+"original_removal.reason.access.few" = "%d個のファイルの削除が許可されませんでした。";
+"original_removal.reason.access.many" = "%d個のファイルの削除が許可されませんでした。";
+"original_removal.reason.access.other" = "%d個のファイルの削除が許可されませんでした。";
+"original_removal.reason.readOnly.one" = "%d個のファイルが読み出し専用のディスクにあります。";
+"original_removal.reason.readOnly.few" = "%d個のファイルが読み出し専用のディスクにあります。";
+"original_removal.reason.readOnly.many" = "%d個のファイルが読み出し専用のディスクにあります。";
+"original_removal.reason.readOnly.other" = "%d個のファイルが読み出し専用のディスクにあります。";
+"original_removal.reason.changed.one" = "追加ウインドウを開いたあとに%d個のファイルが変更されました。";
+"original_removal.reason.changed.few" = "追加ウインドウを開いたあとに%d個のファイルが変更されました。";
+"original_removal.reason.changed.many" = "追加ウインドウを開いたあとに%d個のファイルが変更されました。";
+"original_removal.reason.changed.other" = "追加ウインドウを開いたあとに%d個のファイルが変更されました。";
+"original_removal.reason.unverifiable.one" = "%d個のファイルが元のファイルと同じか確認できませんでした。";
+"original_removal.reason.unverifiable.few" = "%d個のファイルが元のファイルと同じか確認できませんでした。";
+"original_removal.reason.unverifiable.many" = "%d個のファイルが元のファイルと同じか確認できませんでした。";
+"original_removal.reason.unverifiable.other" = "%d個のファイルが元のファイルと同じか確認できませんでした。";
+"original_removal.reason.unknown.one" = "%d個のファイルについて原因を特定できませんでした。";
+"original_removal.reason.unknown.few" = "%d個のファイルについて原因を特定できませんでした。";
+"original_removal.reason.unknown.many" = "%d個のファイルについて原因を特定できませんでした。";
+"original_removal.reason.unknown.other" = "%d個のファイルについて原因を特定できませんでした。";
+"original_removal.advice.access" = "削除が許可されなかったファイルはFinderで手動で削除できます。Finderでも削除できない場合は、そのメッセージが原因を調べる手掛かりになります。";
+"original_removal.advice.check" = "変更されたファイルや確認できなかったファイルは、手動で削除する前にFinderで確認できます。";
+"original_removal.advice.unknown" = "原因が不明なファイルはFinderで手動で削除できます。このフォルダのファイルで問題が繰り返される場合は、今後の.torrentファイルをMacの「ダウンロード」フォルダに保存し、そこから開くこともできます。";
+"original_removal.advice.readOnly" = "読み出し専用ディスクから今後追加する場合は、.torrentファイルをMacの「ダウンロード」フォルダに保存し、そこから開くこともできます。";
+"original_removal.reveal" = "Finderに表示";
+
+"original_removal.close" = "閉じる";
+
+"add_torrent.review.remove_torrent" = ".torrentファイルを削除";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "ダウンロードをリストに追加しました。元の.torrentファイル「%@」はロックされています。「Finderに表示」をクリックしてください。ロックが不要であれば、「ファイル」→「情報を見る」で「ロック」を解除してから、ファイルを手動で削除してみてください。";
+"original_removal.reason.fileLocked.one" = "%d個のファイルがロックされています。";
+"original_removal.reason.fileLocked.few" = "%d個のファイルがロックされています。";
+"original_removal.reason.fileLocked.many" = "%d個のファイルがロックされています。";
+"original_removal.reason.fileLocked.other" = "%d個のファイルがロックされています。";
+"original_removal.single.folderLocked" = "ダウンロードをリストに追加しました。元の.torrentファイル「%@」が入っているフォルダはロックされています。「Finderに表示」をクリックし、ファイルが入っているフォルダを選択してください。ロックが不要であれば、「ファイル」→「情報を見る」で「ロック」を解除してから、ファイルを手動で削除してみてください。";
+"original_removal.reason.folderLocked.one" = "%d個のファイルが入っているフォルダがロックされています。";
+"original_removal.reason.folderLocked.few" = "%d個のファイルが入っているフォルダがロックされています。";
+"original_removal.reason.folderLocked.many" = "%d個のファイルが入っているフォルダがロックされています。";
+"original_removal.reason.folderLocked.other" = "%d個のファイルが入っているフォルダがロックされています。";
+"original_removal.single.fileAndFolderLocked" = "ダウンロードをリストに追加しました。元の.torrentファイル「%@」とそのフォルダはロックされています。「Finderに表示」をクリックしてください。ロックが不要であれば、ファイルとフォルダを順に選択し、「ファイル」→「情報を見る」で「ロック」を解除してみてください。その後、ファイルを手動で削除できます。";
+"original_removal.reason.fileAndFolderLocked.one" = "%d個のファイルとそのフォルダがロックされています。";
+"original_removal.reason.fileAndFolderLocked.few" = "%d個のファイルとそのフォルダがロックされています。";
+"original_removal.reason.fileAndFolderLocked.many" = "%d個のファイルとそのフォルダがロックされています。";
+"original_removal.reason.fileAndFolderLocked.other" = "%d個のファイルとそのフォルダがロックされています。";
+"original_removal.advice.locked" = "ロックが不要であれば、Finderでロックされたファイルまたはそのフォルダを選択し、「ファイル」→「情報を見る」で「ロック」を解除してから、ファイルを手動で削除してみてください。";
+
+"settings.behavior.sequential_download" = "順番にダウンロード";
+
+"settings.behavior.sequential_download.caption" = "先頭に近い部分から優先的にダウンロードします。ファイル形式とプレーヤーが対応していれば、ダウンロードが完了する前に動画を視聴できる場合があります。";
+"settings.behavior.sequential_download.caption.speed" = "ダウンロード速度が低下する場合があります。";

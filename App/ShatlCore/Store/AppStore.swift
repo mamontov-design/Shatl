@@ -42,6 +42,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var savesToList = false
         /// Saved by choice, not for lack of room; see `saveDraftToList`.
         var savesByChoice = false
+        var originalRemovalMode: OriginalTorrentRemovalMode? = nil
     }
 
     private struct DeferredAddTorrentFailure {
@@ -159,6 +160,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     @Published private(set) var isResolvingSessionRecovery = false
     /// A first-launch or Debug onboarding owns the main window until it finishes.
     @Published private(set) var onboardingPresentation = OnboardingPresentation.hidden
+    private var changingStopAfterDownloadIDs: Set<UUID> = []
     @Published private(set) var transitioningTorrentIDs: Set<UUID> = [] {
         didSet {
             guard oldValue != transitioningTorrentIDs else { return }
@@ -222,6 +224,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var lastProgressSaveAt: ContinuousClock.Instant?
     private var isPreparingForTermination = false
     private var pendingTorrentAdditions: [PendingTorrentAddition] = []
+    @Published private(set) var originalTorrentRemovalNotices: [OriginalTorrentRemovalNotice] = []
     private var pendingTorrentAdditionTasks: [UUID: Task<Void, Never>] = [:]
     private var cancelledPendingTorrentAdditionIDs: Set<UUID> = []
     private var deferredAddTorrentFailures: [DeferredAddTorrentFailure] = []
@@ -554,6 +557,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var record: TorrentRecord
         var speedLevels: TransferSpeedLevels?
         var isSelected: Bool
+        var groupSeedingSelection: TorrentSeedingSelection?
         var isSelectedWithOthers = false
         var selectionNumber: Int?
         var isExpanded: Bool
@@ -583,6 +587,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// reading a `@Published` property per card would cost more than the card.
     private struct RowInputSources {
         var selectedIDs: Set<UUID>
+        var groupSeedingSelection: TorrentSeedingSelection?
         /// The numbers the selected cards wear instead of a check mark, in
         /// the Debug comparison of the two ways to show how many are selected.
         var selectionNumbers: [UUID: Int]
@@ -597,6 +602,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 record: record,
                 speedLevels: speedLevels[record.id],
                 isSelected: selectedIDs.contains(record.id),
+                groupSeedingSelection: selectedIDs.contains(record.id) ? groupSeedingSelection : nil,
                 isSelectedWithOthers: selectedIDs.count > 1 && selectedIDs.contains(record.id),
                 selectionNumber: selectionNumbers[record.id],
                 isExpanded: expandedTorrentID == record.id,
@@ -610,6 +616,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private func rowInputSources(pendingIDs: Set<UUID>) -> RowInputSources {
         RowInputSources(
             selectedIDs: selection.ids,
+            groupSeedingSelection: groupSeedingSelection(pendingIDs: pendingIDs),
             selectionNumbers: selectionNumbers,
             expandedTorrentID: expandedTorrentID,
             transitioningTorrentIDs: transitioningTorrentIDs,
@@ -617,6 +624,23 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             speedLevels: transferSpeedLevels,
             shared: sharedRowInputs
         )
+    }
+
+    private func groupSeedingSelection(pendingIDs: Set<UUID>) -> TorrentSeedingSelection? {
+        guard selection.count > 1 else { return nil }
+        let records = selectedRecords
+        guard records.count == selection.count,
+              records.allSatisfy({ Self.canSetSeedingRule($0) && !pendingIDs.contains($0.id) }) else { return nil }
+        return TorrentSeedingSelection(
+            entries: records.sorted { $0.id.uuidString < $1.id.uuidString }.map {
+                .init(id: $0.id, seedsAfterDownload: !$0.stopAfterDownload)
+            },
+            isEnabled: !isRestoringSession && records.allSatisfy { !transitioningTorrentIDs.contains($0.id) }
+        )
+    }
+
+    private static func canSetSeedingRule(_ record: TorrentRecord) -> Bool {
+        record.progress < 1 && record.status != .completed && record.status != .seeding
     }
 
     private static func makeRowState(_ inputs: TorrentRowInputs) -> TorrentRowState {
@@ -652,6 +676,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             "\(record.selectedFileCount)",
             "\(record.totalFileCount)",
             record.isFinishedForOpening ? "open-ready" : "open-not-ready",
+            record.allowsOpeningIncompleteFile ? "open-sequential|\(record.progress > 0)|\(record.status.rawValue)" : "",
         ].joined(separator: "|")
 
         // "Сохранена" is how a stopped download looks until its first start,
@@ -692,6 +717,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             isSelectedWithOthers: inputs.isSelectedWithOthers,
             selectionNumber: inputs.selectionNumber,
             isExpanded: inputs.isExpanded,
+            groupSeedingSelection: inputs.groupSeedingSelection,
+            stopAfterDownload: record.stopAfterDownload,
+            showsStopAfterDownloadSetting: record.progress < 1 && record.status != .completed
+                && record.status != .seeding && !inputs.isPendingAddition,
+            canChangeStopAfterDownload: !shared.isRestoringSession && !inputs.isTransitioning,
             canToggleRunningState: canToggleRunningState(
                 record,
                 isRestoringSession: shared.isRestoringSession,
@@ -1543,6 +1573,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 errorState: errorState,
                 suggestedSavePath: deferredAddTorrentFailure.draft.suggestedSavePath,
                 stopAfterDownload: deferredAddTorrentFailure.draft.stopAfterDownload,
+                sequentialDownload: deferredAddTorrentFailure.draft.sequentialDownload,
                 alias: deferredAddTorrentFailure.draft.alias,
                 savePathBookmarkData: deferredAddTorrentFailure.draft.savePathBookmarkData,
                 duplicateOfTorrentID: duplicateID
@@ -1966,6 +1997,60 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
         }
         return urls
+    }
+
+    @discardableResult
+    func setStopAfterDownload(_ enabled: Bool, for id: UUID) async -> Bool {
+        await setStopAfterDownload(enabled, for: [id])
+    }
+
+    /// IDs come from the menu snapshot, never from selection after an await.
+    /// One durable write accepts the whole group before any engine command.
+    @discardableResult
+    func setStopAfterDownload(_ enabled: Bool, for ids: [UUID]) async -> Bool {
+        let targetIDs = Set(ids)
+        guard !targetIDs.isEmpty, hasLoadedInitialSession, sessionLoadIssue == nil,
+              !isRestoringSession, !onboardingPresentation.isPresented,
+              targetIDs.isDisjoint(with: transitioningTorrentIDs) else { return false }
+        var seen: Set<UUID> = []
+        let records = ids.filter { seen.insert($0).inserted }.compactMap { torrentRecord(for: $0) }
+        guard records.count == targetIDs.count, records.allSatisfy(Self.canSetSeedingRule) else { return false }
+        let candidates = records.filter { $0.stopAfterDownload != enabled }.map { record in
+            var updated = record
+            updated.stopAfterDownload = enabled
+            return updated
+        }
+        guard !candidates.isEmpty else { return false }
+        transitioningTorrentIDs.formUnion(targetIDs)
+        // Hold the group's snapshots until all replies can be reconciled together.
+        changingStopAfterDownloadIDs.formUnion(targetIDs)
+        defer {
+            changingStopAfterDownloadIDs.subtract(targetIDs)
+            transitioningTorrentIDs.subtract(targetIDs)
+        }
+        guard await commitCriticalState(candidates) == .saved else {
+            reportSessionPersistenceFailure(.background)
+            return false
+        }
+        var updated = torrents
+        for record in candidates {
+            if let index = torrentIndexByID[record.id] {
+                updated[index].stopAfterDownload = enabled
+            }
+        }
+        torrents = updated
+        var snapshots: [EngineTorrentSnapshot] = []
+        for record in candidates {
+            if let snapshot = await engine.setStopAfterDownload(enabled, id: record.id) {
+                snapshots.append(snapshot)
+            }
+        }
+        changingStopAfterDownloadIDs.subtract(targetIDs)
+        if !snapshots.isEmpty {
+            applySnapshots(snapshots)
+            await detachSleepingHandlesIfNeeded()
+        }
+        return true
     }
 
     func stopTorrent(id: UUID) {
@@ -2555,6 +2640,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             for: source,
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
+            sequentialDownload: preferences.sequentialDownload,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2566,6 +2652,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             for: source,
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
+            sequentialDownload: preferences.sequentialDownload,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2619,6 +2706,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             for: AddTorrentSource(kind: .magnet, rawValue: url.absoluteString),
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
+            sequentialDownload: preferences.sequentialDownload,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2664,6 +2752,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: normalizedSavePath,
             selectedFileIndices: record.selectedFileIndices,
             stopAfterDownload: record.stopAfterDownload,
+            sequentialDownload: record.sequentialDownload,
             shouldStart: true
         )
 
@@ -2801,8 +2890,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             presentationStartedAt: ContinuousClock().now,
             skipsAddingToDownloadingTextTransition: !savesToList && addTorrentReview.isBatch,
             savesToList: savesToList,
-            savesByChoice: savesToList && byChoice
+            savesByChoice: savesToList && byChoice,
+            originalRemovalMode: preferences.removesOriginalTorrent && draft.removesOriginalTorrent
+                ? preferences.originalTorrentRemovalMode : nil
         )
+        draft.originalTorrentSource?.trace.log("confirmed", [
+            "mode": addition.originalRemovalMode?.rawValue ?? "off", "saveToList": String(savesToList)
+        ])
         insertPendingTorrentAddition(addition)
 
         let task = Task { [weak self] in
@@ -2854,6 +2948,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
 
             try await persistRestoreArtifacts(for: record, draft: addition.draft)
+            addition.draft.originalTorrentSource?.trace.log("archive.saved")
 
             guard !isPendingAdditionCancelled(id: addition.id) else {
                 await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: false)
@@ -2880,6 +2975,12 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
 
             completePendingTorrentAddition(with: record)
+            addition.draft.originalTorrentSource?.trace.log("addition.committed")
+            if let mode = addition.originalRemovalMode, let source = addition.draft.originalTorrentSource {
+                let service = OriginalTorrentRemovalService(protectedRoot: torrentArchiveStore.directories.applicationSupportURL)
+                let failure = await Task.detached(priority: .utility) { service.remove(source, mode: mode) }.value
+                if let failure { recordOriginalTorrentRemovalFailure(failure) }
+            }
             finishPendingTorrentAddition(id: addition.id)
             await refreshActiveSnapshots()
         } catch {
@@ -2892,6 +2993,21 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 handlePendingAdditionFailure(error, addition: addition)
             }
             finishPendingTorrentAddition(id: addition.id)
+        }
+    }
+
+    func dismissOriginalTorrentRemovalNotice(id: UUID) {
+        originalTorrentRemovalNotices.removeAll { $0.id == id }
+    }
+
+    func recordOriginalTorrentRemovalFailure(_ failure: OriginalTorrentRemovalFailure) {
+        // Keep the first notice visible; additional failures of its mode are
+        // aggregated rather than replacing it or creating one bar per file.
+        if let index = originalTorrentRemovalNotices.firstIndex(where: { $0.mode == failure.mode }) {
+            guard !originalTorrentRemovalNotices[index].failures.contains(where: { $0.url == failure.url }) else { return }
+            originalTorrentRemovalNotices[index].failures.append(failure)
+        } else {
+            originalTorrentRemovalNotices.append(.init(mode: failure.mode, failures: [failure]))
         }
     }
 
@@ -2979,6 +3095,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             resumeCheckpointedAt: nil,
             resumeCheckpointProgress: nil,
             stopAfterDownload: draft.stopAfterDownload,
+            sequentialDownload: draft.sequentialDownload,
             isSavedForLater: true,
             isSavedByChoice: addition.savesByChoice
         )
@@ -3005,6 +3122,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     private func handlePendingAdditionFailure(_ error: Error, addition: PendingTorrentAddition) {
+        addition.draft.originalTorrentSource?.trace.error("addition.failed", error)
         removePendingTorrentAdditionFromPresentation(id: addition.id)
         var duplicateID: UUID?
         let errorState: TorrentErrorState
@@ -3033,6 +3151,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             errorState: errorState,
             suggestedSavePath: addition.draft.suggestedSavePath,
             stopAfterDownload: addition.draft.stopAfterDownload,
+            sequentialDownload: addition.draft.sequentialDownload,
             alias: addition.draft.alias,
             savePathBookmarkData: addition.draft.savePathBookmarkData,
             duplicateOfTorrentID: duplicateID
@@ -3049,6 +3168,14 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
     func updateDraftStopAfterDownload(_ isEnabled: Bool) {
         addTorrentReview.updateStopAfterDownload(isEnabled)
+    }
+
+    func updateDraftSequentialDownload(_ isEnabled: Bool) {
+        addTorrentReview.updateSequentialDownload(isEnabled)
+    }
+
+    func updateDraftRemovesOriginalTorrent(_ isEnabled: Bool) {
+        addTorrentReview.updateRemovesOriginalTorrent(isEnabled)
     }
 
     /// Explicit selection supports cascading changes across folder branches
@@ -3302,7 +3429,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let now = ContinuousClock.now
 
         for index in updatedTorrents.indices {
-            guard let snapshot = snapshotsByID[updatedTorrents[index].id] else { continue }
+            guard !changingStopAfterDownloadIDs.contains(updatedTorrents[index].id),
+                  let snapshot = snapshotsByID[updatedTorrents[index].id] else { continue }
             traceTransition(
                 torrentID: updatedTorrents[index].id,
                 phase: detachedTorrentIDs.contains(updatedTorrents[index].id) ? "snapshot.ignored.detached" : "snapshot.received",
@@ -3415,7 +3543,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             )
 
             if selectedTorrentID == torrentID,
-               wasFinishedForOpening != updatedTorrents[index].isFinishedForOpening {
+               (wasFinishedForOpening != updatedTorrents[index].isFinishedForOpening
+                || (updatedTorrents[index].allowsOpeningIncompleteFile
+                    && ((previousProgress > 0) != (updatedTorrents[index].progress > 0)
+                        || previousStatus != updatedTorrents[index].status))) {
                 shouldRefreshSelectedNavigationAvailability = true
             }
             durableChange = max(
@@ -3576,6 +3707,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 resumeCheckpointedAt: $0.resumeCheckpointedAt,
                 resumeCheckpointProgress: $0.resumeCheckpointProgress,
                 stopAfterDownload: $0.stopAfterDownload,
+                sequentialDownload: $0.sequentialDownload ?? false,
                 isSavedForLater: $0.savedForLater ?? false,
                 isSavedByChoice: $0.savedByChoice ?? false
             )
@@ -3715,6 +3847,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         for source: AddTorrentSource,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool,
         alias: String = "",
         savePathBookmarkData: Data? = nil
     ) {
@@ -3727,6 +3860,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 source,
                 suggestedSavePath: suggestedSavePath,
                 stopAfterDownload: stopAfterDownload,
+                sequentialDownload: sequentialDownload,
                 alias: alias,
                 savePathBookmarkData: savePathBookmarkData
             )
@@ -3737,6 +3871,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             source,
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -3749,6 +3884,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             for: AddTorrentSource(kind: .externalOpen, rawValue: url.path),
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
+            sequentialDownload: preferences.sequentialDownload,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -4519,6 +4655,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: saveURL.path,
             selectedFileIndices: record.selectedFileIndices,
             stopAfterDownload: record.stopAfterDownload,
+            sequentialDownload: record.sequentialDownload,
             shouldStart: true
         )
 

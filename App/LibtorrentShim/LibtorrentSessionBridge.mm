@@ -1435,6 +1435,16 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         && _session->get_settings().get_int(lt::settings_pack::mixed_mode_algorithm) == lt::settings_pack::prefer_tcp;
 }
 
+#if DEBUG
+- (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier {
+    auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
+        return nil;
+    }
+    return @((iterator->second.flags() & lt::torrent_flags::sequential_download) != lt::torrent_flags_t{});
+}
+#endif
+
 - (nullable NSNumber *)maxConnectionsForTorrentWithIdentifier:(NSString *)recordIdentifier {
     auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
     if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
@@ -1849,6 +1859,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                              draftIdentifier:(NSString *)draftIdentifier
                            suggestedSavePath:(NSString *)suggestedSavePath
                             stopAfterDownload:(BOOL)stopAfterDownload
+                           sequentialDownload:(BOOL)sequentialDownload
                            selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
                               recordIdentifier:(NSString *)recordIdentifier
                              attemptIdentifier:(NSString *)attemptIdentifier
@@ -1903,6 +1914,13 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     params.flags &= ~lt::torrent_flags::paused;
     params.flags &= ~lt::torrent_flags::auto_managed;
     params.flags |= lt::torrent_flags::duplicate_is_error;
+
+    // The persisted product choice overrides any flag read from fastresume.
+    if (sequentialDownload) {
+        params.flags |= lt::torrent_flags::sequential_download;
+    } else {
+        params.flags &= ~lt::torrent_flags::sequential_download;
+    }
 
     lt::file_storage const& fileStorage = torrentInfo->files();
     params.file_priorities.reserve(fileStorage.num_files());
@@ -2051,6 +2069,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 - (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
                                        suggestedSavePath:(NSString *)suggestedSavePath
                                         stopAfterDownload:(BOOL)stopAfterDownload
+                                       sequentialDownload:(BOOL)sequentialDownload
                                        selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
                                           recordIdentifier:(NSString *)recordIdentifier
                                                shouldStart:(BOOL)shouldStart
@@ -2139,6 +2158,13 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         }
     }
 
+    // The persisted product choice overrides any flag read from fastresume.
+    if (sequentialDownload) {
+        params.flags |= lt::torrent_flags::sequential_download;
+    } else {
+        params.flags &= ~lt::torrent_flags::sequential_download;
+    }
+
     if (shouldStart) {
         params.flags &= ~lt::torrent_flags::paused;
     } else {
@@ -2221,6 +2247,19 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         YES
     );
     return snapshot;
+}
+
+- (nullable LTTorrentSnapshot *)setStopAfterDownload:(BOOL)enabled
+                                     forIdentifier:(NSString *)recordIdentifier {
+    auto key = LTToStdString(recordIdentifier);
+    auto iterator = self->_handlesByRecordID.find(key);
+    if (iterator == self->_handlesByRecordID.end() || !iterator->second.is_valid()) {
+        return nil;
+    }
+    self->_stopAfterDownloadByRecordID[key] = enabled;
+    return [self snapshotFromHandle:iterator->second
+                  recordIdentifier:recordIdentifier
+                  resumeDataStatus:nil];
 }
 
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier

@@ -12,5 +12,6 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var suggestedSavePath: String
     var selectedFileIndices: [Int]
     var stopAfterDownload: Bool
+    var sequentialDownload = false
     var shouldStart: Bool
 }

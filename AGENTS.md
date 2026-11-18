@@ -136,6 +136,43 @@ something new shows a part listed here, add the place to its line.
   tab has a 485 pt scrolling viewport (owner's adjustment), reduced on smaller
   screens. A caption under the themes explains that System follows macOS and
   separates their labels from the Total speeds group.
+- Settings groups (including the add window’s right-hand panel, for single and
+  queued additions) share ShatlSettingsParameter and ShatlSettingsToggleRow.
+  Groups own 4 pt padding; each row owns 8 pt padding and a
+  continuous 16 pt highlight surface. Dividers use 8 pt horizontal / 4 pt
+  vertical padding. User toggle changes pulse only their row, in both directions.
+  Standalone selectors stay outside groups and keep medium labels in both states.
+  Built-in selectors belong to a parent toggle: 16 pt corners, 14 pt check at
+  9 pt inset, primary background, semibold metric labels with 8 pt insets / 4 pt
+  gap. Disabled selectors keep the saved value but hide selection and use 50%
+  opacity on icons and labels only; their plate stays opaque. The removal
+  choices debounce parent-toggle changes by 500 ms, without delaying the saved
+  preference; leaving cancels pending updates and reopening uses current state.
+  Original-torrent removal defaults off, mode Trash, and snapshots the
+  chosen mode at Confirm. The add window uses "Удалить .torrent-файл" under its
+  own key for a per-draft opt-out, shown only for file sources while global removal is on.
+  Hiding it preserves that draft's choice; new drafts default to allowing removal.
+  Confirm combines global enablement with the draft choice, including Save to list.
+  AddTorrentOriginalRemovalRow uses the metrics' centre scale/fade and metricResize
+  timing for the row and its divider. Keep its full-width, full-height drawing
+  space while only the outer layout height collapses, without clipping. An empty
+  conditional VStack collapsed to zero width and shifted the effect diagonally.
+  This is a local exception
+  to the add-window compositing restriction; do not apply effects to the panel
+  or files stage. Reduce Motion uses opacity without scale.
+  OriginalTorrentSource captures identity, timestamps and
+  SHA-256 before metadata preparation and holds scoped access with the draft.
+  Cleanup runs only after archive + session commit and the last cancellation
+  guard, including Save to list. OriginalTorrentRemovalService coordinates one
+  regular file, rejects changed/unverifiable sources and hard links, skips app
+  storage and absent files, never changes permissions or falls back from Trash
+  to unlink. After content/identity checks, user immutable flags distinguish
+  protected files, containing folders, and both; changed sources take priority.
+  System immutable flags are access restrictions, not Finder checkbox advice.
+  Notices count files once per cause and give protection advice once per batch.
+  Notices aggregate remaining files by mode, retain the added download,
+  stay until Close and precede Halo. Finder is available for one remaining file.
+  Tests inject a temporary trash destination; they never clean the user's Trash.
 - Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts
@@ -198,6 +235,29 @@ something new shows a part listed here, add the place to its line.
   popover.
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
   `ShatlThirdPartyComponent` (`ThirdPartyLicensesTests`).
+- Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
+  (default for new downloads), and unfinished cards’ context menus. Group menus
+  show a native on/off/mixed Toggle only when all selected downloads are unfinished;
+  mixed clicks enable seeding for all. Targets are captured when the menu acts,
+  group changes save in one transaction before reaching the engine, and completion
+  consumes the rule so manual Start can seed again. The group presentation is
+  computed once per row refresh; row inputs carry it only for selected cards.
+- Sequential download: Settings → Behavior and the single/batch add panel use
+  the same “Скачивать последовательно” key. Off by default; copied when each
+  draft is created, including before magnet metadata preparation. Changes to
+  the global default never rewrite a draft or an existing download. The choice
+  participates in the unsaved-changes guard and is immutable after adding.
+  Session records without the optional field mean false. Save to list, Start,
+  redownload and launch restoration carry the saved choice to the shim, which
+  explicitly sets or clears libtorrent's sequential_download after reading
+  fastresume. File selection stays unchanged; no first/last-piece priority,
+  filename sorting, strict file queue, streaming deadlines or auto_managed.
+  Open also permits an incomplete sequential torrent with exactly one total
+  and selected file, only while its payload exists and is not a directory.
+  The locator remains the source of truth and is called again on the action.
+  Card navigation refreshes on the first positive progress, state changes and
+  menu appearance, not on every runtime tick. A single selected file from a
+  multi-file torrent does not qualify.
 - Setting names reused elsewhere: the onboarding's last step names Settings
   sections by the same keys (`settings.appearance.metrics.section`,
   `settings.downloads.performance.section`).
@@ -341,6 +401,12 @@ something new shows a part listed here, add the place to its line.
 - From two to nine selected cards wear their numbers in place of the check
   mark, in the order they were selected; from ten the bar under the toolbar
   names the count and the cards wear check marks (`TorrentSelectionCount`).
+- Closing an edited single add draft asks through the same native window guard
+  for Cancel, Escape, the close button and Command-W. Never dismiss the modal
+  directly from Cancel: that skips ClosingLoss. Escape from the single draft's
+  alias field requests closing too; in a batch it still only releases field focus.
+  An unchanged draft (including changes restored to their original values) closes
+  without a question. The close sheet ignores repeated requests while open.
 - In the add window nothing is shown or hidden through an effect of its own
   over the settings plate: no opacity, scale or blur on the files stage. For
   as long as such an effect lasts, SwiftUI keeps the plate's labels in one
@@ -361,6 +427,13 @@ something new shows a part listed here, add the place to its line.
   `AccentColor`, which the system needs. Change a colour in Figma first, then
   point the token at the same step here; `ColorTokenTests` rejects colours
   written into views.
+- Original-file removal trace is opt-in per diagnostic Debug bundle via
+  ShatlOriginalRemovalDiagnostics in Info.plist, not a persisted user preference.
+  OriginalTorrentTrace writes to ~/Library/Logs/Shatl/Shatl Original Removal.log
+  (256 KiB rotation), never Downloads, so logging does not influence folder TCC.
+  It logs comparison booleans, flags and whitelisted error domains/codes only;
+  names, paths, content hashes and NSError userInfo are prohibited. Source tokens
+  use a random per-process HMAC key; XCTest and previews must never enable it.
 - Release builds must keep file diagnostics disabled. Debug settings and the
   Debug menu stay behind `#if DEBUG`.
 - Any source change makes existing ZIP, DMG, appcast signatures, and release

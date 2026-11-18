@@ -65,12 +65,16 @@ nonisolated struct AddTorrentFileTreeNode: Identifiable, Equatable, Sendable {
 nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var id: UUID = UUID()
     var source: AddTorrentSource
+    var originalTorrentSource: OriginalTorrentSource? = nil
+    /// Per-draft opt-out; the global preference still gates removal at Confirm.
+    var removesOriginalTorrent = true
     var originalName: String
     var infoHash: String?
     var suggestedSavePath: String
     var savePathBookmarkData: Data? = nil
     var alias: String
     var stopAfterDownload: Bool
+    var sequentialDownload = false
     var files: [AddTorrentFileOption]
     var fileSelectionRevision: UInt64 = 0
     var reviewState: AddTorrentReviewState
@@ -102,6 +106,10 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
         reviewState == .ready && hasSelectedFiles
     }
 
+    nonisolated func showsOriginalRemovalOption(globalEnabled: Bool) -> Bool {
+        globalEnabled && source.kind != .magnet && originalTorrentSource != nil
+    }
+
     /// The same files ticked, the same folder, alias and "Остановить раздачу":
     /// nothing a person chose here differs.
     nonisolated func hasSameChoices(as other: AddTorrentDraft) -> Bool {
@@ -109,6 +117,8 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
             && suggestedSavePath == other.suggestedSavePath
             && alias == other.alias
             && stopAfterDownload == other.stopAfterDownload
+            && sequentialDownload == other.sequentialDownload
+            && removesOriginalTorrent == other.removesOriginalTorrent
     }
 
     /// Ticks or unticks one file; `false` when it already was so.

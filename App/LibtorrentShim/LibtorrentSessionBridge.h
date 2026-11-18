@@ -301,6 +301,9 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (nullable NSNumber *)maxConnectionsForTorrentWithIdentifier:(NSString *)recordIdentifier;
 
 #if DEBUG
+/// Reads the actual engine flag for integration tests; nil for an unknown torrent.
+- (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier;
+
 /// Asks every tracker of the torrent for its seeds and leechers. The torrent
 /// stays as it is: a stopped one sends no announce and connects to nobody.
 /// NO for a torrent the session does not hold.
@@ -376,6 +379,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                       draftIdentifier:(NSString *)draftIdentifier
                                     suggestedSavePath:(NSString *)suggestedSavePath
                                      stopAfterDownload:(BOOL)stopAfterDownload
+                                    sequentialDownload:(BOOL)sequentialDownload
                                     selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
                                        recordIdentifier:(NSString *)recordIdentifier
                                       attemptIdentifier:(NSString *)attemptIdentifier
@@ -395,10 +399,15 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
                                                 suggestedSavePath:(NSString *)suggestedSavePath
                                                  stopAfterDownload:(BOOL)stopAfterDownload
+                                                sequentialDownload:(BOOL)sequentialDownload
                                                 selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
                                                    recordIdentifier:(NSString *)recordIdentifier
                                                         shouldStart:(BOOL)shouldStart
                                                               error:(NSError * _Nullable * _Nullable)error;
+
+/// Returns the current snapshot, applying auto-stop if completion raced the change.
+- (nullable LTTorrentSnapshot *)setStopAfterDownload:(BOOL)enabled
+                                     forIdentifier:(NSString *)recordIdentifier;
 
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier
                              error:(NSError * _Nullable * _Nullable)error;

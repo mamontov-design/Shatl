@@ -146,6 +146,26 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         )
     }
 
+    func testSeedingSwitchKeepsLabelsInWindowDuringBothPulses() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft()
+        let hosted = makeWindow(store: bundle.store)
+        defer { hosted.window.orderOut(nil) }
+        hosted.window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(800))
+        let labels = try settingsLabels(in: hosted)
+        XCTAssertGreaterThanOrEqual(labels.count, 6)
+        let control = try XCTUnwrap(allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }.first)
+        for shouldStop in [true, false] {
+            control.performClick(nil)
+            let samples = try await watch(hosted, for: 0.7)
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, shouldStop)
+            XCTAssertTrue(labelsInAppKitViews(samples, labels: labels).isEmpty,
+                          "Pulsing the row must not move its labels into an AppKit control's surface")
+        }
+    }
+
     /// The files leave for a message the same way: under the cover, as they
     /// were, and out of the window once it has come over them.
     func testFilesStayAsTheyWereUnderTheCoverAsAMessageComes() async throws {

@@ -238,7 +238,7 @@
 "add_torrent.review.download_to_folder" = "Télécharger dans « %@ »";
 "add_torrent.review.set_as_default_folder" = "Définir par défaut";
 "add_torrent.review.folder_not_selected" = "Aucun dossier choisi";
-"add_torrent.review.stop_after_download" = "Arrêter l’envoi une fois le téléchargement terminé";
+"add_torrent.review.seed_after_download" = "Continuer le partage après le téléchargement";
 "add_torrent.review.use_alias" = "Alias";
 "add_torrent.review.alias_placeholder" = "Nommer le téléchargement…";
 "add_torrent.review.confirm" = "Télécharger";
@@ -511,3 +511,77 @@
 "settings.appearance.speeds.caption" = "La fenêtre principale affiche la vitesse totale de réception lorsque deux téléchargements ou plus reçoivent des données, et la vitesse totale d’envoi lorsque deux ou plus en envoient. L’option choisie ne change pas ce comportement.";
 
 "settings.appearance.metrics.popover.external_speeds" = "Dans le Dock et la barre des menus, les vitesses (dont l’affichage s’active séparément) sont toujours simplifiées, quel que soit le réglage de précision des valeurs.";
+
+"settings.tab.behavior" = "Comportement";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = "Supprimer le fichier .torrent";
+"settings.behavior.remove_torrent.trash" = "Dans la corbeille";
+"settings.behavior.remove_torrent.permanently" = "Définitivement";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = "Impossible de placer le fichier .torrent dans la corbeille";
+"original_removal.title.trash.several" = "Impossible de placer les fichiers .torrent dans la corbeille";
+"original_removal.title.permanently.one" = "Impossible de supprimer le fichier .torrent";
+"original_removal.title.permanently.several" = "Impossible de supprimer les fichiers .torrent";
+"original_removal.single.access" = "Le téléchargement a été ajouté à la liste, mais macOS n’a pas autorisé la suppression du fichier .torrent d’origine « %@ ». Cliquez sur « Afficher dans le Finder » et supprimez-le manuellement. Si le Finder refuse aussi, son message peut aider à préciser la cause.";
+"original_removal.single.readOnly" = "Le téléchargement a été ajouté à la liste. Le fichier .torrent d’origine « %@ » reste sur un disque en lecture seule et ne peut pas être supprimé depuis ce Mac pour le moment. Pour les prochains ajouts, vous pouvez enregistrer les fichiers .torrent dans Téléchargements sur le Mac et les ouvrir depuis ce dossier.";
+"original_removal.single.changed" = "Le téléchargement a été ajouté à la liste. Le fichier « %@ » a changé depuis l’ouverture de la fenêtre d’ajout et a donc été conservé. Cliquez sur « Afficher dans le Finder » pour le vérifier avant de le supprimer manuellement.";
+"original_removal.single.unverifiable" = "Le téléchargement a été ajouté à la liste. Impossible de vérifier que « %@ » est toujours le fichier ouvert pour l’ajout ; il a donc été conservé. Cliquez sur « Afficher dans le Finder » pour le vérifier avant de le supprimer manuellement.";
+"original_removal.single.unknown" = "Le téléchargement a été ajouté à la liste, mais le fichier .torrent d’origine « %@ » est toujours présent. La cause n’a pas pu être déterminée. Cliquez sur « Afficher dans le Finder » pour le supprimer manuellement. Si cela se reproduit avec les fichiers de ce dossier, vous pouvez enregistrer les prochains fichiers .torrent dans Téléchargements sur le Mac et les ouvrir depuis ce dossier.";
+"original_removal.remaining.one" = "Les téléchargements ont été ajoutés à la liste. %d fichier .torrent d’origine n’a pas été supprimé.";
+"original_removal.remaining.few" = "Les téléchargements ont été ajoutés à la liste. %d fichiers .torrent d’origine n’ont pas été supprimés.";
+"original_removal.remaining.many" = "Les téléchargements ont été ajoutés à la liste. %d fichiers .torrent d’origine n’ont pas été supprimés.";
+"original_removal.remaining.other" = "Les téléchargements ont été ajoutés à la liste. %d fichiers .torrent d’origine n’ont pas été supprimés.";
+"original_removal.reason.access.one" = "La suppression de %d fichier n’a pas été autorisée.";
+"original_removal.reason.access.few" = "La suppression de %d fichiers n’a pas été autorisée.";
+"original_removal.reason.access.many" = "La suppression de %d fichiers n’a pas été autorisée.";
+"original_removal.reason.access.other" = "La suppression de %d fichiers n’a pas été autorisée.";
+"original_removal.reason.readOnly.one" = "%d fichier se trouve sur un disque en lecture seule.";
+"original_removal.reason.readOnly.few" = "%d fichiers se trouvent sur des disques en lecture seule.";
+"original_removal.reason.readOnly.many" = "%d fichiers se trouvent sur des disques en lecture seule.";
+"original_removal.reason.readOnly.other" = "%d fichiers se trouvent sur des disques en lecture seule.";
+"original_removal.reason.changed.one" = "%d fichier a changé depuis l’ouverture de la fenêtre d’ajout.";
+"original_removal.reason.changed.few" = "%d fichiers ont changé depuis l’ouverture de la fenêtre d’ajout.";
+"original_removal.reason.changed.many" = "%d fichiers ont changé depuis l’ouverture de la fenêtre d’ajout.";
+"original_removal.reason.changed.other" = "%d fichiers ont changé depuis l’ouverture de la fenêtre d’ajout.";
+"original_removal.reason.unverifiable.one" = "%d fichier n’a pas pu être comparé à l’original.";
+"original_removal.reason.unverifiable.few" = "%d fichiers n’ont pas pu être comparés aux originaux.";
+"original_removal.reason.unverifiable.many" = "%d fichiers n’ont pas pu être comparés aux originaux.";
+"original_removal.reason.unverifiable.other" = "%d fichiers n’ont pas pu être comparés aux originaux.";
+"original_removal.reason.unknown.one" = "La cause n’a pas pu être déterminée pour %d fichier.";
+"original_removal.reason.unknown.few" = "La cause n’a pas pu être déterminée pour %d fichiers.";
+"original_removal.reason.unknown.many" = "La cause n’a pas pu être déterminée pour %d fichiers.";
+"original_removal.reason.unknown.other" = "La cause n’a pas pu être déterminée pour %d fichiers.";
+"original_removal.advice.access" = "Vous pouvez supprimer manuellement dans le Finder les fichiers dont la suppression a été refusée. Si le Finder refuse aussi, son message peut aider à préciser la cause.";
+"original_removal.advice.check" = "Vous pouvez vérifier dans le Finder les fichiers modifiés ou non vérifiés avant de les supprimer manuellement.";
+"original_removal.advice.unknown" = "Vous pouvez supprimer manuellement dans le Finder les fichiers dont la cause de l’erreur est inconnue. Si cela se reproduit avec les fichiers de ce dossier, vous pouvez enregistrer les prochains fichiers .torrent dans Téléchargements sur le Mac et les ouvrir depuis ce dossier.";
+"original_removal.advice.readOnly" = "Pour les prochains ajouts depuis des disques en lecture seule, vous pouvez enregistrer les fichiers .torrent dans Téléchargements sur le Mac et les ouvrir depuis ce dossier.";
+"original_removal.reveal" = "Afficher dans le Finder";
+
+"original_removal.close" = "Fermer";
+
+"add_torrent.review.remove_torrent" = "Supprimer le fichier .torrent";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "Le téléchargement a été ajouté à la liste. Le fichier .torrent d’origine « %@ » est verrouillé. Cliquez sur « Afficher dans le Finder ». Si le verrouillage n’est plus nécessaire, vous pouvez essayer de choisir Fichier → Lire les informations, de décocher « Verrouillé », puis de supprimer le fichier manuellement.";
+"original_removal.reason.fileLocked.one" = "%d fichier est verrouillé.";
+"original_removal.reason.fileLocked.few" = "%d fichiers sont verrouillés.";
+"original_removal.reason.fileLocked.many" = "%d fichiers sont verrouillés.";
+"original_removal.reason.fileLocked.other" = "%d fichiers sont verrouillés.";
+"original_removal.single.folderLocked" = "Le téléchargement a été ajouté à la liste. Le dossier contenant le fichier .torrent d’origine « %@ » est verrouillé. Cliquez sur « Afficher dans le Finder », puis sélectionnez le dossier contenant le fichier. Si le verrouillage n’est plus nécessaire, vous pouvez essayer de choisir Fichier → Lire les informations, de décocher « Verrouillé », puis de supprimer le fichier manuellement.";
+"original_removal.reason.folderLocked.one" = "Le dossier contenant %d fichier est verrouillé.";
+"original_removal.reason.folderLocked.few" = "Les dossiers contenant %d fichiers sont verrouillés.";
+"original_removal.reason.folderLocked.many" = "Les dossiers contenant %d fichiers sont verrouillés.";
+"original_removal.reason.folderLocked.other" = "Les dossiers contenant %d fichiers sont verrouillés.";
+"original_removal.single.fileAndFolderLocked" = "Le téléchargement a été ajouté à la liste. Le fichier .torrent d’origine « %@ » et son dossier sont verrouillés. Cliquez sur « Afficher dans le Finder ». Si le verrouillage n’est plus nécessaire, vous pouvez essayer de sélectionner le fichier puis son dossier, de choisir Fichier → Lire les informations et de décocher « Verrouillé ». Vous pouvez ensuite supprimer le fichier manuellement.";
+"original_removal.reason.fileAndFolderLocked.one" = "%d fichier et son dossier sont verrouillés.";
+"original_removal.reason.fileAndFolderLocked.few" = "%d fichiers et leurs dossiers sont verrouillés.";
+"original_removal.reason.fileAndFolderLocked.many" = "%d fichiers et leurs dossiers sont verrouillés.";
+"original_removal.reason.fileAndFolderLocked.other" = "%d fichiers et leurs dossiers sont verrouillés.";
+"original_removal.advice.locked" = "Si le verrouillage n’est plus nécessaire, vous pouvez sélectionner les fichiers verrouillés ou leurs dossiers dans le Finder et essayer de choisir Fichier → Lire les informations, de décocher « Verrouillé », puis de supprimer les fichiers manuellement.";
+
+"settings.behavior.sequential_download" = "Télécharger séquentiellement";
+
+"settings.behavior.sequential_download.caption" = "Les parties les plus proches du début sont téléchargées en premier. Cela peut permettre de regarder une vidéo avant la fin du téléchargement, si le format du fichier et le lecteur le prennent en charge.";
+"settings.behavior.sequential_download.caption.speed" = "La vitesse de téléchargement peut diminuer.";

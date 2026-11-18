@@ -84,6 +84,7 @@ actor SessionRestoreCoordinator {
                 suggestedSavePath: saveURL.path,
                 selectedFileIndices: record.selectedFileIndices,
                 stopAfterDownload: record.stopAfterDownload,
+                sequentialDownload: record.sequentialDownload,
                 shouldStart: true
             )
 

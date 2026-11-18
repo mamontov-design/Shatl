@@ -309,6 +309,7 @@ actor LibtorrentEngine: TorrentEngine {
                 draftIdentifier: draft.id.uuidString,
                 suggestedSavePath: draft.suggestedSavePath,
                 stopAfterDownload: draft.stopAfterDownload,
+                sequentialDownload: draft.sequentialDownload,
                 selectedFileIndices: selectedIndices,
                 recordIdentifier: recordID.uuidString,
                 attemptIdentifier: attemptID.uuidString
@@ -346,9 +347,16 @@ actor LibtorrentEngine: TorrentEngine {
             lastKnownProgress: 0,
             resumeCheckpointedAt: nil,
             resumeCheckpointProgress: nil,
-            stopAfterDownload: draft.stopAfterDownload
+            stopAfterDownload: draft.stopAfterDownload,
+            sequentialDownload: draft.sequentialDownload
         )
     }
+
+    #if DEBUG
+    func sequentialDownloadForTesting(id: UUID) -> Bool? {
+        bridge.sequentialDownloadForTorrent(withIdentifier: id.uuidString)?.boolValue
+    }
+    #endif
 
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot] {
         var snapshots: [EngineTorrentSnapshot] = []
@@ -359,6 +367,7 @@ actor LibtorrentEngine: TorrentEngine {
                     withTorrentFilePath: entry.archivedTorrentPath,
                     suggestedSavePath: entry.suggestedSavePath,
                     stopAfterDownload: entry.stopAfterDownload,
+                    sequentialDownload: entry.sequentialDownload,
                     selectedFileIndices: entry.selectedFileIndices.map { NSNumber(value: $0) },
                     recordIdentifier: entry.torrentID.uuidString,
                     shouldStart: entry.shouldStart
@@ -373,6 +382,11 @@ actor LibtorrentEngine: TorrentEngine {
         }
 
         return snapshots
+    }
+
+    func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? {
+        guard let snapshot = bridge.setStopAfterDownload(enabled, forIdentifier: id.uuidString) else { return nil }
+        return mapSnapshot(snapshot)
     }
 
     func startTorrent(id: UUID) async throws {

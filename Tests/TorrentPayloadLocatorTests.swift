@@ -7,6 +7,80 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadLocatorTests: XCTestCase {
+    func testSequentialSingleFileOpensOnlyWhileFileExistsIncludingAfterStop() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Payload")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("Movie.mkv")
+        var record = makeTestRecord(savePath: folder.path, selectedFileIndices: [0],
+                                    selectedFileCount: 1, totalFileCount: 1,
+                                    status: .downloading, progress: 0)
+        record.selectedFileRelativePaths = ["Movie.mkv"]
+        record.sequentialDownload = true
+        let missing = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertNil(missing?.openItemURL)
+        try Data("partial video".utf8).write(to: file)
+        // File presence is enough; don't invent a playback-ready percentage.
+        let created = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertEqual(created?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+        record.progress = 0.3
+        record.status = .stopped
+        let stopped = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertEqual(stopped?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+        record.sequentialDownload = false
+        let ordinary = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertNil(ordinary?.openItemURL)
+        record.sequentialDownload = true
+        record.totalFileCount = 2
+        let selectedEpisode = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertNil(selectedEpisode?.openItemURL)
+        record.totalFileCount = 1
+        try FileManager.default.removeItem(at: file)
+        let removed = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertNil(removed?.openItemURL, "A fresh action must not reuse a stale URL")
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let directory = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertNil(directory?.openItemURL)
+    }
+
+    func testSequentialSingleFileMayBeInsideTorrentFolder() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Payload")
+        let nested = folder.appendingPathComponent("Movie")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let file = nested.appendingPathComponent("Movie.mkv")
+        try Data("partial video".utf8).write(to: file)
+        var record = makeTestRecord(savePath: folder.path, selectedFileIndices: [0],
+                                    selectedFileCount: 1, totalFileCount: 1,
+                                    status: .downloading, progress: 0.2)
+        record.selectedFileRelativePaths = ["Movie/Movie.mkv"]
+        record.sequentialDownload = true
+        let location = await bundle.payloadLocator.primaryLocation(for: record)
+        XCTAssertEqual(location?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+    }
+
+    func testSequentialNavigationRefreshesAtFirstDataButNotEveryProgressTick() {
+        var record = makeTestRecord(status: .downloading, progress: 0)
+        record.sequentialDownload = true
+        record.totalFileCount = 1
+        record.selectedFileCount = 1
+        func key(_ record: TorrentRecord) -> String? {
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            return bundle.store.rowState(for: record.id)?.navigationAvailabilityKey
+        }
+        let empty = key(record)
+        record.progress = 0.1
+        let started = key(record)
+        XCTAssertNotEqual(empty, started)
+        record.progress = 0.2
+        XCTAssertEqual(started, key(record), "No per-tick filesystem probes")
+        record.status = .stopped
+        XCTAssertNotEqual(started, key(record))
+    }
+
     func testPrimaryLocationReturnsSingleFileForSingleFileTorrent() async throws {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([

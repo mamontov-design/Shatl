@@ -122,8 +122,14 @@ struct ShatlApp: App {
                 .modifier(ShatlApplicationAppearanceModifier(theme: store.preferences.theme))
                 .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-                // Release width: 440.
+                #if DEBUG
+                // Leave room for the extra Debug tab.
+                .frame(width: 460)
+                // Keep scrolling content behind the native toolbar background.
+                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+                #else
                 .frame(width: 440)
+                #endif
                 .windowFullScreenBehavior(.disabled)
         }
         .windowResizability(.contentSize)
@@ -179,6 +185,7 @@ private struct AddTorrentReviewWindowContent: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject var review: AddTorrentReviewModel
     @Environment(\.dismissWindow) private var dismissWindow
+    @State private var isAskingToClose = false
 
     var body: some View {
         AddTorrentReviewView()
@@ -301,8 +308,11 @@ private struct AddTorrentReviewWindowContent: View {
     /// question is on screen, and the answer closes it, keeps it, or saves
     /// what waits to the list first.
     private func reviewWindowShouldClose(_ window: NSWindow) -> Bool {
+        guard !isAskingToClose, window.attachedSheet == nil else { return false }
         guard let loss = review.closingLoss else { return true }
+        isAskingToClose = true
         Task { @MainActor in
+            defer { isAskingToClose = false }
             let answer = await AddTorrentCloseQuestion.ask(
                 about: loss,
                 localeOverride: store.preferences.localeOverride,

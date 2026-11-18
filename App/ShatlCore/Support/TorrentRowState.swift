@@ -135,6 +135,16 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
     }
 }
 
+/// The exact menu targets and their positive seeding choices, computed once per refresh.
+nonisolated struct TorrentSeedingSelection: Equatable, Sendable {
+    struct Entry: Identifiable, Equatable, Sendable {
+        var id: UUID
+        var seedsAfterDownload: Bool
+    }
+    var entries: [Entry]
+    var isEnabled: Bool
+}
+
 nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var id: UUID
     var title: String
@@ -164,6 +174,10 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     /// mark; `nil` for the check mark. See `TorrentSelectionCount`.
     var selectionNumber: Int?
     var isExpanded: Bool
+    var groupSeedingSelection: TorrentSeedingSelection?
+    var stopAfterDownload = false
+    var showsStopAfterDownloadSetting = false
+    var canChangeStopAfterDownload = false
     var canToggleRunningState: Bool
     var canRemoveFromList: Bool
     var canRemoveWithFiles: Bool

@@ -11,6 +11,22 @@ import XCTest
 /// to check.
 @MainActor
 final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
+    func testProgrammaticCloseUsesTheSameGuardAsTheWindowButton() {
+        let window = makeWindow()
+        defer { window.close() }
+        let standIn = StandInDelegate()
+        window.delegate = standIn
+        var asks = 0
+        AddTorrentReviewWindowCloseGuard.install(on: window) { _ in
+            asks += 1
+            return false
+        }
+        // The route used by Cancel and Escape, including an edited alias.
+        window.performClose(nil)
+        XCTAssertEqual(asks, 1)
+        XCTAssertEqual(standIn.shouldCloseCount, 0)
+    }
+
     private final class StandInDelegate: NSObject, NSWindowDelegate {
         var becameKeyCount = 0
         var shouldCloseAnswer = true

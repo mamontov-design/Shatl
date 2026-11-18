@@ -250,7 +250,7 @@
 "add_torrent.review.download_to_folder" = "Скачать в «%@»";
 "add_torrent.review.set_as_default_folder" = "Сделать по умолчанию";
 "add_torrent.review.folder_not_selected" = "Папка не выбрана";
-"add_torrent.review.stop_after_download" = "Остановить раздачу после завершения загрузки";
+"add_torrent.review.seed_after_download" = "Раздавать после завершения загрузки";
 "add_torrent.review.use_alias" = "Псевдоним";
 "add_torrent.review.alias_placeholder" = "Назовите загрузку…";
 "add_torrent.review.confirm" = "Скачать";
@@ -527,3 +527,77 @@
 "settings.appearance.speeds.caption" = "В главном окне общая скорость скачивания показывается при двух и более скачиваемых загрузках, а раздачи — при двух и более раздаваемых. Выбранный вариант на это не влияет.";
 
 "settings.appearance.metrics.popover.external_speeds" = "В Dock и строке меню скорости (их отображение включается отдельно) всегда показываются в упрощённом виде независимо от настройки точности значений.";
+
+"settings.tab.behavior" = "Поведение";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = "Удалять .torrent‑файл";
+"settings.behavior.remove_torrent.trash" = "В Корзину";
+"settings.behavior.remove_torrent.permanently" = "Безвозвратно";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = "Не удалось переместить .torrent‑файл в Корзину";
+"original_removal.title.trash.several" = "Не удалось переместить .torrent‑файлы в Корзину";
+"original_removal.title.permanently.one" = "Не удалось удалить .torrent‑файл";
+"original_removal.title.permanently.several" = "Не удалось удалить .torrent‑файлы";
+"original_removal.single.access" = "Загрузка добавлена в список, но macOS не разрешила удалить исходный .torrent‑файл «%@». Нажмите «Показать в Finder» и удалите файл вручную. Если Finder тоже откажет в удалении, его сообщение поможет уточнить причину.";
+"original_removal.single.readOnly" = "Загрузка добавлена в список. Исходный .torrent‑файл «%@» остался на диске, доступном только для чтения: удалить его с этого Mac сейчас нельзя. Для следующих добавлений можно сохранять .torrent‑файлы в папку «Загрузки» на Mac и открывать их оттуда.";
+"original_removal.single.changed" = "Загрузка добавлена в список. Файл «%@» изменился после открытия окна добавления, поэтому оставлен на месте. Нажмите «Показать в Finder», чтобы проверить файл перед удалением вручную.";
+"original_removal.single.unverifiable" = "Загрузка добавлена в список. Не удалось проверить, что «%@» — тот же файл, который был открыт для добавления, поэтому он оставлен на месте. Нажмите «Показать в Finder», чтобы проверить файл перед удалением вручную.";
+"original_removal.single.unknown" = "Загрузка добавлена в список, но исходный .torrent‑файл «%@» остался на месте. Причину определить не удалось. Нажмите «Показать в Finder», чтобы удалить файл вручную. Если ошибка повторяется с файлами из этой папки, для следующих добавлений можно сохранять .torrent‑файлы в папку «Загрузки» на Mac и открывать их оттуда.";
+"original_removal.remaining.one" = "Загрузки добавлены в список. Не удалён %d исходный .torrent‑файл.";
+"original_removal.remaining.few" = "Загрузки добавлены в список. Не удалены %d исходных .torrent‑файла.";
+"original_removal.remaining.many" = "Загрузки добавлены в список. Не удалены %d исходных .torrent‑файлов.";
+"original_removal.remaining.other" = "Загрузки добавлены в список. Не удалены %d исходных .torrent‑файлов.";
+"original_removal.reason.access.one" = "К удалению %d файла нет доступа.";
+"original_removal.reason.access.few" = "К удалению %d файлов нет доступа.";
+"original_removal.reason.access.many" = "К удалению %d файлов нет доступа.";
+"original_removal.reason.access.other" = "К удалению %d файлов нет доступа.";
+"original_removal.reason.readOnly.one" = "%d файл находится на диске, доступном только для чтения.";
+"original_removal.reason.readOnly.few" = "%d файла находятся на дисках, доступных только для чтения.";
+"original_removal.reason.readOnly.many" = "%d файлов находятся на дисках, доступных только для чтения.";
+"original_removal.reason.readOnly.other" = "%d файлов находятся на дисках, доступных только для чтения.";
+"original_removal.reason.changed.one" = "%d файл изменился после открытия окна добавления.";
+"original_removal.reason.changed.few" = "%d файла изменились после открытия окна добавления.";
+"original_removal.reason.changed.many" = "%d файлов изменились после открытия окна добавления.";
+"original_removal.reason.changed.other" = "%d файлов изменились после открытия окна добавления.";
+"original_removal.reason.unverifiable.one" = "Для %d файла не удалось проверить соответствие исходному.";
+"original_removal.reason.unverifiable.few" = "Для %d файлов не удалось проверить соответствие исходным.";
+"original_removal.reason.unverifiable.many" = "Для %d файлов не удалось проверить соответствие исходным.";
+"original_removal.reason.unverifiable.other" = "Для %d файлов не удалось проверить соответствие исходным.";
+"original_removal.reason.unknown.one" = "Для %d файла причину определить не удалось.";
+"original_removal.reason.unknown.few" = "Для %d файлов причину определить не удалось.";
+"original_removal.reason.unknown.many" = "Для %d файлов причину определить не удалось.";
+"original_removal.reason.unknown.other" = "Для %d файлов причину определить не удалось.";
+"original_removal.advice.access" = "Файлы, к удалению которых нет доступа, можно удалить вручную в Finder. Если Finder тоже откажет в удалении, его сообщение поможет уточнить причину.";
+"original_removal.advice.check" = "Файлы, которые изменились или не удалось проверить, можно проверить в Finder перед удалением вручную.";
+"original_removal.advice.unknown" = "Файлы с неизвестной причиной ошибки можно удалить вручную в Finder. Если ошибка повторяется с файлами из этой папки, для следующих добавлений можно сохранять .torrent‑файлы в папку «Загрузки» на Mac и открывать их оттуда.";
+"original_removal.advice.readOnly" = "Для следующих добавлений с дисков только для чтения можно сохранять .torrent‑файлы в папку «Загрузки» на Mac и открывать их оттуда.";
+"original_removal.reveal" = "Показать в Finder";
+
+"original_removal.close" = "Закрыть";
+
+"add_torrent.review.remove_torrent" = "Удалить .torrent‑файл";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "Загрузка добавлена в список. У исходного .torrent‑файла «%@» включена защита от изменений. Нажмите «Показать в Finder». Если защита больше не нужна, попробуйте открыть «Файл» → «Свойства», снять флажок «Защита» и удалить файл вручную.";
+"original_removal.reason.fileLocked.one" = "У %d файла включена защита от изменений.";
+"original_removal.reason.fileLocked.few" = "У %d файлов включена защита от изменений.";
+"original_removal.reason.fileLocked.many" = "У %d файлов включена защита от изменений.";
+"original_removal.reason.fileLocked.other" = "У %d файла включена защита от изменений.";
+"original_removal.single.folderLocked" = "Загрузка добавлена в список. У папки с исходным .torrent‑файлом «%@» включена защита от изменений. Нажмите «Показать в Finder», затем выберите папку, содержащую файл. Если защита больше не нужна, попробуйте открыть «Файл» → «Свойства», снять флажок «Защита» и удалить файл вручную.";
+"original_removal.reason.folderLocked.one" = "Для %d файла защита от изменений включена у содержащей его папки.";
+"original_removal.reason.folderLocked.few" = "Для %d файлов защита от изменений включена у содержащих их папок.";
+"original_removal.reason.folderLocked.many" = "Для %d файлов защита от изменений включена у содержащих их папок.";
+"original_removal.reason.folderLocked.other" = "Для %d файла защита от изменений включена у содержащей его папки.";
+"original_removal.single.fileAndFolderLocked" = "Загрузка добавлена в список. У исходного .torrent‑файла «%@» и папки, содержащей его, включена защита от изменений. Нажмите «Показать в Finder». Если защита больше не нужна, попробуйте по очереди выбрать файл и его папку, открыть «Файл» → «Свойства» и снять флажок «Защита». Затем можно удалить файл вручную.";
+"original_removal.reason.fileAndFolderLocked.one" = "У %d файла и содержащей его папки включена защита от изменений.";
+"original_removal.reason.fileAndFolderLocked.few" = "У %d файлов и содержащих их папок включена защита от изменений.";
+"original_removal.reason.fileAndFolderLocked.many" = "У %d файлов и содержащих их папок включена защита от изменений.";
+"original_removal.reason.fileAndFolderLocked.other" = "У %d файла и содержащей его папки включена защита от изменений.";
+"original_removal.advice.locked" = "Если защита больше не нужна, можно выбрать защищённые файлы или их папки в Finder и попробовать открыть «Файл» → «Свойства», снять флажок «Защита», затем удалить файлы вручную.";
+
+"settings.behavior.sequential_download" = "Скачивать последовательно";
+
+"settings.behavior.sequential_download.caption" = "Части ближе к началу скачиваются в первую очередь. Это может помочь смотреть видео до завершения скачивания, если формат файла и проигрыватель это поддерживают.";
+"settings.behavior.sequential_download.caption.speed" = "Скорость скачивания может снизиться.";

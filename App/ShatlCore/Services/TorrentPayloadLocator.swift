@@ -263,8 +263,9 @@ actor TorrentPayloadLocator {
             var isDirectory: ObjCBool = false
             let fileExists = fileManager.fileExists(atPath: onlyFileURL.path, isDirectory: &isDirectory)
 
-            if fileExists, !isDirectory.boolValue, !hasTorrentRootFolder {
-                openItemURL = record.isFinishedForOpening ? onlyFileURL : nil
+            if fileExists, !isDirectory.boolValue,
+               !hasTorrentRootFolder || record.allowsOpeningIncompleteFile {
+                openItemURL = (record.isFinishedForOpening || record.allowsOpeningIncompleteFile) ? onlyFileURL : nil
                 revealItemURL = onlyFileURL
             } else {
                 let parentFolderURL = commonAncestorURL(

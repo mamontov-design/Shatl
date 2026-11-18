@@ -140,6 +140,8 @@ nonisolated protocol TorrentEngine: Sendable {
         attemptID: UUID
     ) async throws -> TorrentRecord
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot]
+    /// Updates an attached handle; detached downloads use their saved rule on restore.
+    func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot?
     func startTorrent(id: UUID) async throws
     func forceRecheck(id: UUID) async throws
     func checkpointTorrents(ids: [UUID]) async -> [EngineResumeCheckpointResult]

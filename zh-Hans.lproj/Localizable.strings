@@ -232,7 +232,7 @@
 "add_torrent.review.download_to_folder" = "下载到“%@”";
 "add_torrent.review.set_as_default_folder" = "设为默认";
 "add_torrent.review.folder_not_selected" = "未选择文件夹";
-"add_torrent.review.stop_after_download" = "下载完成后停止做种";
+"add_torrent.review.seed_after_download" = "下载完成后继续做种";
 "add_torrent.review.use_alias" = "别名";
 "add_torrent.review.alias_placeholder" = "为下载命名…";
 "add_torrent.review.confirm" = "下载";
@@ -503,3 +503,77 @@
 "settings.appearance.speeds.caption" = "当至少两个下载正在接收数据时，主窗口会显示总下载速度；当至少两个下载正在发送数据时，会显示总上传速度。所选选项不影响此行为。";
 
 "settings.appearance.metrics.popover.external_speeds" = "程序坞和菜单栏中的速度（需单独启用显示）始终以简化形式显示，不受数值精度设置影响。";
+
+"settings.tab.behavior" = "行为";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = "删除 .torrent 文件";
+"settings.behavior.remove_torrent.trash" = "移到废纸篓";
+"settings.behavior.remove_torrent.permanently" = "永久删除";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = "无法将 .torrent 文件移到废纸篓";
+"original_removal.title.trash.several" = "无法将 .torrent 文件移到废纸篓";
+"original_removal.title.permanently.one" = "无法删除 .torrent 文件";
+"original_removal.title.permanently.several" = "无法删除 .torrent 文件";
+"original_removal.single.access" = "下载已添加到列表，但 macOS 不允许删除原始 .torrent 文件“%@”。点按“在访达中显示”并手动删除。如果访达也拒绝删除，其提示可能有助于查明原因。";
+"original_removal.single.readOnly" = "下载已添加到列表。原始 .torrent 文件“%@”仍在只读磁盘上，目前无法从这台 Mac 删除。以后添加下载时，可以将 .torrent 文件存储在 Mac 的“下载”文件夹中，再从那里打开。";
+"original_removal.single.changed" = "下载已添加到列表。文件“%@”在添加窗口打开后发生了变化，因此已保留。点按“在访达中显示”，检查文件后再手动删除。";
+"original_removal.single.unverifiable" = "下载已添加到列表。无法确认“%@”是否仍是添加时打开的同一个文件，因此已保留。点按“在访达中显示”，检查文件后再手动删除。";
+"original_removal.single.unknown" = "下载已添加到列表，但原始 .torrent 文件“%@”仍在原处。未能确定原因。点按“在访达中显示”以手动删除。如果此文件夹中的文件反复出现此问题，以后可以将 .torrent 文件存储在 Mac 的“下载”文件夹中，再从那里打开。";
+"original_removal.remaining.one" = "下载已添加到列表。%d 个原始 .torrent 文件未删除。";
+"original_removal.remaining.few" = "下载已添加到列表。%d 个原始 .torrent 文件未删除。";
+"original_removal.remaining.many" = "下载已添加到列表。%d 个原始 .torrent 文件未删除。";
+"original_removal.remaining.other" = "下载已添加到列表。%d 个原始 .torrent 文件未删除。";
+"original_removal.reason.access.one" = "%d 个文件未获删除权限。";
+"original_removal.reason.access.few" = "%d 个文件未获删除权限。";
+"original_removal.reason.access.many" = "%d 个文件未获删除权限。";
+"original_removal.reason.access.other" = "%d 个文件未获删除权限。";
+"original_removal.reason.readOnly.one" = "%d 个文件位于只读磁盘上。";
+"original_removal.reason.readOnly.few" = "%d 个文件位于只读磁盘上。";
+"original_removal.reason.readOnly.many" = "%d 个文件位于只读磁盘上。";
+"original_removal.reason.readOnly.other" = "%d 个文件位于只读磁盘上。";
+"original_removal.reason.changed.one" = "%d 个文件在添加窗口打开后发生了变化。";
+"original_removal.reason.changed.few" = "%d 个文件在添加窗口打开后发生了变化。";
+"original_removal.reason.changed.many" = "%d 个文件在添加窗口打开后发生了变化。";
+"original_removal.reason.changed.other" = "%d 个文件在添加窗口打开后发生了变化。";
+"original_removal.reason.unverifiable.one" = "无法确认 %d 个文件是否与原始文件相同。";
+"original_removal.reason.unverifiable.few" = "无法确认 %d 个文件是否与原始文件相同。";
+"original_removal.reason.unverifiable.many" = "无法确认 %d 个文件是否与原始文件相同。";
+"original_removal.reason.unverifiable.other" = "无法确认 %d 个文件是否与原始文件相同。";
+"original_removal.reason.unknown.one" = "未能确定 %d 个文件的错误原因。";
+"original_removal.reason.unknown.few" = "未能确定 %d 个文件的错误原因。";
+"original_removal.reason.unknown.many" = "未能确定 %d 个文件的错误原因。";
+"original_removal.reason.unknown.other" = "未能确定 %d 个文件的错误原因。";
+"original_removal.advice.access" = "可以在访达中手动删除未获删除权限的文件。如果访达也拒绝删除，其提示可能有助于查明原因。";
+"original_removal.advice.check" = "可以在访达中检查已更改或未经确认的文件，再手动删除。";
+"original_removal.advice.unknown" = "可以在访达中手动删除原因不明的文件。如果此文件夹中的文件反复出现此问题，以后可以将 .torrent 文件存储在 Mac 的“下载”文件夹中，再从那里打开。";
+"original_removal.advice.readOnly" = "以后从只读磁盘添加下载时，可以将 .torrent 文件存储在 Mac 的“下载”文件夹中，再从那里打开。";
+"original_removal.reveal" = "在访达中显示";
+
+"original_removal.close" = "关闭";
+
+"add_torrent.review.remove_torrent" = "删除 .torrent 文件";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "下载已添加到列表。原始 .torrent 文件“%@”已锁定。请点按“在访达中显示”。如果不再需要锁定，可以尝试选择“文件”→“显示简介”，取消勾选“已锁定”，然后手动删除文件。";
+"original_removal.reason.fileLocked.one" = "%d 个文件已锁定。";
+"original_removal.reason.fileLocked.few" = "%d 个文件已锁定。";
+"original_removal.reason.fileLocked.many" = "%d 个文件已锁定。";
+"original_removal.reason.fileLocked.other" = "%d 个文件已锁定。";
+"original_removal.single.folderLocked" = "下载已添加到列表。原始 .torrent 文件“%@”所在的文件夹已锁定。请点按“在访达中显示”，然后选择文件所在的文件夹。如果不再需要锁定，可以尝试选择“文件”→“显示简介”，取消勾选“已锁定”，然后手动删除文件。";
+"original_removal.reason.folderLocked.one" = "%d 个文件所在的文件夹已锁定。";
+"original_removal.reason.folderLocked.few" = "%d 个文件所在的文件夹已锁定。";
+"original_removal.reason.folderLocked.many" = "%d 个文件所在的文件夹已锁定。";
+"original_removal.reason.folderLocked.other" = "%d 个文件所在的文件夹已锁定。";
+"original_removal.single.fileAndFolderLocked" = "下载已添加到列表。原始 .torrent 文件“%@”及其所在文件夹已锁定。请点按“在访达中显示”。如果不再需要锁定，可以尝试依次选择文件及其所在文件夹，选择“文件”→“显示简介”并取消勾选“已锁定”。然后可以手动删除文件。";
+"original_removal.reason.fileAndFolderLocked.one" = "%d 个文件及其所在文件夹已锁定。";
+"original_removal.reason.fileAndFolderLocked.few" = "%d 个文件及其所在文件夹已锁定。";
+"original_removal.reason.fileAndFolderLocked.many" = "%d 个文件及其所在文件夹已锁定。";
+"original_removal.reason.fileAndFolderLocked.other" = "%d 个文件及其所在文件夹已锁定。";
+"original_removal.advice.locked" = "如果不再需要锁定，可以在访达中选择已锁定的文件或其所在文件夹，尝试选择“文件”→“显示简介”，取消勾选“已锁定”，然后手动删除文件。";
+
+"settings.behavior.sequential_download" = "按顺序下载";
+
+"settings.behavior.sequential_download.caption" = "优先下载靠近开头的部分。如果文件格式和播放器支持，这可能有助于在下载完成前观看视频。";
+"settings.behavior.sequential_download.caption.speed" = "下载速度可能会降低。";

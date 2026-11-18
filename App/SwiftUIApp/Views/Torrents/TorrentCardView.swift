@@ -174,6 +174,8 @@ struct TorrentCardView: View, Equatable {
     /// others: they act on all the selected downloads.
     var onStartSelected: () -> Void = {}
     var onStopSelected: () -> Void = {}
+    var onSetStopAfterDownload: (Bool) -> Void = { _ in }
+    var onSetGroupSeeding: ([UUID], Bool) -> Void = { _, _ in }
     /// Closes the card when its download finishes open.
     var onCollapse: () -> Void = {}
     /// Looks for an unavailable folder again.
@@ -295,6 +297,9 @@ struct TorrentCardView: View, Equatable {
         .contextMenu {
             if presentationMode.allowsContextMenu {
                 contextMenuContent
+                    .onAppear {
+                        Task { await refreshNavigationAvailability() }
+                    }
             }
         }
         .task(id: row.navigationAvailabilityKey) {
@@ -437,6 +442,17 @@ struct TorrentCardView: View, Equatable {
                 }
             }
             .disabled(!row.canRemoveWithFiles)
+        }
+        if row.isSelectedWithOthers, let selection = row.groupSeedingSelection {
+            Divider()
+            ShatlGroupSeedingMenuToggle(selection: selection, onChange: onSetGroupSeeding)
+        } else if row.showsStopAfterDownloadSetting && !row.isSelectedWithOthers {
+            Divider()
+            Toggle("add_torrent.review.seed_after_download", isOn: Binding(
+                get: { !row.stopAfterDownload },
+                set: { onSetStopAfterDownload(!$0) }
+            ))
+            .disabled(!row.canChangeStopAfterDownload)
         }
     }
 
@@ -1604,4 +1620,27 @@ struct ShatlDownloadProgressBar: View {
         isComplete ? ShatlColor.outlinePrimary : ShatlColor.typographyPrimary
     }
 
+}
+
+/// Collection Toggle gives AppKit its native on/off/mixed menu state.
+struct ShatlGroupSeedingMenuToggle: View {
+    let selection: TorrentSeedingSelection
+    let onChange: ([UUID], Bool) -> Void
+
+    var body: some View {
+        Toggle("add_torrent.review.seed_after_download", sources: bindings, isOn: \.self)
+            .disabled(!selection.isEnabled)
+    }
+
+    private var bindings: [Binding<Bool>] {
+        let ids = selection.entries.map(\.id)
+        return selection.entries.map { entry in
+            Binding(
+                get: { entry.seedsAfterDownload },
+                // SwiftUI writes each source. The store locks the entire group
+                // before its first await, so repeated requests are harmless.
+                set: { onChange(ids, $0) }
+            )
+        }
+    }
 }

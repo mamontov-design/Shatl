@@ -25,6 +25,7 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var resumeCheckpointedAt: Date?
     var resumeCheckpointProgress: Double?
     var stopAfterDownload: Bool
+    var sequentialDownload = false
     /// Put into the list from the add window when the disk had no room for
     /// it, and not started since. The card shows it as "Сохранена" instead of
     /// "Остановлена"; the first start ends it.
@@ -45,11 +46,18 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
         alias?.isEmpty == false ? alias! : originalName
     }
 
-    /// Open is available only for a completed single-file payload.
+    /// Completion allows the existing single-file Open action.
     var isFinishedForOpening: Bool {
         status == .completed
             || status == .seeding
             || progress >= 1.0
+    }
+
+    /// Early opening is opt-in and belongs to a genuinely single-file torrent,
+    /// not one selected episode of a multi-file torrent. The locator checks disk existence.
+    var allowsOpeningIncompleteFile: Bool {
+        sequentialDownload && totalFileCount == 1 && selectedFileCount == 1
+            && errorState == nil
     }
 }
 

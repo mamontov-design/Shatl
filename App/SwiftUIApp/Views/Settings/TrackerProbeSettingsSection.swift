@@ -41,6 +41,7 @@ struct TrackerProbeSettingsSection: View {
                 }
                 .disabled(isAsking)
             }
+            .shatlSettingsRow()
 
             ForEach(rows) { row in
                 ShatlSettingsParameterDivider()
@@ -57,6 +58,7 @@ struct TrackerProbeSettingsSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .shatlSettingsRow()
             }
         }
         .onDisappear {

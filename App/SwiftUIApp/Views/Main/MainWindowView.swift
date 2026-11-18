@@ -171,6 +171,10 @@ struct MainWindowView: View {
                     )
                     .transition(restoreStatusTransition)
                     .zIndex(1)
+                } else if let notice = store.originalTorrentRemovalNotices.first {
+                    originalTorrentRemovalBar(notice)
+                        .transition(restoreStatusTransition)
+                        .zIndex(1)
                 } else if let selectionCount = store.selectionCountShownInBar {
                     // Above the Halo notice: that one comes back once the
                     // selection is cleared.
@@ -206,6 +210,7 @@ struct MainWindowView: View {
                     .animation(ShatlMotion.mainContentMode, value: displayedDropOffer)
             }
             .animation(ShatlMotion.sessionRestoreStatusBar, value: store.isHaloSpeedNoticeVisible)
+            .animation(ShatlMotion.sessionRestoreStatusBar, value: store.originalTorrentRemovalNotices.first)
             .animation(ShatlMotion.sessionRestoreStatusBar, value: store.selectionCountShownInBar != nil)
 
             TorrentTransferSummaryLayer(model: store.torrentTransferSummary)
@@ -661,7 +666,23 @@ struct MainWindowView: View {
         )
     }
 
-    /// Why speed is limited in Halo, with the way out on a button.
+    /// Removal failures use the same message layout as the other notices.
+    private func originalTorrentRemovalBar(_ notice: OriginalTorrentRemovalNotice) -> some View {
+        let locale = store.preferences.localeOverride
+        var buttons = [ShatlLineMessageBarButton]()
+        if let url = notice.revealURL {
+            buttons.append(ShatlLineMessageBarButton(
+                title: L10n.string("original_removal.reveal", localeOverride: locale),
+                action: { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            ))
+        }
+        buttons.append(ShatlLineMessageBarButton(
+            title: L10n.string("original_removal.close", localeOverride: locale),
+            action: { store.dismissOriginalTorrentRemovalNotice(id: notice.id) }
+        ))
+        return ShatlLineMessageBar(title: notice.title(locale: locale), message: notice.message(locale: locale), buttons: buttons)
+    }
+
     private var haloSpeedNoticeBar: some View {
         ShatlLineMessageBar(
             title: L10n.string("halo_notice.title", localeOverride: store.preferences.localeOverride),
@@ -929,6 +950,13 @@ struct ShatlLineMessageBar: View {
     let message: String
     var buttons: [ShatlLineMessageBarButton] = []
 
+    private var messageText: some View {
+        Text(message)
+            .shatlTypography(ShatlTypography.bodyRegular)
+            .foregroundStyle(ShatlColor.lineMessageCaption)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var isAnyButtonBusy: Bool {
         buttons.contains(where: \.isBusy)
     }
@@ -940,10 +968,7 @@ struct ShatlLineMessageBar: View {
                 .shatlTypography(ShatlTypography.bodySemibold)
                 .foregroundStyle(ShatlColor.lineMessageHeadline)
 
-                Text(message)
-                    .shatlTypography(ShatlTypography.bodyRegular)
-                    .foregroundStyle(ShatlColor.lineMessageCaption)
-                    .fixedSize(horizontal: false, vertical: true)
+                messageText
             }
             .padding(.horizontal, 6)
 

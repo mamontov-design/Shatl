@@ -1877,7 +1877,11 @@ private struct AddTorrentReviewContent: View {
     private func closeWindow() {
         isAliasFocused = false
         windowFocus.release()
-        store.dismissModal()
+        // Escape and Cancel must use the same close guard as the red button
+        // and Command-W. Dismissing the modal directly bypasses ClosingLoss.
+        let window = windowFocus.window
+            ?? AddTorrentReviewWindowCloseGuard.guardedWindow(among: NSApp.windows)
+        window?.performClose(nil)
     }
 
     /// Brings the summary's numbers to the download on screen. A ticked file
@@ -2897,6 +2901,11 @@ private struct AddTorrentReviewContent: View {
                 .padding(.horizontal, 12)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: showsOriginalRemovalOption)
+    }
+
+    private var showsOriginalRemovalOption: Bool {
+        draft?.showsOriginalRemovalOption(globalEnabled: store.preferences.removesOriginalTorrent) ?? false
     }
 
     private var areSettingsControlsEnabled: Bool {
@@ -2908,7 +2917,7 @@ private struct AddTorrentReviewContent: View {
     }
 
     private var parametersGroup: some View {
-        VStack(spacing: 12) {
+        ShatlSettingsParameter {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(
@@ -2960,35 +2969,40 @@ private struct AddTorrentReviewContent: View {
                     }
                 }
             }
+            .shatlSettingsRow()
 
-            parameterDivider
+            ShatlSettingsParameterDivider()
 
-            HStack(spacing: 12) {
-                Text(
-                    L10n.string(
-                        "add_torrent.review.stop_after_download",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Остановить раздачу после завершения загрузки"
-                    )
+            ShatlSettingsToggleRow(
+                title: L10n.string(
+                    "add_torrent.review.seed_after_download",
+                    localeOverride: store.preferences.localeOverride
+                ),
+                isOn: Binding(
+                    get: { !(draft?.stopAfterDownload ?? false) },
+                    set: { store.updateDraftStopAfterDownload(!$0) }
                 )
-                    .shatlTypography(ShatlTypography.bodyRegular)
-                    .foregroundStyle(ShatlColor.typographyPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            )
 
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { draft?.stopAfterDownload ?? false },
-                        set: { store.updateDraftStopAfterDownload($0) }
-                    )
+            ShatlSettingsParameterDivider()
+
+            ShatlSettingsToggleRow(
+                localizedTitle: "settings.behavior.sequential_download",
+                isOn: Binding(
+                    get: { draft?.sequentialDownload ?? false },
+                    set: { store.updateDraftSequentialDownload($0) }
                 )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-            }
+            )
 
-            parameterDivider
+            AddTorrentOriginalRemovalRow(
+                isVisible: showsOriginalRemovalOption,
+                isOn: Binding(
+                    get: { draft?.removesOriginalTorrent ?? true },
+                    set: { store.updateDraftRemovesOriginalTorrent($0) }
+                )
+            )
+
+            ShatlSettingsParameterDivider()
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(
@@ -3018,20 +3032,12 @@ private struct AddTorrentReviewContent: View {
                 .onKeyPress(.escape) {
                     guard isAliasFocused else { return .ignored }
                     isAliasFocused = false
+                    if !review.isBatch { closeWindow() }
                     return .handled
                 }
             }
+            .shatlSettingsRow()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .background(ShatlColor.backgroundSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: ShatlCornerRadius.container, style: .continuous))
-    }
-
-    private var parameterDivider: some View {
-        Rectangle()
-            .fill(ShatlColor.outlineSecondary)
-            .frame(height: 1)
     }
 
     /// Closes the window and stops preparing the download, as the window's
@@ -3119,6 +3125,7 @@ private struct AddTorrentReviewContent: View {
                 store.saveDraftToList(byChoice: byChoice)
             }
         }
+        .keyboardShortcut(savesToList ? nil : .defaultAction)
     }
 
     private var displayedFolderPath: String {

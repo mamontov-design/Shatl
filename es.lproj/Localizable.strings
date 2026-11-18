@@ -238,7 +238,7 @@
 "add_torrent.review.download_to_folder" = "Descargar en «%@»";
 "add_torrent.review.set_as_default_folder" = "Establecer como predeterminada";
 "add_torrent.review.folder_not_selected" = "No se eligió carpeta";
-"add_torrent.review.stop_after_download" = "Detener la siembra al terminar la descarga";
+"add_torrent.review.seed_after_download" = "Compartir después de completar la descarga";
 "add_torrent.review.use_alias" = "Alias";
 "add_torrent.review.alias_placeholder" = "Nombra la descarga…";
 "add_torrent.review.confirm" = "Descargar";
@@ -511,3 +511,77 @@
 "settings.appearance.speeds.caption" = "La ventana principal muestra la velocidad total de descarga cuando dos o más descargas reciben datos, y la velocidad total de subida cuando dos o más envían datos. La opción elegida no afecta a este comportamiento.";
 
 "settings.appearance.metrics.popover.external_speeds" = "En el Dock y la barra de menús, las velocidades (cuya visualización se activa por separado) siempre se muestran simplificadas, independientemente del ajuste de precisión de los valores.";
+
+"settings.tab.behavior" = "Comportamiento";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = "Eliminar el archivo .torrent";
+"settings.behavior.remove_torrent.trash" = "A la papelera";
+"settings.behavior.remove_torrent.permanently" = "Permanentemente";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = "No se pudo mover el archivo .torrent a la papelera";
+"original_removal.title.trash.several" = "No se pudieron mover los archivos .torrent a la papelera";
+"original_removal.title.permanently.one" = "No se pudo eliminar el archivo .torrent";
+"original_removal.title.permanently.several" = "No se pudieron eliminar los archivos .torrent";
+"original_removal.single.access" = "La descarga se añadió a la lista, pero macOS no permitió eliminar el archivo .torrent original «%@». Pulsa «Mostrar en el Finder» y elimínalo manualmente. Si el Finder también lo impide, su mensaje puede ayudar a aclarar la causa.";
+"original_removal.single.readOnly" = "La descarga se añadió a la lista. El archivo .torrent original «%@» permanece en un disco de solo lectura y ahora no puede eliminarse desde este Mac. Para futuras adiciones, puedes guardar los archivos .torrent en Descargas en el Mac y abrirlos desde allí.";
+"original_removal.single.changed" = "La descarga se añadió a la lista. El archivo «%@» cambió después de abrir la ventana de adición, por lo que se conservó. Pulsa «Mostrar en el Finder» para revisarlo antes de eliminarlo manualmente.";
+"original_removal.single.unverifiable" = "La descarga se añadió a la lista. No se pudo comprobar que «%@» fuera el mismo archivo abierto para añadir la descarga, por lo que se conservó. Pulsa «Mostrar en el Finder» para revisarlo antes de eliminarlo manualmente.";
+"original_removal.single.unknown" = "La descarga se añadió a la lista, pero el archivo .torrent original «%@» sigue en su sitio. No se pudo determinar la causa. Pulsa «Mostrar en el Finder» para eliminarlo manualmente. Si vuelve a ocurrir con archivos de esta carpeta, puedes guardar los próximos archivos .torrent en Descargas en el Mac y abrirlos desde allí.";
+"original_removal.remaining.one" = "Las descargas se añadieron a la lista. No se eliminó %d archivo .torrent original.";
+"original_removal.remaining.few" = "Las descargas se añadieron a la lista. No se eliminaron %d archivos .torrent originales.";
+"original_removal.remaining.many" = "Las descargas se añadieron a la lista. No se eliminaron %d archivos .torrent originales.";
+"original_removal.remaining.other" = "Las descargas se añadieron a la lista. No se eliminaron %d archivos .torrent originales.";
+"original_removal.reason.access.one" = "No se permitió eliminar %d archivo.";
+"original_removal.reason.access.few" = "No se permitió eliminar %d archivos.";
+"original_removal.reason.access.many" = "No se permitió eliminar %d archivos.";
+"original_removal.reason.access.other" = "No se permitió eliminar %d archivos.";
+"original_removal.reason.readOnly.one" = "%d archivo está en un disco de solo lectura.";
+"original_removal.reason.readOnly.few" = "%d archivos están en discos de solo lectura.";
+"original_removal.reason.readOnly.many" = "%d archivos están en discos de solo lectura.";
+"original_removal.reason.readOnly.other" = "%d archivos están en discos de solo lectura.";
+"original_removal.reason.changed.one" = "%d archivo cambió después de abrir la ventana de adición.";
+"original_removal.reason.changed.few" = "%d archivos cambiaron después de abrir la ventana de adición.";
+"original_removal.reason.changed.many" = "%d archivos cambiaron después de abrir la ventana de adición.";
+"original_removal.reason.changed.other" = "%d archivos cambiaron después de abrir la ventana de adición.";
+"original_removal.reason.unverifiable.one" = "No se pudo comparar %d archivo con el original.";
+"original_removal.reason.unverifiable.few" = "No se pudieron comparar %d archivos con los originales.";
+"original_removal.reason.unverifiable.many" = "No se pudieron comparar %d archivos con los originales.";
+"original_removal.reason.unverifiable.other" = "No se pudieron comparar %d archivos con los originales.";
+"original_removal.reason.unknown.one" = "No se pudo determinar la causa para %d archivo.";
+"original_removal.reason.unknown.few" = "No se pudo determinar la causa para %d archivos.";
+"original_removal.reason.unknown.many" = "No se pudo determinar la causa para %d archivos.";
+"original_removal.reason.unknown.other" = "No se pudo determinar la causa para %d archivos.";
+"original_removal.advice.access" = "Puedes eliminar manualmente en el Finder los archivos cuya eliminación se denegó. Si el Finder también lo impide, su mensaje puede ayudar a aclarar la causa.";
+"original_removal.advice.check" = "Puedes revisar en el Finder los archivos modificados o no verificados antes de eliminarlos manualmente.";
+"original_removal.advice.unknown" = "Puedes eliminar manualmente en el Finder los archivos con una causa de error desconocida. Si vuelve a ocurrir con archivos de esta carpeta, puedes guardar los próximos archivos .torrent en Descargas en el Mac y abrirlos desde allí.";
+"original_removal.advice.readOnly" = "Para futuras adiciones desde discos de solo lectura, puedes guardar los archivos .torrent en Descargas en el Mac y abrirlos desde allí.";
+"original_removal.reveal" = "Mostrar en el Finder";
+
+"original_removal.close" = "Cerrar";
+
+"add_torrent.review.remove_torrent" = "Eliminar el archivo .torrent";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "La descarga se ha añadido a la lista. El archivo .torrent original «%@» está bloqueado. Haz clic en «Mostrar en el Finder». Si ya no necesitas el bloqueo, puedes probar a elegir Archivo → Obtener información, desmarcar «Bloqueado» y eliminar el archivo manualmente.";
+"original_removal.reason.fileLocked.one" = "%d archivo está bloqueado.";
+"original_removal.reason.fileLocked.few" = "%d archivos están bloqueados.";
+"original_removal.reason.fileLocked.many" = "%d archivos están bloqueados.";
+"original_removal.reason.fileLocked.other" = "%d archivos están bloqueados.";
+"original_removal.single.folderLocked" = "La descarga se ha añadido a la lista. La carpeta que contiene el archivo .torrent original «%@» está bloqueada. Haz clic en «Mostrar en el Finder» y selecciona la carpeta que contiene el archivo. Si ya no necesitas el bloqueo, puedes probar a elegir Archivo → Obtener información, desmarcar «Bloqueado» y eliminar el archivo manualmente.";
+"original_removal.reason.folderLocked.one" = "La carpeta que contiene %d archivo está bloqueada.";
+"original_removal.reason.folderLocked.few" = "Las carpetas que contienen %d archivos están bloqueadas.";
+"original_removal.reason.folderLocked.many" = "Las carpetas que contienen %d archivos están bloqueadas.";
+"original_removal.reason.folderLocked.other" = "Las carpetas que contienen %d archivos están bloqueadas.";
+"original_removal.single.fileAndFolderLocked" = "La descarga se ha añadido a la lista. El archivo .torrent original «%@» y su carpeta están bloqueados. Haz clic en «Mostrar en el Finder». Si ya no necesitas los bloqueos, puedes probar a seleccionar el archivo y su carpeta por separado, elegir Archivo → Obtener información y desmarcar «Bloqueado». Después puedes eliminar el archivo manualmente.";
+"original_removal.reason.fileAndFolderLocked.one" = "%d archivo y su carpeta están bloqueados.";
+"original_removal.reason.fileAndFolderLocked.few" = "%d archivos y sus carpetas están bloqueados.";
+"original_removal.reason.fileAndFolderLocked.many" = "%d archivos y sus carpetas están bloqueados.";
+"original_removal.reason.fileAndFolderLocked.other" = "%d archivos y sus carpetas están bloqueados.";
+"original_removal.advice.locked" = "Si ya no necesitas los bloqueos, puedes seleccionar los archivos bloqueados o sus carpetas en el Finder y probar a elegir Archivo → Obtener información, desmarcar «Bloqueado» y eliminar los archivos manualmente.";
+
+"settings.behavior.sequential_download" = "Descargar secuencialmente";
+
+"settings.behavior.sequential_download.caption" = "Las partes más cercanas al principio se descargan primero. Esto puede ayudarte a ver vídeos antes de que termine la descarga, si el formato del archivo y el reproductor lo permiten.";
+"settings.behavior.sequential_download.caption.speed" = "La velocidad de descarga puede disminuir.";

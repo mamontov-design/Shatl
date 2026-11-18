@@ -131,7 +131,10 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     var showsListScrollReadout = false
     var defaultDownloadPath: String
     var defaultDownloadBookmarkData: Data?
+    var sequentialDownload = false
     var alwaysStopAfterDownload: Bool
+    var removesOriginalTorrent = false
+    var originalTorrentRemovalMode: OriginalTorrentRemovalMode = .trash
     var performanceProfile: AppPerformanceProfile
     var usesUnrestrictedPerformanceMode: Bool
     var theme: AppTheme
@@ -206,7 +209,10 @@ extension AppPreferences {
         case showsListScrollReadout
         case defaultDownloadPath
         case defaultDownloadBookmarkData
+        case sequentialDownload
         case alwaysStopAfterDownload
+        case removesOriginalTorrent
+        case originalTorrentRemovalMode
         case performanceProfile
         case usesUnrestrictedPerformanceMode
         case theme
@@ -259,7 +265,11 @@ extension AppPreferences {
         ) ?? false
         defaultDownloadPath = try container.decode(String.self, forKey: .defaultDownloadPath)
         defaultDownloadBookmarkData = try container.decodeIfPresent(Data.self, forKey: .defaultDownloadBookmarkData)
+        sequentialDownload = try container.decodeIfPresent(Bool.self, forKey: .sequentialDownload) ?? false
         alwaysStopAfterDownload = try container.decode(Bool.self, forKey: .alwaysStopAfterDownload)
+        removesOriginalTorrent = try container.decodeIfPresent(Bool.self, forKey: .removesOriginalTorrent) ?? false
+        originalTorrentRemovalMode = (try container.decodeIfPresent(String.self, forKey: .originalTorrentRemovalMode))
+            .flatMap(OriginalTorrentRemovalMode.init(rawValue:)) ?? .trash
         let decodedPerformanceProfile = try container.decodeIfPresent(
             AppPerformanceProfile.self,
             forKey: .performanceProfile

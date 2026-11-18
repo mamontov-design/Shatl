@@ -192,6 +192,7 @@ private extension ShatlDirectories {
 }
 
 private actor PreviewTorrentEngine: TorrentEngine {
+    func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? { nil }
     func boot() async throws {}
 
     func applyPerformanceSettings(_ settings: EnginePerformanceSettings) async throws {}

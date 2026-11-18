@@ -238,7 +238,7 @@
 "add_torrent.review.download_to_folder" = "Laden in „%@“";
 "add_torrent.review.set_as_default_folder" = "Als Standard festlegen";
 "add_torrent.review.folder_not_selected" = "Kein Ordner ausgewählt";
-"add_torrent.review.stop_after_download" = "Seeding nach Abschluss des Downloads stoppen";
+"add_torrent.review.seed_after_download" = "Nach Abschluss des Downloads seeden";
 "add_torrent.review.use_alias" = "Alias";
 "add_torrent.review.alias_placeholder" = "Benennen Sie den Download…";
 "add_torrent.review.confirm" = "Laden";
@@ -511,3 +511,77 @@
 "settings.appearance.speeds.caption" = "Im Hauptfenster erscheint die gesamte Downloadgeschwindigkeit, wenn mindestens zwei Downloads Daten empfangen, und die gesamte Uploadgeschwindigkeit, wenn mindestens zwei Daten senden. Die gewählte Option hat darauf keinen Einfluss.";
 
 "settings.appearance.metrics.popover.external_speeds" = "Im Dock und in der Menüleiste werden Geschwindigkeiten (separat aktivierbar) unabhängig von der eingestellten Genauigkeit immer vereinfacht angezeigt.";
+
+"settings.tab.behavior" = "Verhalten";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = ".torrent-Datei löschen";
+"settings.behavior.remove_torrent.trash" = "In den Papierkorb";
+"settings.behavior.remove_torrent.permanently" = "Endgültig löschen";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = ".torrent-Datei konnte nicht in den Papierkorb bewegt werden";
+"original_removal.title.trash.several" = ".torrent-Dateien konnten nicht in den Papierkorb bewegt werden";
+"original_removal.title.permanently.one" = ".torrent-Datei konnte nicht gelöscht werden";
+"original_removal.title.permanently.several" = ".torrent-Dateien konnten nicht gelöscht werden";
+"original_removal.single.access" = "Der Download wurde zur Liste hinzugefügt, aber macOS hat das Löschen der ursprünglichen .torrent-Datei „%@“ nicht erlaubt. Klicken Sie auf „Im Finder zeigen“ und löschen Sie die Datei manuell. Wenn auch der Finder dies verweigert, kann seine Meldung die Ursache klären.";
+"original_removal.single.readOnly" = "Der Download wurde zur Liste hinzugefügt. Die ursprüngliche .torrent-Datei „%@“ liegt auf einem schreibgeschützten Volume und kann derzeit auf diesem Mac nicht gelöscht werden. Künftig können Sie .torrent-Dateien im Ordner „Downloads“ auf dem Mac speichern und von dort öffnen.";
+"original_removal.single.changed" = "Der Download wurde zur Liste hinzugefügt. Die Datei „%@“ wurde nach dem Öffnen des Hinzufügen-Fensters geändert und daher beibehalten. Klicken Sie auf „Im Finder zeigen“, um sie vor dem manuellen Löschen zu prüfen.";
+"original_removal.single.unverifiable" = "Der Download wurde zur Liste hinzugefügt. Es konnte nicht geprüft werden, ob „%@“ noch die zum Hinzufügen geöffnete Datei ist. Sie wurde daher beibehalten. Klicken Sie auf „Im Finder zeigen“, um sie vor dem manuellen Löschen zu prüfen.";
+"original_removal.single.unknown" = "Der Download wurde zur Liste hinzugefügt, aber die ursprüngliche .torrent-Datei „%@“ ist noch vorhanden. Die Ursache ließ sich nicht ermitteln. Klicken Sie auf „Im Finder zeigen“, um sie manuell zu löschen. Tritt dies bei Dateien aus diesem Ordner erneut auf, können Sie künftige .torrent-Dateien im Ordner „Downloads“ auf dem Mac speichern und von dort öffnen.";
+"original_removal.remaining.one" = "Die Downloads wurden zur Liste hinzugefügt. %d ursprüngliche .torrent-Datei wurde nicht gelöscht.";
+"original_removal.remaining.few" = "Die Downloads wurden zur Liste hinzugefügt. %d ursprüngliche .torrent-Dateien wurden nicht gelöscht.";
+"original_removal.remaining.many" = "Die Downloads wurden zur Liste hinzugefügt. %d ursprüngliche .torrent-Dateien wurden nicht gelöscht.";
+"original_removal.remaining.other" = "Die Downloads wurden zur Liste hinzugefügt. %d ursprüngliche .torrent-Dateien wurden nicht gelöscht.";
+"original_removal.reason.access.one" = "Das Löschen von %d Datei wurde nicht erlaubt.";
+"original_removal.reason.access.few" = "Das Löschen von %d Dateien wurde nicht erlaubt.";
+"original_removal.reason.access.many" = "Das Löschen von %d Dateien wurde nicht erlaubt.";
+"original_removal.reason.access.other" = "Das Löschen von %d Dateien wurde nicht erlaubt.";
+"original_removal.reason.readOnly.one" = "%d Datei liegt auf einem schreibgeschützten Volume.";
+"original_removal.reason.readOnly.few" = "%d Dateien liegen auf schreibgeschützten Volumes.";
+"original_removal.reason.readOnly.many" = "%d Dateien liegen auf schreibgeschützten Volumes.";
+"original_removal.reason.readOnly.other" = "%d Dateien liegen auf schreibgeschützten Volumes.";
+"original_removal.reason.changed.one" = "%d Datei wurde nach dem Öffnen des Hinzufügen-Fensters geändert.";
+"original_removal.reason.changed.few" = "%d Dateien wurden nach dem Öffnen des Hinzufügen-Fensters geändert.";
+"original_removal.reason.changed.many" = "%d Dateien wurden nach dem Öffnen des Hinzufügen-Fensters geändert.";
+"original_removal.reason.changed.other" = "%d Dateien wurden nach dem Öffnen des Hinzufügen-Fensters geändert.";
+"original_removal.reason.unverifiable.one" = "%d Datei konnte nicht mit dem Original abgeglichen werden.";
+"original_removal.reason.unverifiable.few" = "%d Dateien konnten nicht mit den Originalen abgeglichen werden.";
+"original_removal.reason.unverifiable.many" = "%d Dateien konnten nicht mit den Originalen abgeglichen werden.";
+"original_removal.reason.unverifiable.other" = "%d Dateien konnten nicht mit den Originalen abgeglichen werden.";
+"original_removal.reason.unknown.one" = "Bei %d Datei konnte die Ursache nicht ermittelt werden.";
+"original_removal.reason.unknown.few" = "Bei %d Dateien konnte die Ursache nicht ermittelt werden.";
+"original_removal.reason.unknown.many" = "Bei %d Dateien konnte die Ursache nicht ermittelt werden.";
+"original_removal.reason.unknown.other" = "Bei %d Dateien konnte die Ursache nicht ermittelt werden.";
+"original_removal.advice.access" = "Dateien ohne Löschberechtigung können Sie im Finder manuell löschen. Verweigert auch der Finder dies, kann seine Meldung die Ursache klären.";
+"original_removal.advice.check" = "Geänderte oder nicht überprüfbare Dateien können Sie vor dem manuellen Löschen im Finder prüfen.";
+"original_removal.advice.unknown" = "Dateien mit unbekannter Fehlerursache können Sie im Finder manuell löschen. Tritt dies bei Dateien aus diesem Ordner erneut auf, können Sie künftige .torrent-Dateien im Ordner „Downloads“ auf dem Mac speichern und von dort öffnen.";
+"original_removal.advice.readOnly" = "Für künftige Ergänzungen von schreibgeschützten Volumes können Sie .torrent-Dateien im Ordner „Downloads“ auf dem Mac speichern und von dort öffnen.";
+"original_removal.reveal" = "Im Finder zeigen";
+
+"original_removal.close" = "Schließen";
+
+"add_torrent.review.remove_torrent" = ".torrent-Datei löschen";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "Der Download wurde zur Liste hinzugefügt. Die ursprüngliche .torrent-Datei „%@“ ist geschützt. Klicken Sie auf „Im Finder zeigen“. Wenn Sie den Schutz nicht mehr benötigen, können Sie versuchen, unter „Ablage“ → „Informationen“ das Markierungsfeld „Geschützt“ zu deaktivieren und die Datei manuell zu löschen.";
+"original_removal.reason.fileLocked.one" = "%d Datei ist geschützt.";
+"original_removal.reason.fileLocked.few" = "%d Dateien sind geschützt.";
+"original_removal.reason.fileLocked.many" = "%d Dateien sind geschützt.";
+"original_removal.reason.fileLocked.other" = "%d Dateien sind geschützt.";
+"original_removal.single.folderLocked" = "Der Download wurde zur Liste hinzugefügt. Der Ordner mit der ursprünglichen .torrent-Datei „%@“ ist geschützt. Klicken Sie auf „Im Finder zeigen“ und wählen Sie den Ordner aus, der die Datei enthält. Wenn Sie den Schutz nicht mehr benötigen, können Sie versuchen, unter „Ablage“ → „Informationen“ das Markierungsfeld „Geschützt“ zu deaktivieren und die Datei manuell zu löschen.";
+"original_removal.reason.folderLocked.one" = "Bei %d Datei ist der übergeordnete Ordner geschützt.";
+"original_removal.reason.folderLocked.few" = "Bei %d Dateien sind die übergeordneten Ordner geschützt.";
+"original_removal.reason.folderLocked.many" = "Bei %d Dateien sind die übergeordneten Ordner geschützt.";
+"original_removal.reason.folderLocked.other" = "Bei %d Dateien sind die übergeordneten Ordner geschützt.";
+"original_removal.single.fileAndFolderLocked" = "Der Download wurde zur Liste hinzugefügt. Die ursprüngliche .torrent-Datei „%@“ und ihr Ordner sind geschützt. Klicken Sie auf „Im Finder zeigen“. Wenn Sie den Schutz nicht mehr benötigen, können Sie versuchen, nacheinander die Datei und ihren Ordner auszuwählen und unter „Ablage“ → „Informationen“ das Markierungsfeld „Geschützt“ zu deaktivieren. Danach können Sie die Datei manuell löschen.";
+"original_removal.reason.fileAndFolderLocked.one" = "%d Datei und ihr übergeordneter Ordner sind geschützt.";
+"original_removal.reason.fileAndFolderLocked.few" = "%d Dateien und ihre übergeordneten Ordner sind geschützt.";
+"original_removal.reason.fileAndFolderLocked.many" = "%d Dateien und ihre übergeordneten Ordner sind geschützt.";
+"original_removal.reason.fileAndFolderLocked.other" = "%d Dateien und ihre übergeordneten Ordner sind geschützt.";
+"original_removal.advice.locked" = "Wenn Sie den Schutz nicht mehr benötigen, können Sie die geschützten Dateien oder ihre Ordner im Finder auswählen und versuchen, unter „Ablage“ → „Informationen“ das Markierungsfeld „Geschützt“ zu deaktivieren und die Dateien anschließend manuell zu löschen.";
+
+"settings.behavior.sequential_download" = "Sequenziell herunterladen";
+
+"settings.behavior.sequential_download.caption" = "Teile näher am Anfang werden zuerst heruntergeladen. So können Sie Videos möglicherweise schon vor Abschluss des Downloads ansehen, wenn das Dateiformat und der Player dies unterstützen.";
+"settings.behavior.sequential_download.caption.speed" = "Die Downloadgeschwindigkeit kann sinken.";

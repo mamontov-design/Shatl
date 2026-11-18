@@ -21,6 +21,12 @@ struct ShatlSettingsView: View {
                 }
                 .tag(SettingsTab.downloads)
 
+            BehaviorSettingsTab()
+                .tabItem {
+                    Label("settings.tab.behavior", systemImage: "arrow.trianglehead.branch")
+                }
+                .tag(SettingsTab.behavior)
+
             appearanceTab
                 .environment(\.shatlTabIsShown, selectedTab == .appearance)
                 .tabItem {
@@ -114,6 +120,7 @@ struct ShatlSettingsView: View {
                         presentDefaultDownloadFolderPicker()
                     }
                 }
+                .shatlSettingsRow()
             }
 
             ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.network.section")
@@ -190,6 +197,7 @@ struct ShatlSettingsView: View {
                         .foregroundStyle(ShatlColor.typographyPrimary)
                 }
                 .pickerStyle(.radioGroup)
+                .shatlSettingsRow()
             }
 
             ShatlSettingsParameterCaption(localizedText: "settings.localization.caption")
@@ -422,12 +430,135 @@ private struct PortMappingStatusCaption: View {
 
 private enum SettingsTab {
     case downloads
+    case behavior
     case appearance
     case data
     case about
     #if DEBUG
     case debug
     #endif
+}
+
+private struct BehaviorSettingsTab: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                pendingHeader
+                ShatlSettingsParameter {
+                    pendingToggle // limit_downloads
+                }
+
+                HStack(spacing: 8) {
+                    ForEach([5, 10, 15], id: \.self) { limit in
+                        ShatlSettingsInputCard(
+                            title: "",
+                            isSelected: limit == 5,
+                            isEnabled: false,
+                            imageContainerHeight: 73,
+                            imageContentVerticalPadding: 16,
+                            overlaysSelectionMark: true,
+                            action: {}
+                        ) {
+                            Text(verbatim: String(limit))
+                                .font(.system(size: 24, weight: .regular))
+                                .foregroundStyle(ShatlColor.typographyPrimary)
+                        }
+                        .accessibilityLabel(Text(verbatim: String(limit)))
+                    }
+                }
+                pendingCaption
+                ShatlSettingsParameter {
+                    pendingToggle // prevent_sleep
+                }
+
+                pendingHeader
+                ShatlSettingsParameter {
+                    ShatlOriginalTorrentRemovalOptions(
+                        isOn: Binding(get: { store.preferences.removesOriginalTorrent },
+                                      set: { store.preferences.removesOriginalTorrent = $0 }),
+                        permanently: Binding(get: { store.preferences.originalTorrentRemovalMode == .permanently },
+                                             set: { store.preferences.originalTorrentRemovalMode = $0 ? .permanently : .trash })
+                    )
+                    ShatlSettingsParameterDivider()
+                    ShatlSettingsToggleRow(
+                        localizedTitle: "settings.behavior.sequential_download",
+                        isOn: Binding(
+                            get: { store.preferences.sequentialDownload },
+                            set: { store.preferences.sequentialDownload = $0 }
+                        )
+                    )
+                }
+                ShatlSettingsParameterCaption(localizedLines: [
+                    "settings.behavior.sequential_download.caption",
+                    "settings.behavior.sequential_download.caption.speed",
+                ])
+
+                pendingHeader
+                ShatlSettingsParameter {
+                    ShatlSettingsToggleRow(
+                        localizedTitle: "add_torrent.review.seed_after_download",
+                        isOn: Binding(
+                            get: { !store.preferences.alwaysStopAfterDownload },
+                            set: { store.preferences.alwaysStopAfterDownload = !$0 }
+                        )
+                    )
+                    ShatlSettingsParameterDivider()
+                    pendingToggle // remove_completed
+                }
+                pendingCaption
+
+                pendingHeader
+                ShatlSettingsParameter {
+                    pendingToggle // quit
+                }
+                pendingCaption
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+    }
+
+    // Future behaviors have no stored preference until their implementation is ready.
+    private var pendingToggle: some View {
+        HStack(spacing: 16) {
+            placeholder(width: 220, height: 12)
+            Spacer(minLength: 0)
+            Toggle("", isOn: .constant(false))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(true)
+        }
+        .shatlSettingsRow()
+        .accessibilityHidden(true)
+    }
+
+    private var pendingHeader: some View {
+        placeholder(width: 180, height: 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 24)
+            .padding(.bottom, 2)
+    }
+
+    private var pendingCaption: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            placeholder(width: 330, height: 9)
+            placeholder(width: 260, height: 9)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+    }
+
+    private func placeholder(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(ShatlColor.outlineSecondary)
+            .frame(width: width, height: height)
+            .accessibilityHidden(true)
+    }
 }
 
 private struct DataSettingsTab: View {
@@ -449,6 +580,7 @@ private struct DataSettingsTab: View {
                 ShatlSettingsParameterDivider()
 
                 DataCollectionInfo()
+                    .shatlSettingsRow()
                     .opacity(store.preferences.sendsAnonymousUsageStatistics ? 1 : 0.25)
             }
 
@@ -461,7 +593,7 @@ private struct DataSettingsTab: View {
                 .padding(.bottom, 8)
 
             ShatlSettingsParameter {
-                sentDataRow
+                sentDataRow.shatlSettingsRow()
 
                 ShatlSettingsParameterDivider()
 
@@ -470,6 +602,7 @@ private struct DataSettingsTab: View {
                     .foregroundStyle(ShatlColor.typographyPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .shatlSettingsRow()
             }
         }
         .padding(.horizontal, 16)
@@ -812,6 +945,7 @@ private struct AboutSettingsTab: View {
                         updaterController.checkForUpdates()
                     }
                 }
+                .shatlSettingsRow()
 
                 ShatlSettingsParameterDivider()
 
@@ -850,6 +984,7 @@ private struct AboutSettingsTab: View {
                         composeFeedbackEmail()
                     }
                 }
+                .shatlSettingsRow()
             }
 
             AboutSettingsFooter(localeOverride: store.preferences.localeOverride)
@@ -989,7 +1124,8 @@ struct AboutSettingsFooter: View {
             // The line is as wide as a group's rows; without it the links
             // read as part of the group above.
             ShatlSettingsParameterDivider()
-                .padding(12)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
 
             HStack(spacing: Self.linkSpacing) {
                 ForEach(AboutLink.allCases) { link in
@@ -1365,6 +1501,7 @@ private struct ShatlSettingsInfoToggleRow<Popover: View>: View {
     @Binding var isOn: Bool
     let popover: () -> Popover
     @State private var isPopoverPresented = false
+    @State private var activationTrigger = 0
 
     init(
         localizedTitle key: String,
@@ -1405,13 +1542,18 @@ private struct ShatlSettingsInfoToggleRow<Popover: View>: View {
 
                 ShatlSettingsControlVerticalDivider()
 
-                Toggle("", isOn: $isOn)
+                Toggle("", isOn: Binding(get: { isOn }, set: { value in
+                    guard value != isOn else { return }
+                    isOn = value
+                    activationTrigger += 1
+                }))
                     .labelsHidden()
                     .accessibilityLabel(title.text)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
             }
         }
+        .shatlSettingsRow(activationTrigger: activationTrigger)
     }
 }
 

@@ -829,10 +829,10 @@ struct ShatlSettingsParameter<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             content
         }
-        .padding(12)
+        .padding(4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ShatlColor.backgroundSecondary)
         .clipShape(RoundedRectangle(cornerRadius: ShatlCornerRadius.container, style: .continuous))
@@ -927,6 +927,8 @@ struct ShatlSettingsParameterDivider: View {
         Rectangle()
             .fill(ShatlColor.outlineTertiary)
             .frame(height: 1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
     }
 }
 
@@ -943,6 +945,7 @@ struct ShatlSettingsStatusDot: Equatable {
 }
 
 struct ShatlSettingsToggleRow: View {
+    @State private var activationTrigger = 0
     let title: ShatlTextContent
     @Binding var isOn: Bool
     var isEnabled = true
@@ -1002,13 +1005,21 @@ struct ShatlSettingsToggleRow: View {
 
             Spacer(minLength: 0)
 
-            Toggle("", isOn: $isOn)
+            Toggle("", isOn: Binding(
+                get: { isOn },
+                set: { value in
+                    guard value != isOn else { return }
+                    isOn = value
+                    activationTrigger += 1
+                }
+            ))
                 .labelsHidden()
                 .accessibilityLabel(title.text)
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .disabled(!isEnabled)
         }
+        .shatlSettingsRow(activationTrigger: activationTrigger)
     }
 }
 
@@ -1017,6 +1028,8 @@ struct ShatlSettingsInputCard<Content: View>: View {
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var environmentEnabled
+    var placement: ShatlSettingsInputCardPlacement = .standalone
     let title: ShatlTextContent
     let isSelected: Bool
     var isEnabled = true
@@ -1037,6 +1050,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
         title: String,
         isSelected: Bool,
         isEnabled: Bool = true,
+        placement: ShatlSettingsInputCardPlacement = .standalone,
         imageContainerHeight: CGFloat? = nil,
         imageContentVerticalPadding: CGFloat? = nil,
         overlaysSelectionMark: Bool = false,
@@ -1046,6 +1060,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
         self.title = .verbatim(title)
         self.isSelected = isSelected
         self.isEnabled = isEnabled
+        self.placement = placement
         self.imageContainerHeight = imageContainerHeight
         self.imageContentVerticalPadding = imageContentVerticalPadding
         self.overlaysSelectionMark = overlaysSelectionMark
@@ -1057,6 +1072,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
         localizedTitle key: String,
         isSelected: Bool,
         isEnabled: Bool = true,
+        placement: ShatlSettingsInputCardPlacement = .standalone,
         imageContainerHeight: CGFloat? = nil,
         imageContentVerticalPadding: CGFloat? = nil,
         overlaysSelectionMark: Bool = false,
@@ -1066,6 +1082,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
         self.title = .localized(key)
         self.isSelected = isSelected
         self.isEnabled = isEnabled
+        self.placement = placement
         self.imageContainerHeight = imageContainerHeight
         self.imageContentVerticalPadding = imageContentVerticalPadding
         self.overlaysSelectionMark = overlaysSelectionMark
@@ -1075,15 +1092,17 @@ struct ShatlSettingsInputCard<Content: View>: View {
 
     var body: some View {
         Button(action: activate) {
-            VStack(spacing: 6) {
+            VStack(spacing: placement.labelSpacing) {
                 imageContainer
                 labelContainer
+                    .opacity(disabledContentOpacity)
+                    .animation(ShatlMotion.cardState, value: isInteractive)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(ShatlSettingsInputCardButtonStyle())
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.5)
+        .opacity(placement == .standalone && !isInteractive ? 0.5 : 1)
         .onDisappear {
             stopActivationPulse()
         }
@@ -1116,7 +1135,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                 // The content starts under the mark, which stands in the
                 // corner as in the other layouts.
                 Color.clear
-                    .frame(height: selectMarkInset + ShatlSelectionMark.diameter - imageContainerTopPadding)
+                    .frame(height: selectMarkInset + placement.markDiameter - imageContainerTopPadding)
 
                 content
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1127,6 +1146,8 @@ struct ShatlSettingsInputCard<Content: View>: View {
         .padding(.bottom, imageContainerBottomPadding)
         .frame(maxWidth: .infinity)
         .frame(height: imageContainerHeight)
+        .opacity(disabledContentOpacity)
+        .animation(ShatlMotion.cardState, value: isInteractive)
     }
 
     private var imageContainer: some View {
@@ -1147,17 +1168,17 @@ struct ShatlSettingsInputCard<Content: View>: View {
                 .padding(.trailing, selectMarkInset)
         }
         .overlay {
-            if isSelected {
+            if showsSelection {
                 imageContainerShape
                     .strokeBorder(accent.opacity(0.75), lineWidth: 1)
             }
         }
-        .animation(ShatlMotion.cardState, value: isSelected)
+        .animation(ShatlMotion.cardState, value: showsSelection)
     }
 
     private var symbolColor: Color {
         ShatlColor.InputCardActivationPulse.iconColor(
-            selected: isSelected, active: isActivationPulseActive, hue: activationPulseHue,
+            selected: showsSelection, active: isActivationPulseActive, hue: activationPulseHue,
             systemAccent: usesSystemAccent, monochrome: usesMonochrome, accent: accent
         )
     }
@@ -1182,20 +1203,19 @@ struct ShatlSettingsInputCard<Content: View>: View {
         return 26
     }
 
-    /// Rounded by 20 pt, and by 18 pt at the top right, where the mark
-    /// stands 10 pt in and follows that corner, as on a download card.
+    /// The check circle and its enclosing corner share the same centre.
     private var imageContainerShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: ShatlCornerRadius.container,
-            bottomLeadingRadius: ShatlCornerRadius.container,
-            bottomTrailingRadius: ShatlCornerRadius.container,
-            topTrailingRadius: ShatlCornerRadius.containerSelectionCorner,
+            topLeadingRadius: placement.radius,
+            bottomLeadingRadius: placement.radius,
+            bottomTrailingRadius: placement.radius,
+            topTrailingRadius: placement.selectionCornerRadius,
             style: .continuous
         )
     }
 
     private var selectMarkInset: CGFloat {
-        ShatlSelectionMark.inset(in: ShatlCornerRadius.containerSelectionCorner)
+        placement.markInset
     }
 
     private var selectMark: some View {
@@ -1203,37 +1223,29 @@ struct ShatlSettingsInputCard<Content: View>: View {
             .resizable()
             .scaledToFit()
             .foregroundStyle(accent)
-            .frame(width: ShatlSelectionMark.diameter, height: ShatlSelectionMark.diameter)
-            .scaleEffect(isSelected ? 1 : 0.65, anchor: .center)
-            .opacity(isSelected ? 1 : 0)
+            .frame(width: placement.markDiameter, height: placement.markDiameter)
+            .scaleEffect(showsSelection ? 1 : 0.65, anchor: .center)
+            .opacity(showsSelection ? 1 : 0)
             .animation(
-                isSelected ? ShatlMotion.selectedIndicatorAppear : ShatlMotion.selectedIndicatorDisappear,
-                value: isSelected
+                showsSelection ? ShatlMotion.selectedIndicatorAppear : ShatlMotion.selectedIndicatorDisappear,
+                value: showsSelection
             )
     }
 
-    private var labelContainer: some View {
-        ZStack {
-            labelText(
-                typography: ShatlTypography.bodyMedium,
-                color: ShatlColor.typographySecondary
-            )
-            .opacity(isSelected ? 0 : 1)
+    private var isInteractive: Bool { isEnabled && environmentEnabled }
+    private var disabledContentOpacity: Double { placement == .builtIn && !isInteractive ? 0.5 : 1 }
+    private var showsSelection: Bool { isSelected && isInteractive }
 
-            labelText(
-                typography: ShatlTypography.bodySemibold,
-                color: accent
-            )
-            .opacity(isSelected ? 1 : 0)
-        }
+    private var labelContainer: some View {
+        labelText(
+            typography: placement == .builtIn ? ShatlTypography.metricSemibold : ShatlTypography.bodyMedium,
+            color: showsSelection ? accent : ShatlColor.typographySecondary
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.text)
-        .padding(.horizontal, 12)
-        .frame(
-            maxWidth: .infinity,
-            alignment: .leading
-        )
-        .animation(ShatlMotion.cardState, value: isSelected)
+        .padding(.horizontal, placement.labelInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(ShatlMotion.cardState, value: showsSelection)
     }
 
     private func labelText(typography: ShatlTextStyle, color: Color) -> some View {
@@ -1250,12 +1262,15 @@ struct ShatlSettingsInputCard<Content: View>: View {
     }
 
     private var imageBackground: Color {
-        guard isActivationPulseActive else { return ShatlColor.backgroundSecondary }
+        guard isActivationPulseActive else {
+            return placement == .builtIn ? ShatlColor.backgroundPrimary : ShatlColor.backgroundSecondary
+        }
         let pulse = ShatlColor.InputCardActivationPulse.self
         return usesSystemAccent || usesMonochrome ? pulse.gray : pulse.hues[activationPulseHue]
     }
 
     private func activate() {
+        guard isInteractive else { return }
         if symbolName != nil, !reduceMotion {
             symbolBounceTrigger += 1
         }
@@ -1305,9 +1320,12 @@ extension ShatlSettingsInputCard where Content == EmptyView {
         systemImage: String,
         symbolRenderingMode: SymbolRenderingMode = .monochrome,
         isSelected: Bool,
+        isEnabled: Bool = true,
+        placement: ShatlSettingsInputCardPlacement = .standalone,
         action: @escaping () -> Void
     ) {
-        self.init(localizedTitle: localizedTitle, isSelected: isSelected, imageContainerHeight: 73,
+        self.init(localizedTitle: localizedTitle, isSelected: isSelected, isEnabled: isEnabled,
+                  placement: placement, imageContainerHeight: 73,
                   action: action, content: { EmptyView() })
         symbolName = systemImage
         self.symbolRenderingMode = symbolRenderingMode

@@ -407,6 +407,7 @@ actor SessionStore {
             progress: max(record.progress, record.lastKnownProgress),
             canonicalSavePath: record.canonicalSavePath,
             stopAfterDownload: record.stopAfterDownload,
+            sequentialDownload: record.sequentialDownload,
             selectedFileIndices: record.selectedFileIndices,
             selectedFileRelativePaths: TorrentPathSafety.normalizedRelativePaths(record.selectedFileRelativePaths),
             selectedFileCount: record.selectedFileCount,

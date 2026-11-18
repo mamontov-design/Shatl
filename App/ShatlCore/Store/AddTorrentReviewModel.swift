@@ -159,12 +159,14 @@ final class AddTorrentReviewModel: ObservableObject {
             for: draft.source,
             suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
+            sequentialDownload: draft.sequentialDownload,
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData
         ), forItem: item.id)
         startPreparation(
             of: item.id, source: draft.source, suggestedSavePath: draft.suggestedSavePath,
-            stopAfterDownload: draft.stopAfterDownload, alias: draft.alias,
+            stopAfterDownload: draft.stopAfterDownload,
+            sequentialDownload: draft.sequentialDownload, alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData
         )
     }
@@ -248,6 +250,7 @@ final class AddTorrentReviewModel: ObservableObject {
         _ source: AddTorrentSource,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -260,6 +263,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     for: source,
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
+                    sequentialDownload: sequentialDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -272,6 +276,7 @@ final class AddTorrentReviewModel: ObservableObject {
             source: source,
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -284,6 +289,7 @@ final class AddTorrentReviewModel: ObservableObject {
         _ source: AddTorrentSource,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -302,6 +308,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     for: source,
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
+                    sequentialDownload: sequentialDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -315,6 +322,7 @@ final class AddTorrentReviewModel: ObservableObject {
             source: source,
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -404,6 +412,7 @@ final class AddTorrentReviewModel: ObservableObject {
         source: AddTorrentSource,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -416,6 +425,11 @@ final class AddTorrentReviewModel: ObservableObject {
             defer { self.finishPreparation(of: itemID) }
 
             do {
+                let originalSource = await Task.detached(priority: .utility) {
+                    OriginalTorrentSource.capture(source)
+                }.value
+                guard !Task.isCancelled, self.contains(itemID) else { return }
+                originalSource?.trace.log("prepare.begin")
                 var preparedDraft = try await self.engine.prepareDraft(
                     from: source,
                     suggestedSavePath: suggestedSavePath,
@@ -431,6 +445,9 @@ final class AddTorrentReviewModel: ObservableObject {
                     return
                 }
 
+                originalSource?.trace.log("prepare.success")
+                preparedDraft.originalTorrentSource = originalSource
+                preparedDraft.sequentialDownload = sequentialDownload
                 preparedDraft.alias = alias
                 preparedDraft.savePathBookmarkData = savePathBookmarkData
                 if self.host?.addTorrentReviewRepeatsDownload(preparedDraft) == true {
@@ -468,6 +485,7 @@ final class AddTorrentReviewModel: ObservableObject {
                         errorState: duplicate.errorState,
                         suggestedSavePath: suggestedSavePath,
                         stopAfterDownload: stopAfterDownload,
+                        sequentialDownload: sequentialDownload,
                         alias: alias,
                         savePathBookmarkData: savePathBookmarkData,
                         duplicateOfTorrentID: duplicate.duplicateID,
@@ -488,6 +506,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     errorState: errorState,
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
+                    sequentialDownload: sequentialDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData,
                     duplicateOfTorrentID: nil,
@@ -530,6 +549,7 @@ final class AddTorrentReviewModel: ObservableObject {
         errorState: TorrentErrorState,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data? = nil,
         duplicateOfTorrentID: UUID? = nil
@@ -539,6 +559,7 @@ final class AddTorrentReviewModel: ObservableObject {
             errorState: errorState,
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData,
             duplicateOfTorrentID: duplicateOfTorrentID,
@@ -560,6 +581,7 @@ final class AddTorrentReviewModel: ObservableObject {
             errorState: duplicate.errorState,
             suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
+            sequentialDownload: draft.sequentialDownload,
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData,
             duplicateOfTorrentID: duplicate.duplicateID,
@@ -574,6 +596,7 @@ final class AddTorrentReviewModel: ObservableObject {
         errorState: TorrentErrorState,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?,
         duplicateOfTorrentID: UUID?,
@@ -587,6 +610,7 @@ final class AddTorrentReviewModel: ObservableObject {
             savePathBookmarkData: savePathBookmarkData,
             alias: alias,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             files: [],
             reviewState: .invalid(message: errorState.message),
             errorState: errorState
@@ -627,6 +651,14 @@ final class AddTorrentReviewModel: ObservableObject {
 
     func updateStopAfterDownload(_ isEnabled: Bool) {
         editCurrentDraft { $0.stopAfterDownload = isEnabled }
+    }
+
+    func updateSequentialDownload(_ isEnabled: Bool) {
+        editCurrentDraft { $0.sequentialDownload = isEnabled }
+    }
+
+    func updateRemovesOriginalTorrent(_ isEnabled: Bool) {
+        editCurrentDraft { $0.removesOriginalTorrent = isEnabled }
     }
 
     func setFileSelection(id: UUID, isSelected: Bool) {
@@ -697,6 +729,7 @@ final class AddTorrentReviewModel: ObservableObject {
         for source: AddTorrentSource,
         suggestedSavePath: String,
         stopAfterDownload: Bool,
+        sequentialDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) -> AddTorrentDraft {
@@ -708,6 +741,7 @@ final class AddTorrentReviewModel: ObservableObject {
             savePathBookmarkData: savePathBookmarkData,
             alias: alias,
             stopAfterDownload: stopAfterDownload,
+            sequentialDownload: sequentialDownload,
             files: [],
             reviewState: .loadingMetadata,
             errorState: nil

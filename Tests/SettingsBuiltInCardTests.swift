@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Shatl
+
+@MainActor
+final class SettingsBuiltInCardTests: XCTestCase {
+    func testChoicesWaitForLastToggleAndCancelObsoleteChanges() async throws {
+        let choices = ShatlSettingsChoiceAvailability(isEnabled: false)
+        choices.update(true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(choices.isEnabled)
+        choices.update(false)
+        choices.update(true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(choices.isEnabled, "The first timer must not enable choices")
+        let enabled = await waitForCondition { choices.isEnabled }
+        XCTAssertTrue(enabled)
+        choices.update(false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(choices.isEnabled)
+        let disabled = await waitForCondition { !choices.isEnabled }
+        XCTAssertTrue(disabled)
+    }
+
+    func testLeavingChoicesCancelsPendingChangeAndReopeningUsesCurrentSetting() async throws {
+        let choices = ShatlSettingsChoiceAvailability(isEnabled: true)
+        choices.update(false)
+        choices.cancel()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(choices.isEnabled)
+        choices.reset(false)
+        XCTAssertFalse(choices.isEnabled)
+    }
+
+    func testDisabledBuiltInPlateKeepsItsBackground() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let enabled = try XCTUnwrap(NSBitmapImageRep(data: render(card(false, true), scheme)))
+            let disabled = try XCTUnwrap(NSBitmapImageRep(data: render(card(false, false), scheme)))
+            // Inside the plate, away from the symbol, selection mark and corners.
+            let x = enabled.pixelsWide / 5
+            let y = enabled.pixelsHigh / 3
+            let a = try XCTUnwrap(enabled.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+            let b = try XCTUnwrap(disabled.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+            XCTAssertEqual(a.redComponent, b.redComponent, accuracy: 0.01)
+            XCTAssertEqual(a.greenComponent, b.greenComponent, accuracy: 0.01)
+            XCTAssertEqual(a.blueComponent, b.blueComponent, accuracy: 0.01)
+        }
+    }
+
+    func testDisabledChoiceDoesNotRevealSavedSelection() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            XCTAssertEqual(try render(card(true, false), scheme), try render(card(false, false), scheme))
+            XCTAssertNotEqual(try render(card(true, true), scheme), try render(card(false, true), scheme))
+        }
+    }
+
+    func testRemovalBlockRendersBothModesAndDisabledState() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for state in [(true, false), (true, true), (false, true)] {
+                let view = ShatlSettingsParameter {
+                    ShatlOriginalTorrentRemovalOptions(isOn: .constant(state.0), permanently: .constant(state.1))
+                }.padding(16)
+                let data = try render(view, scheme, size: NSSize(width: 440, height: 180))
+                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+                let name = "Removal-\(scheme)-enabled-\(state.0)-permanent-\(state.1)"
+                attachment.name = name
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                try data.write(to: URL(fileURLWithPath: "/tmp/shatl-\(name).png"))
+            }
+        }
+    }
+
+    private func card(_ selected: Bool, _ enabled: Bool) -> some View {
+        ShatlSettingsInputCard(localizedTitle: "settings.behavior.remove_torrent.trash", systemImage: "trash",
+            symbolRenderingMode: .hierarchical, isSelected: selected, isEnabled: enabled,
+            placement: .builtIn, action: {})
+    }
+
+    private func render<V: View>(_ view: V, _ scheme: ColorScheme,
+                                size: NSSize = NSSize(width: 160, height: 120)) throws -> Data {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "ru"))
+            .frame(width: size.width, height: size.height)
+            .background(ShatlColor.backgroundWindow))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
+}

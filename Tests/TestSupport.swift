@@ -8,7 +8,28 @@ struct RemovedTorrentCall: Sendable, Equatable {
     var id: UUID
 }
 
+struct StopAfterDownloadChange: Sendable, Equatable {
+    var id: UUID
+    var enabled: Bool
+}
+
 actor FakeTorrentEngine {
+    private var stopAfterDownloadChanges: [StopAfterDownloadChange] = []
+    private var stopAfterDownloadSnapshot: EngineTorrentSnapshot?
+
+    func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? {
+        stopAfterDownloadChanges.append(.init(id: id, enabled: enabled))
+        return stopAfterDownloadSnapshot?.id == id ? stopAfterDownloadSnapshot : nil
+    }
+
+    func setStopAfterDownloadSnapshot(_ snapshot: EngineTorrentSnapshot) {
+        stopAfterDownloadSnapshot = snapshot
+    }
+
+    func recordedStopAfterDownloadChanges() -> [StopAfterDownloadChange] {
+        stopAfterDownloadChanges
+    }
+
     private var bootCallCountValue = 0
     private var addCallCountValue = 0
     private var addError: TorrentEngineError?
@@ -169,8 +190,10 @@ actor FakeTorrentEngine {
             selectedFileCount: draft.selectedFileIndices.count,
             totalFileCount: draft.files.count,
             status: .downloading,
-            progress: 0
+            progress: 0,
+            stopAfterDownload: draft.stopAfterDownload
         )
+        record.sequentialDownload = draft.sequentialDownload
         record.alias = draft.alias.isEmpty ? nil : draft.alias
         return record
     }

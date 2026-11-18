@@ -238,7 +238,7 @@
 "add_torrent.review.download_to_folder" = "Download to “%@”";
 "add_torrent.review.set_as_default_folder" = "Make Default";
 "add_torrent.review.folder_not_selected" = "No folder selected";
-"add_torrent.review.stop_after_download" = "Stop seeding after download completes";
+"add_torrent.review.seed_after_download" = "Seed after download completes";
 "add_torrent.review.use_alias" = "Alias";
 "add_torrent.review.alias_placeholder" = "Name your download…";
 "add_torrent.review.confirm" = "Download";
@@ -511,3 +511,77 @@
 "settings.appearance.speeds.caption" = "The main window shows the total download speed when two or more downloads are receiving data, and the total upload speed when two or more are sending data. This is independent of the selected option.";
 
 "settings.appearance.metrics.popover.external_speeds" = "In the Dock and menu bar, speeds (enabled separately) always use simplified values regardless of the value precision setting.";
+
+"settings.tab.behavior" = "Behavior";
+
+/* Original torrent removal — design skeleton. */
+"settings.behavior.remove_torrent.toggle" = "Delete the .torrent file";
+"settings.behavior.remove_torrent.trash" = "Move to Trash";
+"settings.behavior.remove_torrent.permanently" = "Delete permanently";
+
+/* Original .torrent file removal. */
+"original_removal.title.trash.one" = "Couldn’t move the .torrent file to Trash";
+"original_removal.title.trash.several" = "Couldn’t move the .torrent files to Trash";
+"original_removal.title.permanently.one" = "Couldn’t delete the .torrent file";
+"original_removal.title.permanently.several" = "Couldn’t delete the .torrent files";
+"original_removal.single.access" = "The download was added to the list, but macOS didn’t allow the original .torrent file “%@” to be deleted. Click “Show in Finder” and delete it manually. If Finder also refuses, its message may help identify the cause.";
+"original_removal.single.readOnly" = "The download was added to the list. The original .torrent file “%@” remains on a read-only disk and can’t be deleted from this Mac right now. For future additions, you can save .torrent files in Downloads on your Mac and open them from there.";
+"original_removal.single.changed" = "The download was added to the list. The file “%@” changed after the add window opened, so it was left in place. Click “Show in Finder” to check it before deleting it manually.";
+"original_removal.single.unverifiable" = "The download was added to the list. It wasn’t possible to verify that “%@” is the same file opened for adding, so it was left in place. Click “Show in Finder” to check it before deleting it manually.";
+"original_removal.single.unknown" = "The download was added to the list, but the original .torrent file “%@” remains in place. The cause couldn’t be determined. Click “Show in Finder” to delete it manually. If this keeps happening with files from this folder, you can save future .torrent files in Downloads on your Mac and open them from there.";
+"original_removal.remaining.one" = "The downloads were added to the list. %d original .torrent file wasn’t deleted.";
+"original_removal.remaining.few" = "The downloads were added to the list. %d original .torrent files weren’t deleted.";
+"original_removal.remaining.many" = "The downloads were added to the list. %d original .torrent files weren’t deleted.";
+"original_removal.remaining.other" = "The downloads were added to the list. %d original .torrent files weren’t deleted.";
+"original_removal.reason.access.one" = "Permission to delete %d file was denied.";
+"original_removal.reason.access.few" = "Permission to delete %d files was denied.";
+"original_removal.reason.access.many" = "Permission to delete %d files was denied.";
+"original_removal.reason.access.other" = "Permission to delete %d files was denied.";
+"original_removal.reason.readOnly.one" = "%d file is on a read-only disk.";
+"original_removal.reason.readOnly.few" = "%d files are on read-only disks.";
+"original_removal.reason.readOnly.many" = "%d files are on read-only disks.";
+"original_removal.reason.readOnly.other" = "%d files are on read-only disks.";
+"original_removal.reason.changed.one" = "%d file changed after the add window opened.";
+"original_removal.reason.changed.few" = "%d files changed after the add window opened.";
+"original_removal.reason.changed.many" = "%d files changed after the add window opened.";
+"original_removal.reason.changed.other" = "%d files changed after the add window opened.";
+"original_removal.reason.unverifiable.one" = "%d file couldn’t be verified against the original.";
+"original_removal.reason.unverifiable.few" = "%d files couldn’t be verified against the originals.";
+"original_removal.reason.unverifiable.many" = "%d files couldn’t be verified against the originals.";
+"original_removal.reason.unverifiable.other" = "%d files couldn’t be verified against the originals.";
+"original_removal.reason.unknown.one" = "The cause couldn’t be determined for %d file.";
+"original_removal.reason.unknown.few" = "The cause couldn’t be determined for %d files.";
+"original_removal.reason.unknown.many" = "The cause couldn’t be determined for %d files.";
+"original_removal.reason.unknown.other" = "The cause couldn’t be determined for %d files.";
+"original_removal.advice.access" = "You can delete files with denied access manually in Finder. If Finder also refuses, its message may help identify the cause.";
+"original_removal.advice.check" = "You can check changed or unverified files in Finder before deleting them manually.";
+"original_removal.advice.unknown" = "You can delete files with an unknown error manually in Finder. If this keeps happening with files from this folder, you can save future .torrent files in Downloads on your Mac and open them from there.";
+"original_removal.advice.readOnly" = "For future additions from read-only disks, you can save .torrent files in Downloads on your Mac and open them from there.";
+"original_removal.reveal" = "Show in Finder";
+
+"original_removal.close" = "Close";
+
+"add_torrent.review.remove_torrent" = "Delete the .torrent file";
+
+/* Finder protection on original files and containing folders. */
+"original_removal.single.fileLocked" = "The download was added to the list. The original .torrent file “%@” is locked. Click “Show in Finder”. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
+"original_removal.reason.fileLocked.one" = "%d file is locked.";
+"original_removal.reason.fileLocked.few" = "%d files are locked.";
+"original_removal.reason.fileLocked.many" = "%d files are locked.";
+"original_removal.reason.fileLocked.other" = "%d files are locked.";
+"original_removal.single.folderLocked" = "The download was added to the list. The folder containing the original .torrent file “%@” is locked. Click “Show in Finder”, then select the folder containing the file. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
+"original_removal.reason.folderLocked.one" = "The containing folder is locked for %d file.";
+"original_removal.reason.folderLocked.few" = "The containing folders are locked for %d files.";
+"original_removal.reason.folderLocked.many" = "The containing folders are locked for %d files.";
+"original_removal.reason.folderLocked.other" = "The containing folders are locked for %d files.";
+"original_removal.single.fileAndFolderLocked" = "The download was added to the list. The original .torrent file “%@” and its containing folder are locked. Click “Show in Finder”. If you no longer need the locks, try selecting the file and its folder in turn, choosing File → Get Info and deselecting “Locked”. You can then delete the file manually.";
+"original_removal.reason.fileAndFolderLocked.one" = "%d file and its containing folder are locked.";
+"original_removal.reason.fileAndFolderLocked.few" = "%d files and their containing folders are locked.";
+"original_removal.reason.fileAndFolderLocked.many" = "%d files and their containing folders are locked.";
+"original_removal.reason.fileAndFolderLocked.other" = "%d files and their containing folders are locked.";
+"original_removal.advice.locked" = "If you no longer need the locks, you can select the locked files or their folders in Finder and try choosing File → Get Info, deselecting “Locked”, then deleting the files manually.";
+
+"settings.behavior.sequential_download" = "Download sequentially";
+
+"settings.behavior.sequential_download.caption" = "Parts closer to the beginning are downloaded first. This may help you watch videos before the download finishes, if the file format and player support it.";
+"settings.behavior.sequential_download.caption.speed" = "Download speed may decrease.";

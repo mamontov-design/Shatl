@@ -12,6 +12,22 @@ import XCTest
 /// first was dropped without a word.
 @MainActor
 final class AddTorrentQueueTests: XCTestCase {
+    func testOriginalRemovalOptOutBelongsToEachQueuedDraft() async throws {
+        let (_, bundle) = await makeBundle()
+        let review = bundle.store.addTorrentReview
+        open(["Alpha", "Bravo"], in: bundle.store)
+        let ready = await waitUntilReady(review, count: 2)
+        XCTAssertTrue(ready)
+        bundle.store.updateDraftRemovesOriginalTorrent(false)
+        review.showNext()
+        XCTAssertEqual(review.draft?.removesOriginalTorrent, true)
+        review.showPrevious()
+        XCTAssertEqual(review.draft?.removesOriginalTorrent, false)
+        bundle.store.preferences.removesOriginalTorrent = false
+        bundle.store.preferences.removesOriginalTorrent = true
+        XCTAssertEqual(review.draft?.removesOriginalTorrent, false)
+    }
+
     private func makeBundle(
         router: ExternalOpenRouter? = nil,
         requiresPreparedDrafts: Bool = false
@@ -212,6 +228,83 @@ final class AddTorrentQueueTests: XCTestCase {
 
     // MARK: - Leaving
 
+    func testGlobalStopAfterDownloadReachesEveryAddSource() async throws {
+        let router = ExternalOpenRouter()
+        let (_, bundle) = await makeBundle(router: router)
+        bundle.store.bootstrapRuntimeState()
+        let canAdd = await waitForCondition { bundle.store.canAddTorrent }
+        XCTAssertTrue(canAdd)
+        bundle.store.preferences.alwaysStopAfterDownload = true
+
+        bundle.store.continueFromTorrentFile(at: fileURL("Picker").path)
+        bundle.store.continueFromEntry(with: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111")
+        router.receive(urls: [
+            fileURL("Finder"),
+            try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:2222222222222222222222222222222222222222")),
+        ])
+
+        let ready = await waitUntilReady(bundle.store.addTorrentReview, count: 4)
+        XCTAssertTrue(ready)
+        XCTAssertEqual(bundle.store.addTorrentReview.items.map(\.draft.stopAfterDownload),
+                       [true, true, true, true])
+    }
+
+    func testGlobalStopAfterDownloadOnlySetsNewDraftsAndAllowsIndividualOverride() async throws {
+        let (_, bundle) = await makeBundle()
+        let review = bundle.store.addTorrentReview
+        XCTAssertFalse(bundle.store.preferences.alwaysStopAfterDownload)
+        open(["Alpha"], in: bundle.store)
+        let firstReady = await waitUntilReady(review, count: 1)
+        XCTAssertTrue(firstReady)
+        XCTAssertFalse(try XCTUnwrap(review.draft).stopAfterDownload)
+
+        bundle.store.preferences.alwaysStopAfterDownload = true
+        XCTAssertFalse(try XCTUnwrap(review.draft).stopAfterDownload,
+                       "Changing the default must not rewrite an open draft")
+        open(["Bravo", "Charlie"], in: bundle.store)
+        let batchReady = await waitUntilReady(review, count: 3)
+        XCTAssertTrue(batchReady)
+        XCTAssertEqual(review.items.map(\.draft.stopAfterDownload), [false, true, true])
+
+        review.showNext()
+        bundle.store.updateDraftStopAfterDownload(false)
+        XCTAssertEqual(review.items.map(\.draft.stopAfterDownload), [false, false, true])
+        XCTAssertTrue(bundle.store.preferences.alwaysStopAfterDownload,
+                      "An individual choice must not change the global default")
+
+        bundle.store.preferences.alwaysStopAfterDownload = false
+        open(["Delta"], in: bundle.store)
+        let lastReady = await waitUntilReady(review, count: 4)
+        XCTAssertTrue(lastReady)
+        XCTAssertEqual(review.items.map(\.draft.stopAfterDownload), [false, false, true, false])
+    }
+
+    func testConfirmedDownloadsKeepIndividualStopRulesWhenGlobalDefaultChanges() async throws {
+        let (_, bundle) = await makeBundle(requiresPreparedDrafts: true)
+        let review = bundle.store.addTorrentReview
+        bundle.store.preferences.alwaysStopAfterDownload = true
+        open(["Alpha", "Bravo"], in: bundle.store)
+        let ready = await waitUntilReady(review, count: 2)
+        XCTAssertTrue(ready)
+
+        bundle.store.confirmDraft()
+        bundle.store.updateDraftStopAfterDownload(false)
+        bundle.store.confirmDraft()
+        let added = await waitForCondition { bundle.store.torrents.count == 2 }
+        XCTAssertTrue(added)
+
+        let alpha = try XCTUnwrap(bundle.store.torrents.first { $0.originalName == "Alpha" })
+        let bravo = try XCTUnwrap(bundle.store.torrents.first { $0.originalName == "Bravo" })
+        XCTAssertTrue(alpha.stopAfterDownload)
+        XCTAssertFalse(bravo.stopAfterDownload)
+
+        for defaultValue in [false, true] {
+            bundle.store.preferences.alwaysStopAfterDownload = defaultValue
+            XCTAssertEqual(bundle.store.torrents.first { $0.id == alpha.id }, alpha)
+            XCTAssertEqual(bundle.store.torrents.first { $0.id == bravo.id }, bravo)
+        }
+    }
+
     func testDownloadingEachShowsTheNextAndClosesTheWindowAfterTheLast() async throws {
         let (_, bundle) = await makeBundle(requiresPreparedDrafts: true)
         let review = bundle.store.addTorrentReview
@@ -343,6 +436,11 @@ final class AddTorrentQueueTests: XCTestCase {
         XCTAssertNotNil(review.closingLoss)
         bundle.store.updateDraftStopAfterDownload(draft.stopAfterDownload)
         XCTAssertNil(review.closingLoss, "The switch is as it came")
+
+        bundle.store.updateDraftRemovesOriginalTorrent(false)
+        XCTAssertNotNil(review.closingLoss, "Keeping the original is also a local choice")
+        bundle.store.updateDraftRemovesOriginalTorrent(draft.removesOriginalTorrent)
+        XCTAssertNil(review.closingLoss)
 
         let file = try XCTUnwrap(draft.files.first)
         bundle.store.setDraftFileSelection(id: file.id, isSelected: !file.isSelected)
