@@ -11,6 +11,23 @@ final class ShatlAppDelegate: NSObject, NSApplicationDelegate {
     /// Asked before a quit the user asked for; `false` keeps Shatl open.
     /// See `AddTorrentQuitQuestion`.
     var quitConfirmation: () async -> Bool = { true }
+    var automaticQuitIsStillValid: () -> Bool = { false }
+    var automaticQuitDidCancel: () -> Void = {}
+    private var requestsAutomaticQuit = false
+    private var automaticQuitRequestScheduled = false
+    func requestAutomaticQuit() {
+        guard !automaticQuitRequestScheduled, !isPreparingForTermination,
+              automaticQuitIsStillValid() else { return }
+        automaticQuitRequestScheduled = true
+        ShatlTerminationRequestDispatcher.schedule { [weak self] in
+            guard let self else { return }
+            self.automaticQuitRequestScheduled = false
+            // Additions/cancellation can arrive before this run-loop turn.
+            guard !self.isPreparingForTermination, self.automaticQuitIsStillValid() else { return }
+            self.requestsAutomaticQuit = true
+            NSApp.terminate(nil)
+        }
+    }
     private var isPreparingForTermination = false
     /// Set once the quit is decided and Shatl has left the screen.
     private var isLeaving = false
@@ -69,7 +86,10 @@ final class ShatlAppDelegate: NSObject, NSApplicationDelegate {
 
         isPreparingForTermination = true
         ShatlSingleInstance.setClosing(true)
-        let source = ShatlTerminationRequestSource.current()
+        let incomingSource = ShatlTerminationRequestSource.current()
+        let source: ShatlTerminationRequestSource = incomingSource == .system ? .system
+            : (requestsAutomaticQuit ? .automatic : .user)
+        requestsAutomaticQuit = false
         let presenter = terminationFailurePresenter
         let confirmQuit = quitConfirmation
         Task { [weak self, weak sender] in
@@ -78,13 +98,15 @@ final class ShatlAppDelegate: NSObject, NSApplicationDelegate {
                 source: source,
                 presenter: presenter,
                 confirmQuit: confirmQuit,
-                willFinish: { self?.leaveScreen() }
+                willFinish: { self?.leaveScreen() },
+                canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false }
             )
             self?.isPreparingForTermination = false
             if shouldTerminate {
                 await self?.relaunchIfRequested(after: source)
             } else {
                 ShatlSingleInstance.setClosing(false)
+                if source == .automatic { self?.automaticQuitDidCancel() }
                 self?.deliverHeldOpens()
             }
             sender?.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -143,6 +165,7 @@ final class ShatlAppDelegate: NSObject, NSApplicationDelegate {
     /// While a quit runs, torrents wait for its outcome: the next copy gets
     /// them, or this one does if the user returns to Shatl.
     private func receiveOpened(_ urls: [URL]) {
+        if !isLeaving, !urls.isEmpty { automaticQuitDidCancel() }
         if isPreparingForTermination || isLeaving {
             relaunchRequest.note(urls)
             return

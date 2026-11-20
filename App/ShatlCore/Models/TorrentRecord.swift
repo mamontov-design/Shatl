@@ -25,7 +25,14 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var resumeCheckpointedAt: Date?
     var resumeCheckpointProgress: Double?
     var stopAfterDownload: Bool
+    var behaviorChosenAtAddition = false
+    var seedingChoiceSource: BehaviorChoiceSource? = nil
     var sequentialDownload = false
+    var removesAfterDownload = false
+    var isAutomaticRemovalPending = false
+    var isAutomaticallyRemoving: Bool {
+        isAutomaticRemovalPending && errorState == nil && !isSavedForLater
+    }
     /// Put into the list from the add window when the disk had no room for
     /// it, and not started since. The card shows it as "Сохранена" instead of
     /// "Остановлена"; the first start ends it.

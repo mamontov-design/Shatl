@@ -8,6 +8,7 @@ import CoreServices
 /// requested by macOS. Shatl must never cancel the latter.
 enum ShatlTerminationRequestSource: Equatable {
     case user
+    case automatic
     case system
 
     private static let systemQuitReasons: Set<OSType> = [
@@ -64,13 +65,19 @@ enum ShatlTerminationFlow {
         source: ShatlTerminationRequestSource,
         presenter: any ShatlTerminationFailurePresenting,
         confirmQuit: () async -> Bool = { true },
-        willFinish: () -> Void = {}
+        willFinish: () -> Void = {},
+        canFinishAutomaticQuit: () -> Bool = { true }
     ) async -> Bool {
         if source == .user, await !confirmQuit() {
             return false
         }
+        if source == .automatic, !canFinishAutomaticQuit() { return false }
         let shouldTerminate = await decide(handler: handler, source: source, presenter: presenter)
         if shouldTerminate {
+            if source == .automatic, !canFinishAutomaticQuit() {
+                handler.cancelTerminationPreparation()
+                return false
+            }
             willFinish()
             await handler.finishTermination()
         }
@@ -89,6 +96,7 @@ enum ShatlTerminationFlow {
 
             // Logout, restart and shutdown keep the last committed session
             // instead of being cancelled by Shatl.
+            if source == .automatic { return false }
             guard source == .user else {
                 return true
             }
@@ -125,7 +133,7 @@ struct ShatlRelaunchRequest: Equatable {
 
     /// A logout or restart follows a system quit; a new copy would hold it up.
     func shouldRelaunch(after source: ShatlTerminationRequestSource) -> Bool {
-        isRequested && source == .user
+        isRequested && source != .system
     }
 }
 

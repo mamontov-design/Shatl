@@ -44,6 +44,7 @@ struct AppEnvironment {
     var usageTelemetryCoordinator: UsageTelemetryLocalCoordinator
     var usageTelemetrySender: (any UsageTelemetrySending)?
     var physicalNetworkMonitor: (any PhysicalNetworkMonitoring)?
+    var idleSleepController: IdleSleepController? = nil
 
     static func live() -> AppEnvironment {
         let directories = liveDirectories
@@ -93,7 +94,8 @@ struct AppEnvironment {
             userEventBadgeDisplay: MacTorrentUserEventBadgeDisplay(),
             usageTelemetryCoordinator: usageTelemetryCoordinator,
             usageTelemetrySender: usageTelemetrySender,
-            physicalNetworkMonitor: PhysicalNetworkMonitor()
+            physicalNetworkMonitor: PhysicalNetworkMonitor(),
+            idleSleepController: .live()
         )
     }
 

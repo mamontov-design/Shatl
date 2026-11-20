@@ -228,12 +228,12 @@
 "add_torrent.review.no_files.message" = "ダウンロードするものがありません。このTorrentにはファイルが1つも含まれていません。作成時の誤りの可能性があります。同じTorrentの別の.torrentファイルまたはmagnetリンクを探してください。";
 "add_torrent.review.preparing.title" = "ダウンロードを準備しています。";
 "add_torrent.review.preparing.message" = "まもなくファイルリストと設定が表示されます。";
-"add_torrent.review.alias_caption" = "ダウンロードのカードにはTorrent名の代わりにエイリアスが表示されます。Torrent名はカードの拡大表示で確認できます。";
+"add_torrent.review.alias_caption" = "トレント名の代わりに、この名前がカードに表示されます。ディスク上のファイル名は変更されません。元のトレント名は展開したカードで確認できます。";
 "add_torrent.review.download_to_folder" = "「%@」にダウンロード";
 "add_torrent.review.set_as_default_folder" = "デフォルトに設定";
 "add_torrent.review.folder_not_selected" = "フォルダが選択されていません";
 "add_torrent.review.seed_after_download" = "ダウンロード完了後もシードする";
-"add_torrent.review.use_alias" = "エイリアス";
+"add_torrent.review.use_alias" = "ダウンロードリストでの名前";
 "add_torrent.review.alias_placeholder" = "ダウンロード名を入力…";
 "add_torrent.review.confirm" = "ダウンロード";
 "add_torrent.review.save_to_list" = "リストに保存";
@@ -577,3 +577,54 @@
 
 "settings.behavior.sequential_download.caption" = "先頭に近い部分から優先的にダウンロードします。ファイル形式とプレーヤーが対応していれば、ダウンロードが完了する前に動画を視聴できる場合があります。";
 "settings.behavior.sequential_download.caption.speed" = "ダウンロード速度が低下する場合があります。";
+
+// Behavior: sleep and lifecycle groups
+"settings.behavior.section.always" = "常時";
+"settings.behavior.section.adding" = "ダウンロードの追加時";
+"settings.behavior.section.completion" = "ダウンロードの完了時";
+"settings.behavior.section.all_completed" = "すべてのダウンロードの完了時";
+"settings.behavior.allow_sleep" = "ダウンロード中のMacのスリープを許可する";
+"settings.behavior.allow_sleep.help" = "ダウンロード中のスリープについて";
+"settings.behavior.allow_sleep.title" = "ダウンロード中のスリープ";
+"settings.behavior.allow_sleep.description" = "オフにすると、ダウンロード中や検証中は、ピアを待っている場合もMacがスリープしません。画面は引き続き消灯できます。";
+"settings.behavior.allow_sleep.manual" = "Appleメニューからのスリープや、蓋を閉じたときのスリープは引き続き利用できます。";
+"settings.behavior.remove_completed" = "ダウンロードカードをリストから削除する";
+"settings.behavior.remove_completed.caption" = "ダウンロードしたファイルはディスクに残ります。停止中、後でダウンロードするために保存したもの、エラーのあるダウンロードのカードはリストに残ります。";
+"settings.behavior.quit" = "アプリを終了する";
+
+"add_torrent.review.remove_after_download" = "ダウンロードカードをリストから削除する";
+
+"settings.behavior.remove_completed.seeding" = "カードの自動削除をオンにすると「ピアと共有する」がオフになります。";
+
+"torrent.status.removing" = "リストから削除中…";
+
+"settings.behavior.share" = "ピアと共有する";
+
+"add_torrent.review.alias_title" = "別名";
+
+"add_torrent.review.alias_help" = "別名について";
+
+// Individual download behavior
+"torrent.behavior.title.sequential" = "順次ダウンロード";
+"torrent.behavior.title.seeding" = "ダウンロード完了後の共有";
+"torrent.behavior.title.removal" = "ダウンロードカードの自動削除";
+"torrent.behavior.title.multiple" = "個別設定";
+"torrent.behavior.body.sequential" = "先頭に近いピースから優先的にダウンロードします。";
+"torrent.behavior.body.seeding" = "ダウンロード完了後も、ほかのピアとのファイル共有を続けます。";
+"torrent.behavior.body.seeding_active" = "このダウンロードのファイルをほかのピアと共有しています。";
+"torrent.behavior.body.removal" = "ダウンロード完了後、ダウンロードカードを一覧から自動的に削除します。ダウンロードしたファイルはディスクに残ります。";
+"torrent.behavior.origin.addition" = "この動作はダウンロードの追加時に選択されました。";
+"torrent.behavior.origin.menu" = "この動作はダウンロードカードのコンテキストメニューで選択されました。";
+"torrent.behavior.origin.both_addition" = "どちらの動作もダウンロードの追加時に選択されました。";
+
+// Automatic exit after downloading.
+"settings.behavior.quit.caption" = "ダウンロードが完了するとアプリを終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
+"settings.behavior.quit.seeding" = "終了するとファイルの共有も停止します。";
+"automatic_quit.title" = "ダウンロードが完了しました。";
+"automatic_quit.message" = "動作設定で自動終了が有効になっています。";
+"automatic_quit.seeding" = "ファイルの共有を停止します。";
+"automatic_quit.stay" = "アプリを終了しない";
+"automatic_quit.countdown.one" = "あと%lld秒でアプリを終了します。";
+"automatic_quit.countdown.few" = "あと%lld秒でアプリを終了します。";
+"automatic_quit.countdown.many" = "あと%lld秒でアプリを終了します。";
+"automatic_quit.countdown.other" = "あと%lld秒でアプリを終了します。";

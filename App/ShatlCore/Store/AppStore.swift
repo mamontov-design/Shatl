@@ -63,6 +63,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         didSet {
             guard oldValue != torrents else { return }
             updateTorrentIndex(previous: oldValue)
+            refreshIdleSleepPolicy()
+            refreshAutomaticRemoval()
+            let previous = Dictionary(uniqueKeysWithValues: oldValue.map { ($0.id, $0) })
+            let completed = torrents.contains { record in
+                previous[record.id].map { AutomaticQuitCoordinator.finishedDownloading(previous: $0, current: record) } ?? false
+            }
+            refreshAutomaticQuit(completed: completed)
             pruneFailedSelection()
             refreshTorrentPresentations()
         }
@@ -95,6 +102,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 clearUsageTelemetryActiveState()
             }
             preferencesStore?.save(preferences)
+            if oldValue.quitsAfterDownloads != preferences.quitsAfterDownloads {
+                automaticQuit.cancel()
+                refreshAutomaticQuit()
+            }
+            if oldValue.allowsSleepDuringDownloads != preferences.allowsSleepDuringDownloads {
+                refreshIdleSleepPolicy()
+            }
             #if DEBUG
             ShatlFileLogger.shared.setEnabled(preferences.isLoggingEnabled)
             ShatlDiskDiagnosticsLog.setEnabled(preferences.isDiskDiagnosticsLoggingEnabled)
@@ -109,6 +123,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             #endif
             refreshTorrentPresentations()
         }
+    }
+
+    private func refreshIdleSleepPolicy() {
+        guard let idleSleepController else { return }
+        let mayHoldSleep = !isPreparingForTermination
+            && (!didBootstrap || didCompleteRuntimeBootstrap)
+            && !preferences.allowsSleepDuringDownloads
+        idleSleepController.update(preventSleep: mayHoldSleep
+            && torrents.contains(where: IdleSleepController.needsWakefulness))
     }
 
     private func clearUsageTelemetryActiveState() {
@@ -131,7 +154,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     @Published private(set) var isHaloSpeedNoticeVisible = false
     /// Refreshed only while Settings shows it: `refreshPortForwardingIndicator`.
     @Published private(set) var portForwardingIndicator: PortForwardingIndicator = .hidden
-    @Published var presentedModal: PresentedModal?
+    @Published var presentedModal: PresentedModal? {
+        didSet { if presentedModal != nil { automaticQuit.cancel() } }
+    }
     @Published private(set) var addTorrentReviewWindowRequestID = 0
     @Published private(set) var isAddTorrentReviewWindowActive = false
     /// The add window's draft, its preparation and its edits, published to
@@ -222,7 +247,31 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private let progressSaveInterval: Duration
     private var progressSaveTask: Task<Void, Never>?
     private var lastProgressSaveAt: ContinuousClock.Instant?
-    private var isPreparingForTermination = false
+    private var isPreparingForTermination = false {
+        didSet { refreshIdleSleepPolicy(); refreshAutomaticRemoval() }
+    }
+    let automaticQuit = AutomaticQuitCoordinator()
+    private func refreshAutomaticQuit(completed: Bool = false) {
+        automaticQuit.synchronize(records: torrents, enabled: preferences.quitsAfterDownloads,
+            busy: (didBootstrap && !didCompleteRuntimeBootstrap) || sessionLoadIssue != nil
+                || sessionPersistenceIssue != nil || presentedModal != nil
+                || isAddTorrentReviewWindowActive || !pendingTorrentAdditions.isEmpty,
+            waitingForCleanup: !removingTorrentHashesByID.isEmpty,
+            completed: completed)
+    }
+    func canFinishAutomaticQuit() -> Bool {
+        refreshAutomaticQuit()
+        return automaticQuit.canFinishQuit
+    }
+
+    private let automaticRemovalCoordinator: AutomaticRemovalCoordinator
+
+    private func refreshAutomaticRemoval() {
+        automaticRemovalCoordinator.synchronize(records: torrents,
+            suspended: isPreparingForTermination || (didBootstrap && !didCompleteRuntimeBootstrap))
+    }
+
+    private let idleSleepController: IdleSleepController?
     private var pendingTorrentAdditions: [PendingTorrentAddition] = []
     @Published private(set) var originalTorrentRemovalNotices: [OriginalTorrentRemovalNotice] = []
     private var pendingTorrentAdditionTasks: [UUID: Task<Void, Never>] = [:]
@@ -287,6 +336,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         usageTelemetryCoordinator: UsageTelemetryLocalCoordinator? = nil,
         usageTelemetrySender: (any UsageTelemetrySending)? = nil,
         physicalNetworkMonitor: (any PhysicalNetworkMonitoring)? = nil,
+        idleSleepController: IdleSleepController? = nil,
+        automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
         diskSpaceReader: any DiskSpaceReading = SystemDiskSpaceReader(),
         torrents: [TorrentRecord] = [],
         preferences: AppPreferences? = nil,
@@ -309,6 +360,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         self.externalOpenRouter = externalOpenRouter
         self.userEventNotifier = userEventNotifier
         self.physicalNetworkMonitor = physicalNetworkMonitor
+        self.idleSleepController = idleSleepController
+        self.automaticRemovalCoordinator = automaticRemovalCoordinator ?? AutomaticRemovalCoordinator()
         self.diskSpaceReader = diskSpaceReader
         self.userEventBadgeDisplay = userEventBadgeDisplay
         self.usageTelemetryCoordinator = usageTelemetryCoordinator
@@ -345,9 +398,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         )
         #endif
         refreshTorrentPresentations()
+        refreshIdleSleepPolicy()
+        self.automaticRemovalCoordinator.host = self
+        refreshAutomaticRemoval()
         addTorrentReview.host = self
 
         externalOpenRouter.attach { [weak self] url in
+            self?.automaticQuit.cancel()
             self?.handleIncomingURL(url)
         }
 
@@ -541,6 +598,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// sees nothing else, so the cache below cannot miss an input.
     private struct TorrentRowInputs: Equatable {
         struct Shared: Equatable {
+            var behaviorDefaults: TorrentBehaviorDefaults
             var metricsMode: MetricsPresentationMode
             var colorizesDownloadSpeed: Bool
             var usesMonochromeAppearance: Bool
@@ -568,6 +626,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
     private var sharedRowInputs: TorrentRowInputs.Shared {
         var shared = TorrentRowInputs.Shared(
+            behaviorDefaults: TorrentBehaviorDefaults(preferences: preferences),
             metricsMode: preferences.metricsMode,
             colorizesDownloadSpeed: preferences.colorizesDownloadSpeed,
             usesMonochromeAppearance: preferences.usesMonochromeAppearance,
@@ -640,7 +699,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     private static func canSetSeedingRule(_ record: TorrentRecord) -> Bool {
-        record.progress < 1 && record.status != .completed && record.status != .seeding
+        !record.removesAfterDownload && !record.isAutomaticallyRemoving
+            && record.progress < 1 && record.status != .completed && record.status != .seeding
     }
 
     private static func makeRowState(_ inputs: TorrentRowInputs) -> TorrentRowState {
@@ -704,7 +764,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             originalTitle: record.originalName,
             hasAlias: record.alias?.isEmpty == false,
             status: record.status,
-            statusTitle: statusTitle,
+            statusTitle: record.isAutomaticallyRemoving ? L10n.string("torrent.status.removing", localeOverride: shared.localeOverride) : statusTitle,
             progress: presentedProgress(for: record),
             compactTransferMetricSet: compactTransferMetricSet,
             expandedMetricGroups: expandedMetricGroups,
@@ -718,16 +778,18 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             selectionNumber: inputs.selectionNumber,
             isExpanded: inputs.isExpanded,
             groupSeedingSelection: inputs.groupSeedingSelection,
+            behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition),
+            isAutomaticRemovalPending: record.isAutomaticallyRemoving,
             stopAfterDownload: record.stopAfterDownload,
             showsStopAfterDownloadSetting: record.progress < 1 && record.status != .completed
                 && record.status != .seeding && !inputs.isPendingAddition,
-            canChangeStopAfterDownload: !shared.isRestoringSession && !inputs.isTransitioning,
+            canChangeStopAfterDownload: !record.removesAfterDownload && !record.isAutomaticallyRemoving && !shared.isRestoringSession && !inputs.isTransitioning,
             canToggleRunningState: canToggleRunningState(
                 record,
                 isRestoringSession: shared.isRestoringSession,
                 isTransitioning: inputs.isTransitioning
             ),
-            canRemoveFromList: canRemoveFromList(
+            canRemoveFromList: !record.isAutomaticallyRemoving && canRemoveFromList(
                 isPendingAddition: inputs.isPendingAddition,
                 isRestoringSession: shared.isRestoringSession,
                 isTransitioning: inputs.isTransitioning
@@ -1266,6 +1328,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         }
     }
 
+    func cancelTerminationPreparation() {
+        isPreparingForTermination = false
+        if didCompleteRuntimeBootstrap { startRuntimeLoop() }
+    }
+
     func prepareForTermination() async -> Bool {
         guard !isPreparingForTermination else { return false }
         isPreparingForTermination = true
@@ -1369,7 +1436,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         return !selected.isEmpty
             && !isRestoringSession
             && selected.allSatisfy { $0.errorState == nil }
-            && selected.contains { !transitioningTorrentIDs.contains($0.id) }
+            && selected.contains { !$0.isAutomaticallyRemoving && !transitioningTorrentIDs.contains($0.id) }
     }
 
     var isToolbarStartStopEnabled: Bool {
@@ -1426,7 +1493,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// The selected downloads Start or Stop can act on right now.
     private var runnableSelectedRecords: [TorrentRecord] {
         selectedRecords.filter {
-            $0.errorState == nil && !transitioningTorrentIDs.contains($0.id)
+            !$0.isAutomaticallyRemoving && $0.errorState == nil && !transitioningTorrentIDs.contains($0.id)
         }
     }
 
@@ -1491,6 +1558,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
     func canRemoveFromList(for id: UUID) -> Bool {
         guard !onboardingPresentation.isPresented else { return false }
+        guard torrentRecord(for: id)?.isAutomaticallyRemoving != true else { return false }
         let isPendingAddition = isPendingAddition(id: id)
         guard isPendingAddition || torrentIndex(for: id) != nil else { return false }
         return Self.canRemoveFromList(
@@ -1514,7 +1582,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         isRestoringSession: Bool,
         isTransitioning: Bool
     ) -> Bool {
-        record.errorState == nil && !isRestoringSession && !isTransitioning
+        !record.isAutomaticallyRemoving && record.errorState == nil && !isRestoringSession && !isTransitioning
     }
 
     private static func canRemoveFromList(
@@ -1532,7 +1600,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         isRestoringSession: Bool,
         isTransitioning: Bool
     ) -> Bool {
-        record.errorState == nil && !record.isSavedForLater && !isRestoringSession && !isTransitioning
+        !record.isAutomaticallyRemoving && record.errorState == nil && !record.isSavedForLater && !isRestoringSession && !isTransitioning
     }
 
     func presentAddTorrentEntry() {
@@ -1574,6 +1642,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 suggestedSavePath: deferredAddTorrentFailure.draft.suggestedSavePath,
                 stopAfterDownload: deferredAddTorrentFailure.draft.stopAfterDownload,
                 sequentialDownload: deferredAddTorrentFailure.draft.sequentialDownload,
+            removesAfterDownload: deferredAddTorrentFailure.draft.removesAfterDownload,
                 alias: deferredAddTorrentFailure.draft.alias,
                 savePathBookmarkData: deferredAddTorrentFailure.draft.savePathBookmarkData,
                 duplicateOfTorrentID: duplicateID
@@ -1847,6 +1916,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     func startTorrent(id: UUID) {
+        automaticQuit.cancel()
         guard let record = torrents.first(where: { $0.id == id }),
               canToggleRunningState(for: id) else { return }
         Self.logger.notice("Start requested for torrent id=\(record.id.uuidString) status=\(record.status.rawValue) progress=\(String(format: "%.3f", record.progress))")
@@ -1903,7 +1973,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                     return
                 }
                 self.traceTransition(torrentID: record.id, phase: "restore-start.begin", level: .notice, extra: [:])
-                await self.restoreAndStart(record: record)
+                await self.restoreAndStart(record: record, isManualStart: true)
                 #if DEBUG
                 transitionOutcome = self.torrents.first(where: { $0.id == record.id })?.errorState == nil
                     ? "restore-start.completed"
@@ -1932,6 +2002,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
                 if let index = self.torrents.firstIndex(where: { $0.id == record.id }) {
                     self.detachedTorrentIDs.remove(record.id)
+                    self.torrents[index].seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
                     self.torrents[index].status = .downloading
                     self.torrents[index].runtimeErrorState = nil
                 }
@@ -1954,7 +2025,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                     extra: self.engineErrorFields(error)
                 )
                 if engineError.kind == .torrentNotFound {
-                    await self.restoreAndStart(record: record)
+                    await self.restoreAndStart(record: record, isManualStart: true)
                     #if DEBUG
                     transitionOutcome = self.torrents.first(where: { $0.id == record.id })?.errorState == nil
                         ? "restore-start.completed"
@@ -2018,6 +2089,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let candidates = records.filter { $0.stopAfterDownload != enabled }.map { record in
             var updated = record
             updated.stopAfterDownload = enabled
+            updated.seedingChoiceSource = .contextMenu
             return updated
         }
         guard !candidates.isEmpty else { return false }
@@ -2036,6 +2108,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         for record in candidates {
             if let index = torrentIndexByID[record.id] {
                 updated[index].stopAfterDownload = enabled
+                updated[index].seedingChoiceSource = .contextMenu
             }
         }
         torrents = updated
@@ -2054,6 +2127,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     func stopTorrent(id: UUID) {
+        automaticQuit.cancel()
         guard canToggleRunningState(for: id) else { return }
         Self.logger.notice("Stop requested for torrent id=\(id.uuidString)")
         if let record = torrents.first(where: { $0.id == id }) {
@@ -2282,9 +2356,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     func removeTorrents(ids: [UUID], policy: TorrentRemovalPolicy) async {
+        automaticQuit.cancel()
+        await performTorrentRemoval(ids: ids, policy: policy, automatically: false)
+    }
+
+    private func performTorrentRemoval(ids: [UUID], policy: TorrentRemovalPolicy, automatically: Bool) async {
         var removalIDs: Set<UUID> = []
         let removals = ids.compactMap { id -> (record: TorrentRecord, policy: TorrentRemovalPolicy)? in
             guard let record = torrentRecord(for: id),
+                  (!record.isAutomaticallyRemoving || automatically),
                   !transitioningTorrentIDs.contains(id),
                   removalIDs.insert(id).inserted else { return nil }
             // A saved download wrote nothing and does not own files at its paths.
@@ -2641,6 +2721,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,
+            removesAfterDownload: preferences.removesCompletedDownloads,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2653,6 +2734,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,
+            removesAfterDownload: preferences.removesCompletedDownloads,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2707,6 +2789,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,
+            removesAfterDownload: preferences.removesCompletedDownloads,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -2929,17 +3012,24 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
         var addedRecord: TorrentRecord?
         do {
-            let record: TorrentRecord
+            var record: TorrentRecord
             if addition.savesToList {
                 record = Self.savedRecord(for: addition)
             } else {
+                var engineDraft = addition.draft
+                engineDraft.stopAfterDownload = engineDraft.effectiveStopAfterDownload
                 record = try await engine.addTorrent(
-                    using: addition.draft,
+                    using: engineDraft,
                     recordID: addition.id,
                     attemptID: addition.attemptID
                 )
                 addedRecord = record
             }
+            record.behaviorChosenAtAddition = true
+            record.seedingChoiceSource = .addition
+            record.removesAfterDownload = addition.draft.removesAfterDownload
+            record.stopAfterDownload = addition.draft.effectiveStopAfterDownload
+            AutomaticRemovalCoordinator.markCompletion(&record)
 
             guard !isPendingAdditionCancelled(id: addition.id) else {
                 await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: false)
@@ -3096,6 +3186,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             resumeCheckpointProgress: nil,
             stopAfterDownload: draft.stopAfterDownload,
             sequentialDownload: draft.sequentialDownload,
+            removesAfterDownload: draft.removesAfterDownload,
             isSavedForLater: true,
             isSavedByChoice: addition.savesByChoice
         )
@@ -3152,10 +3243,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: addition.draft.suggestedSavePath,
             stopAfterDownload: addition.draft.stopAfterDownload,
             sequentialDownload: addition.draft.sequentialDownload,
+            removesAfterDownload: addition.draft.removesAfterDownload,
             alias: addition.draft.alias,
             savePathBookmarkData: addition.draft.savePathBookmarkData,
             duplicateOfTorrentID: duplicateID
         )
+    }
+
+    func updateDraftRemovesAfterDownload(_ enabled: Bool) {
+        addTorrentReview.updateRemovesAfterDownload(enabled)
     }
 
     func updateDraftAlias(_ alias: String) {
@@ -3191,6 +3287,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     func bootstrapRuntimeState() {
         guard !didBootstrap else { return }
         didBootstrap = true
+        refreshAutomaticRemoval()
+        refreshIdleSleepPolicy()
         isRestoringSession = !torrents.isEmpty
 
         let expectsExistingSession = preferences.hasCompletedOnboarding
@@ -3258,6 +3356,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         isRestoringSession = false
         allowsUserFacingNotifications = true
         didCompleteRuntimeBootstrap = true
+        refreshAutomaticRemoval()
+        refreshIdleSleepPolicy()
         flushPendingIncomingURLs()
         // Halo chosen before the bar existed: shown once.
         if preferences.performanceProfile == .economical,
@@ -3429,7 +3529,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let now = ContinuousClock.now
 
         for index in updatedTorrents.indices {
-            guard !changingStopAfterDownloadIDs.contains(updatedTorrents[index].id),
+            guard !updatedTorrents[index].isAutomaticRemovalPending,
+                  !changingStopAfterDownloadIDs.contains(updatedTorrents[index].id),
                   let snapshot = snapshotsByID[updatedTorrents[index].id] else { continue }
             traceTransition(
                 torrentID: updatedTorrents[index].id,
@@ -3512,6 +3613,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 appliedMetrics: updatedTorrents[index].metrics
             )
 
+            AutomaticRemovalCoordinator.markCompletion(&updatedTorrents[index], previous: torrents[index])
+
             if updatedTorrents[index].persistentIssue == nil {
                 if resolvedStatus == .checking || resolvedStatus.isActive {
                     detachedTorrentIDs.remove(updatedTorrents[index].id)
@@ -3523,9 +3626,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
                     if resolvedStatus == .completed
                         && updatedTorrents[index].stopAfterDownload
+                        && !updatedTorrents[index].removesAfterDownload
                         && snapshot.progress >= 1.0
                         && previousStatus.isActive {
                         updatedTorrents[index].stopAfterDownload = false
+                        updatedTorrents[index].seedingChoiceSource = nil
                     }
                 }
             }
@@ -3707,7 +3812,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 resumeCheckpointedAt: $0.resumeCheckpointedAt,
                 resumeCheckpointProgress: $0.resumeCheckpointProgress,
                 stopAfterDownload: $0.stopAfterDownload,
+                behaviorChosenAtAddition: $0.behaviorChosenAtAddition ?? false,
+                seedingChoiceSource: $0.seedingChoiceSource,
                 sequentialDownload: $0.sequentialDownload ?? false,
+                removesAfterDownload: $0.removesAfterDownload ?? false,
+                isAutomaticRemovalPending: $0.automaticRemovalPending ?? false,
                 isSavedForLater: $0.savedForLater ?? false,
                 isSavedByChoice: $0.savedByChoice ?? false
             )
@@ -3848,6 +3957,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool,
+        removesAfterDownload: Bool = false,
         alias: String = "",
         savePathBookmarkData: Data? = nil
     ) {
@@ -3861,6 +3971,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 suggestedSavePath: suggestedSavePath,
                 stopAfterDownload: stopAfterDownload,
                 sequentialDownload: sequentialDownload,
+                removesAfterDownload: removesAfterDownload,
                 alias: alias,
                 savePathBookmarkData: savePathBookmarkData
             )
@@ -3872,6 +3983,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+                removesAfterDownload: removesAfterDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -3885,6 +3997,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,
+            removesAfterDownload: preferences.removesCompletedDownloads,
             savePathBookmarkData: preferences.defaultDownloadBookmarkData
         )
     }
@@ -4593,7 +4706,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         userEventBadgeDisplay?.setBadgeCount(userEventBadgeCount)
     }
 
-    private func restoreAndStart(record: TorrentRecord) async {
+    private func restoreAndStart(record: TorrentRecord, isManualStart: Bool = false) async {
         Self.logger.notice("Restore-start requested for torrent id=\(record.id.uuidString) status=\(record.status.rawValue) progress=\(String(format: "%.3f", record.progress))")
         traceTransition(torrentID: record.id, phase: "restore.resolve-save-path.begin", level: .debug)
         guard let saveURL = await bookmarkStore.resolveURL(
@@ -4679,6 +4792,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 )
                 let snapshots = try await engine.restoreSession([restoreEntry])
                 detachedTorrentIDs.remove(record.id)
+                if let index = torrents.firstIndex(where: { $0.id == record.id }) {
+                    if isManualStart {
+                        torrents[index].seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
+                    }
+                }
                 applySnapshots(snapshots)
 
                 if let index = torrents.firstIndex(where: { $0.id == record.id }) {
@@ -4717,6 +4835,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                         detachedTorrentIDs.remove(record.id)
 
                         if let index = torrents.firstIndex(where: { $0.id == record.id }) {
+                            if isManualStart {
+                                torrents[index].seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
+                            }
                             torrents[index].status = record.progress >= 1.0 ? .seeding : .downloading
                             torrents[index].runtimeErrorState = nil
                             torrents[index].isSavedForLater = false
@@ -4927,5 +5048,33 @@ extension AppStore: AddTorrentReviewHost {
 
     func addTorrentReviewPresentWindow() {
         presentAddTorrentReviewWindow()
+    }
+}
+
+
+// The coordinator owns the lifecycle; these adapters use the store's existing
+// transaction and removal paths. No payload deletion is permitted here.
+extension AppStore: AutomaticRemovalHost {
+    func persistAutomaticRemoval(id: UUID) async -> Bool {
+        guard !isPreparingForTermination,
+              let record = torrentRecord(for: id), record.isAutomaticRemovalPending else { return false }
+        let outcome = await commitCriticalState(torrents)
+        if outcome != .saved { reportSessionPersistenceFailure(.removeFromList) }
+        return outcome == .saved
+    }
+
+    func finishAutomaticRemoval(id: UUID) async -> Bool {
+        guard !isPreparingForTermination,
+              torrentRecord(for: id)?.isAutomaticallyRemoving == true else { return false }
+        await performTorrentRemoval(ids: [id], policy: .removeFromListOnly, automatically: true)
+        refreshAutomaticQuit()
+        return torrentRecord(for: id) == nil
+    }
+
+    func automaticRemovalFailed(id: UUID) {
+        guard let index = torrentIndex(for: id) else { return }
+        // The existing persistence alert explains the failure. Restore ordinary
+        // completed-card actions; do not silently drop the record or retry each tick.
+        torrents[index].isAutomaticRemovalPending = false
     }
 }

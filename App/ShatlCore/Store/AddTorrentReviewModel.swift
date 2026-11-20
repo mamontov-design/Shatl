@@ -160,13 +160,15 @@ final class AddTorrentReviewModel: ObservableObject {
             suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
             sequentialDownload: draft.sequentialDownload,
+            removesAfterDownload: draft.removesAfterDownload,
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData
         ), forItem: item.id)
         startPreparation(
             of: item.id, source: draft.source, suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
-            sequentialDownload: draft.sequentialDownload, alias: draft.alias,
+            sequentialDownload: draft.sequentialDownload,
+            removesAfterDownload: draft.removesAfterDownload, alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData
         )
     }
@@ -251,6 +253,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -264,6 +267,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
                     sequentialDownload: sequentialDownload,
+                    removesAfterDownload: removesAfterDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -277,6 +281,7 @@ final class AddTorrentReviewModel: ObservableObject {
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+            removesAfterDownload: removesAfterDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -290,6 +295,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -309,6 +315,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
                     sequentialDownload: sequentialDownload,
+                    removesAfterDownload: removesAfterDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -323,6 +330,7 @@ final class AddTorrentReviewModel: ObservableObject {
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+            removesAfterDownload: removesAfterDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )
@@ -413,6 +421,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -448,6 +457,7 @@ final class AddTorrentReviewModel: ObservableObject {
                 originalSource?.trace.log("prepare.success")
                 preparedDraft.originalTorrentSource = originalSource
                 preparedDraft.sequentialDownload = sequentialDownload
+                preparedDraft.removesAfterDownload = removesAfterDownload
                 preparedDraft.alias = alias
                 preparedDraft.savePathBookmarkData = savePathBookmarkData
                 if self.host?.addTorrentReviewRepeatsDownload(preparedDraft) == true {
@@ -486,6 +496,7 @@ final class AddTorrentReviewModel: ObservableObject {
                         suggestedSavePath: suggestedSavePath,
                         stopAfterDownload: stopAfterDownload,
                         sequentialDownload: sequentialDownload,
+                        removesAfterDownload: removesAfterDownload,
                         alias: alias,
                         savePathBookmarkData: savePathBookmarkData,
                         duplicateOfTorrentID: duplicate.duplicateID,
@@ -507,6 +518,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     suggestedSavePath: suggestedSavePath,
                     stopAfterDownload: stopAfterDownload,
                     sequentialDownload: sequentialDownload,
+                    removesAfterDownload: removesAfterDownload,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData,
                     duplicateOfTorrentID: nil,
@@ -550,6 +562,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data? = nil,
         duplicateOfTorrentID: UUID? = nil
@@ -560,6 +573,7 @@ final class AddTorrentReviewModel: ObservableObject {
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+            removesAfterDownload: removesAfterDownload,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData,
             duplicateOfTorrentID: duplicateOfTorrentID,
@@ -582,6 +596,7 @@ final class AddTorrentReviewModel: ObservableObject {
             suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
             sequentialDownload: draft.sequentialDownload,
+            removesAfterDownload: draft.removesAfterDownload,
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData,
             duplicateOfTorrentID: duplicate.duplicateID,
@@ -597,6 +612,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?,
         duplicateOfTorrentID: UUID?,
@@ -611,6 +627,7 @@ final class AddTorrentReviewModel: ObservableObject {
             alias: alias,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+            removesAfterDownload: removesAfterDownload,
             files: [],
             reviewState: .invalid(message: errorState.message),
             errorState: errorState
@@ -650,7 +667,11 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func updateStopAfterDownload(_ isEnabled: Bool) {
-        editCurrentDraft { $0.stopAfterDownload = isEnabled }
+        editCurrentDraft { if !$0.removesAfterDownload { $0.stopAfterDownload = isEnabled } }
+    }
+
+    func updateRemovesAfterDownload(_ enabled: Bool) {
+        editCurrentDraft { $0.removesAfterDownload = enabled }
     }
 
     func updateSequentialDownload(_ isEnabled: Bool) {
@@ -730,6 +751,7 @@ final class AddTorrentReviewModel: ObservableObject {
         suggestedSavePath: String,
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
+        removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data?
     ) -> AddTorrentDraft {
@@ -742,6 +764,7 @@ final class AddTorrentReviewModel: ObservableObject {
             alias: alias,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
+            removesAfterDownload: removesAfterDownload,
             files: [],
             reviewState: .loadingMetadata,
             errorState: nil

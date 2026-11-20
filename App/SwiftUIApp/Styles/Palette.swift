@@ -13,6 +13,17 @@ import SwiftUI
 /// 6–8 borders and separators, 9–10 solid fills, 11–12 text. The `A` scales
 /// are transparent and keep the tint of whatever lies under them.
 enum ShatlPalette {
+    static let mintA8 = Color(rgba: 0x009E7FB3)
+    static let mintDarkA11 = Color(rgba: 0x67FFDED2)
+    // Figma Palette: mint / mint-dark, used by the behavior badge.
+    static let mint4 = Color(rgb: 0xC8F4E9)
+    static let mint5 = Color(rgb: 0xB3ECDE)
+    static let mint11 = Color(rgb: 0x027864)
+    static let mint12 = Color(rgb: 0x16433C)
+    static let mintDark4 = Color(rgb: 0x003A38)
+    static let mintDark5 = Color(rgb: 0x004744)
+    static let mintDark11 = Color(rgb: 0x58D5BA)
+    static let mintDark12 = Color(rgb: 0xC4F5E1)
     static let white = Color(rgb: 0xFFFFFF)
     static let black = Color(rgb: 0x000000)
     static let clear = Color(rgba: 0x00000000)
@@ -748,6 +759,14 @@ enum ShatlPalette {
     static let blueDarkA10 = Color(rgb: 0x3B9EFF)
     static let blueDarkA11 = Color(rgb: 0x70B8FF)
     static let blueDarkA12 = Color(rgb: 0xC2E6FF)
+
+    // Figma Palette: jade, used by the 250 KB/s–2 MB/s speed level.
+    static let jade3 = Color(rgb: 0xE6F7ED)
+    static let jade9 = Color(rgb: 0x29A383)
+    static let jade11 = Color(rgb: 0x208368)
+    static let jadeDark4 = Color(rgb: 0x0B3B2C)
+    static let jadeDark9 = Color(rgb: 0x29A383)
+    static let jadeDark12 = Color(rgb: 0xADF0D4)
 
     // teal
     static let teal1 = Color(rgb: 0xFAFEFD)

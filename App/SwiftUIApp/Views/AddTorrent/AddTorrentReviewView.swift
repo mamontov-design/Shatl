@@ -1185,6 +1185,9 @@ private struct AddTorrentReviewContent: View {
             if shownStage != .review {
                 ShatlColor.backgroundWindow
                     .ignoresSafeArea()
+                    // The departing cover stays mounted during its fade. It must
+                    // not swallow clicks once the review beneath it is ready.
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .transition(.opacity)
                     .zIndex(1)
@@ -2889,16 +2892,12 @@ private struct AddTorrentReviewContent: View {
         VStack(alignment: .leading, spacing: 12) {
             parametersGroup
 
-            Text(
-                L10n.string(
-                    "add_torrent.review.alias_caption",
-                    localeOverride: store.preferences.localeOverride,
-                    defaultValue: "Псевдоним будет отображаться в карточке торрента вместо оригинального названия раздачи. Оригинальное название раздачи можно посмотреть, переведя карточку торрента в расширенный вид."
-                )
+            ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.completion")
+            completionParametersGroup
+            AutomaticRemovalCaption(
+                isEnabled: draft?.removesAfterDownload ?? false,
+                showsGeneralDescription: false
             )
-                .shatlTypography(ShatlTypography.captionRegular)
-                .foregroundStyle(ShatlColor.typographySecondary)
-                .padding(.horizontal, 12)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: showsOriginalRemovalOption)
@@ -2914,6 +2913,26 @@ private struct AddTorrentReviewContent: View {
 
     private var isSuggestedSavePathDefault: Bool {
         (draft?.suggestedSavePath ?? "") == store.preferences.defaultDownloadPath
+    }
+
+    private var completionParametersGroup: some View {
+        ShatlSettingsParameter {
+            ShatlSettingsToggleRow(
+                localizedTitle: "settings.behavior.share",
+                isOn: Binding(
+                    get: { !(draft?.effectiveStopAfterDownload ?? false) },
+                    set: { store.updateDraftStopAfterDownload(!$0) }
+                ),
+                isEnabled: !(draft?.removesAfterDownload ?? false)
+            )
+            ShatlSettingsParameterDivider()
+            ShatlSettingsToggleRow(
+                localizedTitle: "add_torrent.review.remove_after_download",
+                isOn: Binding(get: { draft?.removesAfterDownload ?? false },
+                              set: { store.updateDraftRemovesAfterDownload($0) })
+            )
+        }
+        .disabled(!areSettingsControlsEnabled)
     }
 
     private var parametersGroup: some View {
@@ -2974,19 +2993,6 @@ private struct AddTorrentReviewContent: View {
             ShatlSettingsParameterDivider()
 
             ShatlSettingsToggleRow(
-                title: L10n.string(
-                    "add_torrent.review.seed_after_download",
-                    localeOverride: store.preferences.localeOverride
-                ),
-                isOn: Binding(
-                    get: { !(draft?.stopAfterDownload ?? false) },
-                    set: { store.updateDraftStopAfterDownload(!$0) }
-                )
-            )
-
-            ShatlSettingsParameterDivider()
-
-            ShatlSettingsToggleRow(
                 localizedTitle: "settings.behavior.sequential_download",
                 isOn: Binding(
                     get: { draft?.sequentialDownload ?? false },
@@ -3005,16 +3011,7 @@ private struct AddTorrentReviewContent: View {
             ShatlSettingsParameterDivider()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(
-                    L10n.string(
-                        "add_torrent.review.use_alias",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Псевдоним"
-                    )
-                )
-                    .shatlTypography(ShatlTypography.bodyRegular)
-                    .foregroundStyle(ShatlColor.typographyPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                AddTorrentAliasLabel()
 
                 TextField(
                     L10n.string(

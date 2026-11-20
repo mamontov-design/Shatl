@@ -246,12 +246,12 @@
 "add_torrent.review.no_files.message" = "Скачивать нечего: этот торрент не содержит ни одного файла. Возможно, его создали с ошибкой — найдите другой .torrent‑файл или magnet‑ссылку на эту раздачу.";
 "add_torrent.review.preparing.title" = "Подготовка загрузки.";
 "add_torrent.review.preparing.message" = "Список файлов и настройки появятся через мгновение.";
-"add_torrent.review.alias_caption" = "Вместо названия торрента в карточке загрузки будет показан псевдоним. Название торрента видно в расширенном виде карточки.";
+"add_torrent.review.alias_caption" = "Это название будет показано в карточке вместо названия торрента. Файлы на диске не переименовываются. Исходное название торрента остаётся видно в развёрнутой карточке.";
 "add_torrent.review.download_to_folder" = "Скачать в «%@»";
 "add_torrent.review.set_as_default_folder" = "Сделать по умолчанию";
 "add_torrent.review.folder_not_selected" = "Папка не выбрана";
 "add_torrent.review.seed_after_download" = "Раздавать после завершения загрузки";
-"add_torrent.review.use_alias" = "Псевдоним";
+"add_torrent.review.use_alias" = "Назвать в списке загрузок";
 "add_torrent.review.alias_placeholder" = "Назовите загрузку…";
 "add_torrent.review.confirm" = "Скачать";
 "add_torrent.review.save_to_list" = "Сохранить в список";
@@ -601,3 +601,54 @@
 
 "settings.behavior.sequential_download.caption" = "Части ближе к началу скачиваются в первую очередь. Это может помочь смотреть видео до завершения скачивания, если формат файла и проигрыватель это поддерживают.";
 "settings.behavior.sequential_download.caption.speed" = "Скорость скачивания может снизиться.";
+
+// Behavior: sleep and lifecycle groups
+"settings.behavior.section.always" = "Всё время";
+"settings.behavior.section.adding" = "При добавлении загрузки";
+"settings.behavior.section.completion" = "При завершении загрузки";
+"settings.behavior.section.all_completed" = "При завершении всех загрузок";
+"settings.behavior.allow_sleep" = "Разрешать Mac засыпать во время скачивания";
+"settings.behavior.allow_sleep.help" = "Подробнее о сне во время скачивания";
+"settings.behavior.allow_sleep.title" = "Сон во время скачивания";
+"settings.behavior.allow_sleep.description" = "Если выключено, Mac остаётся активным, пока загрузки скачиваются или проверяются, даже когда они ожидают участников раздачи. Экран при этом может гаснуть.";
+"settings.behavior.allow_sleep.manual" = "Сон через меню Apple и при закрытии крышки остаётся доступен.";
+"settings.behavior.remove_completed" = "Удалять карточку загрузки из списка";
+"settings.behavior.remove_completed.caption" = "Скачанные файлы остаются на диске. Карточки остановленных, сохранённых и загрузок с ошибками остаются в списке.";
+"settings.behavior.quit" = "Выходить из приложения";
+
+"add_torrent.review.remove_after_download" = "Удалить карточку загрузки из списка";
+
+"settings.behavior.remove_completed.seeding" = "Автоматическое удаление карточки отключает настройку «Делиться с участниками раздачи».";
+
+"torrent.status.removing" = "Удаляется из списка…";
+
+"settings.behavior.share" = "Делиться с участниками раздачи";
+
+"add_torrent.review.alias_title" = "Псевдоним";
+
+"add_torrent.review.alias_help" = "Подробнее о псевдониме";
+
+// Individual download behavior
+"torrent.behavior.title.sequential" = "Последовательное скачивание";
+"torrent.behavior.title.seeding" = "Раздача после скачивания";
+"torrent.behavior.title.removal" = "Автоматическое удаление карточки загрузки";
+"torrent.behavior.title.multiple" = "Индивидуальные настройки";
+"torrent.behavior.body.sequential" = "Части ближе к началу скачиваются в первую очередь.";
+"torrent.behavior.body.seeding" = "После завершения скачивания файлы продолжат раздаваться другим участникам.";
+"torrent.behavior.body.seeding_active" = "Файлы этой загрузки раздаются другим участникам.";
+"torrent.behavior.body.removal" = "После завершения скачивания карточка загрузки автоматически удалится из списка. Скачанные файлы останутся на диске.";
+"torrent.behavior.origin.addition" = "Такое поведение выбрано при добавлении загрузки.";
+"torrent.behavior.origin.menu" = "Такое поведение выбрано в контекстном меню карточки загрузки.";
+"torrent.behavior.origin.both_addition" = "Оба варианта поведения выбраны при добавлении загрузки.";
+
+// Automatic exit after downloading.
+"settings.behavior.quit.caption" = "После завершения скачивания приложение закрывается. Остановленные и сохранённые загрузки не учитываются. Проверка файлов и ошибки препятствуют выходу.";
+"settings.behavior.quit.seeding" = "Раздача файлов при выходе прекращается.";
+"automatic_quit.title" = "Скачивание завершено.";
+"automatic_quit.message" = "В настройках поведения включён автоматический выход.";
+"automatic_quit.seeding" = "Раздача файлов будет остановлена.";
+"automatic_quit.stay" = "Остаться в приложении";
+"automatic_quit.countdown.one" = "Приложение закроется через %lld секунду.";
+"automatic_quit.countdown.few" = "Приложение закроется через %lld секунды.";
+"automatic_quit.countdown.many" = "Приложение закроется через %lld секунд.";
+"automatic_quit.countdown.other" = "Приложение закроется через %lld секунды.";

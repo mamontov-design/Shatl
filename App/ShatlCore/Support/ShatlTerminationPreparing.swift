@@ -10,10 +10,16 @@ protocol ShatlTerminationPreparing: AnyObject {
     func prepareForTermination() async -> Bool
     /// Runs once the quit is decided, right before the app exits.
     func finishTermination() async
+    func cancelTerminationPreparation()
 }
 
 @MainActor
 protocol ShatlUserAttentionHandling: AnyObject {
     func setApplicationUserAttentionActive(_ isActive: Bool)
     func clearUserEventBadge()
+}
+
+// Existing manual/system handlers need no automatic-quit rollback.
+extension ShatlTerminationPreparing {
+    func cancelTerminationPreparation() {}
 }

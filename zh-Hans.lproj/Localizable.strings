@@ -228,12 +228,12 @@
 "add_torrent.review.no_files.message" = "没有可下载的内容：此 Torrent 不包含任何文件。它可能在创建时出错，请查找同一 Torrent 的其他 .torrent 文件或 magnet 链接。";
 "add_torrent.review.preparing.title" = "正在准备下载。";
 "add_torrent.review.preparing.message" = "文件列表和设置稍后就会显示。";
-"add_torrent.review.alias_caption" = "下载卡片将显示别名，而不是 Torrent 名称。可以在卡片的展开视图中查看 Torrent 名称。";
+"add_torrent.review.alias_caption" = "卡片上将显示此名称，而不是种子名称。磁盘上的文件不会重命名。展开卡片后仍可查看原始种子名称。";
 "add_torrent.review.download_to_folder" = "下载到“%@”";
 "add_torrent.review.set_as_default_folder" = "设为默认";
 "add_torrent.review.folder_not_selected" = "未选择文件夹";
 "add_torrent.review.seed_after_download" = "下载完成后继续做种";
-"add_torrent.review.use_alias" = "别名";
+"add_torrent.review.use_alias" = "下载列表中的名称";
 "add_torrent.review.alias_placeholder" = "为下载命名…";
 "add_torrent.review.confirm" = "下载";
 "add_torrent.review.save_to_list" = "保存到列表";
@@ -577,3 +577,54 @@
 
 "settings.behavior.sequential_download.caption" = "优先下载靠近开头的部分。如果文件格式和播放器支持，这可能有助于在下载完成前观看视频。";
 "settings.behavior.sequential_download.caption.speed" = "下载速度可能会降低。";
+
+// Behavior: sleep and lifecycle groups
+"settings.behavior.section.always" = "始终";
+"settings.behavior.section.adding" = "添加下载时";
+"settings.behavior.section.completion" = "下载完成时";
+"settings.behavior.section.all_completed" = "所有下载完成时";
+"settings.behavior.allow_sleep" = "允许 Mac 在下载期间睡眠";
+"settings.behavior.allow_sleep.help" = "了解下载期间的睡眠";
+"settings.behavior.allow_sleep.title" = "下载期间的睡眠";
+"settings.behavior.allow_sleep.description" = "关闭后，Mac 会在下载或校验期间保持唤醒，即使正在等待其他参与者。屏幕仍可关闭。";
+"settings.behavior.allow_sleep.manual" = "仍可通过苹果菜单或合上机盖让 Mac 进入睡眠。";
+"settings.behavior.remove_completed" = "从列表中移除下载卡片";
+"settings.behavior.remove_completed.caption" = "已下载的文件仍保留在磁盘上。已停止、已保存以供稍后下载以及出错的下载卡片仍保留在列表中。";
+"settings.behavior.quit" = "退出应用";
+
+"add_torrent.review.remove_after_download" = "从列表中移除下载卡片";
+
+"settings.behavior.remove_completed.seeding" = "自动移除卡片会关闭“与其他参与者共享”。";
+
+"torrent.status.removing" = "正在从列表中移除…";
+
+"settings.behavior.share" = "与其他参与者共享";
+
+"add_torrent.review.alias_title" = "别名";
+
+"add_torrent.review.alias_help" = "了解别名";
+
+// Individual download behavior
+"torrent.behavior.title.sequential" = "顺序下载";
+"torrent.behavior.title.seeding" = "下载完成后做种";
+"torrent.behavior.title.removal" = "自动移除下载卡片";
+"torrent.behavior.title.multiple" = "单独设置";
+"torrent.behavior.body.sequential" = "优先下载靠近开头的分块。";
+"torrent.behavior.body.seeding" = "下载完成后，文件将继续分享给其他用户。";
+"torrent.behavior.body.seeding_active" = "此下载的文件正在分享给其他用户。";
+"torrent.behavior.body.removal" = "下载完成后，下载卡片将自动从列表中移除。已下载的文件会保留在磁盘上。";
+"torrent.behavior.origin.addition" = "此行为是在添加下载时选择的。";
+"torrent.behavior.origin.menu" = "此行为是在下载卡片的快捷菜单中选择的。";
+"torrent.behavior.origin.both_addition" = "这两种行为都是在添加下载时选择的。";
+
+// Automatic exit after downloading.
+"settings.behavior.quit.caption" = "下载完成后退出应用。已停止和已保存的下载不计入。文件校验和错误会阻止退出。";
+"settings.behavior.quit.seeding" = "退出时将停止共享文件。";
+"automatic_quit.title" = "下载已完成。";
+"automatic_quit.message" = "已在行为设置中启用自动退出。";
+"automatic_quit.seeding" = "将停止共享文件。";
+"automatic_quit.stay" = "留在应用中";
+"automatic_quit.countdown.one" = "应用将在%lld秒后退出。";
+"automatic_quit.countdown.few" = "应用将在%lld秒后退出。";
+"automatic_quit.countdown.many" = "应用将在%lld秒后退出。";
+"automatic_quit.countdown.other" = "应用将在%lld秒后退出。";

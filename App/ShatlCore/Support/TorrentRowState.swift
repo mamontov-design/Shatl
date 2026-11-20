@@ -175,6 +175,8 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var selectionNumber: Int?
     var isExpanded: Bool
     var groupSeedingSelection: TorrentSeedingSelection?
+    var behavior = TorrentBehaviorPresentation()
+    var isAutomaticRemovalPending = false
     var stopAfterDownload = false
     var showsStopAfterDownloadSetting = false
     var canChangeStopAfterDownload = false
@@ -219,7 +221,7 @@ extension TorrentRowState {
     /// there, the one after a restart or before seeding alike: the card shows
     /// the progress it last knew, 100 %.
     var usesFinishedLayout: Bool {
-        guard errorState == nil, !isPendingAddition else { return false }
+        guard errorState == nil, !isPendingAddition, !isAutomaticRemovalPending else { return false }
 
         switch status {
         case .completed, .seeding:

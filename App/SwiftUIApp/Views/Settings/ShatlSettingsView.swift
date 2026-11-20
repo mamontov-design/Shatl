@@ -445,7 +445,7 @@ private struct BehaviorSettingsTab: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                pendingHeader
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.always")
                 ShatlSettingsParameter {
                     pendingToggle // limit_downloads
                 }
@@ -470,10 +470,15 @@ private struct BehaviorSettingsTab: View {
                 }
                 pendingCaption
                 ShatlSettingsParameter {
-                    pendingToggle // prevent_sleep
+                    ShatlSettingsInfoToggleRow(
+                        localizedTitle: "settings.behavior.allow_sleep",
+                        localizedHelp: "settings.behavior.allow_sleep.help",
+                        isOn: Binding(get: { store.preferences.allowsSleepDuringDownloads },
+                                      set: { store.preferences.allowsSleepDuringDownloads = $0 })
+                    ) { SleepInfoPopover() }
                 }
 
-                pendingHeader
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
                 ShatlSettingsParameter {
                     ShatlOriginalTorrentRemovalOptions(
                         isOn: Binding(get: { store.preferences.removesOriginalTorrent },
@@ -495,25 +500,40 @@ private struct BehaviorSettingsTab: View {
                     "settings.behavior.sequential_download.caption.speed",
                 ])
 
-                pendingHeader
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.completion")
                 ShatlSettingsParameter {
                     ShatlSettingsToggleRow(
-                        localizedTitle: "add_torrent.review.seed_after_download",
+                        localizedTitle: "settings.behavior.share",
                         isOn: Binding(
-                            get: { !store.preferences.alwaysStopAfterDownload },
-                            set: { store.preferences.alwaysStopAfterDownload = !$0 }
-                        )
+                            get: { store.preferences.seedsAfterDownload },
+                            set: { if !store.preferences.removesCompletedDownloads { store.preferences.alwaysStopAfterDownload = !$0 } }
+                        ),
+                        isEnabled: !store.preferences.removesCompletedDownloads
                     )
                     ShatlSettingsParameterDivider()
-                    pendingToggle // remove_completed
+                    ShatlSettingsToggleRow(
+                        localizedTitle: "settings.behavior.remove_completed",
+                        isOn: Binding(get: { store.preferences.removesCompletedDownloads },
+                                      set: { store.preferences.removesCompletedDownloads = $0 })
+                    )
                 }
-                pendingCaption
+                AutomaticRemovalCaption(isEnabled: store.preferences.removesCompletedDownloads)
 
-                pendingHeader
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.all_completed")
                 ShatlSettingsParameter {
-                    pendingToggle // quit
+                    ShatlSettingsToggleRow(localizedTitle: "settings.behavior.quit",
+                        isOn: Binding(get: { store.preferences.quitsAfterDownloads },
+                                      set: { store.preferences.quitsAfterDownloads = $0 }))
                 }
-                pendingCaption
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("settings.behavior.quit.caption")
+                    Text("settings.behavior.quit.seeding")
+                }
+                .shatlTypography(ShatlTypography.captionRegular)
+                .foregroundStyle(ShatlColor.typographySecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
@@ -534,14 +554,6 @@ private struct BehaviorSettingsTab: View {
         }
         .shatlSettingsRow()
         .accessibilityHidden(true)
-    }
-
-    private var pendingHeader: some View {
-        placeholder(width: 180, height: 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.top, 24)
-            .padding(.bottom, 2)
     }
 
     private var pendingCaption: some View {
@@ -1942,5 +1954,25 @@ private extension AppTheme {
         case .dark:
             "settingsCardImageThemeDark"
         }
+    }
+}
+
+private struct SleepInfoPopover: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("settings.behavior.allow_sleep.title")
+                .shatlTypography(ShatlTypography.subheadlineBold)
+                .foregroundStyle(ShatlColor.typographyPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("settings.behavior.allow_sleep.description")
+                Text("settings.behavior.allow_sleep.manual")
+            }
+            .shatlTypography(ShatlTypography.bodyRegular)
+            .foregroundStyle(ShatlColor.typographyPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(width: 340, alignment: .leading)
     }
 }

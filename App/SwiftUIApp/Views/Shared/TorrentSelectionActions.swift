@@ -24,7 +24,8 @@ enum TorrentSelectionActions {
         if store.selectedTorrentCount > 1 {
             // Exactly the downloads the question counted, whatever happens
             // to the selection while it is on screen.
-            let ids = store.selectedTorrents.map(\.id)
+            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
+            guard !ids.isEmpty else { return }
             Task {
                 guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
                     forSeveral: ids.count,
@@ -44,7 +45,7 @@ enum TorrentSelectionActions {
             return
         }
 
-        guard let record = store.selectedTorrent else { return }
+        guard let record = store.selectedTorrent, !record.isAutomaticallyRemoving else { return }
 
         Task {
             guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
@@ -63,7 +64,8 @@ enum TorrentSelectionActions {
     /// being added is asked about first.
     static func removeFromList(in store: AppStore) {
         if store.selectedTorrentCount > 1 {
-            let ids = store.selectedTorrents.map(\.id)
+            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
+            guard !ids.isEmpty else { return }
             Task {
                 await store.removeTorrents(ids: ids, policy: .removeFromListOnly)
             }
@@ -77,6 +79,7 @@ enum TorrentSelectionActions {
     /// The same for one download, selected or not: a card's own menu and the
     /// button of a card with an error.
     static func removeFromList(id: UUID, in store: AppStore) {
+        guard store.canRemoveFromList(for: id) else { return }
         Task {
             if let shortDisplayName = store.pendingAdditionShortDisplayName(for: id) {
                 guard await TorrentRemovalDialogPresenter.confirmCancelPendingAddition(
@@ -99,7 +102,8 @@ enum TorrentSelectionActions {
     /// "Удалить вместе с файлами": always asks first.
     static func removeWithFiles(in store: AppStore) {
         if store.selectedTorrentCount > 1 {
-            let ids = store.selectedTorrents.map(\.id)
+            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
+            guard !ids.isEmpty else { return }
             Task {
                 guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
                     forSeveral: ids.count,
@@ -117,6 +121,7 @@ enum TorrentSelectionActions {
     }
 
     static func removeWithFiles(id: UUID, in store: AppStore) {
+        guard store.canRemoveWithFiles(for: id) else { return }
         Task {
             guard let record = store.torrentRecord(for: id) else { return }
             guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(

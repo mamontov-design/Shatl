@@ -48,7 +48,8 @@ struct ShatlApp: App {
                 userEventBadgeDisplay: environment.userEventBadgeDisplay,
                 usageTelemetryCoordinator: environment.usageTelemetryCoordinator,
                 usageTelemetrySender: environment.usageTelemetrySender,
-                physicalNetworkMonitor: environment.physicalNetworkMonitor
+                physicalNetworkMonitor: environment.physicalNetworkMonitor,
+                idleSleepController: environment.idleSleepController
             )
         )
     }
@@ -157,6 +158,13 @@ struct ShatlApp: App {
                         dockSpeedBadges.connect(to: store)
                     }
                     appDelegate.terminationHandler = store
+                    store.automaticQuit.requestQuit = { [weak appDelegate] in
+                        appDelegate?.requestAutomaticQuit()
+                    }
+                    appDelegate.automaticQuitIsStillValid = { [weak store] in
+                        store?.canFinishAutomaticQuit() ?? false
+                    }
+                    appDelegate.automaticQuitDidCancel = { [weak store] in store?.automaticQuit.cancel() }
                     appDelegate.userAttentionHandler = store
                     appDelegate.terminationFailurePresenter = ShatlTerminationAlertPresenter { [weak store = store] in
                         store?.preferences.localeOverride ?? .system

@@ -515,6 +515,11 @@ struct ShatlMessageBlockPrimary: View {
     /// every button takes the full width.
     var secondaryButtons: [ShatlMessageBlockPrimaryButton] = []
     var tone: Tone = .neutral
+    var iconColorOverride: Color? = nil
+    /// Detail row indices in the combined title/message/paragraph sequence.
+    var primaryTextIndices: Set<Int> = []
+    var progressAccessibilityLabel: String? = nil
+    var progressAnimation: Animation = ShatlMotion.progressBarFill
     /// The block's width; `nil` takes its container's.
     var width: CGFloat? = 340
     var progress: Double?
@@ -582,7 +587,8 @@ struct ShatlMessageBlockPrimary: View {
     }
 
     private var iconColor: Color {
-        switch tone {
+        if let iconColorOverride { return iconColorOverride }
+        return switch tone {
         case .neutral: ShatlColor.typographyTertiary
         case .error: ShatlColor.statusTextErrorDefault
         }
@@ -687,11 +693,11 @@ struct ShatlMessageBlockPrimary: View {
                 // two past the cell, into the room around it.
                 .frame(height: Self.iconCellHeight)
 
-            ShatlMessageParts(parts: presentation.parts)
+            ShatlMessageParts(parts: presentation.parts, primaryTextIndices: primaryTextIndices)
                 .geometryGroup()
             if let visibleProgress = presentation.progress {
-                ShatlDownloadProgressBar(progress: visibleProgress, isComplete: false)
-                    .accessibilityLabel(Text("add_torrent.review.metadata.receiving.title"))
+                ShatlDownloadProgressBar(progress: visibleProgress, isComplete: false, fillAnimation: progressAnimation)
+                    .accessibilityLabel(progressAccessibilityLabel.map { Text($0) } ?? Text("add_torrent.review.metadata.receiving.title"))
                     .transition(.opacity)
             }
         }
@@ -801,6 +807,7 @@ nonisolated enum ShatlMessagePartsSequence {
 /// wording changes replace it inside the same row.
 private struct ShatlMessageParts: View {
     let parts: [String]
+    var primaryTextIndices: Set<Int> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -809,7 +816,7 @@ private struct ShatlMessageParts: View {
                 ZStack(alignment: .topLeading) {
                     Text(part)
                         .shatlTypography(index == 0 ? ShatlTypography.bodySemibold : ShatlTypography.bodyRegular)
-                        .foregroundStyle(index == 0 ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary)
+                        .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary)
                         .monospacedDigit()
                         .contentTransition(reduceMotion ? .identity : .numericText())
                         .fixedSize(horizontal: false, vertical: true)
@@ -997,6 +1004,7 @@ struct ShatlSettingsToggleRow: View {
                     .shatlTypography(ShatlTypography.bodyRegular)
                     .foregroundStyle(ShatlColor.typographyPrimary)
                     .opacity(isEnabled ? 1 : 0.5)
+                    .animation(reduceMotion ? nil : ShatlMotion.cardState, value: isEnabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             }

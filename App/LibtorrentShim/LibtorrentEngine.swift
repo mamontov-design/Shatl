@@ -308,7 +308,7 @@ actor LibtorrentEngine: TorrentEngine {
                 withSourceKind: draft.source.kind.rawValue,
                 draftIdentifier: draft.id.uuidString,
                 suggestedSavePath: draft.suggestedSavePath,
-                stopAfterDownload: draft.stopAfterDownload,
+                stopAfterDownload: draft.effectiveStopAfterDownload,
                 sequentialDownload: draft.sequentialDownload,
                 selectedFileIndices: selectedIndices,
                 recordIdentifier: recordID.uuidString,
@@ -347,7 +347,7 @@ actor LibtorrentEngine: TorrentEngine {
             lastKnownProgress: 0,
             resumeCheckpointedAt: nil,
             resumeCheckpointProgress: nil,
-            stopAfterDownload: draft.stopAfterDownload,
+            stopAfterDownload: draft.effectiveStopAfterDownload,
             sequentialDownload: draft.sequentialDownload
         )
     }

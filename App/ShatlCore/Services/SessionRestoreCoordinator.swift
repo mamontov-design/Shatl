@@ -35,6 +35,9 @@ actor SessionRestoreCoordinator {
         var fallbackStatusesByID: [UUID: TorrentStatus] = [:]
 
         for record in records {
+            // Already completed and awaiting list removal. Never restart its
+            // engine handle (even if the last saved snapshot said seeding).
+            guard !record.isAutomaticRemovalPending else { continue }
             let restoredIssue = record.persistentIssue
             let baseStatus = restoredIssue?.statusBeforeIssue ?? record.status
 

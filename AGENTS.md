@@ -183,6 +183,42 @@ something new shows a part listed here, add the place to its line.
   colours, the speed-colour legend in Settings (derived from the code), and
   the descriptions of Figma's `speed/badge/*` tokens, which name the
   thresholds.
+- Automatic quit (`AutomaticQuitCoordinator`): Settings → Behavior and the main
+  window's existing message block. A new download completion arms one exit;
+  startup, an empty list, stopping and manual removal never do. Downloading
+  (including idle), checking, errors and pending cleanup block it; stopped/saved
+  downloads and seeding do not. Open windows get a cancellable ten-second countdown,
+  closed windows quit directly. Closing during countdown does not shorten it.
+  Entrance and cancellation reuse the main-window stage transition, retaining the
+  list underneath. The countdown starts on entrance completion, guarded by a
+  presentation ID; stale completion callbacks cannot resurrect a cancelled exit.
+  New additions, manual activity and disabling the preference cancel the pending exit.
+  Cancellation lasts until a new completion; the preference persists, the arm does not.
+  Automatic requests enter NSApp.terminate through ShatlTerminationRequestDispatcher
+  (RunLoop.main.perform), never directly from a Swift Task or main dispatch-queue
+  callback: terminateLater's nested AppKit loop otherwise blocks the async save/reply
+  job and leaves Cmd+Q disabled (live sample, 2026-11-20). Regression coverage uses
+  an independent AppKit process, never terminates the XCTest host.
+  Automatic termination uses the normal save/shutdown path, rechecks after saving,
+  and stays open on save failure. Unit-test hosts never connect the OS quit action.
+- Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
+  the download card's title row, in expanded and compact layouts. Compare current
+  global defaults with enabled individual choices; show one badge for all differences.
+  Sequential ends at completion; seeding remains only while relevant (finished cards
+  must actually be seeding); removal lasts through pending deletion. Errors hide it.
+  Presentation enters through `TorrentRowInputs`, never a per-card scan of the list.
+  Persist provenance: addition vs context menu vs manual start of a finished download.
+  Successful manual Start of finished content suppresses the seeding badge durably;
+  unfinished Start, recovery and automatic session restore preserve its provenance.
+  A menu round trip stays menu, unknown
+  old records must not claim an origin. Consuming a stop rule clears its provenance.
+  Figma behavior badge: 16 pt slot, 20 pt circle overflowing 2 pt, symbol 10 pt Bold;
+  local hover and native `shatlPopover`, 4 pt between explanation paragraphs.
+  The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
+  box, so it does not raise the title row or offset the behavior badge downward.
+  The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
+  Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
+  The seeding-conflict caption highlights with typography-primary in every theme.
 - Status badges (`ShatlStatusBadgePalette`): the card's badge, on one line
   too, the demo cards, the monochrome appearance; Figma
   `components / torrent-card / statusBadge` and the `status/*` token
@@ -235,6 +271,12 @@ something new shows a part listed here, add the place to its line.
   popover.
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
   `ShatlThirdPartyComponent` (`ThirdPartyLicensesTests`).
+- The add window separates path/sequential/original-file removal/alias from
+  the completion group. Alias help uses shatlPopover, titled «Псевдоним».
+  Completion groups say «Делиться с участниками раздачи»; context menus keep
+  «Раздавать после завершения загрузки» with a separate localization key.
+  The automatic-removal explanation uses the colored app accent or selected
+  system accent while enabled, and secondary text while disabled; not error red.
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
   (default for new downloads), and unfinished cards’ context menus. Group menus
   show a native on/off/mixed Toggle only when all selected downloads are unfinished;
@@ -427,6 +469,24 @@ something new shows a part listed here, add the place to its line.
   `AccentColor`, which the system needs. Change a colour in Figma first, then
   point the token at the same step here; `ColorTokenTests` rejects colours
   written into views.
+- Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
+  preferences. Only when off, downloading/checking records without errors or
+  saved-for-later status hold one `PreventUserIdleSystemSleep` assertion via
+  `IdleSleepController`. Zero speed does not release it; seeding does not hold.
+  Only the live environment injects the system controller; tests use fake leases
+  and previews have none. Hold only after runtime restoration; release at
+  termination preparation, restoring it if saving fails and the app stays open.
+  Window closure does not release it. Never prevent display or manual sleep.
+- Automatic completed-download removal is per draft/record; its global default
+  is off. It suppresses seeding while retaining the preferred seeding choice
+  in preferences/drafts, and never changes sequential downloading.
+  AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore
+  only adapts existing session/removal operations. Persist the pending bit before
+  waiting, resume after bootstrap, and never remove payload. Pending cards skip
+  compact completion layout, use the error badge palette with trash.fill and
+  the removing caption, and cannot start/stop or be removed manually. Group
+  commands skip them. Persistence failures keep the card and restore ordinary
+  actions through the existing persistence notice. Tests inject the waiting clock.
 - Original-file removal trace is opt-in per diagnostic Debug bundle via
   ShatlOriginalRemovalDiagnostics in Info.plist, not a persisted user preference.
   OriginalTorrentTrace writes to ~/Library/Logs/Shatl/Shatl Original Removal.log

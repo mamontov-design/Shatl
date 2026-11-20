@@ -125,6 +125,32 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
             .map(\.time)
     }
 
+    func testCancelAcceptsTheFirstClickWhileTheCoverIsFading() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft()
+        let hosted = makeWindow(store: bundle.store)
+        defer { hosted.window.orderOut(nil) }
+        hosted.window.makeKeyAndOrderFront(nil)
+        // The review is ready after 100 ms, while its cover is still fading.
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(hosted.window.isVisible)
+        let point = NSPoint(x: hosted.hosting.bounds.width - 125, y: 26)
+        for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: kind, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: hosted.window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1,
+                pressure: kind == .leftMouseDown ? 1 : 0
+            ))
+            hosted.window.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(hosted.window.isVisible,
+                       "The fading cover must let the first Cancel click reach the ready review")
+    }
+
     func testSettingsLabelsStayInTheWindowsOwnViewAsTheFilesAppear() async throws {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
         addTeardownBlock {
@@ -156,7 +182,12 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(800))
         let labels = try settingsLabels(in: hosted)
         XCTAssertGreaterThanOrEqual(labels.count, 6)
-        let control = try XCTUnwrap(allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }.first)
+        // Seeding is the only enabled, on switch in this fixture. The hidden
+        // original-removal switch stays mounted for its reveal animation.
+        let controls = allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }
+        let enabledChoices = controls.filter { $0.isEnabled && $0.state == .on }
+        XCTAssertEqual(enabledChoices.count, 1)
+        let control = try XCTUnwrap(enabledChoices.first)
         for shouldStop in [true, false] {
             control.performClick(nil)
             let samples = try await watch(hosted, for: 0.7)

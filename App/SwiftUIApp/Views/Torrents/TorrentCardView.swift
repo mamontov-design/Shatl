@@ -10,8 +10,10 @@ nonisolated enum TorrentCardLayout {
     /// rounded by 8 pt and the selection mark is 16 pt, so both follow the
     /// card's corner.
     static let contentInset: CGFloat = 10
-    /// The expand button's box, which makes the title row as tall.
-    static let expandButtonSize: CGFloat = 18
+    /// Layout slot shared with the 16 pt title and selection mark.
+    static let expandButtonSize: CGFloat = 16
+    /// The visual/hit box overflows the slot without clipping the symbol.
+    static let expandButtonVisualSize: CGFloat = 18
     /// The font sets the expand symbol half a point low in its box; lifted
     /// by as much, it is drawn in the middle of the title row, nearer the
     /// selection mark at the top of the row. The box and the button stay;
@@ -481,6 +483,13 @@ struct TorrentCardView: View, Equatable {
                     .transition(ShatlMotion.finishedStatusBesideTitle)
             }
 
+            if !row.behavior.items.isEmpty {
+                TorrentBehaviorBadge(presentation: row.behavior,
+                                     monochrome: row.usesMonochromeAppearance,
+                                     locale: row.localeOverride)
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
+            }
+
             // The title gives way to the card's answer when it could not
             // join the selected ones, and comes back by itself.
             ZStack(alignment: .leading) {
@@ -520,6 +529,7 @@ struct TorrentCardView: View, Equatable {
         .animation(ShatlMotion.cardControlSlide, value: row.errorState != nil)
         .animation(ShatlMotion.cardControlSlide, value: row.isExpanded)
         .animation(ShatlMotion.cardControlSlide, value: row.isSelected)
+        .animation(reduceMotion ? nil : ShatlMotion.cardControlSlide, value: row.behavior.items.isEmpty)
         // The badge beside the title widens with its status under the
         // pointer, or with a new status, and the title moves with it.
         .animation(ShatlMotion.progressGroupResize, value: isStatusBadgeHovered)
@@ -543,7 +553,7 @@ struct TorrentCardView: View, Equatable {
                 .alignmentGuide(VerticalAlignment.center) { symbol in
                     symbol[VerticalAlignment.center] + TorrentCardLayout.expandSymbolLift
                 }
-                .frame(width: TorrentCardLayout.expandButtonSize, height: TorrentCardLayout.expandButtonSize)
+                .frame(width: TorrentCardLayout.expandButtonVisualSize, height: TorrentCardLayout.expandButtonVisualSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -724,7 +734,7 @@ struct TorrentCardView: View, Equatable {
             // it slides with the plate's edge, and the status inside comes,
             // goes and is replaced in place.
             ZStack(alignment: .leading) {
-                if statusKind != .error {
+                if statusKind != .error || row.isAutomaticRemovalPending {
                     statusTitle
                         .transition(Self.statusTitleReplace)
                 }
@@ -1020,6 +1030,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var statusPresentationKey: String {
+        if row.isAutomaticRemovalPending { return "automatic-removal" }
         if row.isPendingAddition {
             return "pending-addition"
         }
@@ -1040,6 +1051,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var badgeLook: TorrentStatusBadgeLook {
+        if row.isAutomaticRemovalPending { return row.usesMonochromeAppearance ? .completed : .error }
         if row.isPendingAddition {
             return .adding
         }
@@ -1063,6 +1075,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressIconName: String {
+        if row.isAutomaticRemovalPending { return "trash.fill" }
         if row.isPendingAddition {
             return "clock.fill"
         }
@@ -1088,6 +1101,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressText: String? {
+        if row.isAutomaticRemovalPending { return nil }
         if usesOutlinedProgressGroup {
             return nil
         }
@@ -1321,7 +1335,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressBar: some View {
-        ShatlDownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete)
+        ShatlDownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
     }
 
     private var isProgressBarComplete: Bool {
@@ -1598,6 +1612,8 @@ private func escapedLayoutValue(_ value: String) -> String {
 struct ShatlDownloadProgressBar: View {
     let progress: Double
     let isComplete: Bool
+    var isRemoving = false
+    var fillAnimation: Animation = ShatlMotion.progressBarFill
 
     var body: some View {
         ZStack {
@@ -1610,14 +1626,15 @@ struct ShatlDownloadProgressBar: View {
 
             TorrentProgressFillShape(progress: CGFloat(progress))
                 .fill(progressBarFillColor)
-                .animation(ShatlMotion.progressBarFill, value: progress)
+                .animation(fillAnimation, value: progress)
                 .animation(ShatlMotion.progressBarFill, value: isComplete)
+                .animation(ShatlMotion.progressBarFill, value: isRemoving)
         }
         .frame(height: 10)
     }
 
     private var progressBarFillColor: Color {
-        isComplete ? ShatlColor.outlinePrimary : ShatlColor.typographyPrimary
+        isRemoving ? ShatlColor.cardOutlineDefault : (isComplete ? ShatlColor.outlinePrimary : ShatlColor.typographyPrimary)
     }
 
 }

@@ -109,6 +109,7 @@ struct MainWindowView: View {
                 regularWindowContent
             }
         }
+        .modifier(AutomaticQuitPresentation(coordinator: store.automaticQuit, locale: store.preferences.localeOverride))
         .onChange(of: store.hasLoadedInitialSession) { _, hasLoadedInitialSession in
             guard hasLoadedInitialSession else { return }
             store.presentInitialOnboardingIfNeeded()

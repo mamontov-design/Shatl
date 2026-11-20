@@ -234,12 +234,12 @@
 "add_torrent.review.no_files.message" = "There’s nothing to download: this torrent contains no files. It may have been created with an error—find another .torrent file or magnet link for the same torrent.";
 "add_torrent.review.preparing.title" = "Preparing the download.";
 "add_torrent.review.preparing.message" = "The file list and settings will appear in a moment.";
-"add_torrent.review.alias_caption" = "The download’s card will show the alias instead of the torrent name. The torrent name is shown in the card’s expanded view.";
+"add_torrent.review.alias_caption" = "This name appears on the card instead of the torrent name. Files on disk are not renamed. The original torrent name remains visible on the expanded card.";
 "add_torrent.review.download_to_folder" = "Download to “%@”";
 "add_torrent.review.set_as_default_folder" = "Make Default";
 "add_torrent.review.folder_not_selected" = "No folder selected";
 "add_torrent.review.seed_after_download" = "Seed after download completes";
-"add_torrent.review.use_alias" = "Alias";
+"add_torrent.review.use_alias" = "Name in the download list";
 "add_torrent.review.alias_placeholder" = "Name your download…";
 "add_torrent.review.confirm" = "Download";
 "add_torrent.review.save_to_list" = "Save to List";
@@ -585,3 +585,54 @@
 
 "settings.behavior.sequential_download.caption" = "Parts closer to the beginning are downloaded first. This may help you watch videos before the download finishes, if the file format and player support it.";
 "settings.behavior.sequential_download.caption.speed" = "Download speed may decrease.";
+
+// Behavior: sleep and lifecycle groups
+"settings.behavior.section.always" = "At all times";
+"settings.behavior.section.adding" = "When adding a download";
+"settings.behavior.section.completion" = "When a download finishes";
+"settings.behavior.section.all_completed" = "When all downloads finish";
+"settings.behavior.allow_sleep" = "Allow Mac to sleep while downloading";
+"settings.behavior.allow_sleep.help" = "More about sleep while downloading";
+"settings.behavior.allow_sleep.title" = "Sleep while downloading";
+"settings.behavior.allow_sleep.description" = "When turned off, your Mac stays awake while downloads are downloading or being checked, even when waiting for peers. The display can still turn off.";
+"settings.behavior.allow_sleep.manual" = "You can still put your Mac to sleep from the Apple menu or by closing the lid.";
+"settings.behavior.remove_completed" = "Remove the download card from the list";
+"settings.behavior.remove_completed.caption" = "Downloaded files stay on disk. Cards for stopped downloads, downloads saved for later and downloads with errors stay in the list.";
+"settings.behavior.quit" = "Quit the app";
+
+"add_torrent.review.remove_after_download" = "Remove the download card from the list";
+
+"settings.behavior.remove_completed.seeding" = "Automatic card removal turns off “Share with peers”.";
+
+"torrent.status.removing" = "Removing from the list…";
+
+"settings.behavior.share" = "Share with peers";
+
+"add_torrent.review.alias_title" = "Alias";
+
+"add_torrent.review.alias_help" = "More about aliases";
+
+// Individual download behavior
+"torrent.behavior.title.sequential" = "Sequential downloading";
+"torrent.behavior.title.seeding" = "Seeding after downloading";
+"torrent.behavior.title.removal" = "Automatic download card removal";
+"torrent.behavior.title.multiple" = "Individual settings";
+"torrent.behavior.body.sequential" = "Pieces closer to the beginning are downloaded first.";
+"torrent.behavior.body.seeding" = "After downloading finishes, the files will continue to be shared with other peers.";
+"torrent.behavior.body.seeding_active" = "The files in this download are being shared with other peers.";
+"torrent.behavior.body.removal" = "After downloading finishes, the download card will be removed from the list automatically. Downloaded files will remain on disk.";
+"torrent.behavior.origin.addition" = "This behavior was chosen when adding the download.";
+"torrent.behavior.origin.menu" = "This behavior was chosen in the download card’s context menu.";
+"torrent.behavior.origin.both_addition" = "Both behaviors were chosen when adding the download.";
+
+// Automatic exit after downloading.
+"settings.behavior.quit.caption" = "The app quits when downloading finishes. Stopped and saved downloads are not counted. File checks and errors prevent quitting.";
+"settings.behavior.quit.seeding" = "File sharing stops when the app quits.";
+"automatic_quit.title" = "Downloading is complete.";
+"automatic_quit.message" = "Automatic quitting is enabled in Behavior settings.";
+"automatic_quit.seeding" = "File sharing will stop.";
+"automatic_quit.stay" = "Stay in the app";
+"automatic_quit.countdown.one" = "The app will quit in %lld second.";
+"automatic_quit.countdown.few" = "The app will quit in %lld seconds.";
+"automatic_quit.countdown.many" = "The app will quit in %lld seconds.";
+"automatic_quit.countdown.other" = "The app will quit in %lld seconds.";

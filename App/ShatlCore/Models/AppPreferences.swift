@@ -131,6 +131,10 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     var showsListScrollReadout = false
     var defaultDownloadPath: String
     var defaultDownloadBookmarkData: Data?
+    var allowsSleepDuringDownloads = true
+    var removesCompletedDownloads = false
+    var quitsAfterDownloads = false
+    var seedsAfterDownload: Bool { !removesCompletedDownloads && !alwaysStopAfterDownload }
     var sequentialDownload = false
     var alwaysStopAfterDownload: Bool
     var removesOriginalTorrent = false
@@ -209,6 +213,9 @@ extension AppPreferences {
         case showsListScrollReadout
         case defaultDownloadPath
         case defaultDownloadBookmarkData
+        case allowsSleepDuringDownloads
+        case removesCompletedDownloads
+        case quitsAfterDownloads
         case sequentialDownload
         case alwaysStopAfterDownload
         case removesOriginalTorrent
@@ -265,6 +272,9 @@ extension AppPreferences {
         ) ?? false
         defaultDownloadPath = try container.decode(String.self, forKey: .defaultDownloadPath)
         defaultDownloadBookmarkData = try container.decodeIfPresent(Data.self, forKey: .defaultDownloadBookmarkData)
+        allowsSleepDuringDownloads = try container.decodeIfPresent(Bool.self, forKey: .allowsSleepDuringDownloads) ?? true
+        removesCompletedDownloads = try container.decodeIfPresent(Bool.self, forKey: .removesCompletedDownloads) ?? false
+        quitsAfterDownloads = try container.decodeIfPresent(Bool.self, forKey: .quitsAfterDownloads) ?? false
         sequentialDownload = try container.decodeIfPresent(Bool.self, forKey: .sequentialDownload) ?? false
         alwaysStopAfterDownload = try container.decode(Bool.self, forKey: .alwaysStopAfterDownload)
         removesOriginalTorrent = try container.decodeIfPresent(Bool.self, forKey: .removesOriginalTorrent) ?? false

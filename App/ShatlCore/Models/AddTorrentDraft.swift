@@ -75,6 +75,8 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var alias: String
     var stopAfterDownload: Bool
     var sequentialDownload = false
+    var removesAfterDownload = false
+    var effectiveStopAfterDownload: Bool { removesAfterDownload || stopAfterDownload }
     var files: [AddTorrentFileOption]
     var fileSelectionRevision: UInt64 = 0
     var reviewState: AddTorrentReviewState
@@ -118,6 +120,7 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
             && alias == other.alias
             && stopAfterDownload == other.stopAfterDownload
             && sequentialDownload == other.sequentialDownload
+            && removesAfterDownload == other.removesAfterDownload
             && removesOriginalTorrent == other.removesOriginalTorrent
     }
 
