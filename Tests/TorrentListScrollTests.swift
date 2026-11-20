@@ -434,13 +434,16 @@ final class TorrentListScrollFollowTests: XCTestCase {
     func testExpandingACardAboveAnExpandedOneFollowsTheCardThatExpands() async throws {
         let list = try await makeList()
         defer { list.window.orderOut(nil) }
+        // Equal collapsed cards; top padding and the missing last gap cancel.
+        let contentHeight = try XCTUnwrap(list.scroll.documentView).frame.height
+        let cardStride = (contentHeight - list.padding.value) / CGFloat(list.records.count)
+        let distanceFromEnd: CGFloat = 120
         withAnimation(ShatlMotion.cardLayout) {
             list.store.toggleExpanded(for: list.records[7].id)
         }
         try await Task.sleep(for: .milliseconds(900))
-        // The seventh card will end at 754, 21 pt under the window's edge
-        // with its margin; the list's end is 99 pt farther.
-        try await scrollToEnd(list, short: 120)
+        // The expanded seventh card ends one collapsed-card stride before the list end.
+        try await scrollToEnd(list, short: distanceFromEnd)
         let before = list.offset
         let moves = Moves(of: list.scroll)
         defer { moves.stop() }
@@ -451,7 +454,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(900))
 
         XCTAssertEqual(list.store.expandedTorrentID, list.records[6].id)
-        XCTAssertEqual(list.offset, before + 21, accuracy: 1.5, "The card that expanded is in sight")
+        XCTAssertEqual(list.offset, before + distanceFromEnd - cardStride, accuracy: 1.5, "The card that expanded is in sight")
         XCTAssertLessThan(moves.all.map(\.offset).max() ?? 0, before + 30, "The list never went after the card that collapsed")
     }
 
@@ -580,7 +583,11 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
         main.clip.scroll(to: NSPoint(x: 0, y: main.end))
         main.scroll.reflectScrolledClipView(main.clip)
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(main.contentAtLowerEdge, 1592, accuracy: 1)
+        let initialHeight = main.contentHeight
+        let cardStride = (initialHeight - ShatlBottomChipLayout.standardListBottomPadding)
+            / CGFloat(main.records.count)
+        let finalHeight = initialHeight - CGFloat(leaving.count) * cardStride
+        XCTAssertEqual(main.contentAtLowerEdge, initialHeight, accuracy: 1)
 
         var samples: [(time: TimeInterval, lowerEdge: CGFloat)] = []
         let start = CACurrentMediaTime()
@@ -595,8 +602,8 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
 
         XCTAssertEqual(main.store.torrents.count, 6)
         XCTAssertNil(main.store.selectionCountShownInBar)
-        XCTAssertEqual(main.contentHeight, 602, accuracy: 1, "The room under the content is gone")
-        XCTAssertEqual(main.contentAtLowerEdge, 602, accuracy: 1, "The last card stands at the list's lower edge")
+        XCTAssertEqual(main.contentHeight, finalHeight, accuracy: 1, "The room under the content is gone")
+        XCTAssertEqual(main.contentAtLowerEdge, finalHeight, accuracy: 1, "The last card stands at the list's lower edge")
 
         // On its way the list never stands: the fault was a stop with
         // nothing under the last card, until the room was taken away.
@@ -605,17 +612,17 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
         for sample in samples.dropFirst() {
             if abs(sample.lowerEdge - stop.lowerEdge) > 0.5 {
                 stop = sample
-            } else if abs(sample.lowerEdge - 1592) > 6, abs(sample.lowerEdge - 602) > 1.5 {
+            } else if abs(sample.lowerEdge - initialHeight) > 6, abs(sample.lowerEdge - finalHeight) > 1.5 {
                 longestStop = max(longestStop, sample.time - stop.time)
             }
         }
         XCTAssertLessThan(longestStop, 0.2, "The list came to its end in one move")
 
-        // The way there is 990 pt. By the spring a way of 297 pt is at its
+        // By the spring a reference way of 297 pt is at its
         // fastest under 1500 pt a second, and this one in proportion. A
         // frame the display skipped is made up for in the next one; the
         // jump took what was left of the way in one frame.
-        let fastest: CGFloat = 1500 * 990 / 297
+        let fastest: CGFloat = 1500 * (initialHeight - finalHeight) / 297
         let longestJump = zip(samples, samples.dropFirst())
             .map { before, after in
                 abs(after.lowerEdge - before.lowerEdge) - fastest * max(CGFloat(after.time - before.time), 2.0 / 60)
