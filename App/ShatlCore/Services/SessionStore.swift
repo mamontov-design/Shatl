@@ -432,6 +432,7 @@ actor SessionStore {
             canonicalSavePath: record.canonicalSavePath,
             stopAfterDownload: record.stopAfterDownload,
             behaviorChosenAtAddition: record.behaviorChosenAtAddition,
+            explicitBehaviorChoices: record.explicitBehaviorChoices,
             seedingChoiceSource: record.seedingChoiceSource,
             sequentialDownload: record.sequentialDownload,
             removesAfterDownload: record.removesAfterDownload,

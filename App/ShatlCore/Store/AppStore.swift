@@ -311,6 +311,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var adaptiveTaster = AdaptiveDownloadTaster()
     private var adaptiveInitial: [UUID: TorrentRecord] = [:]
     private var adaptiveActions: [AdaptiveDownloadTaster.Action] = []
+    private var startingAnalysisIDs: Set<UUID> = []
     private var adaptiveMutationInFlight = false
     private var pendingTasterDecision: DownloadTasterModel.Decision?
     private var tasterDecisionUptime = -Double.infinity
@@ -338,10 +339,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
     #else
     private let parallelDiscoveryEnabled = false
-    #endif
-    #if DEBUG
-    var showsProbeMetricsForTesting = ShatlLaunchMode.current == .live
-        && ProcessInfo.processInfo.environment["SHATL_TEST_PROBE_METRICS"] == "1"
     #endif
     var tastingDownloadID: UUID? { tastingInitialRecord?.id }
     var parallelDownloadID: UUID? { parallelInitialRecord?.id }
@@ -703,7 +700,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             #if DEBUG
             var enablesCardLayoutDiagnostics = false
             var enablesMetricAnimationDiagnostics = false
-            var showsProbeMetrics = false
             #endif
         }
 
@@ -715,9 +711,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var groupCanStop: Bool
         var hasAvailableQueueOverride: Bool
         var showsSpeedProbe: Bool
-        #if DEBUG
-        var probeDownload: ShownDownload?
-        #endif
         var isSelectedWithOthers = false
         var selectionNumber: Int?
         var isExpanded: Bool
@@ -740,7 +733,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         #if DEBUG
         shared.enablesCardLayoutDiagnostics = ShatlCardLayoutDiagnosticsLog.isEnabled
         shared.enablesMetricAnimationDiagnostics = ShatlMetricAnimationDiagnosticsLog.isEnabled
-        shared.showsProbeMetrics = showsProbeMetricsForTesting
         #endif
         return shared
     }
@@ -750,6 +742,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private struct RowInputSources {
         var selectedIDs: Set<UUID>
         var adaptiveProbes: [UUID: TorrentRecord]
+        var startingAnalysisIDs: Set<UUID>
         var primaryProbe: TorrentRecord?
         var parallelProbe: TorrentRecord?
         var groupCanStart: Bool
@@ -771,14 +764,19 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 record.waitingCardDuringSpeedProbe(id: $0.id, initialProgress: $0.progress, initialMetrics: $0.metrics)
             }
             let inputs = TorrentRowInputs(
-                record: probeCard ?? record,
+                record: probeCard.map { _ in
+                    var live = record
+                    live.status = .stopped
+                    live.downloadQueueOrder = initial?.downloadQueueOrder ?? record.downloadTasterOrder
+                    return live
+                } ?? record,
                 speedLevels: probeCard == nil ? speedLevels[record.id] : nil,
                 isSelected: selectedIDs.contains(record.id),
                 groupSeedingSelection: selectedIDs.contains(record.id) ? groupSeedingSelection : nil,
                 groupCanStart: groupCanStart && selectedIDs.contains(record.id),
                 groupCanStop: groupCanStop && selectedIDs.contains(record.id),
                 hasAvailableQueueOverride: (record.isWaitingInDownloadQueue || probeCard != nil) && hasAvailableQueueOverride,
-                showsSpeedProbe: probeCard != nil,
+                showsSpeedProbe: (probeCard != nil || startingAnalysisIDs.contains(record.id)) && record.errorState == nil && record.status != .error,
                 isSelectedWithOthers: selectedIDs.count > 1 && selectedIDs.contains(record.id),
                 selectionNumber: selectionNumbers[record.id],
                 isExpanded: expandedTorrentID == record.id,
@@ -786,15 +784,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 isPendingAddition: pendingIDs.contains(record.id),
                 shared: shared
             )
-            #if DEBUG
-            if probeCard != nil, shared.showsProbeMetrics, record.status == .downloading,
-               record.metrics.downloadSpeedBytesPerSecond > 0 {
-                var liveProbeInputs = inputs
-                liveProbeInputs.probeDownload = ShownDownload(bytesPerSecond: record.metrics.downloadSpeedBytesPerSecond,
-                                                              etaSeconds: record.metrics.etaSeconds)
-                return liveProbeInputs
-            }
-            #endif
             return inputs
         }
     }
@@ -803,6 +792,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         RowInputSources(
             selectedIDs: selection.ids,
             adaptiveProbes: adaptiveInitial,
+            startingAnalysisIDs: startingAnalysisIDs,
             primaryProbe: tastingInitialRecord,
             parallelProbe: parallelInitialRecord,
             groupCanStart: selection.count > 1 && canStartSelectedTorrents,
@@ -887,7 +877,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         }()
         let isWaiting = record.status == .stopped && record.isWaitingInDownloadQueue
             && !record.isAutomaticallyRemoving && errorState == nil && !isSavedForLater
-        let statusTitle = if isWaiting {
+        let statusTitle = if inputs.showsSpeedProbe && errorState == nil {
+            L10n.string("torrent.status.analyzing", localeOverride: shared.localeOverride)
+        } else if isWaiting {
             L10n.string("torrent.status.queued", localeOverride: shared.localeOverride)
         } else if isSavedForLater {
             L10n.string("torrent.status.saved", localeOverride: shared.localeOverride)
@@ -918,7 +910,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             groupSeedingSelection: inputs.groupSeedingSelection,
             groupCanStart: inputs.groupCanStart,
             groupCanStop: inputs.groupCanStop,
-            behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition),
+            behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition, isAnalyzing: inputs.showsSpeedProbe),
             isAutomaticRemovalPending: record.isAutomaticallyRemoving,
             stopAfterDownload: record.stopAfterDownload,
             showsStopAfterDownloadSetting: record.progress < 1 && record.status != .completed
@@ -958,12 +950,17 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         #if DEBUG
         state.enablesCardLayoutDiagnostics = shared.enablesCardLayoutDiagnostics
         state.enablesMetricAnimationDiagnostics = shared.enablesMetricAnimationDiagnostics
-        if let download = inputs.probeDownload {
+        #endif
+        if inputs.showsSpeedProbe, errorState == nil {
+            state.compactTransferMetricSet = nil
+        }
+        if inputs.showsSpeedProbe, errorState == nil, record.metrics.downloadSpeedBytesPerSecond > 0 {
+            let download = ShownDownload(bytesPerSecond: record.metrics.downloadSpeedBytesPerSecond, etaSeconds: nil)
             state.compactTransferMetricSet = TorrentPresentation.compactTransferMetricSet(
                 for: download, mode: shared.metricsMode, localeOverride: shared.localeOverride
             )
+            state.compactTransferMetricSet?.items[0].iconName = nil
         }
-        #endif
         return state
     }
 
@@ -3282,7 +3279,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 addedRecord = record
             }
             record.behaviorChosenAtAddition = true
-            record.seedingChoiceSource = .addition
+            record.explicitBehaviorChoices = addition.draft.explicitBehaviorChoices
+            record.seedingChoiceSource = addition.draft.explicitBehaviorChoices.seeding ? .addition : nil
             record.removesAfterDownload = addition.draft.removesAfterDownload
             record.stopAfterDownload = addition.draft.effectiveStopAfterDownload
             AutomaticRemovalCoordinator.markCompletion(&record)
@@ -4114,6 +4112,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 resumeCheckpointProgress: $0.resumeCheckpointProgress,
                 stopAfterDownload: $0.stopAfterDownload,
                 behaviorChosenAtAddition: $0.behaviorChosenAtAddition ?? false,
+                explicitBehaviorChoices: $0.explicitBehaviorChoices,
                 seedingChoiceSource: $0.seedingChoiceSource,
                 sequentialDownload: $0.sequentialDownload ?? false,
                 removesAfterDownload: $0.removesAfterDownload ?? false,
@@ -6005,6 +6004,12 @@ extension AppStore {
         switch action.operation {
         case .start:
             guard mayStartAdaptive(action) else { return true }
+            startingAnalysisIDs.insert(action.id)
+            refreshTorrentPresentations()
+            defer {
+                startingAnalysisIDs.remove(action.id)
+                refreshTorrentPresentations()
+            }
             return await admitWaitingDownload(record, manual: false, extra: true, adaptive: action)
         case .cap(let value):
             guard adaptiveInitial[action.id] != nil, record.downloadTasterOrder != nil else { return true }

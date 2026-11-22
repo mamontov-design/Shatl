@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
+/// Evidence of a per-parameter override, separate from the effective values.
+/// Missing in old sessions: inherited and explicit choices cannot be distinguished.
+nonisolated struct ExplicitBehaviorChoices: Codable, Equatable, Sendable {
+    var sequential = false
+    var seeding = false
+    var removal = false
+}
+
 nonisolated enum BehaviorChoiceSource: String, Codable, Sendable {
     case addition, contextMenu, manualStart
 
@@ -36,34 +44,40 @@ nonisolated struct TorrentBehaviorPresentation: Equatable, Sendable {
     }
     var items: [Item] = []
     var isSeeding = false
+    var isAnalyzing = false
+    var isVisible: Bool { isAnalyzing || !items.isEmpty }
 
     init() {}
 
-    init(record: TorrentRecord, defaults: TorrentBehaviorDefaults, isPending: Bool = false) {
+    init(record: TorrentRecord, defaults: TorrentBehaviorDefaults, isPending: Bool = false, isAnalyzing: Bool = false) {
         guard record.errorState == nil, record.status != .error, !isPending else { return }
+        self.isAnalyzing = isAnalyzing
         let finished = record.progress >= 1 || record.status == .completed || record.status == .seeding
-        let addition: BehaviorChoiceSource? = record.behaviorChosenAtAddition ? .addition : nil
-        if record.sequentialDownload && !defaults.sequential && !finished {
+        let explicit = record.explicitBehaviorChoices ?? ExplicitBehaviorChoices()
+        let addition: BehaviorChoiceSource? = .addition
+        if explicit.sequential && record.sequentialDownload && !defaults.sequential && !finished {
             items.append(Item(kind: .sequential, source: addition))
         }
         if !record.removesAfterDownload && !record.stopAfterDownload && !defaults.seeding
-            && record.seedingChoiceSource != .manualStart
+            && (record.seedingChoiceSource == .contextMenu
+                || (explicit.seeding && record.seedingChoiceSource == .addition))
             && (!finished || record.status == .seeding) {
             items.append(Item(kind: .seeding, source: record.seedingChoiceSource))
             isSeeding = record.status == .seeding
         }
-        if record.removesAfterDownload && !defaults.removal {
+        if explicit.removal && record.removesAfterDownload && !defaults.removal {
             items.append(Item(kind: .removal, source: addition))
         }
     }
 
     var titleKey: String {
-        items.count == 1 ? "torrent.behavior.title.\(items[0].kind.rawValue)" : "torrent.behavior.title.multiple"
+        if isAnalyzing { return items.isEmpty ? "torrent.behavior.title.analysis" : "torrent.behavior.title.activity" }
+        return items.count == 1 ? "torrent.behavior.title.\(items[0].kind.rawValue)" : "torrent.behavior.title.multiple"
     }
 
     func paragraphs(locale: AppLocaleOverride) -> [String] {
         let sharedOrigin = items.count > 1 && items.allSatisfy { $0.source == .addition }
-        return items.enumerated().map { index, item in
+        var paragraphs = items.enumerated().map { index, item in
             let bodyKey = item.kind == .seeding && isSeeding ? "seeding_active" : item.kind.rawValue
             var text = L10n.string("torrent.behavior.body.\(bodyKey)", localeOverride: locale)
             var originKey: String?
@@ -77,5 +91,7 @@ nonisolated struct TorrentBehaviorPresentation: Equatable, Sendable {
             }
             return text
         }
+        if isAnalyzing { paragraphs.append(L10n.string("torrent.behavior.body.analysis", localeOverride: locale)) }
+        return paragraphs
     }
 }

@@ -115,7 +115,7 @@
 "torrent.status.completed" = "Скачана";
 "torrent.status.error" = "Ошибка";
 "torrent.status.checking" = "Проверяется";
-"torrent.status.queued" = "В очереди";
+"torrent.status.queued" = "Ожидает…";
 "torrent.status.idle" = "Простаивает";
 
 "torrent.card.original_title" = "Название торрента — %@";
@@ -656,3 +656,8 @@
 "automatic_quit.countdown.few" = "Приложение закроется через %lld секунды.";
 "automatic_quit.countdown.many" = "Приложение закроется через %lld секунд.";
 "automatic_quit.countdown.other" = "Приложение закроется через %lld секунды.";
+
+"torrent.status.analyzing" = "Анализ…";
+"torrent.behavior.title.analysis" = "Анализ загрузки";
+"torrent.behavior.title.activity" = "Поведение загрузки";
+"torrent.behavior.body.analysis" = "Во время анализа измеряется скорость этой загрузки. Если она устойчиво выше скорости одной из скачиваемых загрузок, эта загрузка занимает её место, а более медленная возвращается в очередь.";

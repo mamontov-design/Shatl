@@ -111,7 +111,7 @@
 "torrent.status.completed" = "Téléchargé";
 "torrent.status.error" = "Erreur";
 "torrent.status.checking" = "Vérification";
-"torrent.status.queued" = "En attente";
+"torrent.status.queued" = "En attente…";
 "torrent.status.idle" = "Inactif";
 
 "torrent.card.original_title" = "Nom du torrent — %@";
@@ -640,3 +640,8 @@
 "automatic_quit.countdown.few" = "L’application se fermera dans %lld secondes.";
 "automatic_quit.countdown.many" = "L’application se fermera dans %lld secondes.";
 "automatic_quit.countdown.other" = "L’application se fermera dans %lld secondes.";
+
+"torrent.status.analyzing" = "Analyse…";
+"torrent.behavior.title.analysis" = "Analyse du téléchargement";
+"torrent.behavior.title.activity" = "Comportement du téléchargement";
+"torrent.behavior.body.analysis" = "L’analyse mesure la vitesse de ce téléchargement. Si elle reste supérieure à celle d’un téléchargement actif, il prend sa place et le plus lent retourne dans la file d’attente.";

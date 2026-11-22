@@ -109,7 +109,7 @@
 "torrent.status.completed" = "ダウンロード済み";
 "torrent.status.error" = "エラー";
 "torrent.status.checking" = "確認中";
-"torrent.status.queued" = "順番待ち";
+"torrent.status.queued" = "待機中…";
 "torrent.status.idle" = "停滞中";
 
 "torrent.card.original_title" = "Torrent名：%@";
@@ -632,3 +632,8 @@
 "automatic_quit.countdown.few" = "あと%lld秒でアプリを終了します。";
 "automatic_quit.countdown.many" = "あと%lld秒でアプリを終了します。";
 "automatic_quit.countdown.other" = "あと%lld秒でアプリを終了します。";
+
+"torrent.status.analyzing" = "分析中…";
+"torrent.behavior.title.analysis" = "ダウンロードの分析";
+"torrent.behavior.title.activity" = "ダウンロードの動作";
+"torrent.behavior.body.analysis" = "分析では、このダウンロードの速度を測定します。進行中のダウンロードより速い状態が続くと、そのダウンロードと交代し、遅い方は待機列に戻ります。";

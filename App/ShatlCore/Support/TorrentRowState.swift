@@ -211,6 +211,8 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
 extension TorrentRowState {
     /// Digits roll into place when a number changes: the setting is on and
     /// the card has not left rolling out for many downloads.
+    var rollsDownloadSpeedDigits: Bool { rollsDigits && !showsSpeedProbe }
+
     var rollsDigits: Bool {
         animatesNumberChanges && simplification < .lightest
     }
@@ -218,9 +220,7 @@ extension TorrentRowState {
     /// With many downloads the speed shows its level icon alone, but not on
     /// the expanded card: whoever opened it is watching that download.
     var foldsDownloadSpeed: Bool {
-        #if DEBUG
-        if showsSpeedProbe, compactTransferMetricSet != nil { return false }
-        #endif
+        if showsSpeedProbe { return false }
         return simplification.foldsDownloadSpeed && !isExpanded
     }
 

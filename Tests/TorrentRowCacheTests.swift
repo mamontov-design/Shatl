@@ -105,7 +105,7 @@ final class TorrentRowCacheTests: XCTestCase {
         let store = bundle.store
         let row = try XCTUnwrap(store.rowState(for: waiting.id))
         XCTAssertTrue(row.isWaitingInDownloadQueue)
-        XCTAssertEqual(row.statusTitle, "Queued")
+        XCTAssertEqual(row.statusTitle, "Waiting…")
         XCTAssertFalse(row.startsOnToggle)
         XCTAssertTrue(row.canToggleRunningState)
         XCTAssertTrue(row.canStartNow)

@@ -325,6 +325,9 @@ struct TorrentCardView: View, Equatable {
             }
         }
         // With the most downloads running, digits stop rolling.
+        .onChange(of: row.errorState != nil) { _, hasError in
+            if hasError { isBehaviorPopoverPresented = false }
+        }
         .environment(\.shatlRollsMetricDigits, row.rollsDigits)
     }
 
@@ -492,10 +495,11 @@ struct TorrentCardView: View, Equatable {
                     .transition(ShatlMotion.finishedStatusBesideTitle)
             }
 
-            if !row.behavior.items.isEmpty {
+            if row.behavior.isVisible || isBehaviorPopoverPresented {
                 TorrentBehaviorBadge(presentation: row.behavior,
                                      monochrome: row.usesMonochromeAppearance,
-                                     locale: row.localeOverride)
+                                     locale: row.localeOverride,
+                                     isPresented: $isBehaviorPopoverPresented)
                     .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
             }
 
@@ -538,7 +542,7 @@ struct TorrentCardView: View, Equatable {
         .animation(ShatlMotion.cardControlSlide, value: row.errorState != nil)
         .animation(ShatlMotion.cardControlSlide, value: row.isExpanded)
         .animation(ShatlMotion.cardControlSlide, value: row.isSelected)
-        .animation(reduceMotion ? nil : ShatlMotion.cardControlSlide, value: row.behavior.items.isEmpty)
+        .animation(reduceMotion ? nil : ShatlMotion.cardControlSlide, value: row.behavior.isVisible || isBehaviorPopoverPresented)
         // The badge beside the title widens with its status under the
         // pointer, or with a new status, and the title moves with it.
         .animation(ShatlMotion.progressGroupResize, value: isStatusBadgeHovered)
@@ -833,8 +837,10 @@ struct TorrentCardView: View, Equatable {
             colorizesDownloadSpeed: row.colorizesDownloadSpeed,
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             showsShadows: showsMetricShadows,
-            foldsDownloadSpeed: foldsDownloadSpeed
+            foldsDownloadSpeed: foldsDownloadSpeed,
+            isAnalysis: row.showsSpeedProbe
         )
+        .environment(\.shatlRollsMetricDigits, row.rollsDownloadSpeedDigits)
         #if DEBUG
         .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "compactTransfer"))
         #endif
@@ -1041,7 +1047,10 @@ struct TorrentCardView: View, Equatable {
         row.errorState == nil ? row.status : .error
     }
 
+    @State private var isBehaviorPopoverPresented = false
+
     private var statusPresentationKey: String {
+        if row.showsSpeedProbe { return "analyzing" }
         if row.isAutomaticRemovalPending { return "automatic-removal" }
         if row.isPendingAddition {
             return "pending-addition"
@@ -1071,6 +1080,8 @@ struct TorrentCardView: View, Equatable {
         if row.isSavedForLater {
             return .saved
         }
+        if row.showsSpeedProbe { return .downloading }
+        if row.isWaitingInDownloadQueue { return .downloadingIdle }
         switch statusKind {
         case .downloading:
             return row.isIdle ? .downloadingIdle : .downloading
@@ -1090,10 +1101,11 @@ struct TorrentCardView: View, Equatable {
     private var progressIconName: String {
         if row.isAutomaticRemovalPending { return "trash.fill" }
         if row.isPendingAddition {
-            return "clock.fill"
+            return "plus.circle.fill"
         }
 
-        if row.isWaitingInDownloadQueue { return "hourglass" }
+        if row.showsSpeedProbe { return "loupe" }
+        if row.isWaitingInDownloadQueue { return "moon.fill" }
         if row.isSavedForLater {
             return "bookmark.fill"
         }

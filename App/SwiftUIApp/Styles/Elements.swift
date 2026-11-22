@@ -1748,6 +1748,7 @@ struct ShatlMetricItem: View {
     @Environment(\.shatlAccent) private var accent
     let item: MetricItemPresentation
     var iconColorOverride: Color? = nil
+    var isAnalysis = false
     var speedPalette: ShatlSpeedMetricPalette? = nil
     var showsSpeedBadge = false
     /// The number and unit hide; a chevron before the icon says so.
@@ -1862,12 +1863,13 @@ struct ShatlMetricItem: View {
     /// folded away the paddings match, so what is left sits in the middle,
     /// as an icon alone does.
     private var leadingPadding: CGFloat {
+        if isAnalysis { return 8 - ShatlMetricLayout.setPadding }
         if isFolded { return 4 }
         return item.iconName != nil && item.number != nil ? 3 : 5
     }
 
     private var trailingPadding: CGFloat {
-        isFolded ? 4 : 5
+        isAnalysis ? 8 - ShatlMetricLayout.setPadding : (isFolded ? 4 : 5)
     }
 
     /// An icon left alone, at the end of a download, keeps its set at least
@@ -1911,7 +1913,7 @@ struct ShatlMetricItem: View {
     private func metricNumber(_ number: String) -> some View {
         let text = Text(number)
             .shatlTypography(ShatlTypography.metricSemibold)
-            .foregroundStyle(cellPalette?.label ?? ShatlColor.typographyPrimary)
+            .foregroundStyle(isAnalysis ? ShatlColor.typographyTertiary : (cellPalette?.label ?? ShatlColor.typographyPrimary))
             .monospacedDigit()
             .frame(height: ShatlMetricLayout.contentHeight, alignment: .center)
             .fixedSize(horizontal: true, vertical: false)
@@ -2005,6 +2007,7 @@ struct ShatlMetricSet: View {
     /// The download speed shows its level icon alone; its number comes back
     /// while the pointer rests on the set.
     var foldsDownloadSpeed = false
+    var isAnalysis = false
     #if DEBUG
     @Environment(\.shatlMetricSetDiagnosticsContext) private var diagnosticsContext
     #endif
@@ -2038,9 +2041,10 @@ struct ShatlMetricSet: View {
                     iconColorOverride: item.id == "download-speed"
                         ? monochromeSpeedIconColor ?? metricIconColorOverride
                         : metricIconColorOverride,
-                    speedPalette: item.id == "download-speed" ? speedPalette : nil,
+                    isAnalysis: isAnalysis,
+                    speedPalette: item.id == "download-speed" && !isAnalysis ? speedPalette : nil,
                     showsSpeedBadge: item.id == "download-speed" && items.contains { $0.id == "eta" },
-                    isFolded: item.id == "download-speed" && foldsDownloadSpeed && !isDownloadSpeedUnfolded,
+                    isFolded: item.id == "download-speed" && foldsDownloadSpeed && !isDownloadSpeedUnfolded && !isAnalysis,
                     showsFoldMark: items.contains { $0.id == "eta" },
                     isMuted: isMuted
                 )

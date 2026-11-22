@@ -667,15 +667,25 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func updateStopAfterDownload(_ isEnabled: Bool) {
-        editCurrentDraft { if !$0.removesAfterDownload { $0.stopAfterDownload = isEnabled } }
+        editCurrentDraft {
+            guard !$0.removesAfterDownload else { return }
+            if $0.initialStopAfterDownload == nil { $0.initialStopAfterDownload = $0.stopAfterDownload }
+            $0.stopAfterDownload = isEnabled
+        }
     }
 
     func updateRemovesAfterDownload(_ enabled: Bool) {
-        editCurrentDraft { $0.removesAfterDownload = enabled }
+        editCurrentDraft {
+            if $0.initialRemovesAfterDownload == nil { $0.initialRemovesAfterDownload = $0.removesAfterDownload }
+            $0.removesAfterDownload = enabled
+        }
     }
 
     func updateSequentialDownload(_ isEnabled: Bool) {
-        editCurrentDraft { $0.sequentialDownload = isEnabled }
+        editCurrentDraft {
+            if $0.initialSequentialDownload == nil { $0.initialSequentialDownload = $0.sequentialDownload }
+            $0.sequentialDownload = isEnabled
+        }
     }
 
     func updateRemovesOriginalTorrent(_ isEnabled: Bool) {

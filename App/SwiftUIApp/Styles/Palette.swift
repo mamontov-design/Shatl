@@ -894,3 +894,28 @@ enum ShatlPalette {
     static let blackA11 = Color(rgba: 0x000000E6)
     static let blackA12 = Color(rgba: 0x000000F2)
 }
+
+// Palette steps used by the updated speed metrics in Figma.
+extension ShatlPalette {
+    static let lime3 = Color(rgb: 0xEEF6D6)
+    static let limeDark4 = Color(rgb: 0x29371D)
+    static let lime11 = Color(rgb: 0x5C7C2F)
+    static let limeDark11 = Color(rgb: 0xBDE56C)
+    static let limeDark12 = Color(rgb: 0xE3F7BA)
+    static let yellow3 = Color(rgb: 0xFFFAB8)
+    static let yellowDark4 = Color(rgb: 0x362B00)
+    static let yellow11 = Color(rgb: 0x9E6C00)
+    static let yellowDark11 = Color(rgb: 0xF5E147)
+    static let yellowDark12 = Color(rgb: 0xF6EEB4)
+}
+
+extension ShatlPalette {
+    static let mintDark6 = Color(rgb: 0x105650)
+    static let mint8 = Color(rgb: 0x4CBBA5)
+    static let mintDark9 = Color(rgb: 0x86EAD4)
+    static let mintDark10 = Color(rgb: 0xA8F5E5)
+    static let mint1 = Color(rgb: 0xF9FEFD)
+    static let mintDark1 = Color(rgb: 0x0E1515)
+    static let mint2 = Color(rgb: 0xF2FBF9)
+    static let mintDark2 = Color(rgb: 0x0F1B1B)
+}

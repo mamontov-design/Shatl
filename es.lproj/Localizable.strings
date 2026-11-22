@@ -111,7 +111,7 @@
 "torrent.status.completed" = "Descargada";
 "torrent.status.error" = "Error";
 "torrent.status.checking" = "Comprobando";
-"torrent.status.queued" = "En cola";
+"torrent.status.queued" = "En espera…";
 "torrent.status.idle" = "Estancada";
 
 "torrent.card.original_title" = "Nombre del torrent — %@";
@@ -640,3 +640,8 @@
 "automatic_quit.countdown.few" = "La aplicación se cerrará en %lld segundos.";
 "automatic_quit.countdown.many" = "La aplicación se cerrará en %lld segundos.";
 "automatic_quit.countdown.other" = "La aplicación se cerrará en %lld segundos.";
+
+"torrent.status.analyzing" = "Analizando…";
+"torrent.behavior.title.analysis" = "Análisis de la descarga";
+"torrent.behavior.title.activity" = "Comportamiento de la descarga";
+"torrent.behavior.body.analysis" = "El análisis mide la velocidad de esta descarga. Si se mantiene por encima de la de una descarga activa, ocupa su lugar y la más lenta vuelve a la cola.";

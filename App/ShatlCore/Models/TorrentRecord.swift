@@ -26,6 +26,7 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var resumeCheckpointProgress: Double?
     var stopAfterDownload: Bool
     var behaviorChosenAtAddition = false
+    var explicitBehaviorChoices: ExplicitBehaviorChoices? = nil
     var seedingChoiceSource: BehaviorChoiceSource? = nil
     var sequentialDownload = false
     var removesAfterDownload = false

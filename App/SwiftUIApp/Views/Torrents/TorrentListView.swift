@@ -436,12 +436,35 @@ private struct ExpandingCardFrameReader: View {
     }
 }
 
-private struct TorrentRowPresentationObserver<Content: View>: View {
+struct TorrentRowPresentationObserver<Content: View>: View {
     @ObservedObject var model: TorrentRowPresentationModel
-    @ViewBuilder let content: (TorrentRowState) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var displayedState: TorrentRowState
+    let content: (TorrentRowState) -> Content
+
+    init(model: TorrentRowPresentationModel, @ViewBuilder content: @escaping (TorrentRowState) -> Content) {
+        self.model = model
+        self.content = content
+        _displayedState = State(initialValue: model.state)
+    }
 
     var body: some View {
-        content(model.state)
+        content(displayedState)
+            .onReceive(model.$state) { next in
+                guard displayedState != next else { return }
+                // The transaction must include the row's parent layout, not only
+                // expanded content or error block: siblings move with its height.
+                // Published snapshots need their own transaction even when the
+                // original click transaction has already ended.
+                if displayedState.isExpanded != next.isExpanded
+                    || (displayedState.errorState != nil) != (next.errorState != nil) {
+                    withAnimation(reduceMotion ? nil : ShatlMotion.cardLayout) {
+                        displayedState = next
+                    }
+                } else {
+                    displayedState = next
+                }
+            }
     }
 }
 

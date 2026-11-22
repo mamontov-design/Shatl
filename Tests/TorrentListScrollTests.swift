@@ -194,6 +194,75 @@ final class TorrentListScrollFollowTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
     }
 
+    func testRowObserverKeepsAnAnimationForExpansionAndCollapse() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        let model = try XCTUnwrap(list.store.torrentRowPresentationModel(for: list.records[1].id))
+        var transactions: [(Bool, Bool)] = []
+        let host = NSHostingView(rootView: TorrentRowPresentationObserver(model: model) { row in
+            Text(row.isExpanded ? "Expanded" : "Collapsed")
+                .transaction { transactions.append((row.isExpanded, $0.animation != nil)) }
+        })
+        list.window.contentView = host
+        try await Task.sleep(for: .milliseconds(100))
+        for expanded in [true, false] {
+            transactions.removeAll()
+            // Published row snapshots may arrive outside the original click transaction.
+            list.store.toggleExpanded(for: model.id)
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertTrue(transactions.contains { $0.0 == expanded && $0.1 },
+                          "The observer must deliver the changed expansion state in an animated transaction")
+        }
+    }
+
+    func testExpansionAndCollapseMoveThroughIntermediateHeights() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        let id = list.records[1].id
+        for _ in 0..<2 {
+            let before = list.end
+            withAnimation(ShatlMotion.cardLayout) {
+                list.store.toggleExpanded(for: id)
+            }
+            var heights: [CGFloat] = []
+            let start = CACurrentMediaTime()
+            while CACurrentMediaTime() - start < 0.8 {
+                heights.append(list.end)
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            let after = list.end
+            let samples = [before] + heights + [after]
+            let largestStep = zip(samples, samples.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+            XCTAssertLessThan(largestStep, abs(after - before) * 0.6, "No first-frame jump while expanding or collapsing: \(samples)")
+            XCTAssertGreaterThan(abs(after - before), 5)
+            XCTAssertTrue(heights.contains { $0 > min(before, after) + 2 && $0 < max(before, after) - 2 },
+                          "Expansion and collapse must move through intermediate heights")
+        }
+    }
+
+    func testErrorHeightChangeMovesTheListThroughIntermediateHeights() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        let id = list.records[1].id
+        let index = try XCTUnwrap(list.store.torrents.firstIndex { $0.id == id })
+        for entering in [true, false] {
+            let before = list.end
+            list.store.torrents[index].persistentIssue = entering
+                ? TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: Date(), statusBeforeIssue: .stopped, debugReason: nil)
+                : nil
+            var heights: [CGFloat] = []
+            let start = CACurrentMediaTime()
+            while CACurrentMediaTime() - start < 0.8 {
+                heights.append(list.end)
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            let after = list.end
+            XCTAssertGreaterThan(abs(after - before), 5)
+            XCTAssertTrue(heights.contains { $0 > min(before, after) + 2 && $0 < max(before, after) - 2 },
+                          "Neighbors must follow the error card through intermediate heights in both directions")
+        }
+    }
+
     func testAppendingFollowsOnlyFromTheEnd() async throws {
         let list = try await makeList()
         defer { list.window.close() }

@@ -111,7 +111,7 @@
 "torrent.status.completed" = "Geladen";
 "torrent.status.error" = "Fehler";
 "torrent.status.checking" = "Prüfen";
-"torrent.status.queued" = "In Warteschlange";
+"torrent.status.queued" = "Wartet…";
 "torrent.status.idle" = "Stockt";
 
 "torrent.card.original_title" = "Torrent-Name — %@";
@@ -640,3 +640,8 @@
 "automatic_quit.countdown.few" = "Die App wird in %lld Sekunden beendet.";
 "automatic_quit.countdown.many" = "Die App wird in %lld Sekunden beendet.";
 "automatic_quit.countdown.other" = "Die App wird in %lld Sekunden beendet.";
+
+"torrent.status.analyzing" = "Analyse…";
+"torrent.behavior.title.analysis" = "Download-Analyse";
+"torrent.behavior.title.activity" = "Download-Verhalten";
+"torrent.behavior.body.analysis" = "Bei der Analyse wird die Geschwindigkeit dieses Downloads gemessen. Ist sie dauerhaft höher als die eines aktiven Downloads, nimmt dieser Download dessen Platz ein und der langsamere kehrt in die Warteschlange zurück.";

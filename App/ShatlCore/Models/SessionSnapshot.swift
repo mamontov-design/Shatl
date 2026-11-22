@@ -15,6 +15,7 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var stopAfterDownload: Bool
     /// Absent in older sessions: ordinary piece selection.
     var behaviorChosenAtAddition: Bool? = nil
+    var explicitBehaviorChoices: ExplicitBehaviorChoices? = nil
     var seedingChoiceSource: BehaviorChoiceSource? = nil
     var sequentialDownload: Bool? = nil
     var removesAfterDownload: Bool? = nil

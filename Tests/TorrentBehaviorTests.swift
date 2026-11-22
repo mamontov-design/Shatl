@@ -11,8 +11,27 @@ final class TorrentBehaviorTests: XCTestCase {
         return TorrentBehaviorDefaults(preferences: preferences)
     }
 
+    func testAnalysisIsTransientAndCombinesWithExplicitBehavior() {
+        var record = makeTestRecord()
+        let analysis = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
+        XCTAssertTrue(analysis.isVisible)
+        XCTAssertEqual(analysis.titleKey, "torrent.behavior.title.analysis")
+        XCTAssertEqual(analysis.paragraphs(locale: .russian).count, 1)
+        record.sequentialDownload = true
+        record.explicitBehaviorChoices = .init(sequential: true)
+        let combined = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
+        XCTAssertEqual(combined.titleKey, "torrent.behavior.title.activity")
+        XCTAssertEqual(combined.paragraphs(locale: .russian).count, 2)
+        let ended = TorrentBehaviorPresentation(record: record, defaults: defaults)
+        XCTAssertFalse(ended.isAnalyzing)
+        XCTAssertTrue(ended.isVisible)
+        record.status = .error
+        XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true).isVisible)
+    }
+
     func testCurrentDefaultsHideOnlyMatchingEnabledChoices() {
         var record = makeTestRecord()
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.sequentialDownload = true
         record.behaviorChosenAtAddition = true
         record.seedingChoiceSource = .addition
@@ -29,6 +48,8 @@ final class TorrentBehaviorTests: XCTestCase {
 
     func testCompletionErrorAndRemovalHaveDistinctLifetimes() {
         var record = makeTestRecord()
+        record.seedingChoiceSource = .addition
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.sequentialDownload = true
         record.removesAfterDownload = true
         XCTAssertEqual(TorrentBehaviorPresentation(record: record, defaults: defaults).items.map(\.kind), [.sequential, .removal])
@@ -49,9 +70,14 @@ final class TorrentBehaviorTests: XCTestCase {
 
     func testOriginIsNotInventedForOldRecordsAndSharedOnlyWhenBothFromAddition() {
         var record = makeTestRecord()
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.sequentialDownload = true
+        record.explicitBehaviorChoices = nil
+        record.behaviorChosenAtAddition = true
+        record.seedingChoiceSource = .addition
         var presentation = TorrentBehaviorPresentation(record: record, defaults: defaults)
-        XCTAssertTrue(presentation.items.allSatisfy { $0.source == nil })
+        XCTAssertTrue(presentation.items.isEmpty)
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.behaviorChosenAtAddition = true
         record.seedingChoiceSource = .addition
         presentation = TorrentBehaviorPresentation(record: record, defaults: defaults)
@@ -64,6 +90,7 @@ final class TorrentBehaviorTests: XCTestCase {
 
     func testMenuRoundTripPersistsOriginEvenWhenOriginalValueIsRestored() async throws {
         var record = makeTestRecord()
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.behaviorChosenAtAddition = true
         record.seedingChoiceSource = .addition
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
@@ -80,6 +107,7 @@ final class TorrentBehaviorTests: XCTestCase {
 
     func testFailedMenuSaveDoesNotChangeOrigin() async throws {
         var record = makeTestRecord()
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.seedingChoiceSource = .addition
         let writer = ControllableSessionDataWriter()
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record], sessionWriteData: {
@@ -94,6 +122,7 @@ final class TorrentBehaviorTests: XCTestCase {
     }
     func testRowRespondsToGlobalDefaultsWithoutChangingRecord() {
         var record = makeTestRecord()
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.sequentialDownload = true
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -110,6 +139,7 @@ final class TorrentBehaviorTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: original.rootURL) }
         var record = makeTestRecord(status: .stopped)
         record.behaviorChosenAtAddition = true
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: false, removal: true)
         record.seedingChoiceSource = .contextMenu
         record.sequentialDownload = true
         _ = await original.sessionStore.replaceAllRecordsForTesting(from: [record])
@@ -127,6 +157,7 @@ final class TorrentBehaviorTests: XCTestCase {
         XCTAssertTrue(restored)
         XCTAssertEqual(next.store.torrents.first?.seedingChoiceSource, .contextMenu)
         XCTAssertEqual(next.store.torrents.first?.behaviorChosenAtAddition, true)
+        XCTAssertEqual(next.store.torrents.first?.explicitBehaviorChoices, record.explicitBehaviorChoices)
         _ = await next.store.prepareForTermination()
     }
 
@@ -140,6 +171,7 @@ final class TorrentBehaviorTests: XCTestCase {
 
     func testManualSeedingStaysUnbadgedDuringRecheck() {
         var record = makeTestRecord(status: .checking, progress: 0.2)
+        record.explicitBehaviorChoices = .init(seeding: true)
         record.seedingChoiceSource = .manualStart
         XCTAssertTrue(TorrentBehaviorPresentation(record: record, defaults: defaults).items.isEmpty)
         record.lastKnownProgress = 1
@@ -161,6 +193,7 @@ final class TorrentBehaviorTests: XCTestCase {
         var record = makeTestRecord(savePath: root.path, selectedFileRelativePaths: ["payload.bin"],
                                     status: .stopped, progress: progress)
         record.seedingChoiceSource = .addition
+        record.explicitBehaviorChoices = .init(seeding: true)
         let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         bundle.store.preferences.alwaysStopAfterDownload = true
@@ -182,6 +215,99 @@ final class TorrentBehaviorTests: XCTestCase {
         let data = try JSONEncoder().encode(saved)
         let decoded = try JSONDecoder().decode(SessionSnapshot.self, from: data)
         XCTAssertEqual(decoded.torrents.first?.seedingChoiceSource, bundle.store.torrents.first?.seedingChoiceSource)
+    }
+
+    private func draft(stop: Bool = true, sequential: Bool = false, removal: Bool = false) -> AddTorrentDraft {
+        AddTorrentDraft(source: .init(kind: .torrentFile, rawValue: "/tmp/behavior.torrent"),
+                        originalName: "Behavior", infoHash: UUID().uuidString,
+                        suggestedSavePath: NSTemporaryDirectory(), alias: "",
+                        stopAfterDownload: stop, sequentialDownload: sequential, removesAfterDownload: removal,
+                        files: [.init(name: "file.bin", sizeBytes: 100, fileIndex: 0, isSelected: true)],
+                        reviewState: .ready, errorState: nil)
+    }
+
+    func testEachDraftOverrideIsIndependentAndRoundTripClearsIt() throws {
+        let model = AddTorrentReviewModel(engine: FakeTorrentEngine())
+        let original = draft()
+        model.draft = original
+        model.updateSequentialDownload(true)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init(sequential: true))
+        model.updateStopAfterDownload(false)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init(sequential: true, seeding: true))
+        model.updateRemovesAfterDownload(true)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init(sequential: true, seeding: true, removal: true))
+        model.updateRemovesAfterDownload(false)
+        model.updateStopAfterDownload(true)
+        model.updateSequentialDownload(false)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init())
+        XCTAssertTrue(try XCTUnwrap(model.draft).hasSameChoices(as: original))
+    }
+
+    func testRemovalInterlockDoesNotInventExplicitSeedingChoice() {
+        let model = AddTorrentReviewModel(engine: FakeTorrentEngine())
+        model.draft = draft(stop: false)
+        model.updateRemovesAfterDownload(true)
+        model.updateStopAfterDownload(true) // Disabled control cannot change provenance either.
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init(removal: true))
+        model.updateRemovesAfterDownload(false)
+        XCTAssertEqual(model.draft?.stopAfterDownload, false)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, .init())
+    }
+
+    func testInheritedAndLegacyEnabledValuesStayUnbadgedWhenGlobalsTurnOff() {
+        for evidence: ExplicitBehaviorChoices? in [nil, .init()] {
+            var record = makeTestRecord()
+            record.behaviorChosenAtAddition = true
+            record.seedingChoiceSource = .addition
+            record.explicitBehaviorChoices = evidence
+            record.sequentialDownload = true
+            XCTAssertTrue(TorrentBehaviorPresentation(record: record, defaults: defaults).items.isEmpty)
+            record.removesAfterDownload = true
+            XCTAssertTrue(TorrentBehaviorPresentation(record: record, defaults: defaults).items.isEmpty)
+            record.removesAfterDownload = false
+            record.seedingChoiceSource = .contextMenu
+            XCTAssertEqual(TorrentBehaviorPresentation(record: record, defaults: defaults).items.map(\.kind), [.seeding])
+        }
+    }
+
+    func testAdditionPersistsOnlyExplicitChoicesAndDoesNotChangeInheritance() async throws {
+        for explicit in [false, true] {
+            for removes in [false, true] {
+                let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+                defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+                bundle.store.currentAddTorrentDraft = draft(stop: explicit, sequential: !explicit, removal: removes && !explicit)
+                if explicit {
+                    bundle.store.updateDraftSequentialDownload(true)
+                    bundle.store.updateDraftStopAfterDownload(false)
+                    if removes { bundle.store.updateDraftRemovesAfterDownload(true) }
+                }
+                // New defaults must neither overwrite the draft nor invent an override.
+                bundle.store.preferences.sequentialDownload = false
+                bundle.store.preferences.alwaysStopAfterDownload = true
+                bundle.store.preferences.removesCompletedDownloads = false
+                bundle.store.saveDraftToList(byChoice: true)
+                let added = await waitForCondition { bundle.store.torrents.count == 1 }
+                XCTAssertTrue(added)
+                let record = try XCTUnwrap(bundle.store.torrents.first)
+                XCTAssertTrue(record.sequentialDownload)
+                XCTAssertEqual(record.stopAfterDownload, removes)
+                XCTAssertEqual(record.removesAfterDownload, removes)
+                XCTAssertEqual(record.explicitBehaviorChoices, .init(sequential: explicit, seeding: explicit, removal: removes && explicit))
+                XCTAssertEqual(record.seedingChoiceSource, explicit ? .addition : nil)
+                let kinds = TorrentBehaviorPresentation(record: record, defaults: defaults).items.map(\.kind)
+                XCTAssertEqual(kinds, explicit ? [.sequential, removes ? .removal : .seeding] : [])
+                guard case let .loaded(snapshot) = await bundle.sessionStore.load() else { return XCTFail("Missing session") }
+                let data = try JSONEncoder().encode(snapshot)
+                let decoded = try JSONDecoder().decode(SessionSnapshot.self, from: data)
+                XCTAssertEqual(decoded.torrents.first?.explicitBehaviorChoices, record.explicitBehaviorChoices)
+                var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot.torrents[0])) as? [String: Any])
+                old.removeValue(forKey: "explicitBehaviorChoices")
+                let legacy = try JSONDecoder().decode(SessionTorrentRecord.self, from: JSONSerialization.data(withJSONObject: old))
+                XCTAssertNil(legacy.explicitBehaviorChoices)
+                XCTAssertEqual(legacy.sequentialDownload, true)
+                XCTAssertEqual(legacy.removesAfterDownload, removes)
+            }
+        }
     }
 
 }

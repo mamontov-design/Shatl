@@ -126,22 +126,22 @@ enum ShatlColor {
     static let progressBarTrack = Color(light: ShatlPalette.white, dark: ShatlPalette.blackA4)
 
     static let speedBadgeTortoise = Color(light: ShatlPalette.slate3, dark: ShatlPalette.slateDark4)
-    static let speedBadgeWalk = Color(light: ShatlPalette.jade3, dark: ShatlPalette.jadeDark4)
-    static let speedBadgeRun = Color(light: ShatlPalette.grass3, dark: ShatlPalette.grassDark4)
-    static let speedBadgeHare = Color(light: ShatlPalette.orange3, dark: ShatlPalette.orangeDark4)
-    static let speedBadgeBolt = Color(light: ShatlPalette.ruby3, dark: ShatlPalette.rubyDark4)
+    static let speedBadgeWalk = Color(light: ShatlPalette.grass3, dark: ShatlPalette.grassDark4)
+    static let speedBadgeRun = Color(light: ShatlPalette.lime3, dark: ShatlPalette.limeDark4)
+    static let speedBadgeHare = Color(light: ShatlPalette.yellow3, dark: ShatlPalette.yellowDark4)
+    static let speedBadgeBolt = Color(light: ShatlPalette.orange3, dark: ShatlPalette.orangeDark4)
     /// The monochrome appearance leaves the speed without a plate.
     static let speedBadgeMonochromatic = Color(light: ShatlPalette.clear, dark: ShatlPalette.clear)
     static let speedIconTortoise = Color(light: ShatlPalette.slate9, dark: ShatlPalette.slateDark9)
-    static let speedIconWalk = Color(light: ShatlPalette.jade9, dark: ShatlPalette.jadeDark9)
-    static let speedIconRun = Color(light: ShatlPalette.grass9, dark: ShatlPalette.grassDark9)
-    static let speedIconHare = Color(light: ShatlPalette.orange9, dark: ShatlPalette.orangeDark9)
-    static let speedIconBolt = Color(light: ShatlPalette.ruby9, dark: ShatlPalette.rubyDark9)
+    static let speedIconWalk = Color(light: ShatlPalette.grass9, dark: ShatlPalette.grassDark9)
+    static let speedIconRun = Color(light: ShatlPalette.lime11.opacity(0.8), dark: ShatlPalette.limeDark11.opacity(0.8))
+    static let speedIconHare = Color(light: ShatlPalette.yellow11.opacity(0.7), dark: ShatlPalette.yellowDark11.opacity(0.8))
+    static let speedIconBolt = Color(light: ShatlPalette.orange9, dark: ShatlPalette.orangeDark9)
     static let speedLabelTortoise = Color(light: ShatlPalette.slate11, dark: ShatlPalette.slateDark12)
-    static let speedLabelWalk = Color(light: ShatlPalette.jade11, dark: ShatlPalette.jadeDark12)
-    static let speedLabelRun = Color(light: ShatlPalette.grass11, dark: ShatlPalette.grassDark12)
-    static let speedLabelHare = Color(light: ShatlPalette.orange11, dark: ShatlPalette.orangeDark12)
-    static let speedLabelBolt = Color(light: ShatlPalette.ruby11, dark: ShatlPalette.rubyDark12)
+    static let speedLabelWalk = Color(light: ShatlPalette.grass11, dark: ShatlPalette.grassDark12)
+    static let speedLabelRun = Color(light: ShatlPalette.lime11, dark: ShatlPalette.limeDark12)
+    static let speedLabelHare = Color(light: ShatlPalette.yellow11, dark: ShatlPalette.yellowDark12)
+    static let speedLabelBolt = Color(light: ShatlPalette.orange11, dark: ShatlPalette.orangeDark12)
 
     /// A filled badge says the download is doing something; an outlined one
     /// says it stands: idle, paused, being added or saved. "Скачана" and
@@ -815,8 +815,8 @@ extension View {
 
 // Figma UI: status/{badge,text}/behavior, preserving all eight semantic tokens.
 extension ShatlColor {
-    static let statusBadgeBehaviorDefault = Color(light: ShatlPalette.mint4, dark: ShatlPalette.mintDark4)
-    static let statusBadgeBehaviorHover = Color(light: ShatlPalette.mint5, dark: ShatlPalette.mintDark5)
+    static let statusBadgeBehaviorDefault = Color(light: ShatlPalette.mint4, dark: ShatlPalette.mintDark5)
+    static let statusBadgeBehaviorHover = Color(light: ShatlPalette.mint5, dark: ShatlPalette.mintDark6)
     static let statusBadgeBehaviorDefaultMonochrome = Color(light: ShatlPalette.gray4, dark: ShatlPalette.grayDark7)
     static let statusBadgeBehaviorHoverMonochrome = Color(light: ShatlPalette.gray5, dark: ShatlPalette.grayDark8)
     static let statusTextBehaviorDefault = Color(light: ShatlPalette.mint11, dark: ShatlPalette.mintDark11)
@@ -828,4 +828,15 @@ extension ShatlColor {
 // Automatic-exit message: Figma mint-a/8 and mint-dark-a/11.
 extension ShatlColor {
     static let automaticQuitIcon = Color(light: ShatlPalette.mintA8, dark: ShatlPalette.mintDarkA11)
+}
+
+extension ShatlColor {
+    static let statusBadgeBehaviorActiveDefault = Color(light: ShatlPalette.mint8, dark: ShatlPalette.mintDark9)
+    static let statusBadgeBehaviorActiveHover = Color(light: ShatlPalette.mint11, dark: ShatlPalette.mintDark10)
+    static let statusTextBehaviorActiveDefault = Color(light: ShatlPalette.mint1, dark: ShatlPalette.mintDark1)
+    static let statusTextBehaviorActiveHover = Color(light: ShatlPalette.mint2, dark: ShatlPalette.mintDark2)
+    static let statusBadgeBehaviorActiveDefaultMonochrome = Color(light: ShatlPalette.gray10, dark: ShatlPalette.grayDark11)
+    static let statusBadgeBehaviorActiveHoverMonochrome = Color(light: ShatlPalette.gray11, dark: ShatlPalette.grayDark12)
+    static let statusTextBehaviorActiveDefaultMonochrome = Color(light: ShatlPalette.gray1, dark: ShatlPalette.grayDark1)
+    static let statusTextBehaviorActiveHoverMonochrome = Color(light: ShatlPalette.gray2, dark: ShatlPalette.grayDark2)
 }

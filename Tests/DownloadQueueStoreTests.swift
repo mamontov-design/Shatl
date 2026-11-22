@@ -83,7 +83,25 @@ final class DownloadQueueStoreTests: XCTestCase {
         for record in trials {
             XCTAssertEqual(store.torrentRecord(for: record.id)?.downloadTasterOrder, record.downloadQueueOrder)
             XCTAssertTrue(store.rowState(for: record.id)?.showsSpeedProbe == true)
+            let row = try XCTUnwrap(store.rowState(for: record.id))
+            XCTAssertTrue(row.behavior.isAnalyzing)
+            XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.analyzing", localeOverride: row.localeOverride))
+            XCTAssertFalse(row.rollsDownloadSpeedDigits)
+            XCTAssertNil(row.compactTransferMetricSet)
+
         }
+        let trial = trials.first!
+        let index = try XCTUnwrap(store.torrents.firstIndex { $0.id == trial.id })
+        store.torrents[index].progress = 0.02
+        store.torrents[index].metrics.downloadSpeedBytesPerSecond = 512
+        let measured = try XCTUnwrap(store.rowState(for: trial.id))
+        XCTAssertEqual(measured.progress, 0.02, accuracy: 0.001)
+        let items = try XCTUnwrap(measured.compactTransferMetricSet?.items)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertNil(items[0].iconName)
+        XCTAssertFalse(measured.rollsDownloadSpeedDigits)
+        store.torrents[index].metrics.downloadSpeedBytesPerSecond = 0
+        XCTAssertNil(store.rowState(for: trial.id)?.compactTransferMetricSet)
         let before = await engine.recordedRestoreSessionEntries()
         XCTAssertEqual(Set(before.map(\.torrentID)), Set(trials.map(\.id)))
         store.setDownloadQueueEnabled(false)
@@ -746,7 +764,7 @@ extension DownloadQueueStoreTests {
         XCTAssertNil(second.store.tastingDownloadID)
     }
 
-    func testDiagnosticProbeShowsOnlyItsLiveSpeedAndETAWhileTheCardStaysQueued() async throws {
+    func testAnalysisShowsLiveProgressAndOnlySpeedWithoutDiagnosticOptIn() async throws {
         let (bundle, _, records) = try await runningProbe(waiting: 2)
         let store = bundle.store
         let candidate = records[5]
@@ -759,17 +777,15 @@ extension DownloadQueueStoreTests {
         }
 
         store.applySnapshotsForTesting([snapshot(speed: 2_097_152, eta: 180)])
-        XCTAssertNil(try row().compactTransferMetricSet)
-        store.showsProbeMetricsForTesting = true
+        XCTAssertNotNil(try row().compactTransferMetricSet)
         store.applySnapshotsForTesting([snapshot(speed: 4_194_304, eta: 90)])
         var shown = try row()
         XCTAssertTrue(shown.isWaitingInDownloadQueue)
         XCTAssertTrue(shown.showsSpeedProbe)
-        XCTAssertEqual(shown.progress, candidate.progress)
-        let current = try XCTUnwrap(store.torrentRecord(for: candidate.id))
-        XCTAssertEqual(shown.compactTransferMetricSet, TorrentPresentation.compactTransferMetricSet(
-            for: current, mode: store.preferences.metricsMode, localeOverride: store.preferences.localeOverride))
-        XCTAssertEqual(shown.compactTransferMetricSet?.items.map(\.id), ["download-speed", "eta"])
+        XCTAssertEqual(shown.progress, 0.25)
+        XCTAssertEqual(shown.compactTransferMetricSet?.items.map(\.id), ["download-speed"])
+        XCTAssertNil(shown.compactTransferMetricSet?.items.first?.iconName)
+        XCTAssertFalse(shown.rollsDownloadSpeedDigits)
         shown.simplification = .lighter
         XCTAssertFalse(shown.foldsDownloadSpeed)
         XCTAssertNil(store.rowState(for: records[6].id)?.compactTransferMetricSet)

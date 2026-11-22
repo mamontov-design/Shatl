@@ -76,6 +76,17 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var stopAfterDownload: Bool
     var sequentialDownload = false
     var removesAfterDownload = false
+    // Captured before the first user edit of each switch, never from later globals.
+    var initialStopAfterDownload: Bool? = nil
+    var initialSequentialDownload: Bool? = nil
+    var initialRemovesAfterDownload: Bool? = nil
+    var explicitBehaviorChoices: ExplicitBehaviorChoices {
+        ExplicitBehaviorChoices(
+            sequential: initialSequentialDownload.map { $0 != sequentialDownload } ?? false,
+            seeding: initialStopAfterDownload.map { $0 != stopAfterDownload } ?? false,
+            removal: initialRemovesAfterDownload.map { $0 != removesAfterDownload } ?? false
+        )
+    }
     var effectiveStopAfterDownload: Bool { removesAfterDownload || stopAfterDownload }
     var files: [AddTorrentFileOption]
     var fileSelectionRevision: UInt64 = 0

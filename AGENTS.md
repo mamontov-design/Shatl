@@ -210,7 +210,13 @@ something new shows a part listed here, add the place to its line.
   and stays open on save failure. Unit-test hosts never connect the OS quit action.
 - Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
   the download card's title row, in expanded and compact layouts. Compare current
-  global defaults with enabled individual choices; show one badge for all differences.
+  global defaults with explicitly overridden, enabled individual choices; show one
+  badge for all qualifying differences. Each draft switch remembers its value before
+  the first manual edit; returning to that value clears its override. Persist these
+  three flags as explicitBehaviorChoices. Inherited values and legacy addition
+  markers alone never qualify; a saved contextMenu seeding source still does.
+  Automatic seeding suppression by removal is not a manual seeding choice.
+  Global changes never rewrite drafts or saved choices.
   Sequential ends at completion; seeding remains only while relevant (finished cards
   must actually be seeding); removal lasts through pending deletion. Errors hide it.
   Presentation enters through `TorrentRowInputs`, never a per-card scan of the list.
@@ -224,6 +230,15 @@ something new shows a part listed here, add the place to its line.
   The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
   box, so it does not raise the title row or offset the behavior badge downward.
   The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
+  Taster analysis adds a transient Short Activity appearance and explanation,
+  from admission preparation through the probe. Open popovers freeze their text;
+  their anchor remains until dismissal even if analysis ends. Probe speed uses
+  the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
+  8 pt total horizontal inset and no numeric rolling. Progress remains live.
+  Queue waiting uses moon.fill, analysis loupe, pending addition plus.circle.fill.
+  Expansion, collapse and error layout changes use the row observer's own
+  cardLayout transaction, including snapshots outside the click transaction,
+  so sibling cards move with the changing height; the initial state is unanimated.
   Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
 - Status badges (`ShatlStatusBadgePalette`): the card's badge, on one line
@@ -467,6 +482,10 @@ something new shows a part listed here, add the place to its line.
   wallpaper. The files' half is a step darker (`backgroundAddWindow`) and
   shows from under the same cover. `AddTorrentReviewAppearanceTests`
   watches where the labels sit.
+  The decorative cover must use allowsHitTesting(false): during its removal
+  transition it otherwise swallows early mouse clicks on Download and Cancel,
+  while Return already works. Readiness stays guarded on the review itself;
+  keep the cover animation. AddTorrentReviewAppearanceTests covers an early click.
 - Colours follow Figma. `ShatlPalette` (`Palette.swift`) holds the Radix
   values of Figma's Palette collection, `ShatlColor` (`Colors.swift`) the
   tokens of its UI collection under their iOS code syntax names, each a

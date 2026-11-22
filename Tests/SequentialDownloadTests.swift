@@ -36,10 +36,13 @@ final class SequentialDownloadTests: XCTestCase {
         XCTAssertTrue(ready)
         XCTAssertEqual(store.currentAddTorrentDraft?.sequentialDownload, true)
 
+        XCTAssertEqual(store.currentAddTorrentDraft?.explicitBehaviorChoices, .init())
         let baseline = try XCTUnwrap(store.currentAddTorrentDraft)
         store.updateDraftSequentialDownload(false)
         XCTAssertFalse(try XCTUnwrap(store.currentAddTorrentDraft).hasSameChoices(as: baseline))
+        XCTAssertEqual(store.currentAddTorrentDraft?.explicitBehaviorChoices, .init(sequential: true))
         store.updateDraftSequentialDownload(true)
+        XCTAssertEqual(store.currentAddTorrentDraft?.explicitBehaviorChoices, .init())
         XCTAssertTrue(try XCTUnwrap(store.currentAddTorrentDraft).hasSameChoices(as: baseline))
         store.continueFromTorrentFile(at: "/tmp/sequential-second.torrent")
         let batchReady = await waitForCondition {
@@ -49,7 +52,10 @@ final class SequentialDownloadTests: XCTestCase {
         XCTAssertTrue(batchReady)
         store.addTorrentReview.showNext()
         XCTAssertEqual(store.currentAddTorrentDraft?.sequentialDownload, false)
+        store.updateDraftSequentialDownload(true)
+        XCTAssertEqual(store.currentAddTorrentDraft?.explicitBehaviorChoices, .init(sequential: true))
         store.addTorrentReview.showPrevious()
+        XCTAssertEqual(store.currentAddTorrentDraft?.explicitBehaviorChoices, .init())
         XCTAssertEqual(store.currentAddTorrentDraft?.sequentialDownload, true)
     }
 

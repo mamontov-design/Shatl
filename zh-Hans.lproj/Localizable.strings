@@ -109,7 +109,7 @@
 "torrent.status.completed" = "已下载";
 "torrent.status.error" = "错误";
 "torrent.status.checking" = "检查中";
-"torrent.status.queued" = "排队中";
+"torrent.status.queued" = "等待中…";
 "torrent.status.idle" = "停滞中";
 
 "torrent.card.original_title" = "Torrent 名称：%@";
@@ -632,3 +632,8 @@
 "automatic_quit.countdown.few" = "应用将在%lld秒后退出。";
 "automatic_quit.countdown.many" = "应用将在%lld秒后退出。";
 "automatic_quit.countdown.other" = "应用将在%lld秒后退出。";
+
+"torrent.status.analyzing" = "分析中…";
+"torrent.behavior.title.analysis" = "下载分析";
+"torrent.behavior.title.activity" = "下载行为";
+"torrent.behavior.body.analysis" = "分析会测量此下载的速度。如果它持续快于某个正在进行的下载，就会取代该下载，而较慢的下载将返回队列。";
