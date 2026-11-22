@@ -59,6 +59,7 @@ actor SessionStore {
     private var lastPersistedTorrentRecords: [SessionTorrentRecord]?
     private var addLeaseTokensByTorrentID: [UUID: UUID] = [:]
     private var removalArtifactReservations: Set<UUID> = []
+    private var removalBookmarkReservations: [UUID: UUID] = [:]
     private var isReconcilingArtifacts = false
 
     init(
@@ -185,6 +186,7 @@ actor SessionStore {
         persistenceState = .writable
         addLeaseTokensByTorrentID.removeAll()
         removalArtifactReservations.removeAll()
+        removalBookmarkReservations.removeAll()
         let outcome = persistCandidate([])
         if outcome != .saved {
             persistenceState = .blocked
@@ -209,7 +211,7 @@ actor SessionStore {
     }
 
     @discardableResult
-    func commitAdd(_ record: TorrentRecord, lease: SessionAddLease) -> SessionSaveOutcome {
+    func commitAdd(_ record: TorrentRecord, lease: SessionAddLease, olderIDs: Set<UUID>) -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
         guard lease.torrentID == record.id,
               addLeaseTokensByTorrentID[record.id] == lease.token,
@@ -218,7 +220,8 @@ actor SessionStore {
         }
 
         var nextRecords = canonicalTorrentRecords
-        nextRecords.insert(makeSessionRecord(from: record), at: 0)
+        let position = nextRecords.firstIndex { olderIDs.contains($0.torrentID) } ?? nextRecords.endIndex
+        nextRecords.insert(makeSessionRecord(from: record), at: position)
         let outcome = persistCandidate(nextRecords)
         if outcome == .saved {
             addLeaseTokensByTorrentID[record.id] = nil
@@ -260,7 +263,7 @@ actor SessionStore {
     func commitAttemptTransition(
         _ record: TorrentRecord,
         replacingAttemptID expectedAttemptID: UUID
-    ) -> SessionSaveOutcome {
+    ) async -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
         guard let index = canonicalTorrentRecords.firstIndex(where: {
             $0.torrentID == record.id && $0.attemptID == expectedAttemptID
@@ -268,9 +271,19 @@ actor SessionStore {
             return .failed
         }
 
+        let previousBookmarkID = canonicalTorrentRecords[index].bookmarkID
         var nextRecords = canonicalTorrentRecords
         nextRecords[index] = makeSessionRecord(from: record)
-        return persistCandidate(nextRecords)
+        let outcome = persistCandidate(nextRecords)
+        if outcome == .saved, record.attemptID != expectedAttemptID {
+            // Fastresume is keyed by record ID. Forget the old attempt only
+            // after the replacement is durable and before its lock releases.
+            await resumeDataStore?.removeResumeData(for: record.id)
+        }
+        if outcome == .saved, previousBookmarkID != record.bookmarkID {
+            await bookmarkStore.removeBookmark(for: previousBookmarkID)
+        }
+        return outcome
     }
 
     @discardableResult
@@ -287,9 +300,12 @@ actor SessionStore {
             return .failed
         }
 
+        let moved = canonicalTorrentRecords.filter { torrentIDs.contains($0.torrentID) && $0.destinationBookmarkID != nil }
         removalArtifactReservations.formUnion(torrentIDs)
         let outcome = persistCandidate(nextRecords)
-        if outcome != .saved {
+        if outcome == .saved {
+            for record in moved { removalBookmarkReservations[record.torrentID] = record.bookmarkID }
+        } else {
             removalArtifactReservations.subtract(torrentIDs)
         }
         return outcome
@@ -298,6 +314,10 @@ actor SessionStore {
     func finalizeRemovalArtifacts(torrentID: UUID) async {
         await archiveStore.removeArchive(for: torrentID)
         await bookmarkStore.removeBookmark(for: torrentID)
+        if let destination = removalBookmarkReservations[torrentID] {
+            await bookmarkStore.removeBookmark(for: destination)
+            removalBookmarkReservations.removeValue(forKey: torrentID)
+        }
         await resumeDataStore?.removeResumeData(for: torrentID)
         removalArtifactReservations.remove(torrentID)
     }
@@ -327,7 +347,11 @@ actor SessionStore {
             .union(addLeaseTokensByTorrentID.keys)
             .union(removalArtifactReservations)
         await archiveStore.cleanupOrphanedArchives(validTorrentIDs: protectedIDs)
-        await bookmarkStore.cleanupOrphanedBookmarks(validTorrentIDs: protectedIDs)
+        let bookmarkIDs = Set(canonicalTorrentRecords.map(\.bookmarkID))
+            .union(addLeaseTokensByTorrentID.keys)
+            .union(removalArtifactReservations)
+            .union(removalBookmarkReservations.values)
+        await bookmarkStore.cleanupOrphanedBookmarks(validTorrentIDs: bookmarkIDs)
         await resumeDataStore?.cleanupOrphanedResumeData(validTorrentIDs: protectedIDs)
         return .saved
     }
@@ -424,7 +448,12 @@ actor SessionStore {
             totalBytes: record.metrics.totalBytes > 0 ? record.metrics.totalBytes : nil,
             selectedBytes: record.metrics.selectedBytes > 0 ? record.metrics.selectedBytes : nil,
             savedForLater: record.isSavedForLater ? true : nil,
-            savedByChoice: record.isSavedForLater && record.isSavedByChoice ? true : nil
+            savedByChoice: record.isSavedForLater && record.isSavedByChoice ? true : nil,
+            downloadQueueOrder: record.downloadQueueOrder,
+            downloadTasterOrder: record.downloadTasterOrder,
+            downloadQueueOverride: record.isDownloadQueueOverride ? true : nil,
+            hasUnstartedQueuePayload: record.hasUnstartedQueuePayload ? true : nil,
+            destinationBookmarkID: record.destinationBookmarkID
         )
     }
 
@@ -455,7 +484,9 @@ actor SessionStore {
     /// each record's selected files by index, so both must be unique.
     private nonisolated static func hasUniqueIdentifiers(_ snapshot: SessionSnapshot) -> Bool {
         let torrentIDs = snapshot.torrents.map(\.torrentID)
-        guard Set(torrentIDs).count == torrentIDs.count else { return false }
+        let destinationIDs = snapshot.torrents.compactMap(\.destinationBookmarkID)
+        let artifactIDs = torrentIDs + destinationIDs
+        guard Set(artifactIDs).count == artifactIDs.count else { return false }
         return snapshot.torrents.allSatisfy { record in
             Set(record.selectedFileIndices).count == record.selectedFileIndices.count
         }

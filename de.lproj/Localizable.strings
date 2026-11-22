@@ -92,6 +92,7 @@
 "torrent.action.open" = "Öffnen";
 "torrent.action.reveal_in_finder" = "Im Finder zeigen";
 "torrent.action.start" = "Starten";
+"torrent.action.start_now" = "Jetzt starten";
 "torrent.action.stop" = "Stoppen";
 "torrent.action.remove_from_list" = "Aus Liste entfernen";
 "torrent.action.remove_with_files" = "Mit Dateien löschen";
@@ -110,6 +111,7 @@
 "torrent.status.completed" = "Geladen";
 "torrent.status.error" = "Fehler";
 "torrent.status.checking" = "Prüfen";
+"torrent.status.queued" = "In Warteschlange";
 "torrent.status.idle" = "Stockt";
 
 "torrent.card.original_title" = "Torrent-Name — %@";
@@ -591,6 +593,8 @@
 "settings.behavior.section.adding" = "Beim Hinzufügen eines Downloads";
 "settings.behavior.section.completion" = "Beim Abschluss eines Downloads";
 "settings.behavior.section.all_completed" = "Beim Abschluss aller Downloads";
+"settings.behavior.queue" = "Anzahl gleichzeitiger Downloads begrenzen";
+"settings.behavior.queue.caption" = "Die Geschwindigkeitsprüfung (Beta) prüft wartende Downloads und ersetzt langsamere durch schnellere. Während der Prüfung können kurzzeitig mehr Downloads als eingestellt laufen. Mit „Jetzt starten“ im Menü einer Downloadkarte erhält dieser Download einen zusätzlichen Platz.";
 "settings.behavior.allow_sleep" = "Ruhezustand des Mac beim Herunterladen erlauben";
 "settings.behavior.allow_sleep.help" = "Mehr zum Ruhezustand beim Herunterladen";
 "settings.behavior.allow_sleep.title" = "Ruhezustand beim Herunterladen";

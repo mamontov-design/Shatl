@@ -38,6 +38,9 @@ actor SessionRestoreCoordinator {
             // Already completed and awaiting list removal. Never restart its
             // engine handle (even if the last saved snapshot said seeding).
             guard !record.isAutomaticRemovalPending else { continue }
+            // Admission owns the first engine call, even when an older snapshot
+            // still reports an active status for this queue entry.
+            guard !record.isWaitingInDownloadQueue else { continue }
             let restoredIssue = record.persistentIssue
             let baseStatus = restoredIssue?.statusBeforeIssue ?? record.status
 
@@ -47,7 +50,7 @@ actor SessionRestoreCoordinator {
             }
 
             guard let saveURL = await bookmarkStore.resolveURL(
-                for: record.id,
+                for: record.bookmarkID,
                 fallbackPath: record.canonicalSavePath
             ) else {
                 let issue = TorrentPersistentIssue(
@@ -88,7 +91,8 @@ actor SessionRestoreCoordinator {
                 selectedFileIndices: record.selectedFileIndices,
                 stopAfterDownload: record.stopAfterDownload,
                 sequentialDownload: record.sequentialDownload,
-                shouldStart: true
+                shouldStart: true,
+                usesResumeData: !record.hasUnstartedQueuePayload
             )
 
             if let restoredIssue {

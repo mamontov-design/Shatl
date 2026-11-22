@@ -61,6 +61,9 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) LTTorrentDraftState reviewState;
 @property (nonatomic, readonly, nullable) NSString *invalidMessage;
 @property (nonatomic) NSInteger metadataProgressPPM;
+/// Tracker totals already available when magnet metadata arrives.
+@property (nonatomic, strong, nullable) NSNumber *trackerSeeds;
+@property (nonatomic, strong, nullable) NSNumber *trackerLeechers;
 
 - (instancetype)initWithOriginalName:(NSString *)originalName
                             infoHash:(nullable NSString *)infoHash
@@ -106,6 +109,12 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) double progress;
 @property (nonatomic, readonly) long long downloadSpeedBytesPerSecond;
 @property (nonatomic, readonly) long long uploadSpeedBytesPerSecond;
+@property (nonatomic, readonly) long long downloadPayloadBytes;
+@property (nonatomic, readonly) long long downloadPayloadBytesPerSecond;
+@property (nonatomic, readonly) long long selectedRemainingBytes;
+/// libtorrent reports -1 when a tracker count is unavailable, and 0 for a known zero.
+@property (nonatomic, readonly) NSInteger trackerSeeds;
+@property (nonatomic, readonly) NSInteger trackerLeechers;
 @property (nonatomic, readonly, nullable) NSNumber *etaSeconds;
 /// Connected peers that have the whole torrent; nil when none.
 @property (nonatomic, readonly, nullable) NSNumber *seeds;
@@ -125,6 +134,11 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                 progress:(double)progress
               downloadSpeedBytesPerSecond:(long long)downloadSpeedBytesPerSecond
                 uploadSpeedBytesPerSecond:(long long)uploadSpeedBytesPerSecond
+                     downloadPayloadBytes:(long long)downloadPayloadBytes
+            downloadPayloadBytesPerSecond:(long long)downloadPayloadBytesPerSecond
+                    selectedRemainingBytes:(long long)selectedRemainingBytes
+                             trackerSeeds:(NSInteger)trackerSeeds
+                          trackerLeechers:(NSInteger)trackerLeechers
                                etaSeconds:(nullable NSNumber *)etaSeconds
                                     seeds:(nullable NSNumber *)seeds
                                     peers:(nullable NSNumber *)peers
@@ -300,9 +314,17 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// -1 for as many as the session allows; nil for a torrent it does not hold.
 - (nullable NSNumber *)maxConnectionsForTorrentWithIdentifier:(NSString *)recordIdentifier;
 
+/// Scrapes one original tracker for an archived torrent with a transient,
+/// paused hash-only handle. Returns NO when no tracker, capacity or cooldown permits.
+- (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token;
+/// nil while pending, empty when unavailable, otherwise seeds/leechers (-1 means unknown).
+- (nullable NSArray<NSNumber *> *)queueTrackerHintForToken:(NSString *)token;
+- (void)finishQueueTrackerHintForToken:(NSString *)token;
+
 #if DEBUG
 /// Reads the actual engine flag for integration tests; nil for an unknown torrent.
 - (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier;
+- (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier;
 
 /// Asks every tracker of the torrent for its seeds and leechers. The torrent
 /// stays as it is: a stopped one sends no announce and connects to nobody.
@@ -405,9 +427,25 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                                         shouldStart:(BOOL)shouldStart
                                                               error:(NSError * _Nullable * _Nullable)error;
 
+/// A new download attempt can ignore checkpoints belonging to its predecessor.
+- (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                                suggestedSavePath:(NSString *)suggestedSavePath
+                                                 stopAfterDownload:(BOOL)stopAfterDownload
+                                                sequentialDownload:(BOOL)sequentialDownload
+                                                selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                                   recordIdentifier:(NSString *)recordIdentifier
+                                                        shouldStart:(BOOL)shouldStart
+                                                     usesResumeData:(BOOL)usesResumeData
+                                                 probeDownloadLimit:(int)probeDownloadLimit
+                                                              error:(NSError * _Nullable * _Nullable)error;
+
 /// Returns the current snapshot, applying auto-stop if completion raced the change.
 - (nullable LTTorrentSnapshot *)setStopAfterDownload:(BOOL)enabled
                                      forIdentifier:(NSString *)recordIdentifier;
+
+- (BOOL)setProbeDownloadLimit:(int)bytesPerSecond
+                forIdentifier:(NSString *)recordIdentifier
+                        error:(NSError * _Nullable * _Nullable)error;
 
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier
                              error:(NSError * _Nullable * _Nullable)error;

@@ -447,28 +447,34 @@ private struct BehaviorSettingsTab: View {
             VStack(spacing: 8) {
                 ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.always")
                 ShatlSettingsParameter {
-                    pendingToggle // limit_downloads
-                }
-
-                HStack(spacing: 8) {
-                    ForEach([5, 10, 15], id: \.self) { limit in
-                        ShatlSettingsInputCard(
-                            title: "",
-                            isSelected: limit == 5,
-                            isEnabled: false,
-                            imageContainerHeight: 73,
-                            imageContentVerticalPadding: 16,
-                            overlaysSelectionMark: true,
-                            action: {}
-                        ) {
-                            Text(verbatim: String(limit))
-                                .font(.system(size: 24, weight: .regular))
-                                .foregroundStyle(ShatlColor.typographyPrimary)
+                    ShatlSettingsToggleRow(
+                        localizedTitle: "settings.behavior.queue",
+                        isOn: Binding(get: { store.preferences.downloadQueueEnabled },
+                                      set: { store.setDownloadQueueEnabled($0) })
+                    )
+                    ShatlSettingsInputCardGroup {
+                        ForEach(AppPreferences.downloadQueueLimits, id: \.self) { limit in
+                            ShatlSettingsInputCard(
+                                title: "",
+                                isSelected: store.preferences.downloadQueueLimit == limit,
+                                isEnabled: store.preferences.downloadQueueEnabled,
+                                placement: .builtIn,
+                                imageContainerHeight: 73,
+                                imageContentVerticalPadding: 16,
+                                overlaysSelectionMark: true,
+                                action: { store.setDownloadQueueLimit(limit) }
+                            ) {
+                                Text(verbatim: String(limit))
+                                    .font(.system(size: 24, weight: .regular))
+                                    .foregroundStyle(ShatlColor.typographyPrimary)
+                            }
+                            .accessibilityLabel(Text(verbatim: String(limit)))
+                            .accessibilityAddTraits(store.preferences.downloadQueueEnabled
+                                && store.preferences.downloadQueueLimit == limit ? .isSelected : [])
                         }
-                        .accessibilityLabel(Text(verbatim: String(limit)))
                     }
                 }
-                pendingCaption
+                ShatlSettingsParameterCaption(localizedText: "settings.behavior.queue.caption")
                 ShatlSettingsParameter {
                     ShatlSettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.allow_sleep",
@@ -539,37 +545,6 @@ private struct BehaviorSettingsTab: View {
             .padding(.bottom, 16)
         }
         .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
-    }
-
-    // Future behaviors have no stored preference until their implementation is ready.
-    private var pendingToggle: some View {
-        HStack(spacing: 16) {
-            placeholder(width: 220, height: 12)
-            Spacer(minLength: 0)
-            Toggle("", isOn: .constant(false))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .disabled(true)
-        }
-        .shatlSettingsRow()
-        .accessibilityHidden(true)
-    }
-
-    private var pendingCaption: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            placeholder(width: 330, height: 9)
-            placeholder(width: 260, height: 9)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-    }
-
-    private func placeholder(width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(ShatlColor.outlineSecondary)
-            .frame(width: width, height: height)
-            .accessibilityHidden(true)
     }
 }
 

@@ -55,6 +55,10 @@ actor FakeTorrentEngine {
     private var inspectCallCountValue = 0
     private var shutdownCallCountValue = 0
     private var hangsOnShutdown = false
+    private var restoreDelayNanoseconds: UInt64 = 0
+    private var probeLimitClears: [UUID] = []
+    private var probeLimitAssignments: [UUID: Int] = [:]
+    private var clearProbeLimitError: TorrentEngineError?
     private var restoreSessionCallCountValue = 0
     private var restoreSessionEntriesValue: [SessionRestoreEntry] = []
     private var restoreSnapshotsByTorrentID: [UUID: EngineTorrentSnapshot] = [:]
@@ -201,6 +205,9 @@ actor FakeTorrentEngine {
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot] {
         restoreSessionCallCountValue += 1
         restoreSessionEntriesValue.append(contentsOf: entries)
+        if restoreDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: restoreDelayNanoseconds)
+        }
         if !restoreSessionErrors.isEmpty {
             throw restoreSessionErrors.removeFirst()
         }
@@ -222,6 +229,31 @@ actor FakeTorrentEngine {
                 errorState: nil
             )
         }
+    }
+
+    func setRestoreDelay(nanoseconds: UInt64) {
+        restoreDelayNanoseconds = nanoseconds
+    }
+
+    func setClearProbeDownloadLimitError(_ error: TorrentEngineError?) {
+        clearProbeLimitError = error
+    }
+
+    func clearedProbeDownloadLimitIDs() -> [UUID] {
+        probeLimitClears
+    }
+
+    func assignedProbeDownloadLimit(id: UUID) -> Int? { probeLimitAssignments[id] }
+
+    func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws {
+        guard activeTorrentIDs.contains(id) else {
+            throw TorrentEngineError(kind: .torrentNotFound, debugReason: "Handle not present in fake engine")
+        }
+        if bytesPerSecond == nil {
+            probeLimitClears.append(id)
+            if let clearProbeLimitError { throw clearProbeLimitError }
+        }
+        probeLimitAssignments[id] = bytesPerSecond
     }
 
     func startTorrent(id: UUID) async throws {

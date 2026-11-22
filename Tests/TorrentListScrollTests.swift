@@ -156,11 +156,11 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let records = (0..<cards).map { index in
             makeTestRecord(originalName: "Download \(index + 1)", status: .stopped, progress: 0.3)
         }
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()))
         addTeardownBlock {
             try? FileManager.default.removeItem(at: bundle.rootURL)
         }
-        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: Array(records.reversed()))
 
         let size = NSSize(width: 440, height: 440)
         let padding = BottomPadding(bottomPadding)
@@ -192,6 +192,23 @@ final class TorrentListScrollFollowTests: XCTestCase {
         list.scroll.contentView.scroll(to: NSPoint(x: 0, y: list.end - short))
         list.scroll.reflectScrolledClipView(list.scroll.contentView)
         try await Task.sleep(for: .milliseconds(300))
+    }
+
+    func testAppendingFollowsOnlyFromTheEnd() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        try await scrollToEnd(list)
+        let oldEnd = list.end
+        list.store.torrents.insert(makeTestRecord(status: .stopped), at: 0)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertGreaterThan(list.end, oldEnd + 10)
+        XCTAssertEqual(list.offset, list.end, accuracy: 2)
+
+        try await scrollToEnd(list, short: 140)
+        let readingPosition = list.offset
+        list.store.torrents.insert(makeTestRecord(status: .stopped), at: 0)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(list.offset, readingPosition, accuracy: 2)
     }
 
     /// Where the list stands, read as often as the main thread lets go, for
@@ -520,14 +537,14 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
         }
         var preferences = AppPreferences.defaultValue
         preferences.hasCompletedOnboarding = true
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()), preferences: preferences)
         addTeardownBlock {
             try? FileManager.default.removeItem(at: bundle.rootURL)
             folders.forEach { try? FileManager.default.removeItem(at: $0) }
         }
         // The downloads have to be whole for the store, or their cards show
         // errors and cannot be selected.
-        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: Array(records.reversed()))
         for record in records {
             await bundle.bookmarkStore.saveBookmark(
                 for: record.id,

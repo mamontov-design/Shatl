@@ -12,6 +12,38 @@ import XCTest
 /// first was dropped without a word.
 @MainActor
 final class AddTorrentQueueTests: XCTestCase {
+    func testPendingDownloadsAndSavesKeepConfirmationOrderThroughCommit() async throws {
+        let (_, bundle) = await makeBundle(requiresPreparedDrafts: true)
+        let store = bundle.store
+        let active = (1...5).map { makeTestRecord(originalName: "Working \($0)", status: .downloading) }
+        var oldWaiter = makeTestRecord(originalName: "Old waiter", status: .stopped)
+        oldWaiter.downloadQueueOrder = 1
+        let finished = makeTestRecord(originalName: "Finished", status: .completed, progress: 1)
+        store.torrents = [finished, oldWaiter] + active
+        store.setDownloadQueueEnabled(true)
+        open(["New queued", "New saved"], in: store)
+        let ready = await waitUntilReady(store.addTorrentReview, count: 2)
+        XCTAssertTrue(ready)
+
+        store.confirmDraft()
+        store.saveDraftToList(byChoice: true)
+        let queuedID = try XCTUnwrap(store.torrentRowIDs(matching: "New queued").first)
+        let savedID = try XCTUnwrap(store.torrentRowIDs(matching: "New saved").first)
+        let expected = active.reversed().map(\.id) + [oldWaiter.id, finished.id, queuedID, savedID]
+        XCTAssertEqual(store.torrents.count, 7, "Both new cards are still pending on this turn")
+        XCTAssertEqual(store.torrentRowIDs, expected)
+        XCTAssertEqual(store.torrentRowIDs(matching: "New"), [queuedID, savedID])
+
+        let settled = await waitForCondition {
+            store.torrentRecord(for: queuedID)?.isWaitingInDownloadQueue == true
+                && store.torrentRecord(for: savedID)?.isSavedForLater == true
+        }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(store.torrentRowIDs, expected)
+        let restored = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(restored?.torrents.reversed().map(\.torrentID), [queuedID, savedID])
+    }
+
     func testOriginalRemovalOptOutBelongsToEachQueuedDraft() async throws {
         let (_, bundle) = await makeBundle()
         let review = bundle.store.addTorrentReview

@@ -380,10 +380,20 @@ nonisolated enum TorrentPresentation {
             etaSeconds: record.metrics.etaSeconds
         )
         guard let shown, shown.bytesPerSecond > 0 else { return nil }
+        return compactTransferMetricSet(for: shown, mode: mode, localeOverride: localeOverride,
+                                        speedLevel: speedLevels?.download)
+    }
+
+    static func compactTransferMetricSet(
+        for shown: ShownDownload,
+        mode: MetricsPresentationMode,
+        localeOverride: AppLocaleOverride,
+        speedLevel: TransferSpeedLevel? = nil
+    ) -> CompactTransferMetricSet {
         let speed = shown.bytesPerSecond
 
         let speedComponents = splitMetricValue(Metrics.formatSpeed(speed, mode: mode, localeOverride: localeOverride))
-        let speedLevel = speedLevels?.download ?? TransferSpeedLevel(bytesPerSecond: speed)
+        let speedLevel = speedLevel ?? TransferSpeedLevel(bytesPerSecond: speed)
         var items = [
             MetricItemPresentation(
                 id: "download-speed",
@@ -469,16 +479,18 @@ nonisolated enum TorrentPresentation {
             )
         }
 
+        let selectedBytes = selectedSizeBytes(for: record)
+        let missingQueuedSize = record.isWaitingInDownloadQueue && selectedBytes == 0
         return ExpandedMetricGroupsPresentation(
             dynamicGroups: dynamicGroups,
             sizeGroup: MetricGroupPresentation(
                 id: "size",
                 title: L10n.string("torrent.metric.size", localeOverride: localeOverride, defaultValue: "Размер"),
-                items: [
+                items: missingQueuedSize ? [] : [
                     bytesMetricItem(
                         id: "size",
                         iconName: "externaldrive",
-                        bytes: selectedSizeBytes(for: record),
+                        bytes: selectedBytes,
                         purpose: .size,
                         mode: mode,
                         localeOverride: localeOverride

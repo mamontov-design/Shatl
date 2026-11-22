@@ -172,6 +172,7 @@ struct TorrentCardView: View, Equatable {
     let onChooseAnotherFolder: () -> Void
     let onRemove: () -> Void
     let onRemoveWithFiles: () -> Void
+    var onStartNow: () -> Void = {}
     /// "Запустить" and "Остановить" in the menu of a card selected with
     /// others: they act on all the selected downloads.
     var onStartSelected: () -> Void = {}
@@ -243,7 +244,7 @@ struct TorrentCardView: View, Equatable {
                     .transition(statusRowTransition)
             }
 
-            if row.errorState == nil, row.isExpanded, let expandedMetricGroups = row.expandedMetricGroups {
+            if row.errorState == nil, row.isExpanded, row.canExpand, let expandedMetricGroups = row.expandedMetricGroups {
                 expandedContent(expandedMetricGroups)
                     .transition(ShatlMotion.appearFromTop)
             }
@@ -367,6 +368,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "play")
                 }
             }
+            .disabled(!row.groupCanStart)
 
             Button(action: onStopSelected) {
                 Label {
@@ -375,6 +377,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "stop")
                 }
             }
+            .disabled(!row.groupCanStop)
 
             Divider()
 
@@ -416,11 +419,17 @@ struct TorrentCardView: View, Equatable {
 
             Divider()
 
+            if row.isWaitingInDownloadQueue {
+                Button(action: onStartNow) {
+                    Label("torrent.action.start_now", systemImage: "play.fill")
+                }
+                .disabled(!row.canStartNow)
+            }
             Button(action: onToggleRunningState) {
                 Label {
-                    Text(LocalizedStringKey(row.status.isSleeping ? "torrent.action.start" : "torrent.action.stop"))
+                    Text(LocalizedStringKey(row.startsOnToggle ? "torrent.action.start" : "torrent.action.stop"))
                 } icon: {
-                    Image(systemName: row.status.isSleeping ? "play" : "stop")
+                    Image(systemName: row.startsOnToggle ? "play" : "stop")
                 }
             }
             .disabled(!row.canToggleRunningState)
@@ -837,9 +846,11 @@ struct TorrentCardView: View, Equatable {
                 originalTitleLine
             }
 
-            cardDivider
-                .shatlCardPreviewBlur(.divider)
-            extraMetric(metricGroups)
+            if !metricGroups.dynamicGroups.isEmpty || !metricGroups.sizeGroup.items.isEmpty {
+                cardDivider
+                    .shatlCardPreviewBlur(.divider)
+                extraMetric(metricGroups)
+            }
         }
     }
 
@@ -863,18 +874,19 @@ struct TorrentCardView: View, Equatable {
                     .layoutPriority(2)
                     .transition(ShatlMotion.appearFromTop)
 
-                Spacer(minLength: ShatlMetricLayout.groupSpacing)
-                    .layoutPriority(0)
+                if !sizeGroup.items.isEmpty {
+                    Spacer(minLength: ShatlMetricLayout.groupSpacing)
+                        .layoutPriority(0)
+                }
             }
 
-            ShatlMetricGroup(
-                group: sizeGroup,
-                isMuted: true
-            )
-                #if DEBUG
-                .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "expandedSize"))
-                #endif
-                .layoutPriority(1)
+            if !sizeGroup.items.isEmpty {
+                ShatlMetricGroup(group: sizeGroup, isMuted: true)
+                    #if DEBUG
+                    .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "expandedSize"))
+                    #endif
+                    .layoutPriority(1)
+            }
         }
         .geometryGroup()
         .animation(ShatlMotion.metricResize, value: animationKey)
@@ -1034,6 +1046,7 @@ struct TorrentCardView: View, Equatable {
         if row.isPendingAddition {
             return "pending-addition"
         }
+        if row.isWaitingInDownloadQueue { return "queued" }
         if row.isSavedForLater {
             return "saved"
         }
@@ -1080,6 +1093,7 @@ struct TorrentCardView: View, Equatable {
             return "clock.fill"
         }
 
+        if row.isWaitingInDownloadQueue { return "hourglass" }
         if row.isSavedForLater {
             return "bookmark.fill"
         }

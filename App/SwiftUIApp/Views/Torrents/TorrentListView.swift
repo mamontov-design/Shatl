@@ -122,6 +122,7 @@ struct TorrentListView: View {
                                             TorrentSelectionActions.removeWithFiles(id: torrentID, in: store)
                                         }
                                     },
+                                    onStartNow: { store.startTorrentNow(id: torrentID) },
                                     onStartSelected: { store.startSelectedTorrent() },
                                     onStopSelected: { store.stopSelectedTorrent() },
                                     onSetStopAfterDownload: { enabled in
@@ -284,6 +285,14 @@ struct TorrentListView: View {
                 store.clearHiddenSelection(visibleTorrentIDs: newVisibleTorrentIDs)
                 if !Set(oldVisibleTorrentIDs).isSubset(of: newVisibleTorrentIDs) {
                     keepListInPlaceWhileContentShrinks(over: ShatlMotion.cardListMutationDuration)
+                }
+            }
+            .onChange(of: store.torrentRowIDs) { oldIDs, newIDs in
+                guard !oldIDs.isEmpty, newIDs.count > oldIDs.count, newIDs.starts(with: oldIDs),
+                      scrollDriver.position?.isAtItsEnd == true else { return }
+                let appended = Set(newIDs.dropFirst(oldIDs.count))
+                if visibleTorrentIDs.contains(where: appended.contains) {
+                    scrollDriver.keepToTheEnd(duration: scrollDuration(ShatlMotion.cardListMutationDuration))
                 }
             }
             // The room under the last card follows the speed chips. SwiftUI

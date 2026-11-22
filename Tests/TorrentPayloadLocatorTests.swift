@@ -7,6 +7,40 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadLocatorTests: XCTestCase {
+    func testNeverStartedQueueRecordRevealsOnlyTheFolderEvenWhenAFileAlreadyExists() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Payload", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let movie = folder.appendingPathComponent("Movie.mkv")
+        try Data("existing file".utf8).write(to: movie)
+        var record = makeTestRecord(savePath: folder.path, selectedFileRelativePaths: ["Movie.mkv"],
+                                    status: .stopped, progress: 0)
+        record.sequentialDownload = true
+        record.hasUnstartedQueuePayload = true
+        record.downloadQueueOrder = 4
+        bundle.store.torrents = [record]
+        let waitingKey = try XCTUnwrap(bundle.store.rowState(for: record.id)?.navigationAvailabilityKey)
+
+        for order: Int64? in [4, nil] {
+            record.downloadQueueOrder = order
+            let location = await bundle.payloadLocator.primaryLocation(for: record)
+            XCTAssertNil(location?.openItemURL)
+            XCTAssertEqual(location?.revealItemURL.standardizedFileURL.path, folder.standardizedFileURL.path)
+        }
+
+        // This same file would be openable if this sequential download had
+        // already worked and was only parked again to make room.
+        record.downloadQueueOrder = 4
+        record.hasUnstartedQueuePayload = false
+        bundle.store.torrents = [record]
+        let parked = await bundle.store.primaryLocation(for: record.id)
+        XCTAssertEqual(parked?.openItemURL?.standardizedFileURL, movie.standardizedFileURL)
+        XCTAssertEqual(parked?.revealItemURL.standardizedFileURL, movie.standardizedFileURL)
+        XCTAssertNotEqual(waitingKey, bundle.store.rowState(for: record.id)?.navigationAvailabilityKey)
+    }
+
     func testSequentialSingleFileOpensOnlyWhileFileExistsIncludingAfterStop() async throws {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }

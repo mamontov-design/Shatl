@@ -94,6 +94,13 @@ something new shows a part listed here, add the place to its line.
   bundle, refreshed on icon appearance changes. `NSApp.applicationIconImage`
   is a snapshot: with a light system and dark icons it stayed light while
   the normal Dock icon was dark (owner's check, 2026-11-15).
+- Settings → Behavior enables the download queue and adaptive taster v17 in live
+  Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
+  Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
+  for serialised engine commands, FIFO admission, manual priority and recovery.
+  Keep probes ephemeral and their original queue ranks durable. A search can use
+  up to four extra handles and one wide speed measurement. Model changes and
+  manual evidence live in the internal Shatl Download Taster reference.
 - Menu bar speeds (`ShatlMenuBarSpeeds`): a fixed-width `NSStatusItem`.
   A template image draws the two translucent halves, arrows and units;
   `MenuBarSpeedNumbersView` supplies live 11 pt numbers in the same cells,

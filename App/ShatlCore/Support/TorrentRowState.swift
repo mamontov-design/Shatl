@@ -175,6 +175,8 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var selectionNumber: Int?
     var isExpanded: Bool
     var groupSeedingSelection: TorrentSeedingSelection?
+    var groupCanStart = false
+    var groupCanStop = false
     var behavior = TorrentBehaviorPresentation()
     var isAutomaticRemovalPending = false
     var stopAfterDownload = false
@@ -195,6 +197,10 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     /// Saved to the list for lack of room and not started yet: the card is
     /// outlined with dashes and its badge is a bookmark.
     var isSavedForLater = false
+    var isWaitingInDownloadQueue = false
+    var showsSpeedProbe = false
+    var canStartNow = false
+    var startsOnToggle: Bool { status.isSleeping && !isWaitingInDownloadQueue }
     /// Saved by choice, not for lack of room: what its "i" says first.
     var isSavedByChoice = false
     /// Downloading or seeding without speed for a while: "Простаивает". The
@@ -212,7 +218,10 @@ extension TorrentRowState {
     /// With many downloads the speed shows its level icon alone, but not on
     /// the expanded card: whoever opened it is watching that download.
     var foldsDownloadSpeed: Bool {
-        simplification.foldsDownloadSpeed && !isExpanded
+        #if DEBUG
+        if showsSpeedProbe, compactTransferMetricSet != nil { return false }
+        #endif
+        return simplification.foldsDownloadSpeed && !isExpanded
     }
 
     /// A finished download shows on one line: its status badge beside the
@@ -223,14 +232,7 @@ extension TorrentRowState {
     var usesFinishedLayout: Bool {
         guard errorState == nil, !isPendingAddition, !isAutomaticRemovalPending else { return false }
 
-        switch status {
-        case .completed, .seeding:
-            return true
-        case .checking:
-            return progress >= 1
-        case .downloading, .stopped, .error:
-            return false
-        }
+        return status.showsFinishedCard(at: progress)
     }
 }
 
@@ -278,5 +280,20 @@ final class TorrentTransferSummaryVisibilityModel: ObservableObject {
     func update(hasChips newValue: Bool) {
         guard hasChips != newValue else { return }
         hasChips = newValue
+    }
+}
+
+extension TorrentRecord {
+    /// The list shows a real speed probe as its last waiting card. Runtime
+    /// totals and persistence keep using the engine's unmodified record.
+    func waitingCardDuringSpeedProbe(id: UUID?, initialProgress: Double, initialMetrics: TorrentMetrics) -> Self? {
+        guard id == self.id, let order = downloadTasterOrder, DownloadQueuePolicy.occupiesSlot(self) else { return nil }
+        var waiting = self
+        waiting.status = .stopped
+        waiting.downloadQueueOrder = order
+        waiting.progress = initialProgress
+        waiting.lastKnownProgress = initialProgress
+        waiting.metrics = initialMetrics
+        return waiting
     }
 }

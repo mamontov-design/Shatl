@@ -41,6 +41,21 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     /// when "Не скачивать" asked among several downloads. Its "i" says so.
     /// Ends with `isSavedForLater`.
     var isSavedByChoice = false
+    /// Present only while admission is pending. Lower values enter the queue first.
+    var downloadQueueOrder: Int64? = nil
+    /// Original waiting rank while using the one temporary automatic probe slot.
+    var downloadTasterOrder: Int64? = nil
+    /// The user's single additional download, until it fits an ordinary slot.
+    var isDownloadQueueOverride = false
+    /// The draft went straight to the queue and has never touched payload on disk.
+    /// Manual Stop ends the queue intent but does not grant ownership of such files.
+    var hasUnstartedQueuePayload = false
+    /// On a move, the new bookmark is staged under this key before session.json
+    /// changes attempts. Older sessions use the record ID for their bookmark.
+    var destinationBookmarkID: UUID? = nil
+    var bookmarkID: UUID { destinationBookmarkID ?? id }
+
+    var isWaitingInDownloadQueue: Bool { downloadQueueOrder != nil }
 
     /// The UI prioritizes a persistent card issue over a transient runtime error.
     var errorState: TorrentErrorState? {

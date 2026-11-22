@@ -7,6 +7,50 @@ import XCTest
 
 @MainActor
 final class DiskIssueDetectorTests: XCTestCase {
+    func testUnstartedQueueChecksItsFolderWithoutClaimingFilesFromIt() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var record = makeTestRecord(savePath: folder.path, status: .stopped, progress: 0)
+        record.hasUnstartedQueuePayload = true
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive)
+        let foreignFile = folder.appendingPathComponent("test-file.bin")
+        try Data("existing contents".utf8).write(to: foreignFile)
+
+        let detector = bundle.diskIssueDetector
+        let beforeStart = await detector.validateAfterUserAction(for: record)
+        XCTAssertNil(beforeStart.issue)
+        XCTAssertTrue(beforeStart.footprint?.isEmpty ?? true)
+        let captured = await detector.captureCurrentFootprint(for: record, saveURL: folder)
+        XCTAssertNil(captured)
+        let inspected = await detector.hasTrackedFiles(for: record.id)
+        XCTAssertFalse(inspected)
+
+        // A prior version could have recorded this file during an interrupted admission.
+        record.materializedSelectionFootprint = MaterializedSelectionFootprint(selectedFileCount: 1, materializedOrdinals: [0])
+        try FileManager.default.moveItem(at: foreignFile, to: bundle.rootURL.appendingPathComponent("moved.bin"))
+        let restored = await detector.startupCheck(for: [record])
+        XCTAssertNil(restored.issuesByTorrentID[record.id])
+        XCTAssertEqual(restored.footprintsByTorrentID[record.id]?.materializedOrdinals, [])
+
+        var started = record
+        started.hasUnstartedQueuePayload = false
+        started.progress = 0.4
+        let missingPartial = await detector.validateAfterUserAction(for: started)
+        XCTAssertEqual(missingPartial.issue?.kind, .missingContent)
+
+        try FileManager.default.removeItem(at: folder)
+        let missingFolder = await detector.validateAfterUserAction(for: record)
+        XCTAssertEqual(missingFolder.issue?.kind, .savePathUnavailable)
+        XCTAssertEqual(missingFolder.footprint?.materializedOrdinals, [])
+        try Data("a file replaced the folder".utf8).write(to: URL(fileURLWithPath: folder.path))
+        let replacedFolder = await detector.validateAfterUserAction(for: record)
+        XCTAssertEqual(replacedFolder.issue?.kind, .savePathUnavailable)
+    }
+
     func testStartupCheckFlagsMissingContentForCompletedTorrent() async throws {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([

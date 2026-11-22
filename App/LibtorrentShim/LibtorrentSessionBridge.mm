@@ -602,6 +602,11 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
                                 progress:(double)progress
               downloadSpeedBytesPerSecond:(long long)downloadSpeedBytesPerSecond
                 uploadSpeedBytesPerSecond:(long long)uploadSpeedBytesPerSecond
+                     downloadPayloadBytes:(long long)downloadPayloadBytes
+            downloadPayloadBytesPerSecond:(long long)downloadPayloadBytesPerSecond
+                    selectedRemainingBytes:(long long)selectedRemainingBytes
+                             trackerSeeds:(NSInteger)trackerSeeds
+                          trackerLeechers:(NSInteger)trackerLeechers
                                etaSeconds:(NSNumber *)etaSeconds
                                     seeds:(NSNumber *)seeds
                                     peers:(NSNumber *)peers
@@ -621,6 +626,11 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
     _progress = progress;
     _downloadSpeedBytesPerSecond = downloadSpeedBytesPerSecond;
     _uploadSpeedBytesPerSecond = uploadSpeedBytesPerSecond;
+    _downloadPayloadBytes = downloadPayloadBytes;
+    _downloadPayloadBytesPerSecond = downloadPayloadBytesPerSecond;
+    _selectedRemainingBytes = selectedRemainingBytes;
+    _trackerSeeds = trackerSeeds;
+    _trackerLeechers = trackerLeechers;
     _etaSeconds = etaSeconds;
     _seeds = seeds;
     _peers = peers;
@@ -877,6 +887,17 @@ struct LTMagnetMetadataFetch {
     bool isSuperseded = false;
 };
 
+/// A hash and a single tracker, separate from all record handles. It never
+/// acquires metadata or opens payload storage. A real start can supersede it.
+struct LTQueueTrackerHint {
+    lt::torrent_handle handle;
+    lt::info_hash_t hashes;
+    std::string host;
+    bool replied = false;
+    int seeds = -1;
+    int leechers = -1;
+};
+
 static bool LTInfoHashesOverlap(lt::info_hash_t const& lhs, lt::info_hash_t const& rhs) {
     return (lhs.has_v1() && rhs.has_v1() && lhs.v1 == rhs.v1)
         || (lhs.has_v2() && rhs.has_v2() && lhs.v2 == rhs.v2);
@@ -1052,6 +1073,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
     std::unordered_map<std::string, LTMagnetMetadataFetch> _magnetMetadataFetchesByToken;
+    std::map<std::string, LTQueueTrackerHint> _queueTrackerHints;
+    std::map<std::string, std::chrono::steady_clock::time_point> _queueTrackerCooldowns;
     // Metadata of prepared drafts, kept until Swift releases the draft after
     // closing Review or finishing the add. Each draft owns its entry, so a
     // Review and an add of the same source never drop each other's metadata.
@@ -1328,6 +1351,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     _session.reset();
     _handlesByRecordID.clear();
     _magnetMetadataFetchesByToken.clear();
+    _queueTrackerHints.clear();
+    _queueTrackerCooldowns.clear();
     _stopAfterDownloadByRecordID.clear();
     _lastSnapshotStatusByRecordID.clear();
     _lastFileErrorByRecordID.clear();
@@ -1436,6 +1461,14 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 #if DEBUG
+- (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier {
+    auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
+        return nil;
+    }
+    return @(iterator->second.download_limit());
+}
+
 - (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier {
     auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
     if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
@@ -1621,7 +1654,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
     // A fetch left behind by a just-closed Review window must not turn the
     // same magnet into a duplicate of itself when the window is reopened.
-    [self supersedeMagnetMetadataFetchesForInfoHashes:params.info_hashes];
+    [self supersedeTemporaryHandlesForInfoHashes:params.info_hashes];
 
     if (self->_session->find_torrent(params.info_hashes.get_best()).is_valid()) {
         if (error != nullptr) {
@@ -1716,6 +1749,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     LTPreparedDraft *preparedDraft = [self makePreparedDraftFromTorrentInfo:torrentInfo
                                                           suggestedSavePath:suggestedSavePath];
 
+    if (status.num_complete >= 0) { preparedDraft.trackerSeeds = @(status.num_complete); }
+    if (status.num_incomplete >= 0) { preparedDraft.trackerLeechers = @(status.num_incomplete); }
+
     // Session calls run in order on libtorrent's network thread, so the
     // temporary torrent is gone before a later Confirm adds the real one.
     [self removeMagnetMetadataFetchWithKey:key];
@@ -1740,7 +1776,12 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
 /// A record or a newer add always wins over a pending magnet fetch of the same
 /// torrent, so Start or Confirm never fails because a Review is still loading.
-- (void)supersedeMagnetMetadataFetchesForInfoHashes:(lt::info_hash_t const&)infoHashes {
+- (void)supersedeTemporaryHandlesForInfoHashes:(lt::info_hash_t const&)infoHashes {
+    for (auto it = _queueTrackerHints.begin(); it != _queueTrackerHints.end();) {
+        if (!LTInfoHashesOverlap(it->second.hashes, infoHashes)) { ++it; continue; }
+        if (_session && it->second.handle.is_valid()) { _session->remove_torrent(it->second.handle); }
+        it = _queueTrackerHints.erase(it);
+    }
     for (auto& entry : self->_magnetMetadataFetchesByToken) {
         LTMagnetMetadataFetch& fetch = entry.second;
         if (fetch.isSuperseded || !LTInfoHashesOverlap(fetch.infoHashes, infoHashes)) {
@@ -1789,7 +1830,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    [self supersedeMagnetMetadataFetchesForInfoHashes:torrentInfo->info_hashes()];
+    [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     if (self->_session->find_torrent(torrentInfo->info_hashes().get_best()).is_valid()) {
         if (error != nullptr) {
             *error = LTMakeDuplicateError(torrentInfo->name(), torrentInfo->info_hashes());
@@ -1896,7 +1937,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
     std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
     lt::sha1_hash bestHash = torrentInfo->info_hashes().get_best();
-    [self supersedeMagnetMetadataFetchesForInfoHashes:torrentInfo->info_hashes()];
+    [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     if (self->_session->find_torrent(bestHash).is_valid()) {
         LT_BRIDGE_LOG(@"add.duplicate", recordIdentifier, nil, YES);
         if (error != nullptr) {
@@ -2074,6 +2115,28 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                           recordIdentifier:(NSString *)recordIdentifier
                                                shouldStart:(BOOL)shouldStart
                                                      error:(NSError * _Nullable __autoreleasing *)error {
+    return [self restoreTorrentWithTorrentFilePath:torrentFilePath
+                                suggestedSavePath:suggestedSavePath
+                                stopAfterDownload:stopAfterDownload
+                               sequentialDownload:sequentialDownload
+                              selectedFileIndices:selectedFileIndices
+                                 recordIdentifier:recordIdentifier
+                                      shouldStart:shouldStart
+                                   usesResumeData:YES
+                               probeDownloadLimit:-1
+                                            error:error];
+}
+
+- (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                       suggestedSavePath:(NSString *)suggestedSavePath
+                                        stopAfterDownload:(BOOL)stopAfterDownload
+                                       sequentialDownload:(BOOL)sequentialDownload
+                                       selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                          recordIdentifier:(NSString *)recordIdentifier
+                                               shouldStart:(BOOL)shouldStart
+                                            usesResumeData:(BOOL)usesResumeData
+                                        probeDownloadLimit:(int)probeDownloadLimit
+                                                     error:(NSError * _Nullable __autoreleasing *)error {
     auto restoreStartedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(
         @"restore.begin",
@@ -2118,7 +2181,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     params.flags |= lt::torrent_flags::duplicate_is_error;
     NSString *resumeDataStatus = @"missing";
 
-    {
+    if (usesResumeData) {
         std::ifstream in(
             LTToStdString([self resumeDataFileURLForRecordIdentifier:recordIdentifier].path),
             std::ios::binary
@@ -2199,9 +2262,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             isSelected ? lt::default_priority : lt::dont_download;
     }
 
+    // fastresume may contain the previous probe's cap. Only a current retry can set one.
+    params.download_limit = probeDownloadLimit;
     // Resume data brings the limit it was saved with; the profile's holds.
     params.max_connections = LTConnectionsPerTorrent(self->_performanceProfile);
-    [self supersedeMagnetMetadataFetchesForInfoHashes:torrentInfo->info_hashes()];
+    [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     lt::torrent_handle handle = self->_session->add_torrent(params, ec);
     if (ec || !handle.is_valid()) {
         LT_BRIDGE_LOG(
@@ -2260,6 +2325,36 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     return [self snapshotFromHandle:iterator->second
                   recordIdentifier:recordIdentifier
                   resumeDataStatus:nil];
+}
+
+- (BOOL)setProbeDownloadLimit:(int)bytesPerSecond
+                forIdentifier:(NSString *)recordIdentifier
+                        error:(NSError * _Nullable __autoreleasing *)error {
+    auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeTorrentNotFound, @"missing-probe-handle");
+        }
+        return NO;
+    }
+
+    try {
+        auto const& handle = iterator->second;
+        handle.set_download_limit(bytesPerSecond);
+        // The setter posts to libtorrent. The synchronous read waits for that change.
+        int const applied = handle.download_limit();
+        if (applied == bytesPerSecond || (bytesPerSecond == -1 && applied <= 0)) {
+            return YES;
+        }
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"probe-limit-not-applied");
+        }
+    } catch (std::exception const& exception) {
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        }
+    }
+    return NO;
 }
 
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier
@@ -2555,7 +2650,88 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 #endif
 }
 
+- (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token {
+    auto const key = LTToStdString(token);
+    if (!_session || _queueTrackerHints.size() >= 2 || _queueTrackerHints.contains(key)) { return NO; }
+
+    lt::error_code ec;
+    lt::torrent_info const info(LTToStdString(path), ec);
+    if (ec || _session->find_torrent(info.info_hashes().get_best()).is_valid()) { return NO; }
+
+    auto const now = std::chrono::steady_clock::now();
+    std::erase_if(_queueTrackerCooldowns, [now](auto const& entry) { return entry.second <= now; });
+    for (auto const& tracker : info.trackers()) {
+        NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker.url)];
+        NSString *scheme = url.scheme.lowercaseString;
+        if (!([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"udp"])
+            || !url.host.length) { continue; }
+        auto const host = LTToStdString(url.host.lowercaseString);
+        if (_queueTrackerCooldowns.contains(host)) { continue; }
+        bool const busy = std::any_of(_queueTrackerHints.begin(), _queueTrackerHints.end(),
+            [&](auto const& entry) { return entry.second.host == host; });
+        if (busy) { continue; }
+
+        lt::add_torrent_params params;
+        params.info_hashes = info.info_hashes();
+        params.trackers = {tracker.url};
+        params.save_path = LTToStdString(_resumeDataDirectoryURL.path);
+        params.flags &= ~lt::torrent_flags::auto_managed;
+        params.flags |= lt::torrent_flags::paused | lt::torrent_flags::upload_mode
+            | lt::torrent_flags::disable_dht | lt::torrent_flags::disable_lsd
+            | lt::torrent_flags::disable_pex | lt::torrent_flags::duplicate_is_error;
+        auto const handle = _session->add_torrent(params, ec);
+        if (ec || !handle.is_valid()) { return NO; }
+        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, info.info_hashes(), host});
+        // Also applies after cancellation/timeout. Do not hammer a shared
+        // tracker when a batch contains hundreds of different torrents.
+        _queueTrackerCooldowns[host] = now + std::chrono::seconds(60);
+        handle.scrape_tracker(0);
+        return YES;
+    }
+    return NO;
+}
+
+- (nullable NSArray<NSNumber *> *)queueTrackerHintForToken:(NSString *)token {
+    if (!_session) { return @[]; }
+    [self drainAlerts];
+    auto const it = _queueTrackerHints.find(LTToStdString(token));
+    if (it == _queueTrackerHints.end()) { return @[]; }
+    auto const& hint = it->second;
+    if (!hint.replied) { return nil; }
+    return @[@(hint.seeds), @(hint.leechers)];
+}
+
+- (void)finishQueueTrackerHintForToken:(NSString *)token {
+    auto const it = _queueTrackerHints.find(LTToStdString(token));
+    if (it == _queueTrackerHints.end()) { return; }
+    if (_session && it->second.handle.is_valid()) { _session->remove_torrent(it->second.handle); }
+    _queueTrackerHints.erase(it);
+}
+
+/// libtorrent posts replies to a manual scrape even with tracker alert logging
+/// disabled. All alert consumers feed noteAlerts, including resume checkpoints.
+- (void)noteQueueTrackerHintAlerts:(std::vector<lt::alert *> const&)alerts {
+    if (_queueTrackerHints.empty()) { return; }
+    for (lt::alert *alert : alerts) {
+        auto const reply = lt::alert_cast<lt::scrape_reply_alert>(alert);
+        auto const failed = lt::alert_cast<lt::scrape_failed_alert>(alert);
+        if (!reply && !failed) { continue; }
+        auto const& handle = reply ? reply->handle : failed->handle;
+        for (auto& [key, hint] : _queueTrackerHints) {
+            if (hint.handle != handle) { continue; }
+            hint.replied = true;
+            if (reply) {
+                hint.seeds = std::max(hint.seeds, reply->complete);
+                hint.leechers = std::max(hint.leechers, reply->incomplete);
+            } else {
+                _queueTrackerCooldowns[hint.host] = std::chrono::steady_clock::now() + std::chrono::minutes(15);
+            }
+        }
+    }
+}
+
 - (void)noteAlerts:(std::vector<lt::alert *> const&)alerts {
+    [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
     [self notePortMappingAlerts:alerts];
 #if DEBUG
@@ -3235,6 +3411,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                                       progress:visibleProgress
                                     downloadSpeedBytesPerSecond:status.download_rate
                                       uploadSpeedBytesPerSecond:status.upload_payload_rate
+                                           downloadPayloadBytes:status.total_payload_download
+                                  downloadPayloadBytesPerSecond:status.download_payload_rate
+                                         selectedRemainingBytes:std::max<std::int64_t>(0, status.total_wanted - status.total_wanted_done)
+                                                   trackerSeeds:status.num_complete
+                                                trackerLeechers:status.num_incomplete
                                                      etaSeconds:LTBoxedETA(status)
                                                           seeds:LTBoxedIntIfPositive(status.num_seeds)
                                                           peers:LTBoxedIntIfPositive(LTDownloadingPeerCount(status))

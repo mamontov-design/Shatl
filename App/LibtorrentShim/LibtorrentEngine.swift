@@ -78,6 +78,25 @@ actor LibtorrentEngine: TorrentEngine {
         }
     }
 
+    func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? {
+        let token = UUID().uuidString
+        guard !Task.isCancelled, bridge.beginQueueTrackerHint(forArchive: path, token: token) else { return nil }
+        defer { bridge.finishQueueTrackerHint(forToken: token) }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(4)
+        while !Task.isCancelled && clock.now < deadline {
+            if let reply = bridge.queueTrackerHint(forToken: token) {
+                guard reply.count == 2 else { return nil }
+                let seeds = reply[0].intValue
+                let leechers = reply[1].intValue
+                guard seeds >= 0 || leechers >= 0 else { return nil }
+                return EngineTrackerHint(seeds: seeds >= 0 ? seeds : nil, leechers: leechers >= 0 ? leechers : nil)
+            }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return nil }
+        }
+        return nil
+    }
+
     #if DEBUG
     func scrapeTrackers(id: UUID) async -> Bool {
         bridge.scrapeTrackersForTorrent(withIdentifier: id.uuidString)
@@ -178,7 +197,9 @@ actor LibtorrentEngine: TorrentEngine {
                 )
             },
             reviewState: mapDraftState(preparedDraft.reviewState, message: preparedDraft.invalidMessage),
-            errorState: nil
+            errorState: nil,
+            trackerObservation: .init(seeds: preparedDraft.trackerSeeds?.intValue, leechers: preparedDraft.trackerLeechers?.intValue,
+                                      at: ProcessInfo.processInfo.systemUptime)
         )
     }
 
@@ -353,6 +374,10 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     #if DEBUG
+    func downloadLimitForTesting(id: UUID) -> Int? {
+        bridge.downloadLimitForTorrent(withIdentifier: id.uuidString)?.intValue
+    }
+
     func sequentialDownloadForTesting(id: UUID) -> Bool? {
         bridge.sequentialDownloadForTorrent(withIdentifier: id.uuidString)?.boolValue
     }
@@ -362,6 +387,7 @@ actor LibtorrentEngine: TorrentEngine {
         var snapshots: [EngineTorrentSnapshot] = []
 
         for entry in entries {
+            let probeLimit = try nativeProbeDownloadLimit(entry.probeDownloadLimit)
             do {
                 let bridgeSnapshot = try bridge.restoreTorrent(
                     withTorrentFilePath: entry.archivedTorrentPath,
@@ -370,7 +396,9 @@ actor LibtorrentEngine: TorrentEngine {
                     sequentialDownload: entry.sequentialDownload,
                     selectedFileIndices: entry.selectedFileIndices.map { NSNumber(value: $0) },
                     recordIdentifier: entry.torrentID.uuidString,
-                    shouldStart: entry.shouldStart
+                    shouldStart: entry.shouldStart,
+                    usesResumeData: entry.usesResumeData,
+                    probeDownloadLimit: probeLimit
                 )
 
                 if let mapped = mapSnapshot(bridgeSnapshot) {
@@ -387,6 +415,23 @@ actor LibtorrentEngine: TorrentEngine {
     func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? {
         guard let snapshot = bridge.setStopAfterDownload(enabled, forIdentifier: id.uuidString) else { return nil }
         return mapSnapshot(snapshot)
+    }
+
+    private func nativeProbeDownloadLimit(_ bytesPerSecond: Int?) throws -> Int32 {
+        guard let bytesPerSecond else { return -1 }
+        guard let limit = Int32(exactly: bytesPerSecond), limit > 0 else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "invalid-probe-download-limit")
+        }
+        return limit
+    }
+
+    func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws {
+        let limit = try nativeProbeDownloadLimit(bytesPerSecond)
+        do {
+            try bridge.setProbeDownloadLimit(limit, forIdentifier: id.uuidString)
+        } catch {
+            throw mapBridgeError(error)
+        }
     }
 
     func startTorrent(id: UUID) async throws {
@@ -550,7 +595,17 @@ actor LibtorrentEngine: TorrentEngine {
             errorState: snapshot.errorMessage.map {
                 ShatlErrorCatalog.runtimeSnapshotError(debugReason: $0, posixCode: snapshot.errorCode)
             },
-            resumeDataStatus: mapResumeDataStatus(snapshot.resumeDataStatus)
+            resumeDataStatus: mapResumeDataStatus(snapshot.resumeDataStatus),
+            tasterSample: EngineTasterSample(
+                payloadDownloadedBytes: snapshot.downloadPayloadBytes,
+                payloadDownloadBytesPerSecond: snapshot.downloadPayloadBytesPerSecond,
+                payloadUploadBytesPerSecond: snapshot.uploadSpeedBytesPerSecond,
+                selectedRemainingBytes: snapshot.selectedRemainingBytes,
+                connectedSeeds: snapshot.seeds?.intValue ?? 0,
+                connectedLeechers: snapshot.peers?.intValue ?? 0,
+                trackerSeeds: snapshot.trackerSeeds >= 0 ? snapshot.trackerSeeds : nil,
+                trackerLeechers: snapshot.trackerLeechers >= 0 ? snapshot.trackerLeechers : nil
+            )
         )
 
         logUploadCounterDiagnostics(

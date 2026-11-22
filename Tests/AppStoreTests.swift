@@ -1289,7 +1289,7 @@ final class AppStoreTests: XCTestCase {
         let firstRow = bundle.store.rowState(for: firstRecord.id)
         let secondRow = bundle.store.rowState(for: secondRecord.id)
 
-        XCTAssertEqual(bundle.store.torrentRowIDs, [firstRecord.id, secondRecord.id])
+        XCTAssertEqual(bundle.store.torrentRowIDs, [secondRecord.id, firstRecord.id])
         XCTAssertNotNil(firstRow?.compactTransferMetricSet)
         XCTAssertNil(firstRow?.expandedMetricGroups)
         XCTAssertNotNil(secondRow?.compactTransferMetricSet)

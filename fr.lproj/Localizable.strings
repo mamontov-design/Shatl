@@ -92,6 +92,7 @@
 "torrent.action.open" = "Ouvrir";
 "torrent.action.reveal_in_finder" = "Afficher dans le Finder";
 "torrent.action.start" = "Démarrer";
+"torrent.action.start_now" = "Démarrer maintenant";
 "torrent.action.stop" = "Arrêter";
 "torrent.action.remove_from_list" = "Retirer de la liste";
 "torrent.action.remove_with_files" = "Supprimer avec les fichiers";
@@ -110,6 +111,7 @@
 "torrent.status.completed" = "Téléchargé";
 "torrent.status.error" = "Erreur";
 "torrent.status.checking" = "Vérification";
+"torrent.status.queued" = "En attente";
 "torrent.status.idle" = "Inactif";
 
 "torrent.card.original_title" = "Nom du torrent — %@";
@@ -591,6 +593,8 @@
 "settings.behavior.section.adding" = "Lors de l’ajout d’un téléchargement";
 "settings.behavior.section.completion" = "À la fin d’un téléchargement";
 "settings.behavior.section.all_completed" = "À la fin de tous les téléchargements";
+"settings.behavior.queue" = "Limiter les téléchargements simultanés";
+"settings.behavior.queue.caption" = "La sélection des téléchargements (bêta) mesure la vitesse des téléchargements en attente et remplace les plus lents par des plus rapides. La limite peut être dépassée brièvement pendant la mesure. Choisissez « Démarrer maintenant » dans le menu d’une carte pour attribuer une place supplémentaire à ce téléchargement.";
 "settings.behavior.allow_sleep" = "Autoriser la veille du Mac pendant le téléchargement";
 "settings.behavior.allow_sleep.help" = "En savoir plus sur la veille pendant le téléchargement";
 "settings.behavior.allow_sleep.title" = "Veille pendant le téléchargement";

@@ -128,14 +128,24 @@ struct ShatlCommands: Commands {
                 .keyboardShortcut(store.toolbarRunAction == .stop ? KeyboardShortcut(".") : nil)
                 .disabled(!store.canStopSelectedTorrents)
             } else {
+                if let selectedTorrent, selectedTorrent.isWaitingInDownloadQueue
+                    || (selectedTorrent.id == store.tastingDownloadID && DownloadQueuePolicy.occupiesSlot(selectedTorrent)) {
+                    Button {
+                        store.startTorrentNow(id: selectedTorrent.id)
+                    } label: {
+                        Label("torrent.action.start_now", systemImage: "play.fill")
+                    }
+                    .disabled(!store.canStartTorrentNow(id: selectedTorrent.id))
+                }
+                let startsSelection = store.toolbarRunAction == .start
                 Button {
                     guard let selectedTorrentID else { return }
                     store.toggleTorrentRunningState(id: selectedTorrentID)
                 } label: {
                     Label {
-                        Text(LocalizedStringKey(selectedTorrent?.status.isSleeping == true ? "torrent.action.start" : "torrent.action.stop"))
+                        Text(LocalizedStringKey(startsSelection ? "torrent.action.start" : "torrent.action.stop"))
                     } icon: {
-                        Image(systemName: selectedTorrent?.status.isSleeping == true ? "play" : "stop")
+                        Image(systemName: startsSelection ? "play" : "stop")
                     }
                 }
                 // ⌘. stops, as in Safari and Xcode; the same keys start again.

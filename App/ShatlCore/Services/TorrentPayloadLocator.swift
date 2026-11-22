@@ -241,6 +241,11 @@ actor TorrentPayloadLocator {
             return nil
         }
 
+        // A never-started download owns no payload, even after a manual Stop.
+        // A matching name may already belong to another file in this folder.
+        if record.hasUnstartedQueuePayload {
+            return ManagedTorrentLocation(saveURL: saveURL, openItemURL: nil, revealItemURL: saveURL)
+        }
         var resolvedPayload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL)
         if resolvedPayload == nil {
             resolvedPayload = await managedPayload(for: record)
@@ -299,7 +304,7 @@ actor TorrentPayloadLocator {
 
     private func resolvedSaveURL(for record: TorrentRecord) async -> URL? {
         await bookmarkStore.resolveURL(
-            for: record.id,
+            for: record.bookmarkID,
             fallbackPath: record.canonicalSavePath
         )
     }

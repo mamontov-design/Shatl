@@ -65,7 +65,7 @@ actor DiskIssueDetector {
 
     func captureCurrentFootprint(for record: TorrentRecord) async -> MaterializedSelectionFootprint? {
         guard let saveURL = await bookmarkStore.resolveURL(
-            for: record.id,
+            for: record.bookmarkID,
             fallbackPath: record.canonicalSavePath
         ) else {
             return nil
@@ -75,7 +75,7 @@ actor DiskIssueDetector {
     }
 
     func captureCurrentFootprint(for record: TorrentRecord, saveURL: URL) async -> MaterializedSelectionFootprint? {
-        guard let trackedFiles = await trackedSelectedFiles(for: record) else {
+        guard !record.hasUnstartedQueuePayload, let trackedFiles = await trackedSelectedFiles(for: record) else {
             return nil
         }
 
@@ -112,11 +112,17 @@ actor DiskIssueDetector {
 
     private func evaluateRecord(for record: TorrentRecord) async -> DiskIssueValidationResult {
         let statusBeforeIssue = record.persistentIssue?.statusBeforeIssue ?? record.status
+        // Before the first successful start, an existing filename can belong to
+        // somebody else. An empty mask also replaces any stale preflight footprint.
+        let knownFootprint = record.hasUnstartedQueuePayload
+            ? MaterializedSelectionFootprint.empty(selectedFileCount: record.selectedFileIndices.count)
+            : record.materializedSelectionFootprint
 
         guard let saveURL = await bookmarkStore.resolveURL(
-            for: record.id,
+            for: record.bookmarkID,
             fallbackPath: record.canonicalSavePath
-        ) else {
+        ), !record.hasUnstartedQueuePayload
+                || (try? saveURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             return DiskIssueValidationResult(
                 issue: TorrentPersistentIssue(
                     kind: .savePathUnavailable,
@@ -124,14 +130,15 @@ actor DiskIssueDetector {
                     statusBeforeIssue: statusBeforeIssue,
                     debugReason: "Не удалось получить доступ к папке сохранения."
                 ),
-                footprint: record.materializedSelectionFootprint
+                footprint: knownFootprint
             )
         }
 
-        guard let trackedFiles = await trackedSelectedFiles(for: record), !trackedFiles.isEmpty else {
+        guard !record.hasUnstartedQueuePayload, let trackedFiles = await trackedSelectedFiles(for: record),
+              !trackedFiles.isEmpty else {
             return DiskIssueValidationResult(
                 issue: nil,
-                footprint: record.materializedSelectionFootprint
+                footprint: knownFootprint
             )
         }
 

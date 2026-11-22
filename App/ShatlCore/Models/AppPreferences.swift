@@ -131,6 +131,10 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     var showsListScrollReadout = false
     var defaultDownloadPath: String
     var defaultDownloadBookmarkData: Data?
+    static let downloadQueueLimits = [1, 5, 10, 15]
+    static let defaultDownloadQueueLimit = 5
+    var downloadQueueEnabled = false
+    var downloadQueueLimit = Self.defaultDownloadQueueLimit
     var allowsSleepDuringDownloads = true
     var removesCompletedDownloads = false
     var quitsAfterDownloads = false
@@ -213,6 +217,8 @@ extension AppPreferences {
         case showsListScrollReadout
         case defaultDownloadPath
         case defaultDownloadBookmarkData
+        case downloadQueueEnabled
+        case downloadQueueLimit
         case allowsSleepDuringDownloads
         case removesCompletedDownloads
         case quitsAfterDownloads
@@ -272,6 +278,9 @@ extension AppPreferences {
         ) ?? false
         defaultDownloadPath = try container.decode(String.self, forKey: .defaultDownloadPath)
         defaultDownloadBookmarkData = try container.decodeIfPresent(Data.self, forKey: .defaultDownloadBookmarkData)
+        downloadQueueEnabled = try container.decodeIfPresent(Bool.self, forKey: .downloadQueueEnabled) ?? false
+        let savedLimit = try container.decodeIfPresent(Int.self, forKey: .downloadQueueLimit) ?? Self.defaultDownloadQueueLimit
+        downloadQueueLimit = Self.downloadQueueLimits.contains(savedLimit) ? savedLimit : Self.defaultDownloadQueueLimit
         allowsSleepDuringDownloads = try container.decodeIfPresent(Bool.self, forKey: .allowsSleepDuringDownloads) ?? true
         removesCompletedDownloads = try container.decodeIfPresent(Bool.self, forKey: .removesCompletedDownloads) ?? false
         quitsAfterDownloads = try container.decodeIfPresent(Bool.self, forKey: .quitsAfterDownloads) ?? false

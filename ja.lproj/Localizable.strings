@@ -90,6 +90,7 @@
 "torrent.action.open" = "開く";
 "torrent.action.reveal_in_finder" = "Finderに表示";
 "torrent.action.start" = "開始";
+"torrent.action.start_now" = "今すぐ開始";
 "torrent.action.stop" = "停止";
 "torrent.action.remove_from_list" = "リストから削除";
 "torrent.action.remove_with_files" = "ファイルごと削除";
@@ -108,6 +109,7 @@
 "torrent.status.completed" = "ダウンロード済み";
 "torrent.status.error" = "エラー";
 "torrent.status.checking" = "確認中";
+"torrent.status.queued" = "順番待ち";
 "torrent.status.idle" = "停滞中";
 
 "torrent.card.original_title" = "Torrent名：%@";
@@ -583,6 +585,8 @@
 "settings.behavior.section.adding" = "ダウンロードの追加時";
 "settings.behavior.section.completion" = "ダウンロードの完了時";
 "settings.behavior.section.all_completed" = "すべてのダウンロードの完了時";
+"settings.behavior.queue" = "同時にダウンロードする数を制限";
+"settings.behavior.queue.caption" = "速度チェック（ベータ）は待機中のダウンロードの速度を測り、遅いものをより速いものに入れ替えます。確認中は同時ダウンロード数が一時的に上限を超えることがあります。カードのメニューで「今すぐ開始」を選ぶと、そのダウンロードに追加の枠が割り当てられます。";
 "settings.behavior.allow_sleep" = "ダウンロード中のMacのスリープを許可する";
 "settings.behavior.allow_sleep.help" = "ダウンロード中のスリープについて";
 "settings.behavior.allow_sleep.title" = "ダウンロード中のスリープ";

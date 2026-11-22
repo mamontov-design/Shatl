@@ -96,6 +96,7 @@
 "torrent.action.open" = "Открыть";
 "torrent.action.reveal_in_finder" = "Показать в Finder";
 "torrent.action.start" = "Запустить";
+"torrent.action.start_now" = "Запустить сейчас";
 "torrent.action.stop" = "Остановить";
 "torrent.action.remove_from_list" = "Удалить из списка";
 "torrent.action.remove_with_files" = "Удалить вместе с файлами";
@@ -114,6 +115,7 @@
 "torrent.status.completed" = "Скачана";
 "torrent.status.error" = "Ошибка";
 "torrent.status.checking" = "Проверяется";
+"torrent.status.queued" = "В очереди";
 "torrent.status.idle" = "Простаивает";
 
 "torrent.card.original_title" = "Название торрента — %@";
@@ -607,6 +609,8 @@
 "settings.behavior.section.adding" = "При добавлении загрузки";
 "settings.behavior.section.completion" = "При завершении загрузки";
 "settings.behavior.section.all_completed" = "При завершении всех загрузок";
+"settings.behavior.queue" = "Ограничивать число одновременных загрузок";
+"settings.behavior.queue.caption" = "Дегустатор (бета) проверяет скорость ожидающих загрузок и заменяет медленные более быстрыми. Во время проверки загрузки могут ненадолго запуститься сверх лимита. Команда «Запустить сейчас» в меню карточки даёт дополнительное место выбранной загрузке.";
 "settings.behavior.allow_sleep" = "Разрешать Mac засыпать во время скачивания";
 "settings.behavior.allow_sleep.help" = "Подробнее о сне во время скачивания";
 "settings.behavior.allow_sleep.title" = "Сон во время скачивания";

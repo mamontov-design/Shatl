@@ -81,6 +81,19 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var fileSelectionRevision: UInt64 = 0
     var reviewState: AddTorrentReviewState
     var errorState: TorrentErrorState?
+    var trackerObservation: TrackerObservation? = nil
+
+    /// Session-only evidence. A draft left open cannot refresh an old answer at Confirm.
+    struct TrackerObservation: Equatable, Sendable {
+        let hint: EngineTrackerHint
+        let at: TimeInterval
+
+        init?(seeds: Int?, leechers: Int?, at: TimeInterval) {
+            guard seeds != nil || leechers != nil else { return nil }
+            self.hint = EngineTrackerHint(seeds: seeds, leechers: leechers)
+            self.at = at
+        }
+    }
 
     nonisolated var selectedBytes: Int64 {
         files.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }

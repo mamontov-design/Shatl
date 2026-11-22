@@ -89,7 +89,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     nonisolated static func blocksExit(_ record: TorrentRecord) -> Bool {
         record.errorState != nil || record.status == .error
             || record.status == .downloading || record.status == .checking
-            || record.isAutomaticRemovalPending
+            || record.isAutomaticRemovalPending || record.isWaitingInDownloadQueue
     }
 
     nonisolated static func finishedDownloading(previous: TorrentRecord, current: TorrentRecord) -> Bool {

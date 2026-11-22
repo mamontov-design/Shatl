@@ -92,6 +92,7 @@
 "torrent.action.open" = "Open";
 "torrent.action.reveal_in_finder" = "Show in Finder";
 "torrent.action.start" = "Start";
+"torrent.action.start_now" = "Start Now";
 "torrent.action.stop" = "Stop";
 "torrent.action.remove_from_list" = "Remove from List";
 "torrent.action.remove_with_files" = "Delete with Files";
@@ -110,6 +111,7 @@
 "torrent.status.completed" = "Downloaded";
 "torrent.status.error" = "Error";
 "torrent.status.checking" = "Checking";
+"torrent.status.queued" = "Queued";
 "torrent.status.idle" = "Stalled";
 
 "torrent.card.original_title" = "Torrent name — %@";
@@ -591,6 +593,8 @@
 "settings.behavior.section.adding" = "When adding a download";
 "settings.behavior.section.completion" = "When a download finishes";
 "settings.behavior.section.all_completed" = "When all downloads finish";
+"settings.behavior.queue" = "Limit simultaneous downloads";
+"settings.behavior.queue.caption" = "The download taster (beta) checks the speed of queued downloads and replaces slower ones with faster ones. Downloads can briefly run above the limit during a speed check. Choose “Start Now” in a card’s menu to give that download an extra slot.";
 "settings.behavior.allow_sleep" = "Allow Mac to sleep while downloading";
 "settings.behavior.allow_sleep.help" = "More about sleep while downloading";
 "settings.behavior.allow_sleep.title" = "Sleep while downloading";

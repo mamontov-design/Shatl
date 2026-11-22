@@ -197,7 +197,13 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(reconciliationOutcome, .saved)
         XCTAssertTrue(FileManager.default.fileExists(atPath: addedArchiveURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphanArchiveURL.path))
-        let addOutcome = await sessionStore.commitAdd(addedRecord, lease: lease)
+        // The next confirmation reaches disk while its older neighbour is still pending.
+        let newer = makeTestRecord(originalName: "Newer")
+        let newerLease = await sessionStore.beginAdd(torrentID: newer.id)
+        let newerOutcome = await sessionStore.commitAdd(newer, lease: try XCTUnwrap(newerLease),
+                                                      olderIDs: [existingRecord.id, addedRecord.id])
+        XCTAssertEqual(newerOutcome, .saved)
+        let addOutcome = await sessionStore.commitAdd(addedRecord, lease: lease, olderIDs: [existingRecord.id])
         XCTAssertEqual(addOutcome, .saved)
 
         var progressedExistingRecord = existingRecord
@@ -208,8 +214,8 @@ final class SessionStoreTests: XCTestCase {
         let loadedSnapshot = await sessionStore.load().snapshot
         let snapshot = try XCTUnwrap(loadedSnapshot)
         XCTAssertEqual(
-            Set(snapshot.torrents.map(\.torrentID)),
-            Set([existingRecord.id, addedRecord.id])
+            snapshot.torrents.map(\.torrentID),
+            [newer.id, addedRecord.id, existingRecord.id]
         )
         XCTAssertTrue(FileManager.default.fileExists(atPath: addedArchiveURL.path))
     }

@@ -276,6 +276,8 @@ private actor PreviewTorrentEngine: TorrentEngine {
         []
     }
 
+    func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws {}
+
     func startTorrent(id: UUID) async throws {}
 
     func forceRecheck(id: UUID) async throws {}

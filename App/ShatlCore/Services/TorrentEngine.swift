@@ -10,6 +10,27 @@ nonisolated struct EngineTorrentSnapshot: Identifiable, Equatable, Sendable {
     var metrics: TorrentMetrics
     var errorState: TorrentErrorState?
     var resumeDataStatus: EngineResumeDataStatus? = nil
+    /// Runtime observations for scheduling. Never persisted or fed into card equality.
+    var tasterSample: EngineTasterSample? = nil
+}
+
+/// Captured from the same libtorrent status as the presentation metrics. The
+/// payload counter excludes protocol traffic and resets on pause or detach.
+/// Tracker swarm estimates can be missing independently of live connections.
+nonisolated struct EngineTasterSample: Equatable, Encodable, Sendable {
+    var payloadDownloadedBytes: Int64
+    var payloadDownloadBytesPerSecond: Int64
+    var payloadUploadBytesPerSecond: Int64
+    var selectedRemainingBytes: Int64
+    var connectedSeeds: Int
+    var connectedLeechers: Int
+    var trackerSeeds: Int?
+    var trackerLeechers: Int?
+}
+
+nonisolated struct EngineTrackerHint: Equatable, Encodable, Sendable {
+    var seeds: Int?
+    var leechers: Int?
 }
 
 nonisolated enum EngineResumeDataStatus: String, Equatable, Sendable {
@@ -142,6 +163,8 @@ nonisolated protocol TorrentEngine: Sendable {
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot]
     /// Updates an attached handle; detached downloads use their saved rule on restore.
     func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot?
+    /// Changes only this handle. Passing nil releases its temporary probe limit.
+    func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws
     func startTorrent(id: UUID) async throws
     func forceRecheck(id: UUID) async throws
     func checkpointTorrents(ids: [UUID]) async -> [EngineResumeCheckpointResult]
@@ -159,6 +182,8 @@ nonisolated protocol TorrentEngine: Sendable {
     func restartPortMappingCheck() async
     /// Stops the engine before the app exits; it accepts no commands afterwards.
     func shutdown() async
+    /// A bounded scrape of one tracker, without scheduling the payload.
+    func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint?
     #if DEBUG
     /// Asks every tracker of the download for its seeds and leechers; false
     /// for a download the engine does not hold. See `EngineTrackerScrape`.
@@ -169,6 +194,7 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    nonisolated func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }
     nonisolated func portMappingStatus() async -> EnginePortMappingStatus? { nil }
     nonisolated func restartPortMappingCheck() async {}

@@ -131,7 +131,7 @@ final class ShatlMenuBarSpeeds: ObservableObject {
 enum MenuBarTransferActions {
     static func eligibleIDs(in store: AppStore, starting: Bool) -> [UUID] {
         store.torrents.filter {
-            $0.status.isSleeping == starting && store.canToggleRunningState(for: $0.id)
+            ($0.status.isSleeping && !$0.isWaitingInDownloadQueue) == starting && store.canToggleRunningState(for: $0.id)
         }.map(\.id)
     }
 

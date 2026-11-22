@@ -92,6 +92,7 @@
 "torrent.action.open" = "Abrir";
 "torrent.action.reveal_in_finder" = "Mostrar en Finder";
 "torrent.action.start" = "Iniciar";
+"torrent.action.start_now" = "Iniciar ahora";
 "torrent.action.stop" = "Detener";
 "torrent.action.remove_from_list" = "Quitar de la lista";
 "torrent.action.remove_with_files" = "Eliminar con archivos";
@@ -110,6 +111,7 @@
 "torrent.status.completed" = "Descargada";
 "torrent.status.error" = "Error";
 "torrent.status.checking" = "Comprobando";
+"torrent.status.queued" = "En cola";
 "torrent.status.idle" = "Estancada";
 
 "torrent.card.original_title" = "Nombre del torrent — %@";
@@ -591,6 +593,8 @@
 "settings.behavior.section.adding" = "Al añadir una descarga";
 "settings.behavior.section.completion" = "Al finalizar una descarga";
 "settings.behavior.section.all_completed" = "Al finalizar todas las descargas";
+"settings.behavior.queue" = "Limitar las descargas simultáneas";
+"settings.behavior.queue.caption" = "El selector de descargas (beta) comprueba la velocidad de las descargas en espera y sustituye las más lentas por otras más rápidas. Durante la prueba se puede superar brevemente el límite. Elige «Iniciar ahora» en el menú de una tarjeta para asignar un sitio adicional a esa descarga.";
 "settings.behavior.allow_sleep" = "Permitir que el Mac entre en reposo al descargar";
 "settings.behavior.allow_sleep.help" = "Más sobre el reposo durante las descargas";
 "settings.behavior.allow_sleep.title" = "Reposo durante las descargas";

@@ -12,6 +12,10 @@ nonisolated enum TorrentStatus: String, CaseIterable, Codable, Sendable {
     case error
     case checking
 
+    func showsFinishedCard(at progress: Double) -> Bool {
+        self == .completed || self == .seeding || (self == .checking && progress >= 1)
+    }
+
     nonisolated var title: String {
         localizedTitle(localeOverride: .russian)
     }

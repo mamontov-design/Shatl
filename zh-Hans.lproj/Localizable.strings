@@ -90,6 +90,7 @@
 "torrent.action.open" = "打开";
 "torrent.action.reveal_in_finder" = "在 Finder 中显示";
 "torrent.action.start" = "开始";
+"torrent.action.start_now" = "立即开始";
 "torrent.action.stop" = "停止";
 "torrent.action.remove_from_list" = "从列表移除";
 "torrent.action.remove_with_files" = "连同文件删除";
@@ -108,6 +109,7 @@
 "torrent.status.completed" = "已下载";
 "torrent.status.error" = "错误";
 "torrent.status.checking" = "检查中";
+"torrent.status.queued" = "排队中";
 "torrent.status.idle" = "停滞中";
 
 "torrent.card.original_title" = "Torrent 名称：%@";
@@ -583,6 +585,8 @@
 "settings.behavior.section.adding" = "添加下载时";
 "settings.behavior.section.completion" = "下载完成时";
 "settings.behavior.section.all_completed" = "所有下载完成时";
+"settings.behavior.queue" = "限制同时下载的数量";
+"settings.behavior.queue.caption" = "下载测速功能（测试版）会检查排队下载的速度，并用较快的下载替换较慢的下载。测速期间，同时下载的数量可能会暂时超过限制。在卡片菜单中选择“立即开始”，即可为该下载分配一个额外名额。";
 "settings.behavior.allow_sleep" = "允许 Mac 在下载期间睡眠";
 "settings.behavior.allow_sleep.help" = "了解下载期间的睡眠";
 "settings.behavior.allow_sleep.title" = "下载期间的睡眠";

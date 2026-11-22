@@ -1,0 +1,456 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+import XCTest
+
+@testable import Shatl
+
+final class AdaptiveDownloadTasterTests: XCTestCase {
+    private struct Run {
+        var actions: [(Int, AdaptiveDownloadTaster.Action)] = []
+        var contact: Int?
+        var entry: Int?
+        var raised: Int?
+        var firstWidth = 0
+    }
+
+    /// One delayed fast candidate shares the bench with silent candidates. Byte counters
+    /// respond to actual acknowledged caps, including one slow entry interval.
+    private func run(
+        limit: Int, weak: Int, profile: AppPerformanceProfile, busy: Bool = false,
+        dip: Bool = false, cold: Bool = false, nearFinish: Bool = false,
+        jitter: Double = 1
+    ) -> Run {
+        let ids = (0..<(limit + 4)).map { _ in UUID() }
+        let candidate = ids[limit]
+        var model = AdaptiveDownloadTaster()
+        var bytes = [Int64](repeating: 0, count: ids.count)
+        var caps: [UUID: Int] = [:]
+        var result = Run()
+        for t in 0...64 {
+            let time = Double(t) * jitter
+            let cap = caps[candidate] ?? 0
+            let connected = t >= 28 && cap > 0
+            if connected && result.contact == nil { result.contact = t }
+            let speed = connected ? min(cap, cap == AdaptiveDownloadTaster.entry ? 90 * 1024 : 355 * 1024) : 0
+            let ordinary = cold ? 0 : min(900 * 1024, 3 * 1024 * 1024 / max(1, limit - weak))
+            let temporaryDip = dip && result.entry.map { t > $0 && t <= $0 + 4 } == true
+            var active: [AdaptiveDownloadTaster.Input] = []
+            var waiting: [DownloadTasterModel.Candidate] = []
+            for (i, id) in ids.enumerated() {
+                if i < limit {
+                    // In the finish-only case the other four are already running quickly.
+                    let rate = i < weak ? (nearFinish ? 16 * 1024 : 0) : (nearFinish ? 3 * 1024 * 1024 : ordinary)
+                    let debit = busy && i >= weak ? speed / max(1, limit - weak) : (temporaryDip ? rate / 50 : 0)
+                    bytes[i] += Int64(Double(max(0, rate - debit)) * jitter)
+                    active.append(
+                        .init(
+                            id: id, bytes: bytes[i], remaining: nearFinish && i < weak ? 100_000 : 9_000_000_000,
+                            connected: rate > 0, canYield: true))
+                } else if caps[id] != nil {
+                    bytes[i] += id == candidate ? Int64(Double(speed) * jitter) : 0
+                    active.append(
+                        .init(
+                            id: id, bytes: bytes[i], remaining: 4_000_000_000,
+                            connected: id == candidate && connected, canYield: false))
+                } else {
+                    waiting.append(.init(id: id, fifoOrder: Int64(i)))
+                }
+            }
+            let actions = model.observe(at: time, active: active, waiting: waiting, limit: limit, profile: profile)
+            if result.firstWidth == 0 { result.firstWidth = actions.filter { $0.operation == .start }.count }
+            for action in actions {
+                result.actions.append((t, action))
+                model.acknowledge(action, at: time + 0.015)
+                switch action.operation {
+                case .start: caps[action.id] = AdaptiveDownloadTaster.discovery
+                case .cap(let n):
+                    caps[action.id] = n
+                    if action.id == candidate && n == AdaptiveDownloadTaster.entry { result.entry = t }
+                    if action.id == candidate && n > AdaptiveDownloadTaster.entry { result.raised = t }
+                case .keep, .park:
+                    if action.id == candidate { return result }
+                    caps.removeValue(forKey: action.id)
+                }
+            }
+        }
+        return result
+    }
+
+    func testProfilesAndLimitsFindFastCandidateWithinContactDeadlineEvenOnBusyChannel() throws {
+        for profile in [AppPerformanceProfile.economical, .balanced, .maximum] {
+            for limit in [5, 10, 15] {
+                let weak = limit / 2 + 1
+                for busy in [false, true] {
+                    let result = run(limit: limit, weak: weak, profile: profile, busy: busy, jitter: 1.03)
+                    let label = "\(profile)/\(limit) busy=\(busy)"
+                    XCTAssertEqual(result.firstWidth, AdaptiveDownloadTaster.width(limit: limit, weak: weak), label)
+                    let (end, action) = try XCTUnwrap(result.actions.last, label)
+                    guard case .keep = action.operation else {
+                        XCTFail("\(label) \(result.actions)")
+                        continue
+                    }
+                    let raised = try XCTUnwrap(result.raised)
+                    XCTAssertEqual(action.reason, .candidateFaster, label)
+                    XCTAssertEqual(try XCTUnwrap(action.candidateRate), 355 * 1024, accuracy: 2, label)
+                    XCTAssertLessThan(try XCTUnwrap(action.speedSeconds), Double(end - raised) * 1.03, label)
+                    XCTAssertGreaterThan(try XCTUnwrap(action.candidateBytes),
+                                         (action.candidateRate ?? 0) * (action.speedSeconds ?? 0), label)
+                    XCTAssertLessThanOrEqual(Double(end - (try XCTUnwrap(result.contact))) * 1.03, 21.03, label)
+                }
+            }
+        }
+    }
+
+    func testSlowEntryDoesNotHideFastCandidateDuringBriefOrdinaryDip() throws {
+        let run = run(limit: 15, weak: 11, profile: .maximum, dip: true)
+        let result = try XCTUnwrap(run.actions.last?.1)
+        guard case .keep = result.operation else { return XCTFail("Expected recovery: \(run.actions)") }
+        XCTAssertEqual(try XCTUnwrap(result.candidateRate), 355 * 1024, accuracy: 1)
+    }
+
+    func testSilentGroupCanDiscoverFirstMovingDownload() throws {
+        let run = run(limit: 15, weak: 15, profile: .economical, cold: true)
+        XCTAssertEqual(run.firstWidth, 4)
+        let result = try XCTUnwrap(run.actions.last?.1)
+        guard case .keep = result.operation else { return XCTFail("Expected admission: \(run.actions)") }
+    }
+
+    func testOnlyOneScoutGetsTheWideCapAtTheFirstNewBlock() throws {
+        let block = AdaptiveDownloadTaster.block
+        let ids = (0..<7).map { _ in UUID() }
+        let candidates = ids.suffix(2).enumerated().map { Candidate(id: $0.element, fifoOrder: Int64($0.offset)) }
+        var model = AdaptiveDownloadTaster()
+        var wideGrants: [Int] = []
+        for t in 0...25 {
+            var active = ids.prefix(5).map {
+                AdaptiveDownloadTaster.Input(id: $0, bytes: 0, remaining: 900_000_000, connected: false, canYield: true)
+            }
+            for id in model.probes.keys {
+                // A resumed transfer already has payload; credit only the bytes that arrive in this trial.
+                let newBytes = min(2, max(0, t - 21)) * (block / 2)
+                active.append(.init(id: id, bytes: Int64(5_000_000 + newBytes), remaining: 900_000_000,
+                                    connected: true, canYield: false))
+            }
+            let waiting = candidates.filter { model.probes[$0.id] == nil }
+            for action in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .maximum) {
+                model.acknowledge(action, at: Double(t))
+                if action.reason == .measureSpeedLevel {
+                    XCTAssertEqual(action.operation, .cap(16 * 1024 * 1024))
+                    XCTAssertEqual(action.candidateBytes, Double(block))
+                    wideGrants.append(t)
+                }
+            }
+        }
+        XCTAssertEqual(model.probes.count, 2)
+        XCTAssertEqual(wideGrants, [23])
+    }
+
+    func testNearFinishedSlowOrdinaryHandleIsProtected() {
+        XCTAssertEqual(run(limit: 5, weak: 1, profile: .maximum, nearFinish: true).firstWidth, 0)
+    }
+
+    func testPromotedCandidateRemainsUncappedThroughNeighbourSlowdown() {
+        let ids = (0...5).map { _ in UUID() }
+        let displaced = ids[0], winner = ids[5]
+        var model = AdaptiveDownloadTaster()
+        var bytes = [Int64](repeating: 0, count: ids.count)
+        for t in 0...80 {
+            let promoted = t > 20
+            let active = ids.enumerated().compactMap { i, id -> AdaptiveDownloadTaster.Input? in
+                guard id != (promoted ? displaced : winner) else { return nil }
+                let rate = i == 0 ? 0 : (i == 1 && promoted ? 100_000 : 1_600_000)
+                bytes[i] += Int64(rate)
+                return .init(id: id, bytes: bytes[i], remaining: i == 1 ? 96_000_000 : 8_000_000_000,
+                             connected: rate > 0, canYield: true)
+            }
+            let waiting = [DownloadTasterModel.Candidate(id: promoted ? displaced : winner, fifoOrder: 1)]
+            let actions = model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .maximum)
+            if promoted {
+                XCTAssertTrue(actions.isEmpty)
+                XCTAssertGreaterThan(model.retryDelay(for: displaced, at: Double(t)), 0)
+            } else {
+                for action in actions { model.acknowledge(action, at: Double(t)) }
+                if t == 20 {
+                    XCTAssertNotNil(model.probes[winner])
+                    model.acknowledge(.init(id: winner, operation: .keep(displaced), reason: .candidateFaster), at: Double(t))
+                    XCTAssertNil(model.probes[winner])
+                }
+            }
+        }
+    }
+
+    private typealias Candidate = DownloadTasterModel.Candidate
+
+    /// Real policy entry point, with a full idle group and space for four scouts.
+    private func rankedWave(_ waiting: [Candidate], model: inout AdaptiveDownloadTaster, startingAt start: Int = 0)
+        -> [AdaptiveDownloadTaster.Action] {
+        let active = (0..<5).map { _ in
+            AdaptiveDownloadTaster.Input(id: UUID(), bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
+        }
+        for t in start..<(start + 20) {
+            _ = model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced)
+        }
+        return model.observe(at: Double(start + 20), active: active, waiting: waiting, limit: 5, profile: .balanced)
+    }
+
+    func testTrackerTiersRankFirstThreeScoutsAndOldestGetsFourthPlace() {
+        let ids = (0..<5).map { _ in UUID() }
+        let waiting = [
+            Candidate(id: ids[0], fifoOrder: 1),
+            Candidate(id: ids[1], fifoOrder: 2, seeds: 2, peers: 200),
+            Candidate(id: ids[2], fifoOrder: 3, seeds: 15, peers: 10),
+            Candidate(id: ids[3], fifoOrder: 4, seeds: 5, peers: 200),
+            Candidate(id: ids[4], fifoOrder: 5, seeds: 200, peers: 0)
+        ]
+        var model = AdaptiveDownloadTaster()
+        let wave = rankedWave(waiting, model: &model)
+        XCTAssertEqual(wave.map(\.id), [ids[4], ids[3], ids[2], ids[0]])
+        XCTAssertEqual(wave.compactMap { $0.selection?.fairness }, [false, false, false, true])
+        XCTAssertEqual(wave[0].selection?.seeds, 200)
+        XCTAssertEqual(wave[1].selection?.leechers, 200)
+    }
+
+    func testPeerOnlyAnswerOrdersUnknownSeedCountsWithoutWaitingForMoreHints() {
+        let waiting = [10, 200, 2].enumerated().map { i, n in Candidate(id: UUID(), fifoOrder: Int64(i), peers: n) }
+        var model = AdaptiveDownloadTaster()
+        XCTAssertEqual(rankedWave(waiting, model: &model).map(\.id), [waiting[1].id, waiting[0].id, waiting[2].id])
+    }
+
+    func testRecentPayloadPrecedesSwarmSizeAndExpires() {
+        let measured = UUID()
+        var model = AdaptiveDownloadTaster()
+        for t in 0...15 {
+            let active = AdaptiveDownloadTaster.Input(id: measured, bytes: Int64(t * 3_000_000), remaining: 5_000_000_000,
+                                                     connected: true, canYield: true)
+            _ = model.observe(at: Double(t), active: [active], waiting: [], limit: 5, profile: .maximum)
+        }
+        let popular = Candidate(id: UUID(), fifoOrder: 1, seeds: 200)
+        let proven = Candidate(id: measured, fifoOrder: 2, seeds: 1)
+        XCTAssertEqual(rankedWave([popular, proven], model: &model, startingAt: 16).first?.id, measured)
+        XCTAssertEqual(rankedWave([popular, proven], model: &model, startingAt: 1216).first?.id, popular.id)
+    }
+
+    func testWidthCancellationLeavesWalkerCandidateEligibleWhenSlowPlaceReturns() {
+        var model = AdaptiveDownloadTaster()
+        let regular = (0..<5).map { _ in UUID() }
+        let candidate = UUID()
+        var bytes = [Int64](repeating: 0, count: 5)
+        var starts: [Int] = []
+        var cancellations: [Int] = []
+        for t in 0...75 {
+            var active = regular.enumerated().map { i, id in
+                let walking = i == 0 && !(22...44).contains(t)
+                bytes[i] += walking ? 600_000 : 3_000_000
+                return AdaptiveDownloadTaster.Input(id: id, bytes: bytes[i], remaining: 9_000_000_000,
+                                                    connected: true, canYield: true)
+            }
+            let waiting = model.probes.isEmpty ? [DownloadTasterModel.Candidate(id: candidate, fifoOrder: 1)] : []
+            if waiting.isEmpty {
+                active.append(.init(id: candidate, bytes: 0, remaining: 1_000_000, connected: false, canYield: false))
+            }
+            for action in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced) {
+                model.acknowledge(action, at: Double(t))
+                if action.operation == .start { starts.append(t) }
+                if action.reason == .widthReduced {
+                    cancellations.append(t)
+                    XCTAssertEqual(model.retryDelay(for: candidate, at: Double(t)), 0)
+                }
+            }
+        }
+        XCTAssertEqual(starts.first, 20)
+        XCTAssertEqual(starts.count, 2)
+        XCTAssertEqual(cancellations.count, 1)
+    }
+
+    func testSustainedAdvantageReplacesWalkerEvenWhenOtherDownloadsLoseTheSameBandwidth() throws {
+        let mib = 1024 * 1024
+        let ids = (0..<6).map { _ in UUID() }
+        enum Supply: CaseIterable { case immediate, oneSpike, slowStart, belowHare, missingNeighbour }
+        for supply in Supply.allCases {
+            var model = AdaptiveDownloadTaster()
+            var bytes = Array(repeating: Int64(0), count: ids.count)
+            var cap: Int?
+            var contact: Int?
+            var measurementAt: Int?
+            var decision: AdaptiveDownloadTaster.Action?
+            for t in 0...45 {
+                let age = contact.map { t - $0 } ?? 0
+                let offer: Int
+                switch supply {
+                case .immediate, .missingNeighbour: offer = 12 * mib
+                case .belowHare: offer = 7_163_408
+                case .oneSpike:
+                    // A one-second spike straddles the boundary of the two averaged windows.
+                    let afterRaise = t - (measurementAt ?? -10)
+                    offer = (5...6).contains(afterRaise) ? 6 * mib : mib / 3
+                case .slowStart: offer = age < 12 ? 80_000 : 12 * mib
+                }
+                let candidateRate = min(cap ?? 0, offer)
+                // Like the second Nova/5 trial of #8, the cheap stage can deliver useful
+                // bytes during a separate group dip larger than all of the scout's traffic.
+                let dip = supply == .slowStart && age > 0 ? 5 * mib : 0
+                let rates = [12 * mib - max(dip, candidateRate), 3 * mib, 3 * mib, 3 * mib, mib / 2, candidateRate]
+                var active = [AdaptiveDownloadTaster.Input]()
+                for i in ids.indices where i != 5 || cap != nil {
+                    bytes[i] += Int64(rates[i])
+                    let sampledBytes = supply == .missingNeighbour && i == 1 && age > 0 ? nil : bytes[i]
+                    active.append(.init(id: ids[i], bytes: sampledBytes, remaining: 80_000_000_000,
+                                        connected: true, canYield: i != 5))
+                }
+                let waiting: [DownloadTasterModel.Candidate] = cap == nil ? [.init(id: ids[5], fifoOrder: 1)] : []
+                for action in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .maximum) {
+                    model.acknowledge(action, at: Double(t))
+                    switch action.operation {
+                    case .start: cap = AdaptiveDownloadTaster.discovery
+                    case .cap(let value):
+                        cap = value
+                        if action.reason == .singleEntry { contact = t }
+                        if action.reason == .measureSpeedLevel { measurementAt = t }
+                    case .keep, .park: decision = action
+                    }
+                }
+                if decision != nil { break }
+            }
+            let end = try XCTUnwrap(decision)
+            if supply == .oneSpike {
+                XCTAssertEqual(end.operation, .park)
+                XCTAssertEqual(end.finalCandidateRate, Double(mib / 3))
+                XCTAssertEqual(end.finalIncumbentRate, Double(mib / 2))
+            } else {
+                XCTAssertEqual(end.operation, .keep(ids[4]))
+                let measured = try XCTUnwrap(end.candidateRate)
+                if supply == .slowStart {
+                    XCTAssertNotNil(measurementAt)
+                    XCTAssertEqual(end.reason, .candidateFaster)
+                    XCTAssertGreaterThanOrEqual(measured, 1.35 * Double(mib / 2))
+                } else if supply == .belowHare {
+                    XCTAssertEqual(end.reason, .candidateFaster)
+                    XCTAssertEqual(measured, 7_163_408, accuracy: 1)
+                } else {
+                    XCTAssertEqual(end.reason, .candidateFaster)
+                    XCTAssertEqual(measured, Double(12 * mib), accuracy: 1)
+                }
+                XCTAssertEqual(try XCTUnwrap(end.incumbentRate), Double(mib / 2), accuracy: 1)
+            }
+        }
+    }
+
+    func testFasterScoutReplacesWalkerWhileAnotherDownloadNearsCompletion() throws {
+        let ids = (0..<6).map { _ in UUID() }
+        let candidate = ids[5]
+        var model = AdaptiveDownloadTaster()
+        var bytes = [Int64](repeating: 0, count: 6)
+        var cap: Int?
+        var decisions: [AdaptiveDownloadTaster.Action] = []
+        for t in 0...45 {
+            let candidateRate = Int64(min(cap ?? 0, 1_500_000))
+            // Entry is affordable, but after raising its cap the scout takes most
+            // of its payload from the 9 MB/s neighbour nearing completion.
+            let lost = candidateRate > AdaptiveDownloadTaster.entry ? candidateRate * 9 / 10 : 0
+            let rates: [Int64] = [500_000, 9_000_000 - lost, 3_000_000, 3_000_000, 3_000_000, candidateRate]
+            var active = [AdaptiveDownloadTaster.Input]()
+            for i in ids.indices where i != 5 || cap != nil {
+                bytes[i] += rates[i]
+                active.append(.init(id: ids[i], bytes: bytes[i], remaining: i == 1 ? 450_000_000 : 9_000_000_000,
+                                    connected: true, canYield: i != 5))
+            }
+            let waiting = cap == nil ? [DownloadTasterModel.Candidate(id: candidate, fifoOrder: 1)] : []
+            for a in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .maximum) {
+                decisions.append(a)
+                model.acknowledge(a, at: Double(t))
+                switch a.operation {
+                case .start:
+                    cap = AdaptiveDownloadTaster.discovery
+                    XCTAssertEqual(t, 10)
+                case .cap(let limit): cap = limit
+                case .park:
+                    cap = nil
+                    XCTAssertGreaterThan(model.retryDelay(for: candidate, at: Double(t)), 0)
+                case .keep(let displaced): XCTAssertEqual(displaced, ids[0])
+                }
+            }
+            if decisions.last?.operation == .keep(ids[0]) { break }
+        }
+        XCTAssertTrue(decisions.contains { $0.reason == .measureSpeedLevel })
+        XCTAssertEqual(decisions.last?.operation, .keep(ids[0]))
+        XCTAssertEqual(decisions.last?.reason, .candidateFaster)
+        XCTAssertEqual(decisions.last?.incumbentRate, 500_000)
+    }
+
+    /// The poll at 37.5 s is followed by the same four-second gap seen in the Nova/5 journal.
+    /// Both policies reach the deadline on the next poll, after enough payload for two windows.
+    func testSoloProbeComparesThePairOnFirstPollPastDeadline() throws {
+        for busy in [false, true] {
+            var model = AdaptiveDownloadTaster()
+            let ids = (0..<6).map { _ in UUID() }
+            let candidate = ids[5]
+            var cap: Int?
+            var candidateBytes: Double = 0
+            var previous = 0.0
+            var decision: AdaptiveDownloadTaster.Action?
+            let times = (0...37).map(Double.init) + [37.5, 41.5]
+            for t in times {
+                // Peer contact at 21 s. Payload speeds up at 33 s, twelve seconds later.
+                let slowSeconds = max(0, min(t, 33) - previous)
+                let fastSeconds = (t - previous) - slowSeconds
+                candidateBytes += slowSeconds * Double(min(150_000, cap ?? 0)) + fastSeconds * Double(min(1_700_000, cap ?? 0))
+                previous = t
+                let rates = [3_400_000, 3_000_000, 2_700_000, 2_400_000, 850_000]
+                var active = rates.enumerated().map { index, rate in
+                    let loss = busy && index == 0 ? max(0, t - 37.5) * 1_600_000 : 0
+                    return AdaptiveDownloadTaster.Input(
+                        id: ids[index], bytes: Int64(Double(rate) * t - loss), remaining: 9_000_000_000,
+                        connected: true, canYield: true)
+                }
+                if cap != nil {
+                    active.append(.init(id: candidate, bytes: Int64(candidateBytes), remaining: 4_000_000_000,
+                                        connected: true, canYield: false))
+                }
+                let waiting: [DownloadTasterModel.Candidate] = cap == nil ? [.init(id: candidate, fifoOrder: 6)] : []
+                for action in model.observe(at: t, active: active, waiting: waiting, limit: 5, profile: .maximum) {
+                    model.acknowledge(action, at: t)
+                    switch action.operation {
+                    case .start: cap = AdaptiveDownloadTaster.discovery
+                    case .cap(let value): cap = value
+                    case .keep, .park:
+                        XCTAssertEqual(t, 41.5)
+                        decision = action
+                    }
+                }
+            }
+            let final = try XCTUnwrap(decision)
+            XCTAssertEqual(final.soloDecisionAfterDeadline, true)
+            XCTAssertEqual(final.operation, .keep(ids[4]))
+            XCTAssertEqual(final.reason, .candidateFaster)
+        }
+    }
+
+    func testNoPeerExpiresAndNextFreshCandidateStartsWithoutRetryPause() throws {
+        var model = AdaptiveDownloadTaster()
+        let regular = (0..<5).map { _ in UUID() }
+        let queue = (0..<5).map { _ in UUID() }
+        var results = [UUID: Int]()
+        for t in 0...82 {
+            let active =
+                regular.map {
+                    AdaptiveDownloadTaster.Input(id: $0, bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
+                }
+                + model.probes.keys.map {
+                    .init(id: $0, bytes: 0, remaining: 1_000_000, connected: false, canYield: false)
+                }
+            let waiting = queue.enumerated().compactMap { i, id in
+                model.probes[id] == nil ? DownloadTasterModel.Candidate(id: id, fifoOrder: Int64(i)) : nil
+            }
+            for action in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced) {
+                if action.operation == .start {
+                    XCTAssertNil(results[action.id])
+                    results[action.id] = t
+                }
+                model.acknowledge(action, at: Double(t))
+            }
+        }
+        XCTAssertEqual(results[queue[0]], 20)
+        XCTAssertEqual(results[queue[4]], 81)
+    }
+}

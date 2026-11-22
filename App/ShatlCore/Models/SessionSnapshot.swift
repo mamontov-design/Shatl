@@ -43,6 +43,14 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     /// without it reads as before — lack of room, the only reason there
     /// was — and an older Shatl skips it.
     var savedByChoice: Bool? = nil
+    /// Older sessions carry no queue intent, override or never-started payload marker.
+    var downloadQueueOrder: Int64? = nil
+    /// Original waiting rank while using the one temporary automatic probe slot.
+    var downloadTasterOrder: Int64? = nil
+    var downloadQueueOverride: Bool? = nil
+    var hasUnstartedQueuePayload: Bool? = nil
+    var destinationBookmarkID: UUID? = nil
+    var bookmarkID: UUID { destinationBookmarkID ?? torrentID }
 }
 
 /// Versions the session format from the start to support future migrations.

@@ -30,6 +30,33 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertFalse(reopened.showsUpdateMessage106(appVersion: "1.0.6"))
     }
 
+    func testDownloadQueueDefaultsAndSavedLimit() throws {
+        var preferences = AppPreferences.defaultValue
+        XCTAssertFalse(preferences.downloadQueueEnabled)
+        XCTAssertEqual(preferences.downloadQueueLimit, 5)
+        XCTAssertEqual(AppPreferences.downloadQueueLimits, [1, 5, 10, 15])
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(preferences)) as? [String: Any])
+        legacy.removeValue(forKey: "downloadQueueEnabled")
+        legacy.removeValue(forKey: "downloadQueueLimit")
+        let upgraded = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(upgraded, preferences)
+        for limit in AppPreferences.downloadQueueLimits {
+            preferences.downloadQueueLimit = limit
+            for enabled in [true, false] {
+                preferences.downloadQueueEnabled = enabled
+                let restored = try decoder.decode(AppPreferences.self, from: encoder.encode(preferences))
+                XCTAssertEqual(restored, preferences)
+            }
+        }
+        legacy["downloadQueueLimit"] = 2
+        legacy["downloadQueueEnabled"] = true
+        let unknown = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(unknown.downloadQueueLimit, 5)
+        XCTAssertTrue(unknown.downloadQueueEnabled)
+    }
+
     func testDefaultDownloadPathUsesSystemDownloadsDirectory() {
         let expectedPath = resolvedRealUserDownloadsPath()
 

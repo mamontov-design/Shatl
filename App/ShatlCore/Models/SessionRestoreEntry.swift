@@ -14,4 +14,8 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var stopAfterDownload: Bool
     var sequentialDownload = false
     var shouldStart: Bool
+    /// A new attempt may share an ID with an older download in another folder.
+    var usesResumeData = true
+    /// A live retry may start with a per-handle payload budget in bytes per second.
+    var probeDownloadLimit: Int? = nil
 }

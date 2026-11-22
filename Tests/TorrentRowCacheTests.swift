@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
 import Foundation
 import XCTest
 @testable import Shatl
@@ -11,6 +12,148 @@ import XCTest
 /// change, and lookups by ID use an index.
 @MainActor
 final class TorrentRowCacheTests: XCTestCase {
+    func testShortQueueKeepsItsOrderOnCompletionAndSpeedOnlyPollsStayLocalToRows() {
+        let finishing = makeTestRecord(status: .downloading, progress: 0.99)
+        let other = makeTestRecord(status: .downloading)
+        var preferences = AppPreferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [finishing, other], preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        var publications = 0
+        let observation = store.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+
+        var sample = EngineTorrentSnapshot(id: finishing.id, status: .downloading, progress: finishing.progress,
+                                           metrics: finishing.metrics, errorState: nil)
+        sample.metrics.downloadSpeedBytesPerSecond = 50_000
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(publications, 0)
+        XCTAssertEqual(store.torrentRowIDs, [other.id, finishing.id])
+
+        sample.status = .seeding
+        sample.progress = 1
+        sample.metrics.downloadSpeedBytesPerSecond = 0
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(store.torrentRowIDs, [other.id, finishing.id])
+        XCTAssertEqual(store.torrents.map(\.id), [finishing.id, other.id])
+    }
+
+    func testChronologicalCardsAndSearchPreserveQueueAndSelection() {
+        var newerWaiter = makeTestRecord(originalName: "Match new", status: .stopped)
+        newerWaiter.downloadQueueOrder = 2
+        var olderWaiter = makeTestRecord(originalName: "Match old", status: .stopped)
+        olderWaiter.downloadQueueOrder = 1
+        let finished = makeTestRecord(originalName: "Match finished", status: .seeding, progress: 1)
+        let idle = makeTestRecord(originalName: "Match idle", status: .downloading)
+        let stopped = makeTestRecord(status: .stopped)
+        let checking = makeTestRecord(status: .checking)
+        var manual = makeTestRecord(status: .downloading)
+        manual.isDownloadQueueOverride = true
+        manual.alias = "Match alias"
+        let active = makeTestRecord(status: .downloading)
+        let records = [newerWaiter, finished, idle, stopped, olderWaiter, checking, manual, active]
+        var preferences = AppPreferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+
+        let expected = records.reversed().map(\.id)
+        let matches = store.torrentRowIDs(matching: " mATcH ")
+        XCTAssertEqual(matches, [manual, olderWaiter, idle, finished, newerWaiter].map(\.id))
+        XCTAssertEqual(DownloadQueuePolicy.waitingRecords(in: store.torrents).map(\.id), [olderWaiter.id, newerWaiter.id])
+        XCTAssertTrue(store.clickTorrent(id: manual.id, .plain, visibleTorrentIDs: matches))
+        XCTAssertTrue(store.clickTorrent(id: idle.id, .range, visibleTorrentIDs: matches))
+        XCTAssertEqual(store.selection.order, [manual.id, olderWaiter.id, idle.id])
+        XCTAssertEqual(store.torrentRowIDs, expected)
+        store.applySnapshotsForTesting([completion(of: active)])
+        store.preferences.downloadQueueLimit = 10
+        store.setDownloadQueueEnabled(false)
+        XCTAssertEqual(store.torrentRowIDs, expected)
+        XCTAssertEqual(store.torrentRowIDs(matching: "match"), matches)
+        XCTAssertEqual(store.selection.order, [manual.id, olderWaiter.id, idle.id])
+        let newDownload = makeTestRecord(status: .downloading)
+        store.torrents.insert(newDownload, at: 0)
+        XCTAssertEqual(store.torrentRowIDs, expected + [newDownload.id])
+        store.torrents.removeAll { $0.id == idle.id }
+        XCTAssertEqual(store.torrentRowIDs, expected.filter { $0 != idle.id } + [newDownload.id])
+    }
+
+    private func completion(of record: TorrentRecord) -> EngineTorrentSnapshot {
+        EngineTorrentSnapshot(id: record.id, status: .seeding, progress: 1,
+                              metrics: TorrentMetrics(), errorState: nil)
+    }
+
+    func testWaitingCardKeepsProgressAndOffersStopWithoutExposingUnstartedFiles() throws {
+        var waiting = makeTestRecord(status: .stopped, progress: 0.42)
+        waiting.downloadQueueOrder = 1
+        var fresh = makeTestRecord(status: .stopped, progress: 0)
+        fresh.downloadQueueOrder = 2
+        fresh.hasUnstartedQueuePayload = true
+        let stopped = makeTestRecord(status: .stopped)
+        var saved = makeTestRecord(status: .stopped)
+        saved.isSavedForLater = true
+
+        var preferences = AppPreferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        preferences.localeOverride = .english
+        let active = (0..<5).map { makeTestRecord(originalName: "Active \($0)", status: .downloading) }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: active + [waiting, fresh, stopped, saved],
+                                         preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.rowState(for: waiting.id))
+        XCTAssertTrue(row.isWaitingInDownloadQueue)
+        XCTAssertEqual(row.statusTitle, "Queued")
+        XCTAssertFalse(row.startsOnToggle)
+        XCTAssertTrue(row.canToggleRunningState)
+        XCTAssertTrue(row.canStartNow)
+        XCTAssertEqual(row.canStartNow, store.canStartTorrentNow(id: waiting.id))
+        XCTAssertEqual(row.progress, 0.42, accuracy: 0.001)
+        XCTAssertNil(row.compactTransferMetricSet)
+        XCTAssertTrue(row.canRemoveWithFiles)
+
+        store.selectedTorrentID = fresh.id
+        XCTAssertFalse(store.selectedTorrentsHaveOwnFiles)
+        XCTAssertFalse(try XCTUnwrap(store.rowState(for: fresh.id)).canRemoveWithFiles)
+        for record in [stopped, saved] {
+            let manual = try XCTUnwrap(store.rowState(for: record.id))
+            XCTAssertTrue(manual.startsOnToggle)
+            XCTAssertFalse(manual.isWaitingInDownloadQueue)
+            XCTAssertFalse(manual.canStartNow)
+        }
+        store.selectAllTorrents(visibleTorrentIDs: [waiting.id, fresh.id])
+        for id in [waiting.id, fresh.id] {
+            let selected = try XCTUnwrap(store.torrentRowPresentationModel(for: id)?.state)
+            XCTAssertFalse(selected.groupCanStart)
+            XCTAssertTrue(selected.groupCanStop)
+        }
+        store.selectAllTorrents(visibleTorrentIDs: [waiting.id, fresh.id, stopped.id])
+        let mixed = try XCTUnwrap(store.torrentRowPresentationModel(for: waiting.id)?.state)
+        XCTAssertTrue(mixed.groupCanStart)
+        XCTAssertTrue(mixed.groupCanStop)
+        XCTAssertFalse(try XCTUnwrap(store.rowState(for: saved.id)).groupCanStart)
+
+        store.expandedTorrentID = fresh.id
+        let metrics = try XCTUnwrap(store.rowState(for: fresh.id)?.expandedMetricGroups)
+        XCTAssertTrue(metrics.dynamicGroups.isEmpty)
+        XCTAssertEqual(metrics.sizeGroup.items.count, 1)
+        XCTAssertNil(try XCTUnwrap(store.rowState(for: fresh.id)).compactTransferMetricSet)
+        let freshIndex = try XCTUnwrap(store.torrents.firstIndex { $0.id == fresh.id })
+        store.torrents[freshIndex].metrics = TorrentMetrics()
+        let unknownSize = try XCTUnwrap(store.rowState(for: fresh.id))
+        XCTAssertEqual(unknownSize.expandedMetricGroups?.sizeGroup.items.count, 0)
+        XCTAssertFalse(unknownSize.canExpand)
+
+        store.torrents[0].isDownloadQueueOverride = true
+        store.torrents.append(makeTestRecord(status: .downloading))
+        let blocked = try XCTUnwrap(store.torrentRowPresentationModel(for: waiting.id)?.state)
+        XCTAssertFalse(blocked.canStartNow)
+        XCTAssertTrue(blocked.canToggleRunningState)
+        XCTAssertEqual(blocked.canStartNow, store.canStartTorrentNow(id: waiting.id))
+    }
+
     func testOneActiveDownloadRebuildsOnlyItsCard() {
         let (store, activeID) = makeStore(count: 1_000)
         let buildsBefore = store.recordRowStateBuildCountForTesting

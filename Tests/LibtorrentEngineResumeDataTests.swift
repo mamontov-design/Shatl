@@ -27,6 +27,53 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         XCTAssertEqual(secondRestore.first?.resumeDataStatus, .loaded)
     }
 
+    func testRetryLimitOnHandleCanBeReleasedAndNeverSurvivesOrdinaryRestore() async throws {
+        let fixture = try EngineFixture.make(named: "ProbeDownloadLimit")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+
+        var retry = fixture.entry
+        retry.shouldStart = true
+        retry.probeDownloadLimit = 250 * 1_024
+        _ = try await engine.restoreSession([retry])
+        let initial = await engine.downloadLimitForTesting(id: fixture.torrentID)
+        XCTAssertEqual(initial, retry.probeDownloadLimit)
+
+        try await engine.setProbeDownloadLimit(id: fixture.torrentID, bytesPerSecond: nil)
+        let released = await engine.downloadLimitForTesting(id: fixture.torrentID)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(released), 0)
+
+        try await engine.setProbeDownloadLimit(id: fixture.torrentID, bytesPerSecond: 16_384)
+        let reapplied = await engine.downloadLimitForTesting(id: fixture.torrentID)
+        XCTAssertEqual(reapplied, 16_384)
+        try await engine.removeTorrent(id: fixture.torrentID)
+        let ordinary = try await engine.restoreSession([fixture.entry])
+        XCTAssertEqual(ordinary.first?.resumeDataStatus, .loaded)
+        let restored = await engine.downloadLimitForTesting(id: fixture.torrentID)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(restored), 0)
+
+        do {
+            try await engine.setProbeDownloadLimit(id: UUID(), bytesPerSecond: nil)
+            XCTFail("Expected a missing handle error")
+        } catch {
+            XCTAssertEqual(TorrentEngineError.normalized(from: error).kind, .torrentNotFound)
+        }
+    }
+
+    func testFreshAttemptBypassesPreviousAttemptsFastResume() async throws {
+        let fixture = try EngineFixture.make(named: "FreshAttempt")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        _ = try await engine.restoreSession([fixture.entry])
+        try await engine.removeTorrent(id: fixture.torrentID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
+        var fresh = fixture.entry
+        fresh.attemptID = UUID()
+        fresh.usesResumeData = false
+        let snapshots = try await engine.restoreSession([fresh])
+        XCTAssertEqual(snapshots.first?.resumeDataStatus, .missing)
+    }
+
     func testCheckpointReportsFailureAndKeepsPreviousFastResumeWhenFolderIsReadOnly() async throws {
         let fixture = try EngineFixture.make(named: "ReadOnly")
         addTeardownBlock { fixture.remove() }
