@@ -840,3 +840,11 @@ extension ShatlColor {
     static let statusTextBehaviorActiveDefaultMonochrome = Color(light: ShatlPalette.gray1, dark: ShatlPalette.grayDark1)
     static let statusTextBehaviorActiveHoverMonochrome = Color(light: ShatlPalette.gray2, dark: ShatlPalette.grayDark2)
 }
+
+extension ShatlColor {
+    // Figma UI: extra/beta-status-badge/{badge,text}, including monochrome.
+    static let betaBadge = Color(light: ShatlPalette.purpleA4, dark: ShatlPalette.purpleDarkA4)
+    static let betaText = Color(light: ShatlPalette.violetA9, dark: ShatlPalette.violetDark11)
+    static let betaBadgeMonochrome = Color(light: ShatlPalette.grayA3, dark: ShatlPalette.grayDarkA5)
+    static let betaTextMonochrome = Color(light: ShatlPalette.gray12, dark: ShatlPalette.grayDark12)
+}

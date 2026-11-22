@@ -47,29 +47,36 @@ struct ShatlOriginalTorrentRemovalOptions: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 4) {
             ShatlSettingsToggleRow(
-                localizedTitle: "settings.behavior.remove_torrent.toggle",
+                localizedTitle: permanently ? "settings.behavior.remove_torrent.toggle.permanently" : "settings.behavior.remove_torrent.toggle.trash",
                 isOn: $isOn,
-                isEnabled: isAvailable
+                isEnabled: isAvailable,
+                animatesTitle: true
             )
-            ShatlSettingsInputCardGroup {
+            HStack(alignment: .top, spacing: 4) {
                 ShatlSettingsInputCard(
                     localizedTitle: "settings.behavior.remove_torrent.trash",
                     systemImage: "trash",
+                    showsTitle: false,
                     symbolRenderingMode: .hierarchical,
                     isSelected: !permanently,
                     isEnabled: choices.isEnabled,
                     placement: .builtIn
                 ) { permanently = false }
+                .help(Text("settings.behavior.remove_torrent.trash"))
+                .accessibilityLabel(Text("settings.behavior.remove_torrent.trash"))
                 ShatlSettingsInputCard(
                     localizedTitle: "settings.behavior.remove_torrent.permanently",
                     systemImage: "externaldrive.badge.minus",
+                    showsTitle: false,
                     symbolRenderingMode: .hierarchical,
                     isSelected: permanently,
                     isEnabled: choices.isEnabled,
                     placement: .builtIn
                 ) { permanently = true }
+                .help(Text("settings.behavior.remove_torrent.permanently"))
+                .accessibilityLabel(Text("settings.behavior.remove_torrent.permanently"))
             }
         }
         .onAppear { choices.reset(isOn && isAvailable) }

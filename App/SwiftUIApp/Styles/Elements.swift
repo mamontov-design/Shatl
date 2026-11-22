@@ -79,7 +79,7 @@ extension EnvironmentValues {
 }
 #endif
 
-enum ShatlTextContent {
+enum ShatlTextContent: Equatable {
     case verbatim(String)
     case localized(String)
 
@@ -952,10 +952,11 @@ struct ShatlSettingsStatusDot: Equatable {
 }
 
 struct ShatlSettingsToggleRow: View {
-    @State private var activationTrigger = 0
     let title: ShatlTextContent
     @Binding var isOn: Bool
     var isEnabled = true
+    var showsBeta = false
+    var animatesTitle = false
     var statusDot: ShatlSettingsStatusDot?
     /// Off while the row takes its first state, so opening Settings does not
     /// animate a dot that was already there.
@@ -973,13 +974,17 @@ struct ShatlSettingsToggleRow: View {
         isOn: Binding<Bool>,
         isEnabled: Bool = true,
         statusDot: ShatlSettingsStatusDot? = nil,
-        animatesStatusDot: Bool = true
+        animatesStatusDot: Bool = true,
+        showsBeta: Bool = false,
+        animatesTitle: Bool = false
     ) {
         self.title = .localized(key)
         self._isOn = isOn
         self.isEnabled = isEnabled
         self.statusDot = statusDot
         self.animatesStatusDot = animatesStatusDot
+        self.showsBeta = showsBeta
+        self.animatesTitle = animatesTitle
     }
 
     var body: some View {
@@ -1001,6 +1006,8 @@ struct ShatlSettingsToggleRow: View {
                 }
 
                 title.text
+                    .id(animatesTitle ? String(describing: title) : "title")
+                    .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
                     .shatlTypography(ShatlTypography.bodyRegular)
                     .foregroundStyle(ShatlColor.typographyPrimary)
                     .opacity(isEnabled ? 1 : 0.5)
@@ -1008,17 +1015,19 @@ struct ShatlSettingsToggleRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             }
+            .animation(animatesTitle && !reduceMotion ? ShatlMotion.onboardingStepChange : nil, value: title)
             .help(statusDot?.description ?? "")
             .animation(animatesStatusDot ? ShatlMotion.metricResize : nil, value: statusDot != nil)
 
             Spacer(minLength: 0)
+
+            if showsBeta { ShatlBetaBadge() }
 
             Toggle("", isOn: Binding(
                 get: { isOn },
                 set: { value in
                     guard value != isOn else { return }
                     isOn = value
-                    activationTrigger += 1
                 }
             ))
                 .labelsHidden()
@@ -1027,7 +1036,7 @@ struct ShatlSettingsToggleRow: View {
                 .controlSize(.mini)
                 .disabled(!isEnabled)
         }
-        .shatlSettingsRow(activationTrigger: activationTrigger)
+        .shatlSettingsRow()
     }
 }
 
@@ -1039,6 +1048,8 @@ struct ShatlSettingsInputCard<Content: View>: View {
     @Environment(\.isEnabled) private var environmentEnabled
     var placement: ShatlSettingsInputCardPlacement = .standalone
     let title: ShatlTextContent
+    var showsTitle = true
+    var tintsContentOnActivation = false
     let isSelected: Bool
     var isEnabled = true
     var imageContainerHeight: CGFloat? = nil
@@ -1056,6 +1067,8 @@ struct ShatlSettingsInputCard<Content: View>: View {
 
     init(
         title: String,
+        showsTitle: Bool = true,
+        tintsContentOnActivation: Bool = false,
         isSelected: Bool,
         isEnabled: Bool = true,
         placement: ShatlSettingsInputCardPlacement = .standalone,
@@ -1066,6 +1079,8 @@ struct ShatlSettingsInputCard<Content: View>: View {
         @ViewBuilder content: () -> Content
     ) {
         self.title = .verbatim(title)
+        self.showsTitle = showsTitle
+        self.tintsContentOnActivation = tintsContentOnActivation
         self.isSelected = isSelected
         self.isEnabled = isEnabled
         self.placement = placement
@@ -1102,9 +1117,11 @@ struct ShatlSettingsInputCard<Content: View>: View {
         Button(action: activate) {
             VStack(spacing: placement.labelSpacing) {
                 imageContainer
-                labelContainer
-                    .opacity(disabledContentOpacity)
-                    .animation(ShatlMotion.cardState, value: isInteractive)
+                if showsTitle {
+                    labelContainer
+                        .opacity(disabledContentOpacity)
+                        .animation(ShatlMotion.cardState, value: isInteractive)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -1129,6 +1146,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                     .accessibilityHidden(true)
             } else if overlaysSelectionMark {
                 content
+                    .foregroundStyle(tintsContentOnActivation ? symbolColor : ShatlColor.typographyPrimary)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else if usesCompactImageContainer {
                 // The theme preview's window stands low enough that the
@@ -1326,6 +1344,7 @@ extension ShatlSettingsInputCard where Content == EmptyView {
     init(
         localizedTitle: String,
         systemImage: String,
+        showsTitle: Bool = true,
         symbolRenderingMode: SymbolRenderingMode = .monochrome,
         isSelected: Bool,
         isEnabled: Bool = true,
@@ -1335,6 +1354,7 @@ extension ShatlSettingsInputCard where Content == EmptyView {
         self.init(localizedTitle: localizedTitle, isSelected: isSelected, isEnabled: isEnabled,
                   placement: placement, imageContainerHeight: 73,
                   action: action, content: { EmptyView() })
+        self.showsTitle = showsTitle
         symbolName = systemImage
         self.symbolRenderingMode = symbolRenderingMode
     }
@@ -2073,7 +2093,7 @@ struct ShatlMetricSet: View {
         .background {
             let plate = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(plateColor)
-            if showsShadows, !isMuted, restOpacity > 0 {
+            if showsShadows, !isMuted, !isAnalysis, restOpacity > 0 {
                 plate.shadow(
                     color: ShatlColor.shadowKeyColor.opacity(restOpacity),
                     radius: restShadow.radius,
@@ -2708,3 +2728,20 @@ struct ShatlMessageBlockDebugView: View {
     }
 }
 #endif
+
+
+/// Figma extra/beta-status-badge. Decorative, never a button.
+struct ShatlBetaBadge: View {
+    @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
+    var body: some View {
+        Text(verbatim: "βeta")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(monochrome ? ShatlColor.betaTextMonochrome : ShatlColor.betaText)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(monochrome ? ShatlColor.betaBadgeMonochrome : ShatlColor.betaBadge,
+                        in: RoundedRectangle(cornerRadius: 16))
+            .fixedSize()
+            .frame(height: 16)
+    }
+}

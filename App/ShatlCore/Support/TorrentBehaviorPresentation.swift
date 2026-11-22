@@ -41,6 +41,7 @@ nonisolated struct TorrentBehaviorPresentation: Equatable, Sendable {
     struct Item: Equatable, Sendable {
         var kind: Kind
         var source: BehaviorChoiceSource?
+        var isEnabled = true
     }
     var items: [Item] = []
     var isSeeding = false
@@ -55,30 +56,33 @@ nonisolated struct TorrentBehaviorPresentation: Equatable, Sendable {
         let finished = record.progress >= 1 || record.status == .completed || record.status == .seeding
         let explicit = record.explicitBehaviorChoices ?? ExplicitBehaviorChoices()
         let addition: BehaviorChoiceSource? = .addition
-        if explicit.sequential && record.sequentialDownload && !defaults.sequential && !finished {
-            items.append(Item(kind: .sequential, source: addition))
+        if explicit.sequential && record.sequentialDownload != defaults.sequential && !finished {
+            items.append(Item(kind: .sequential, source: addition, isEnabled: record.sequentialDownload))
         }
-        if !record.removesAfterDownload && !record.stopAfterDownload && !defaults.seeding
+        if !record.removesAfterDownload && (!record.stopAfterDownload) != defaults.seeding
             && (record.seedingChoiceSource == .contextMenu
                 || (explicit.seeding && record.seedingChoiceSource == .addition))
             && (!finished || record.status == .seeding) {
-            items.append(Item(kind: .seeding, source: record.seedingChoiceSource))
+            items.append(Item(kind: .seeding, source: record.seedingChoiceSource, isEnabled: !record.stopAfterDownload))
             isSeeding = record.status == .seeding
         }
-        if explicit.removal && record.removesAfterDownload && !defaults.removal {
-            items.append(Item(kind: .removal, source: addition))
+        if explicit.removal && record.removesAfterDownload != defaults.removal {
+            items.append(Item(kind: .removal, source: addition, isEnabled: record.removesAfterDownload))
         }
     }
 
     var titleKey: String {
         if isAnalyzing { return items.isEmpty ? "torrent.behavior.title.analysis" : "torrent.behavior.title.activity" }
-        return items.count == 1 ? "torrent.behavior.title.\(items[0].kind.rawValue)" : "torrent.behavior.title.multiple"
+        guard items.count == 1 else { return "torrent.behavior.title.multiple" }
+        let item = items[0]
+        return "torrent.behavior.title.\(item.kind.rawValue)\(item.isEnabled ? "" : "_disabled")"
     }
 
     func paragraphs(locale: AppLocaleOverride) -> [String] {
-        let sharedOrigin = items.count > 1 && items.allSatisfy { $0.source == .addition }
+        let sharedOrigin = items.count == 2 && items.allSatisfy { $0.source == .addition }
         var paragraphs = items.enumerated().map { index, item in
-            let bodyKey = item.kind == .seeding && isSeeding ? "seeding_active" : item.kind.rawValue
+            let bodyKey = !item.isEnabled ? "\(item.kind.rawValue)_disabled"
+                : (item.kind == .seeding && isSeeding ? "seeding_active" : item.kind.rawValue)
             var text = L10n.string("torrent.behavior.body.\(bodyKey)", localeOverride: locale)
             var originKey: String?
             if sharedOrigin {

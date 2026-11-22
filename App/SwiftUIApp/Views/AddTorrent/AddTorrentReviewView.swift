@@ -1519,7 +1519,7 @@ private struct AddTorrentReviewContent: View {
     }
 
     private var settingsColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             settingsTabContent
 
             Spacer(minLength: 0)
@@ -2889,10 +2889,10 @@ private struct AddTorrentReviewContent: View {
     }
 
     private var settingsTabContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             parametersGroup
 
-            ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.completion")
+            ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
             completionParametersGroup
             AutomaticRemovalCaption(
                 isEnabled: draft?.removesAfterDownload ?? false,

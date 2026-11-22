@@ -11,6 +11,57 @@ final class TorrentBehaviorTests: XCTestCase {
         return TorrentBehaviorDefaults(preferences: preferences)
     }
 
+    func testExplicitDisabledChoicesFollowGlobalsWithoutBadgingInheritedRecords() {
+        var record = makeTestRecord()
+        record.stopAfterDownload = true
+        record.sequentialDownload = false
+        record.removesAfterDownload = false
+        record.seedingChoiceSource = .addition
+        record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
+        var inherited = record
+        inherited.explicitBehaviorChoices = nil
+        var global = defaults
+        global.sequential = true
+        global.seeding = true
+        global.removal = true
+        let original = record
+        for _ in 0..<2 {
+            let different = TorrentBehaviorPresentation(record: record, defaults: global)
+            XCTAssertEqual(different.items.map(\.kind), [.sequential, .seeding, .removal])
+            XCTAssertTrue(different.items.allSatisfy { !$0.isEnabled })
+            XCTAssertFalse(TorrentBehaviorPresentation(record: inherited, defaults: global).isVisible)
+            global.sequential = false
+            global.seeding = false
+            global.removal = false
+            XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: global).isVisible)
+            XCTAssertFalse(TorrentBehaviorPresentation(record: inherited, defaults: global).isVisible)
+            global.sequential = true
+            global.seeding = true
+            global.removal = true
+        }
+        XCTAssertEqual(record, original)
+    }
+
+    func testDisabledSeedingUsesItsOwnCopyAndStopsExplainingAfterCompletion() {
+        var record = makeTestRecord()
+        record.stopAfterDownload = true
+        record.seedingChoiceSource = .addition
+        record.explicitBehaviorChoices = .init(seeding: true)
+        var global = defaults
+        global.seeding = true
+        let presentation = TorrentBehaviorPresentation(record: record, defaults: global)
+        XCTAssertEqual(presentation.titleKey, "torrent.behavior.title.seeding_disabled")
+        XCTAssertTrue(presentation.paragraphs(locale: .russian)[0].contains("прекратится"))
+        record.seedingChoiceSource = .contextMenu
+        XCTAssertEqual(TorrentBehaviorPresentation(record: record, defaults: global).items.first?.source, .contextMenu)
+        record.removesAfterDownload = true
+        XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: global).isVisible)
+        record.removesAfterDownload = false
+        record.progress = 1
+        record.status = .completed
+        XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: global).isVisible)
+    }
+
     func testAnalysisIsTransientAndCombinesWithExplicitBehavior() {
         var record = makeTestRecord()
         let analysis = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
@@ -29,7 +80,7 @@ final class TorrentBehaviorTests: XCTestCase {
         XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true).isVisible)
     }
 
-    func testCurrentDefaultsHideOnlyMatchingEnabledChoices() {
+    func testCurrentDefaultsHideOnlyMatchingExplicitChoices() {
         var record = makeTestRecord()
         record.explicitBehaviorChoices = .init(sequential: true, seeding: true, removal: true)
         record.sequentialDownload = true
@@ -43,7 +94,9 @@ final class TorrentBehaviorTests: XCTestCase {
         XCTAssertTrue(TorrentBehaviorPresentation(record: record, defaults: global).items.isEmpty)
         record.sequentialDownload = false
         record.stopAfterDownload = true
-        XCTAssertTrue(TorrentBehaviorPresentation(record: record, defaults: global).items.isEmpty)
+        let disabled = TorrentBehaviorPresentation(record: record, defaults: global)
+        XCTAssertEqual(disabled.items.map(\.kind), [.sequential, .seeding])
+        XCTAssertTrue(disabled.items.allSatisfy { !$0.isEnabled })
     }
 
     func testCompletionErrorAndRemovalHaveDistinctLifetimes() {

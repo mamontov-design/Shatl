@@ -128,7 +128,7 @@ struct ShatlCommands: Commands {
                 .keyboardShortcut(store.toolbarRunAction == .stop ? KeyboardShortcut(".") : nil)
                 .disabled(!store.canStopSelectedTorrents)
             } else {
-                if let selectedTorrent, selectedTorrent.isWaitingInDownloadQueue
+                if ShatlQueueCommandPresentation.showsStartNow, let selectedTorrent, selectedTorrent.isWaitingInDownloadQueue
                     || (selectedTorrent.id == store.tastingDownloadID && DownloadQueuePolicy.occupiesSlot(selectedTorrent)) {
                     Button {
                         store.startTorrentNow(id: selectedTorrent.id)

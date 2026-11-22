@@ -147,7 +147,7 @@ something new shows a part listed here, add the place to its line.
   queued additions) share ShatlSettingsParameter and ShatlSettingsToggleRow.
   Groups own 4 pt padding; each row owns 8 pt padding and a
   continuous 16 pt highlight surface. Dividers use 8 pt horizontal / 4 pt
-  vertical padding. User toggle changes pulse only their row, in both directions.
+  vertical padding. Toggle changes do not pulse their row (owner, 2026-11-23). Selector cards retain their activation pulse.
   Standalone selectors stay outside groups and keep medium labels in both states.
   Built-in selectors belong to a parent toggle: 16 pt corners, 14 pt check at
   9 pt inset, primary background, semibold metric labels with 8 pt insets / 4 pt
@@ -210,7 +210,7 @@ something new shows a part listed here, add the place to its line.
   and stays open on save failure. Unit-test hosts never connect the OS quit action.
 - Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
   the download card's title row, in expanded and compact layouts. Compare current
-  global defaults with explicitly overridden, enabled individual choices; show one
+  global defaults with explicitly overridden individual choices in either direction; show one
   badge for all qualifying differences. Each draft switch remembers its value before
   the first manual edit; returning to that value clears its override. Persist these
   three flags as explicitBehaviorChoices. Inherited values and legacy addition
@@ -234,7 +234,8 @@ something new shows a part listed here, add the place to its line.
   from admission preparation through the probe. Open popovers freeze their text;
   their anchor remains until dismissal even if analysis ends. Probe speed uses
   the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
-  8 pt total horizontal inset and no numeric rolling. Progress remains live.
+  8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
+  Status text crossfades without blurReplace in every card layout.
   Queue waiting uses moon.fill, analysis loupe, pending addition plus.circle.fill.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
@@ -526,3 +527,23 @@ something new shows a part listed here, add the place to its line.
   metadata stale until they are rebuilt and verified.
 - Never publish the repository, landing, release assets, telemetry changes, or
   updater feed unless the user explicitly requests publication.
+
+
+## Behavior settings facelift (2026-11-23)
+
+Settings uses adding / downloading / after-downloading groups (Figma 5586:15346).
+Removal selectors hide visible labels but retain help and accessibility names;
+only the row title changes with native blurReplace. Queue has a noninteractive
+beta badge (extra/beta-status-badge tokens), three 4 pt-spaced caption paragraphs,
+and SF Pro monospaced digits with numericText for the chosen count. Sleep,
+sequential, removal and quit details use shatlPopover; seeding-conflict and quit
+consequences remain outside. Start Now is temporarily hidden in both menus through
+ShatlQueueCommandPresentation; keep the command/model and old manual scenarios.
+Settings title blurReplace uses onboardingStepChange (0.48 s), not the short
+cardState transition. Queue-off caption says unlimited and preserves the saved
+limit. Numeric selector content opts into the existing icon/plate activation
+pulse through tintsContentOnActivation, including system accent and monochrome.
+
+The add completion header shares settings.behavior.section.after with Settings.
+The original-removal row retains its own 8 pt padding; its outer gap to selector
+cards is 4 pt. The add review settings column uses 8 pt vertical stack spacing.

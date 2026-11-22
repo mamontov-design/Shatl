@@ -593,9 +593,9 @@
 "settings.behavior.section.adding" = "Al añadir una descarga";
 "settings.behavior.section.completion" = "Al finalizar una descarga";
 "settings.behavior.section.all_completed" = "Al finalizar todas las descargas";
-"settings.behavior.queue" = "Limitar las descargas simultáneas";
-"settings.behavior.queue.caption" = "El selector de descargas (beta) comprueba la velocidad de las descargas en espera y sustituye las más lentas por otras más rápidas. Durante la prueba se puede superar brevemente el límite. Elige «Iniciar ahora» en el menú de una tarjeta para asignar un sitio adicional a esa descarga.";
-"settings.behavior.allow_sleep" = "Permitir que el Mac entre en reposo al descargar";
+"settings.behavior.queue" = "Gestionar la cola automáticamente";
+"settings.behavior.queue.caption" = "Las descargas rápidas tienen prioridad y las lentas pueden esperar su turno. Para comparar velocidades, las descargas en espera se inician brevemente por encima del número elegido.";
+"settings.behavior.allow_sleep" = "Permitir que el Mac entre en reposo";
 "settings.behavior.allow_sleep.help" = "Más sobre el reposo durante las descargas";
 "settings.behavior.allow_sleep.title" = "Reposo durante las descargas";
 "settings.behavior.allow_sleep.description" = "Si se desactiva, el Mac permanece activo mientras las descargas se descargan o verifican, incluso cuando esperan a otros participantes. La pantalla puede seguir apagándose.";
@@ -606,11 +606,11 @@
 
 "add_torrent.review.remove_after_download" = "Quitar la tarjeta de descarga de la lista";
 
-"settings.behavior.remove_completed.seeding" = "La eliminación automática de la tarjeta desactiva «Compartir con otros participantes».";
+"settings.behavior.remove_completed.seeding" = "La eliminación automática de la tarjeta de descarga desactiva «Seguir compartiendo con otros participantes».";
 
 "torrent.status.removing" = "Quitando de la lista…";
 
-"settings.behavior.share" = "Compartir con otros participantes";
+"settings.behavior.share" = "Seguir compartiendo con otros participantes";
 
 "add_torrent.review.alias_title" = "Alias";
 
@@ -630,7 +630,7 @@
 "torrent.behavior.origin.both_addition" = "Ambos comportamientos se eligieron al añadir la descarga.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "La aplicación se cierra cuando terminan las descargas. No se cuentan las descargas detenidas ni guardadas. La comprobación de archivos y los errores impiden el cierre.";
+"settings.behavior.quit.caption" = "La aplicación se cierra cuando termina la descarga y no quedan otras descargas en curso. Las descargas detenidas y guardadas no se cuentan. La comprobación de archivos y los errores impiden la salida.";
 "settings.behavior.quit.seeding" = "Al salir se dejan de compartir archivos.";
 "automatic_quit.title" = "Las descargas han terminado.";
 "automatic_quit.message" = "El cierre automático está activado en los ajustes de comportamiento.";
@@ -645,3 +645,36 @@
 "torrent.behavior.title.analysis" = "Análisis de la descarga";
 "torrent.behavior.title.activity" = "Comportamiento de la descarga";
 "torrent.behavior.body.analysis" = "El análisis mide la velocidad de esta descarga. Si se mantiene por encima de la de una descarga activa, ocupa su lugar y la más lenta vuelve a la cola.";
+
+"settings.behavior.section.during" = "Durante la descarga";
+
+"settings.behavior.section.after" = "Después de la descarga";
+
+"settings.behavior.remove_torrent.toggle.trash" = "Mover el archivo .torrent a la Papelera";
+
+"settings.behavior.remove_torrent.toggle.permanently" = "Eliminar el archivo .torrent definitivamente";
+
+"settings.behavior.queue.analysis" = "El icono Comportamiento de la tarjeta de descarga indica cuándo se está realizando el análisis.";
+
+"settings.behavior.queue.count %@" = "Descargas simultáneas — %@.";
+
+"settings.behavior.sequential_download.title" = "Orden de descarga de las partes";
+
+"settings.behavior.sequential_download.help" = "Más sobre el orden de descarga de las partes";
+
+"settings.behavior.remove_completed.title" = "Lista después de la descarga";
+
+"settings.behavior.remove_completed.help" = "Más sobre la lista después de la descarga";
+
+"settings.behavior.quit.title" = "Salida automática";
+
+"settings.behavior.quit.help" = "Más sobre la salida automática";
+
+"settings.behavior.queue.unlimited" = "El número de descargas simultáneas es ilimitado.";
+
+"torrent.behavior.title.sequential_disabled" = "Sin descarga secuencial";
+"torrent.behavior.title.seeding_disabled" = "Sin compartir tras la descarga";
+"torrent.behavior.title.removal_disabled" = "Conservar la tarjeta de descarga";
+"torrent.behavior.body.sequential_disabled" = "Las partes se descargan sin dar prioridad a las del principio de la descarga.";
+"torrent.behavior.body.seeding_disabled" = "Los archivos dejarán de compartirse al finalizar la descarga.";
+"torrent.behavior.body.removal_disabled" = "La tarjeta de descarga permanecerá en la lista tras la descarga.";

@@ -593,9 +593,9 @@
 "settings.behavior.section.adding" = "When adding a download";
 "settings.behavior.section.completion" = "When a download finishes";
 "settings.behavior.section.all_completed" = "When all downloads finish";
-"settings.behavior.queue" = "Limit simultaneous downloads";
-"settings.behavior.queue.caption" = "The download taster (beta) checks the speed of queued downloads and replaces slower ones with faster ones. Downloads can briefly run above the limit during a speed check. Choose “Start Now” in a card’s menu to give that download an extra slot.";
-"settings.behavior.allow_sleep" = "Allow Mac to sleep while downloading";
+"settings.behavior.queue" = "Manage the queue automatically";
+"settings.behavior.queue.caption" = "Faster downloads get priority, while slower ones may wait their turn. Waiting downloads briefly start beyond the selected number to compare speeds.";
+"settings.behavior.allow_sleep" = "Allow the Mac to sleep";
 "settings.behavior.allow_sleep.help" = "More about sleep while downloading";
 "settings.behavior.allow_sleep.title" = "Sleep while downloading";
 "settings.behavior.allow_sleep.description" = "When turned off, your Mac stays awake while downloads are downloading or being checked, even when waiting for peers. The display can still turn off.";
@@ -606,11 +606,11 @@
 
 "add_torrent.review.remove_after_download" = "Remove the download card from the list";
 
-"settings.behavior.remove_completed.seeding" = "Automatic card removal turns off “Share with peers”.";
+"settings.behavior.remove_completed.seeding" = "Automatically removing the download card disables “Continue sharing with other participants”.";
 
 "torrent.status.removing" = "Removing from the list…";
 
-"settings.behavior.share" = "Share with peers";
+"settings.behavior.share" = "Continue sharing with other participants";
 
 "add_torrent.review.alias_title" = "Alias";
 
@@ -630,7 +630,7 @@
 "torrent.behavior.origin.both_addition" = "Both behaviors were chosen when adding the download.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "The app quits when downloading finishes. Stopped and saved downloads are not counted. File checks and errors prevent quitting.";
+"settings.behavior.quit.caption" = "The app quits when downloading finishes and no other downloads are still downloading. Stopped and saved downloads are not counted. File checking and errors prevent quitting.";
 "settings.behavior.quit.seeding" = "File sharing stops when the app quits.";
 "automatic_quit.title" = "Downloading is complete.";
 "automatic_quit.message" = "Automatic quitting is enabled in Behavior settings.";
@@ -645,3 +645,36 @@
 "torrent.behavior.title.analysis" = "Download analysis";
 "torrent.behavior.title.activity" = "Download behavior";
 "torrent.behavior.body.analysis" = "Analysis measures this download’s speed. If it stays higher than the speed of an active download, this download takes its place and the slower one returns to the queue.";
+
+"settings.behavior.section.during" = "While downloading";
+
+"settings.behavior.section.after" = "After downloading";
+
+"settings.behavior.remove_torrent.toggle.trash" = "Move the .torrent file to Trash";
+
+"settings.behavior.remove_torrent.toggle.permanently" = "Delete the .torrent file permanently";
+
+"settings.behavior.queue.analysis" = "The Behavior icon on a download card shows when analysis is underway.";
+
+"settings.behavior.queue.count %@" = "Simultaneous downloads — %@.";
+
+"settings.behavior.sequential_download.title" = "Order of downloaded pieces";
+
+"settings.behavior.sequential_download.help" = "More about the order of downloaded pieces";
+
+"settings.behavior.remove_completed.title" = "The list after downloading";
+
+"settings.behavior.remove_completed.help" = "More about the list after downloading";
+
+"settings.behavior.quit.title" = "Automatic quit";
+
+"settings.behavior.quit.help" = "More about automatic quit";
+
+"settings.behavior.queue.unlimited" = "The number of simultaneous downloads is unlimited.";
+
+"torrent.behavior.title.sequential_disabled" = "Without sequential downloading";
+"torrent.behavior.title.seeding_disabled" = "No seeding after download";
+"torrent.behavior.title.removal_disabled" = "Keep the download card";
+"torrent.behavior.body.sequential_disabled" = "Pieces are downloaded without prioritizing those near the beginning of the download.";
+"torrent.behavior.body.seeding_disabled" = "File sharing will stop when the download finishes.";
+"torrent.behavior.body.removal_disabled" = "The download card will remain in the list after downloading.";

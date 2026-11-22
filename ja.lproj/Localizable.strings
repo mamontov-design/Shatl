@@ -585,9 +585,9 @@
 "settings.behavior.section.adding" = "ダウンロードの追加時";
 "settings.behavior.section.completion" = "ダウンロードの完了時";
 "settings.behavior.section.all_completed" = "すべてのダウンロードの完了時";
-"settings.behavior.queue" = "同時にダウンロードする数を制限";
-"settings.behavior.queue.caption" = "速度チェック（ベータ）は待機中のダウンロードの速度を測り、遅いものをより速いものに入れ替えます。確認中は同時ダウンロード数が一時的に上限を超えることがあります。カードのメニューで「今すぐ開始」を選ぶと、そのダウンロードに追加の枠が割り当てられます。";
-"settings.behavior.allow_sleep" = "ダウンロード中のMacのスリープを許可する";
+"settings.behavior.queue" = "キューを自動管理";
+"settings.behavior.queue.caption" = "速いダウンロードを優先し、遅いものは順番を待つことがあります。速度を比較するため、待機中のダウンロードが選択した数を一時的に超えて開始されます。";
+"settings.behavior.allow_sleep" = "Macのスリープを許可";
 "settings.behavior.allow_sleep.help" = "ダウンロード中のスリープについて";
 "settings.behavior.allow_sleep.title" = "ダウンロード中のスリープ";
 "settings.behavior.allow_sleep.description" = "オフにすると、ダウンロード中や検証中は、ピアを待っている場合もMacがスリープしません。画面は引き続き消灯できます。";
@@ -598,11 +598,11 @@
 
 "add_torrent.review.remove_after_download" = "ダウンロードカードをリストから削除する";
 
-"settings.behavior.remove_completed.seeding" = "カードの自動削除をオンにすると「ピアと共有する」がオフになります。";
+"settings.behavior.remove_completed.seeding" = "ダウンロードカードの自動削除を有効にすると、「他の参加者との共有を継続」は無効になります。";
 
 "torrent.status.removing" = "リストから削除中…";
 
-"settings.behavior.share" = "ピアと共有する";
+"settings.behavior.share" = "他の参加者との共有を継続";
 
 "add_torrent.review.alias_title" = "別名";
 
@@ -622,7 +622,7 @@
 "torrent.behavior.origin.both_addition" = "どちらの動作もダウンロードの追加時に選択されました。";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "ダウンロードが完了するとアプリを終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
+"settings.behavior.quit.caption" = "ダウンロードが完了し、ほかにダウンロード中のものがなくなると、アプリが終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
 "settings.behavior.quit.seeding" = "終了するとファイルの共有も停止します。";
 "automatic_quit.title" = "ダウンロードが完了しました。";
 "automatic_quit.message" = "動作設定で自動終了が有効になっています。";
@@ -637,3 +637,36 @@
 "torrent.behavior.title.analysis" = "ダウンロードの分析";
 "torrent.behavior.title.activity" = "ダウンロードの動作";
 "torrent.behavior.body.analysis" = "分析では、このダウンロードの速度を測定します。進行中のダウンロードより速い状態が続くと、そのダウンロードと交代し、遅い方は待機列に戻ります。";
+
+"settings.behavior.section.during" = "ダウンロード中";
+
+"settings.behavior.section.after" = "ダウンロード後";
+
+"settings.behavior.remove_torrent.toggle.trash" = ".torrentファイルをゴミ箱に移動";
+
+"settings.behavior.remove_torrent.toggle.permanently" = ".torrentファイルを完全に削除";
+
+"settings.behavior.queue.analysis" = "ダウンロードカードの「動作」アイコンは、分析中であることを示します。";
+
+"settings.behavior.queue.count %@" = "同時ダウンロード数 — %@。";
+
+"settings.behavior.sequential_download.title" = "ピースのダウンロード順序";
+
+"settings.behavior.sequential_download.help" = "ピースのダウンロード順序について";
+
+"settings.behavior.remove_completed.title" = "ダウンロード後のリスト";
+
+"settings.behavior.remove_completed.help" = "ダウンロード後のリストについて";
+
+"settings.behavior.quit.title" = "自動終了";
+
+"settings.behavior.quit.help" = "自動終了について";
+
+"settings.behavior.queue.unlimited" = "同時ダウンロード数に制限はありません。";
+
+"torrent.behavior.title.sequential_disabled" = "順次ダウンロードなし";
+"torrent.behavior.title.seeding_disabled" = "ダウンロード後の共有なし";
+"torrent.behavior.title.removal_disabled" = "ダウンロードカードを保持";
+"torrent.behavior.body.sequential_disabled" = "ダウンロードの先頭に近いピースを優先せずにダウンロードします。";
+"torrent.behavior.body.seeding_disabled" = "ダウンロードが完了すると、ファイルの共有を停止します。";
+"torrent.behavior.body.removal_disabled" = "ダウンロード後もダウンロードカードはリストに残ります。";

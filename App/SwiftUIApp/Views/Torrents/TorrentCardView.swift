@@ -158,6 +158,11 @@ enum TorrentCardPresentationMode {
     }
 }
 
+enum ShatlQueueCommandPresentation {
+    // Hidden for 1.0.7; the command and admission model remain available internally.
+    static let showsStartNow = false
+}
+
 struct TorrentCardView: View, Equatable {
     let row: TorrentRowState
     let resolvePrimaryLocation: @Sendable () async -> ManagedTorrentLocation?
@@ -422,7 +427,7 @@ struct TorrentCardView: View, Equatable {
 
             Divider()
 
-            if row.isWaitingInDownloadQueue {
+            if ShatlQueueCommandPresentation.showsStartNow && row.isWaitingInDownloadQueue {
                 Button(action: onStartNow) {
                     Label("torrent.action.start_now", systemImage: "play.fill")
                 }
@@ -767,10 +772,9 @@ struct TorrentCardView: View, Equatable {
         .animation(ShatlMotion.progressGroupResize, value: statusPresentationKey)
     }
 
-    /// The status blurs into the next one at its own pace while its box
-    /// slides.
+    /// The status crossfades while its box slides.
     private static var statusTitleReplace: AnyTransition {
-        AnyTransition(.blurReplace).animation(ShatlMotion.progressStatusReplace)
+        AnyTransition.opacity.animation(ShatlMotion.progressStatusReplace)
     }
 
     private var statusTitle: some View {

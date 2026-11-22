@@ -74,6 +74,47 @@ final class SettingsBuiltInCardTests: XCTestCase {
         }
     }
 
+    func testBehaviorSettingsRendersBothEndsOfTheScrollArea() throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        bundle.store.preferences.localeOverride = .russian
+        bundle.store.preferences.removesOriginalTorrent = true
+        bundle.store.preferences.downloadQueueLimit = 15
+        for scheme in [ColorScheme.light, .dark] {
+            let host = NSHostingView(rootView: BehaviorSettingsTab()
+                .environmentObject(bundle.store)
+                .environment(\.locale, Locale(identifier: "ru"))
+                .environment(\.colorScheme, scheme)
+                .frame(width: 440)
+                .background(ShatlColor.backgroundWindow))
+            host.frame = NSRect(x: 0, y: 0, width: 440, height: 485)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
+            let scroll = try XCTUnwrap(descendants(host).compactMap { $0 as? NSScrollView }.first)
+            let document = try XCTUnwrap(scroll.documentView)
+            XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
+            for bottom in [false, true] {
+                scroll.contentView.scroll(to: CGPoint(x: 0, y: bottom ? max(0, document.frame.height - scroll.contentView.bounds.height) : 0))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                let name = "Behavior-\(scheme)-bottom-\(bottom)"
+                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+                attachment.name = name
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                try data.write(to: URL(fileURLWithPath: "/tmp/shatl-\(name).png"))
+            }
+        }
+    }
+
     private func card(_ selected: Bool, _ enabled: Bool) -> some View {
         ShatlSettingsInputCard(localizedTitle: "settings.behavior.remove_torrent.trash", systemImage: "trash",
             symbolRenderingMode: .hierarchical, isSelected: selected, isEnabled: enabled,

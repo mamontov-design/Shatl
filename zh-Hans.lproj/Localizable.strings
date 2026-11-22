@@ -585,9 +585,9 @@
 "settings.behavior.section.adding" = "添加下载时";
 "settings.behavior.section.completion" = "下载完成时";
 "settings.behavior.section.all_completed" = "所有下载完成时";
-"settings.behavior.queue" = "限制同时下载的数量";
-"settings.behavior.queue.caption" = "下载测速功能（测试版）会检查排队下载的速度，并用较快的下载替换较慢的下载。测速期间，同时下载的数量可能会暂时超过限制。在卡片菜单中选择“立即开始”，即可为该下载分配一个额外名额。";
-"settings.behavior.allow_sleep" = "允许 Mac 在下载期间睡眠";
+"settings.behavior.queue" = "自动管理队列";
+"settings.behavior.queue.caption" = "优先下载速度较快的任务，较慢的任务可能需要等待。为比较速度，等待中的下载会短暂启动，超出所选数量。";
+"settings.behavior.allow_sleep" = "允许 Mac 进入睡眠";
 "settings.behavior.allow_sleep.help" = "了解下载期间的睡眠";
 "settings.behavior.allow_sleep.title" = "下载期间的睡眠";
 "settings.behavior.allow_sleep.description" = "关闭后，Mac 会在下载或校验期间保持唤醒，即使正在等待其他参与者。屏幕仍可关闭。";
@@ -598,11 +598,11 @@
 
 "add_torrent.review.remove_after_download" = "从列表中移除下载卡片";
 
-"settings.behavior.remove_completed.seeding" = "自动移除卡片会关闭“与其他参与者共享”。";
+"settings.behavior.remove_completed.seeding" = "自动移除下载卡片会停用“继续与其他参与者共享”。";
 
 "torrent.status.removing" = "正在从列表中移除…";
 
-"settings.behavior.share" = "与其他参与者共享";
+"settings.behavior.share" = "继续与其他参与者共享";
 
 "add_torrent.review.alias_title" = "别名";
 
@@ -622,7 +622,7 @@
 "torrent.behavior.origin.both_addition" = "这两种行为都是在添加下载时选择的。";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "下载完成后退出应用。已停止和已保存的下载不计入。文件校验和错误会阻止退出。";
+"settings.behavior.quit.caption" = "下载完成且没有其他正在下载的任务时，应用会退出。已停止和已保存的下载不计入。文件检查和错误会阻止退出。";
 "settings.behavior.quit.seeding" = "退出时将停止共享文件。";
 "automatic_quit.title" = "下载已完成。";
 "automatic_quit.message" = "已在行为设置中启用自动退出。";
@@ -637,3 +637,36 @@
 "torrent.behavior.title.analysis" = "下载分析";
 "torrent.behavior.title.activity" = "下载行为";
 "torrent.behavior.body.analysis" = "分析会测量此下载的速度。如果它持续快于某个正在进行的下载，就会取代该下载，而较慢的下载将返回队列。";
+
+"settings.behavior.section.during" = "下载期间";
+
+"settings.behavior.section.after" = "下载完成后";
+
+"settings.behavior.remove_torrent.toggle.trash" = "将 .torrent 文件移到废纸篓";
+
+"settings.behavior.remove_torrent.toggle.permanently" = "永久删除 .torrent 文件";
+
+"settings.behavior.queue.analysis" = "下载卡片上的“行为”图标会显示何时正在分析。";
+
+"settings.behavior.queue.count %@" = "同时下载数量 — %@。";
+
+"settings.behavior.sequential_download.title" = "文件分块的下载顺序";
+
+"settings.behavior.sequential_download.help" = "了解文件分块的下载顺序";
+
+"settings.behavior.remove_completed.title" = "下载后的列表";
+
+"settings.behavior.remove_completed.help" = "了解下载后的列表";
+
+"settings.behavior.quit.title" = "自动退出";
+
+"settings.behavior.quit.help" = "了解自动退出";
+
+"settings.behavior.queue.unlimited" = "同时下载数量不限。";
+
+"torrent.behavior.title.sequential_disabled" = "不按顺序下载";
+"torrent.behavior.title.seeding_disabled" = "下载后不再共享";
+"torrent.behavior.title.removal_disabled" = "保留下载卡片";
+"torrent.behavior.body.sequential_disabled" = "下载时不会优先下载靠近开头的分块。";
+"torrent.behavior.body.seeding_disabled" = "下载完成后将停止共享文件。";
+"torrent.behavior.body.removal_disabled" = "下载完成后，下载卡片将保留在列表中。";

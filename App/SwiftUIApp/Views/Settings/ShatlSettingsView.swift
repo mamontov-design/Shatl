@@ -439,42 +439,22 @@ private enum SettingsTab {
     #endif
 }
 
-private struct BehaviorSettingsTab: View {
+struct BehaviorSettingsTab: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.always")
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
                 ShatlSettingsParameter {
-                    ShatlSettingsToggleRow(
-                        localizedTitle: "settings.behavior.queue",
-                        isOn: Binding(get: { store.preferences.downloadQueueEnabled },
-                                      set: { store.setDownloadQueueEnabled($0) })
-                    )
-                    ShatlSettingsInputCardGroup {
-                        ForEach(AppPreferences.downloadQueueLimits, id: \.self) { limit in
-                            ShatlSettingsInputCard(
-                                title: "",
-                                isSelected: store.preferences.downloadQueueLimit == limit,
-                                isEnabled: store.preferences.downloadQueueEnabled,
-                                placement: .builtIn,
-                                imageContainerHeight: 73,
-                                imageContentVerticalPadding: 16,
-                                overlaysSelectionMark: true,
-                                action: { store.setDownloadQueueLimit(limit) }
-                            ) {
-                                Text(verbatim: String(limit))
-                                    .font(.system(size: 24, weight: .regular))
-                                    .foregroundStyle(ShatlColor.typographyPrimary)
-                            }
-                            .accessibilityLabel(Text(verbatim: String(limit)))
-                            .accessibilityAddTraits(store.preferences.downloadQueueEnabled
-                                && store.preferences.downloadQueueLimit == limit ? .isSelected : [])
-                        }
-                    }
+                    ShatlOriginalTorrentRemovalOptions(
+                        isOn: Binding(get: { store.preferences.removesOriginalTorrent },
+                                      set: { store.preferences.removesOriginalTorrent = $0 }),
+                        permanently: Binding(get: { store.preferences.originalTorrentRemovalMode == .permanently },
+                                             set: { store.preferences.originalTorrentRemovalMode = $0 ? .permanently : .trash }))
                 }
-                ShatlSettingsParameterCaption(localizedText: "settings.behavior.queue.caption")
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.during")
                 ShatlSettingsParameter {
                     ShatlSettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.allow_sleep",
@@ -482,69 +462,114 @@ private struct BehaviorSettingsTab: View {
                         isOn: Binding(get: { store.preferences.allowsSleepDuringDownloads },
                                       set: { store.preferences.allowsSleepDuringDownloads = $0 })
                     ) { SleepInfoPopover() }
-                }
-
-                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
-                ShatlSettingsParameter {
-                    ShatlOriginalTorrentRemovalOptions(
-                        isOn: Binding(get: { store.preferences.removesOriginalTorrent },
-                                      set: { store.preferences.removesOriginalTorrent = $0 }),
-                        permanently: Binding(get: { store.preferences.originalTorrentRemovalMode == .permanently },
-                                             set: { store.preferences.originalTorrentRemovalMode = $0 ? .permanently : .trash })
-                    )
                     ShatlSettingsParameterDivider()
-                    ShatlSettingsToggleRow(
+                    ShatlSettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.sequential_download",
-                        isOn: Binding(
-                            get: { store.preferences.sequentialDownload },
-                            set: { store.preferences.sequentialDownload = $0 }
-                        )
-                    )
-                }
-                ShatlSettingsParameterCaption(localizedLines: [
-                    "settings.behavior.sequential_download.caption",
-                    "settings.behavior.sequential_download.caption.speed",
-                ])
-
-                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.completion")
-                ShatlSettingsParameter {
-                    ShatlSettingsToggleRow(
-                        localizedTitle: "settings.behavior.share",
-                        isOn: Binding(
-                            get: { store.preferences.seedsAfterDownload },
-                            set: { if !store.preferences.removesCompletedDownloads { store.preferences.alwaysStopAfterDownload = !$0 } }
-                        ),
-                        isEnabled: !store.preferences.removesCompletedDownloads
-                    )
+                        localizedHelp: "settings.behavior.sequential_download.help",
+                        isOn: Binding(get: { store.preferences.sequentialDownload },
+                                      set: { store.preferences.sequentialDownload = $0 })
+                    ) {
+                        BehaviorInfoPopover(title: "settings.behavior.sequential_download.title", lines: [
+                            "settings.behavior.sequential_download.caption", "settings.behavior.sequential_download.caption.speed"])
+                    }
                     ShatlSettingsParameterDivider()
-                    ShatlSettingsToggleRow(
-                        localizedTitle: "settings.behavior.remove_completed",
-                        isOn: Binding(get: { store.preferences.removesCompletedDownloads },
-                                      set: { store.preferences.removesCompletedDownloads = $0 })
-                    )
+                    ShatlSettingsToggleRow(localizedTitle: "settings.behavior.queue",
+                        isOn: Binding(get: { store.preferences.downloadQueueEnabled },
+                                      set: { store.setDownloadQueueEnabled($0) }), showsBeta: true)
+                    queueCaption
+                    ShatlSettingsInputCardGroup {
+                        ForEach(AppPreferences.downloadQueueLimits, id: \.self) { limit in
+                            ShatlSettingsInputCard(title: "", showsTitle: false, tintsContentOnActivation: true,
+                                isSelected: store.preferences.downloadQueueLimit == limit,
+                                isEnabled: store.preferences.downloadQueueEnabled,
+                                placement: .builtIn, imageContainerHeight: 73,
+                                imageContentVerticalPadding: 16, overlaysSelectionMark: true,
+                                action: { store.setDownloadQueueLimit(limit) }) {
+                                Text(verbatim: String(limit))
+                                    .font(.system(size: 24, weight: .regular))
+                            }
+                            .accessibilityLabel(Text(verbatim: String(limit)))
+                            .accessibilityAddTraits(store.preferences.downloadQueueEnabled
+                                && store.preferences.downloadQueueLimit == limit ? .isSelected : [])
+                        }
+                    }
                 }
-                AutomaticRemovalCaption(isEnabled: store.preferences.removesCompletedDownloads)
-
-                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.all_completed")
+                ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
                 ShatlSettingsParameter {
-                    ShatlSettingsToggleRow(localizedTitle: "settings.behavior.quit",
+                    ShatlSettingsToggleRow(localizedTitle: "settings.behavior.share",
+                        isOn: Binding(get: { store.preferences.seedsAfterDownload },
+                                      set: { if !store.preferences.removesCompletedDownloads { store.preferences.alwaysStopAfterDownload = !$0 } }),
+                        isEnabled: !store.preferences.removesCompletedDownloads)
+                    ShatlSettingsParameterDivider()
+                    ShatlSettingsInfoToggleRow(localizedTitle: "settings.behavior.remove_completed",
+                        localizedHelp: "settings.behavior.remove_completed.help",
+                        isOn: Binding(get: { store.preferences.removesCompletedDownloads },
+                                      set: { store.preferences.removesCompletedDownloads = $0 })) {
+                        BehaviorInfoPopover(title: "settings.behavior.remove_completed.title",
+                                            lines: ["settings.behavior.remove_completed.caption"])
+                    }
+                }
+                AutomaticRemovalCaption(isEnabled: store.preferences.removesCompletedDownloads, showsGeneralDescription: false)
+                ShatlSettingsParameter {
+                    ShatlSettingsInfoToggleRow(localizedTitle: "settings.behavior.quit",
+                        localizedHelp: "settings.behavior.quit.help",
                         isOn: Binding(get: { store.preferences.quitsAfterDownloads },
-                                      set: { store.preferences.quitsAfterDownloads = $0 }))
+                                      set: { store.preferences.quitsAfterDownloads = $0 })) {
+                        BehaviorInfoPopover(title: "settings.behavior.quit.title", lines: ["settings.behavior.quit.caption"])
+                    }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("settings.behavior.quit.caption")
-                    Text("settings.behavior.quit.seeding")
-                }
-                .shatlTypography(ShatlTypography.captionRegular)
-                .foregroundStyle(ShatlColor.typographySecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                ShatlSettingsParameterCaption(localizedText: "settings.behavior.quit.seeding")
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
         .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+    }
+
+    private var queueCaption: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("settings.behavior.queue.caption")
+            Text("settings.behavior.queue.analysis")
+            ZStack(alignment: .leading) {
+                if store.preferences.downloadQueueEnabled {
+                    Text("settings.behavior.queue.count \(Text(verbatim: String(store.preferences.downloadQueueLimit)).monospacedDigit())")
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: store.preferences.downloadQueueLimit)
+                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                } else {
+                    Text("settings.behavior.queue.unlimited")
+                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                }
+            }
+            .foregroundStyle(ShatlColor.typographyPrimary)
+            .animation(reduceMotion ? nil : ShatlMotion.onboardingStepChange, value: store.preferences.downloadQueueEnabled)
+        }
+        .shatlTypography(ShatlTypography.captionRegular)
+        .foregroundStyle(ShatlColor.typographySecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct BehaviorInfoPopover: View {
+    let title: String
+    let lines: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(LocalizedStringKey(title))
+                .shatlTypography(ShatlTypography.subheadlineBold)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(lines, id: \.self) { Text(LocalizedStringKey($0)) }
+            }
+            .shatlTypography(ShatlTypography.bodyRegular)
+        }
+        .foregroundStyle(ShatlColor.typographyPrimary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .frame(width: 340, alignment: .leading)
     }
 }
 
@@ -990,7 +1015,7 @@ private struct AboutSettingsTab: View {
         let wantsAppName = store.preferences.preferredBrandMark == .logomark
         let showsAppName = showsAboutAppName ?? wantsAppName
 
-        return VStack(spacing: 12) {
+        return VStack(spacing: 8) {
             ShatlWordmark(
                 selection: Binding(
                     get: { store.preferences.preferredBrandMark },
@@ -1488,7 +1513,6 @@ private struct ShatlSettingsInfoToggleRow<Popover: View>: View {
     @Binding var isOn: Bool
     let popover: () -> Popover
     @State private var isPopoverPresented = false
-    @State private var activationTrigger = 0
 
     init(
         localizedTitle key: String,
@@ -1532,7 +1556,6 @@ private struct ShatlSettingsInfoToggleRow<Popover: View>: View {
                 Toggle("", isOn: Binding(get: { isOn }, set: { value in
                     guard value != isOn else { return }
                     isOn = value
-                    activationTrigger += 1
                 }))
                     .labelsHidden()
                     .accessibilityLabel(title.text)
@@ -1540,7 +1563,7 @@ private struct ShatlSettingsInfoToggleRow<Popover: View>: View {
                     .controlSize(.mini)
             }
         }
-        .shatlSettingsRow(activationTrigger: activationTrigger)
+        .shatlSettingsRow()
     }
 }
 
