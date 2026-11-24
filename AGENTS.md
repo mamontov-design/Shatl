@@ -295,9 +295,9 @@ something new shows a part listed here, add the place to its line.
   onboarding, the logomark alone. Both use the single-storey SF Pro a (ss07).
   The logomark centres the black 100 pt glyph by its ink bounds on the 84 pt
   plate. Its weight ranges from 100 to 600. Above 460 the plate alone widens
-  smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star between its two SVG
-  contours, keeping the long rays further into the weight range as the
-  letter widens. The star uses a solid app or system accent fill
+  smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star through three SVG contours.
+  Below weight 300 and above width 120, the thin star extends towards the
+  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star uses a solid app or system accent fill
   and a 1 pt inner outline in monochrome. The handwritten letter is hidden. In About, “Shatl” appears beside Licences
   under the logomark, after the choice has held for one second. The
   wordmark's colours (`ShatlColor.Wordmark`: four hues, grey in monochrome, the macOS accent

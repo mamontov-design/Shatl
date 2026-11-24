@@ -357,7 +357,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
-    func testLogomarkStarUsesBothDisplayedAxesAndReachesBothSVGOutlines() {
+    func testLogomarkStarUsesBothDisplayedAxesAndReachesAllThreeSVGOutlines() {
         func frame(playerWeight: Double, width: Double) -> ShatlLogomarkFrame {
             ShatlLogomarkFrame(playerAxes: .init(weight: playerWeight, width: width))
         }
@@ -385,7 +385,13 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         XCTAssertGreaterThan(wideMiddle.starProgress, 0)
 
         let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
-        for (frame, size) in [(thin, 26.0), (wide, 20.0)] {
+        let thinnest = frame(playerWeight: 100, width: 150)
+        XCTAssertEqual(thinnest.starProgress, -1)
+        XCTAssertEqual(frame(playerWeight: 100, width: 120).starProgress, 0)
+        XCTAssertEqual(frame(playerWeight: 460, width: 150).starProgress, 0) // displayed weight 300
+        // Halfway along both smooth ramps produces a quarter of the new extension.
+        XCTAssertEqual(frame(playerWeight: 307, width: 132.5).starProgress, -0.25, accuracy: 0.0001)
+        for (frame, size) in [(thinnest, 38.0), (thin, 26.0), (wide, 20.0)] {
             let ink = ShatlLogomarkStarMorphShape(progress: frame.starProgress).path(in: plate).cgPath.boundingBoxOfPath
             XCTAssertEqual(ink.width, size, accuracy: 0.01)
             XCTAssertEqual(ink.height, size, accuracy: 0.01)

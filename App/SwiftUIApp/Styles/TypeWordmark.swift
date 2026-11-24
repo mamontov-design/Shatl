@@ -155,7 +155,12 @@ nonisolated struct ShatlLogomarkFrame {
 
         // The widest bowl can keep the thin contour up to weight 400.
         let lastThinWeight = 320 + 80 * widthFraction
-        starProgress = Self.smoothProgress(weight, from: lastThinWeight, to: 600)
+        let compact = Self.smoothProgress(weight, from: lastThinWeight, to: 600)
+        // Below the thin contour, lengthen the rays only as both axes approach
+        // the light, expanded corner. A small plateau lets a glide reach the SVG.
+        let light = 1 - Self.smoothProgress(weight, from: 130, to: 300)
+        let expanded = Self.smoothProgress(playerAxes.width, from: 120, to: 145)
+        starProgress = compact - light * expanded
         plateWidth = ShatlTypeWordmark.logomarkSize.width + 4 * Self.smoothProgress(weight, from: 460, to: 600)
     }
 
