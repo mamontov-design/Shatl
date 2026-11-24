@@ -350,8 +350,6 @@ private enum ShatlBrandTransition {
 private enum ShatlLogomarkOpacity {
     static let aShapeAtMinimumWidth = 1.0
     static let aShapeAtMaximumWidth = 0.75
-    static let starAtMinimumWidth = 1.0
-    static let starAtMaximumWidth = 0.85
 }
 
 private nonisolated struct ShatlMorphCubicSegment {
@@ -444,42 +442,13 @@ struct ShatlLogomarkStar: View {
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
 
     let progress: CGFloat
-    let renderingMode: ShatlBrandRenderingMode
-
-    private var starOpacity: Double {
-        guard renderingMode == .glass else { return 1 }
-
-        return ShatlBrandAnimation.interpolatedOpacity(
-            phase: progress,
-            from: ShatlLogomarkOpacity.starAtMinimumWidth,
-            to: ShatlLogomarkOpacity.starAtMaximumWidth
-        )
-    }
-
-    private var starColor: Color {
-        if accentState.isUsingAppAccent {
-            ShatlColor.accentColored.opacity(starOpacity)
-        } else {
-            accentState.systemAccentColor.opacity(starOpacity)
-        }
-    }
 
     var body: some View {
         let shape = ShatlLogomarkStarMorphShape(progress: progress)
         if usesMonochrome {
             ShatlMonochromeStar(shape: shape)
         } else {
-            switch renderingMode {
-            case .glass:
-                shape
-                    .glassEffect(
-                        .clear.tint(starColor),
-                        in: shape
-                    )
-            case .flat:
-                shape
-                    .fill(starColor)
-            }
+            shape.fill(accentState.isUsingAppAccent ? ShatlColor.accentColored : accentState.systemAccentColor)
         }
     }
 }

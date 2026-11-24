@@ -757,7 +757,7 @@ struct ShatlTypeWordmarkArtwork: View {
                         .frame(width: frame.plateWidth, height: ShatlTypeWordmark.logomarkSize.height)
                     ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes)
                         .fill(ShatlColor.logomarkLetter)
-                    ShatlLogomarkStar(progress: frame.starProgress, renderingMode: renderingMode)
+                    ShatlLogomarkStar(progress: frame.starProgress)
                 }
                 .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
             } else {

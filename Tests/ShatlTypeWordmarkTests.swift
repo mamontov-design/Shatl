@@ -408,6 +408,34 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
+    func testStarHasASolidAccentFillAndAHollowMonochromeOutline() throws {
+        let accent = ShatlAccentState()
+        let fill = accent.isUsingAppAccent ? ShatlColor.accentColored : accent.systemAccentColor
+        let swatch = ImageRenderer(content: fill.frame(width: 1, height: 1).environment(\.colorScheme, .light))
+        let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
+        let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        for monochrome in [false, true] {
+            let star = ShatlLogomarkStar(progress: 1)
+                .environmentObject(accent)
+                .environment(\.shatlUsesMonochromeAppearance, monochrome)
+                .environment(\.colorScheme, .light)
+                .frame(width: 84, height: 84)
+            let renderer = ImageRenderer(content: star)
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            let centre = try XCTUnwrap(bitmap.colorAt(x: 84, y: 84)?.usingColorSpace(.sRGB))
+            if monochrome {
+                XCTAssertEqual(centre.alphaComponent, 0)
+                XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: 84, y: 65)).alphaComponent, 0.5)
+            } else {
+                XCTAssertEqual(centre.alphaComponent, 1)
+                XCTAssertEqual(centre.redComponent, expected.redComponent, accuracy: 1 / 255)
+                XCTAssertEqual(centre.greenComponent, expected.greenComponent, accuracy: 1 / 255)
+                XCTAssertEqual(centre.blueComponent, expected.blueComponent, accuracy: 1 / 255)
+            }
+        }
+    }
+
     func testLogomarkRendersOneBlackLetterAtTheCentre() throws {
         let view = ShatlWordmark(initialSelection: .logomark, isInteractive: false)
             .environmentObject(ShatlAccentState())
