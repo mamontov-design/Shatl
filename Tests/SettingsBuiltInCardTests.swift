@@ -7,6 +7,32 @@ import XCTest
 
 @MainActor
 final class SettingsBuiltInCardTests: XCTestCase {
+    func testPerformanceSpeedometersRenderRestAndPulse() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let view = VStack(spacing: 16) {
+                ForEach([false, true], id: \.self) { pulsing in
+                    HStack(spacing: 16) {
+                        ForEach(AppPerformanceProfile.allCases) { profile in
+                            ShatlPerformanceProfileSpeedometer(profile: profile)
+                        }
+                    }
+                    .environment(\.shatlInputCardPulseColor,
+                                 pulsing ? ShatlColor.InputCardActivationPulse.iconHues[0] : nil)
+                }
+            }
+            .padding(16)
+            .background(ShatlColor.backgroundWindow)
+            .environmentObject(ShatlAccentState())
+            .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.nsImage)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: "/tmp/shatl-speedometers-\(scheme).png"))
+        }
+    }
+
     func testBehaviorIntroductionHeroRendering() throws {
         for scheme in [ColorScheme.light, .dark] {
             for mono in [false, true] {

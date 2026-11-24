@@ -1236,6 +1236,7 @@ struct ShatlPerformanceProfileSpeedometer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Environment(\.shatlTabIsShown) private var tabIsShown
+    @Environment(\.shatlInputCardPulseColor) private var pulseColor
     @EnvironmentObject private var accentState: ShatlAccentState
     @State private var windowShowsArrow = false
 
@@ -1288,12 +1289,12 @@ struct ShatlPerformanceProfileSpeedometer: View {
         } else {
             ShatlPerformanceSpeedometerArrowShape(level: profile.speedometerLevel)
                 .fill(ShatlColor.typographyPrimary, style: FillStyle(eoFill: true))
-                .shatlShadow(ShatlShadow.speedometerArrow)
         }
     }
 
     private var trackColor: Color {
-        usesMonochrome ? ShatlColor.Extra.speedometerMonochromeTrack : ShatlColor.Extra.speedometerTrack
+        usesMonochrome ? ShatlColor.Extra.speedometerMonochromeTrack
+            : (accentState.isUsingAppAccent ? ShatlColor.Extra.speedometerTrack : ShatlColor.Extra.speedometerSystemTrack)
     }
 
     private var progressLayer: some View {
@@ -1307,32 +1308,13 @@ struct ShatlPerformanceProfileSpeedometer: View {
             }
     }
 
-    private var progressFillStyle: AnyShapeStyle {
-        // Monochrome: a plain scale in its accent, whatever macOS has.
-        if usesMonochrome {
-            return AnyShapeStyle(ShatlColor.accentMonochrome)
-        }
-        guard accentState.isUsingAppAccent else {
-            return AnyShapeStyle(accentState.systemAccentColor)
-        }
-
-        return AnyShapeStyle(
-            AngularGradient(
-                gradient: Gradient(stops: progressGradientStops),
-                center: .center,
-                startAngle: .degrees(90),
-                endAngle: .degrees(450)
-            )
-        )
+    private var progressFillStyle: Color {
+        if let pulseColor { return pulseColor }
+        if usesMonochrome { return ShatlColor.accentMonochrome }
+        return accentState.isUsingAppAccent
+            ? ShatlColor.Extra.speedometerProgress
+            : accentState.systemAccentColor
     }
-
-    private var progressGradientStops: [Gradient.Stop] {
-        [
-            Gradient.Stop(color: ShatlColor.Extra.speedometerGradientStart, location: 0.08),
-            Gradient.Stop(color: ShatlColor.Extra.speedometerGradientEnd, location: 0.92),
-        ]
-    }
-
 }
 
 struct AppearanceSettingsTab: View {

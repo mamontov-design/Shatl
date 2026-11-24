@@ -139,7 +139,11 @@ something new shows a part listed here, add the place to its line.
   over light step 2 / dark A3, or the macOS accent; monochrome keeps it grey.
   Shape the symbol plate's background without clipping the glyph: AppKit's
   snapshot path turns some clipped SF Symbols white (`InputCardActivationPulseTests`).
-  Performance selectors keep their speedometers. Old theme artwork stays in the
+  Performance selectors keep their speedometers. Their brand scale uses solid
+  violet8/violetDark8 over purpleA3/purpleDarkA4; arrows have no shadow.
+  Only the filled arc shares the selector's activation pulse; the track and arrow
+  retain their colors. Arrow swing and visibility guards remain unchanged.
+  Old theme artwork stays in the
   project until the owner approves its removal. `MacDeviceSymbol` reads the
   hardware family once off the UI thread, retaining only the symbol and falling
   back to desktopcomputer; tests do not launch its hardware probe. The Display

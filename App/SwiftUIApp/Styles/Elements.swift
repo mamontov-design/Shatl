@@ -4,6 +4,17 @@
 import Foundation
 import SwiftUI
 
+private struct ShatlInputCardPulseColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    var shatlInputCardPulseColor: Color? {
+        get { self[ShatlInputCardPulseColorKey.self] }
+        set { self[ShatlInputCardPulseColorKey.self] = newValue }
+    }
+}
+
 enum ShatlButtonRole {
     case borderedNeutral
     case borderedColored
@@ -1171,6 +1182,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
                     .accessibilityHidden(true)
             } else if overlaysSelectionMark {
                 content
+                    .environment(\.shatlInputCardPulseColor, isActivationPulseActive ? symbolColor : nil)
                     .foregroundStyle(tintsContentOnActivation ? symbolColor : ShatlColor.typographyPrimary)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else if usesCompactImageContainer {

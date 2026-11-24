@@ -242,7 +242,9 @@ extension ShatlColor {
         static let macosWindowBackground = Color(light: ShatlPalette.gray2, dark: ShatlPalette.windowBackgroundDark)
 
         /// The empty part of a performance mode's speedometer.
-        static let speedometerTrack = Color(light: ShatlPalette.grayA3, dark: ShatlPalette.grayDarkA6)
+        static let speedometerTrack = Color(light: ShatlPalette.purpleA3, dark: ShatlPalette.purpleDarkA4)
+        static let speedometerSystemTrack = Color(light: ShatlPalette.grayA3, dark: ShatlPalette.grayDarkA6)
+        static let speedometerProgress = Color(light: ShatlPalette.violet8, dark: ShatlPalette.violetDark8)
         /// In the monochrome appearance: its accent at 16 %.
         static let speedometerMonochromeTrack = ShatlColor.accentMonochrome.opacity(0.16)
         /// The two ends of the speedometer's gradient, at its start and end
