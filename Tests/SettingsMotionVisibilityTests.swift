@@ -174,9 +174,7 @@ final class SettingsMotionVisibilityTests: XCTestCase {
     }
 
     /// Main-thread milliseconds in a second once the window has been closed
-    /// for `settling`: a number that came just before the close still rolls
-    /// for half a second, a move of the logomark for its whole length, and
-    /// then nothing should move.
+    /// for `settling`, allowing an in-flight number transition to finish.
     private func hide(_ window: NSWindow, settling: TimeInterval = 1) -> Double {
         window.orderOut(nil)
         spin(for: settling)

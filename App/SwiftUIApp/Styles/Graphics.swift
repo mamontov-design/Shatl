@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
-import Combine
 import SwiftUI
 
 enum ShatlBrandRenderingMode {
@@ -224,132 +223,9 @@ private struct ShatlMonochromeStar<StarShape: Shape>: View {
     }
 }
 
-@MainActor
-final class ShatlBrandAnimationState: ObservableObject {
-    private let originalPhase: CGFloat
-    private var phaseFrom: CGFloat
-    private var phaseTo: CGFloat?
-    private var elapsed: TimeInterval = 0
-    private var lastFrame: Date?
-    private var isPlaying = false
-
-    init(originalStrokeWidth: CGFloat, strokeWidths: ClosedRange<CGFloat>) {
-        let phase = ShatlBrandAnimation.phase(
-            forStrokeWidth: originalStrokeWidth,
-            in: strokeWidths
-        )
-        originalPhase = phase
-        phaseFrom = phase
-    }
-
-    func setPlaying(_ isPlaying: Bool) {
-        self.isPlaying = isPlaying
-        lastFrame = nil
-    }
-
-    func phase(at date: Date, reduceMotion: Bool = false) -> CGFloat {
-        if reduceMotion { return originalPhase }
-        if isPlaying {
-            if let lastFrame, date > lastFrame {
-                elapsed += date.timeIntervalSince(lastFrame)
-            }
-            lastFrame = max(lastFrame ?? date, date)
-        }
-
-        let pause = ShatlBrandAnimation.pauseDuration
-        let duration = ShatlBrandAnimation.fullDuration
-        guard elapsed >= pause else { return phaseFrom }
-
-        let destination = phaseTo ?? ShatlBrandAnimation.randomPhase(
-            excluding: phaseFrom,
-            originalPhase: originalPhase
-        )
-        phaseTo = destination
-        let fraction = (elapsed - pause) / duration
-        if fraction >= 1 {
-            phaseFrom = destination
-            phaseTo = nil
-            elapsed = 0
-            return destination
-        }
-        let progress = ShatlBrandAnimation.curve.value(at: fraction)
-        return phaseFrom + (destination - phaseFrom) * CGFloat(progress)
-    }
-}
-
-/// The logomark breathes through one phase, which also morphs its star and
-/// fades the glass. Its compact letter closes up above 8 pt, so it stays at
-/// 4–8 and rests at its thickest.
-enum ShatlBrandAnimation {
-    static let fullDuration: TimeInterval = 2.2
-    static let pauseDuration: TimeInterval = 2.0
-    static let logomarkStrokeWidths: ClosedRange<CGFloat> = 4...8
-    static let logomarkOriginalStrokeWidth: CGFloat = 8
-
-    static let phases: [CGFloat] = [0, 0.25, 0.5, 0.75, 1.0]
-    private static let commonRangeProbability = 0.9
-    private static let phaseComparisonTolerance: CGFloat = 0.001
-
-    static func randomPhase(
-        excluding currentPhase: CGFloat,
-        originalPhase: CGFloat
-    ) -> CGFloat {
-        let availablePhases = phases.filter {
-            abs($0 - currentPhase) > phaseComparisonTolerance
-        }
-        let usesCommonRange = Double.random(in: 0..<1) < commonRangeProbability
-        let preferredPhases = availablePhases.filter { phase in
-            if usesCommonRange {
-                return phase <= originalPhase + phaseComparisonTolerance
-            }
-
-            return phase > originalPhase + phaseComparisonTolerance
-        }
-
-        return preferredPhases.randomElement()
-            ?? availablePhases.randomElement()
-            ?? originalPhase
-    }
-
-    static func strokeWidth(for phase: CGFloat, in strokeWidths: ClosedRange<CGFloat>) -> CGFloat {
-        strokeWidths.lowerBound + phase * (strokeWidths.upperBound - strokeWidths.lowerBound)
-    }
-
-    static func phase(
-        forStrokeWidth strokeWidth: CGFloat,
-        in strokeWidths: ClosedRange<CGFloat>
-    ) -> CGFloat {
-        let clampedStrokeWidth = min(
-            max(strokeWidth, strokeWidths.lowerBound),
-            strokeWidths.upperBound
-        )
-        return (clampedStrokeWidth - strokeWidths.lowerBound)
-            / (strokeWidths.upperBound - strokeWidths.lowerBound)
-    }
-
-    static func interpolatedOpacity(
-        phase: CGFloat,
-        from startOpacity: Double,
-        to endOpacity: Double
-    ) -> Double {
-        let clampedPhase = min(max(Double(phase), 0), 1)
-        return startOpacity + (endOpacity - startOpacity) * clampedPhase
-    }
-
-    static let curve = UnitCurve.bezier(
-        startControlPoint: UnitPoint(x: 0.85, y: 0),
-        endControlPoint: UnitPoint(x: 0.55, y: 1)
-    )
-}
-
 private enum ShatlBrandTransition {
     static let blurRadius: CGFloat = 7
     static let artworkChange = Animation.smooth(duration: ShatlMotion.brandMarkChangeDuration)
-}
-
-private enum ShatlLogomarkOpacity {
-    static let aShapeAtMinimumWidth = 1.0
-    static let aShapeAtMaximumWidth = 0.75
 }
 
 private nonisolated struct ShatlMorphCubicSegment {
@@ -376,63 +252,6 @@ struct ShatlLogomarkBackground: View {
                     ShatlLogomarkAppShape()
                         .stroke(ShatlColor.outlineTertiary, lineWidth: 0.5)
                 }
-        }
-    }
-}
-
-/// Retained while the handwritten letter is disabled.
-private struct ShatlHandwrittenLogomarkLetter: View {
-    @EnvironmentObject private var accentState: ShatlAccentState
-    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
-
-    let animationPhase: CGFloat
-    let renderingMode: ShatlBrandRenderingMode
-
-    private var strokeWidth: CGFloat {
-        ShatlBrandAnimation.strokeWidth(
-            for: animationPhase,
-            in: ShatlBrandAnimation.logomarkStrokeWidths
-        )
-    }
-
-    private var strokeOpacity: Double {
-        guard renderingMode == .glass else { return 1 }
-
-        return ShatlBrandAnimation.interpolatedOpacity(
-            phase: animationPhase,
-            from: ShatlLogomarkOpacity.aShapeAtMinimumWidth,
-            to: ShatlLogomarkOpacity.aShapeAtMaximumWidth
-        )
-    }
-
-    private var aColor: Color {
-        if usesMonochrome {
-            ShatlColor.accentMonochrome.opacity(strokeOpacity)
-        } else if accentState.isUsingAppAccent {
-            ShatlColor.accent.opacity(strokeOpacity)
-        } else {
-            Color("AccentColor").opacity(strokeOpacity)
-        }
-    }
-
-    var body: some View {
-        switch renderingMode {
-        case .glass:
-            ShatlLogomarkAStrokeShape()
-                .stroke(
-                    aColor,
-                    style: StrokeStyle(lineWidth: strokeWidth)
-                )
-                .glassEffect(
-                    .clear.tint(aColor),
-                    in: ShatlLogomarkAStrokeGlassShape(lineWidth: strokeWidth)
-                )
-        case .flat:
-            ShatlLogomarkAStrokeShape()
-                .stroke(
-                    aColor,
-                    style: StrokeStyle(lineWidth: strokeWidth)
-                )
         }
     }
 }
@@ -790,188 +609,28 @@ nonisolated struct ShatlWindowButtonExpandShape: Shape {
     }
 }
 
-private nonisolated struct ShatlSVGPathShape: Shape {
-    let paths: [String]
-    let viewport: CGSize
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-
-        for pathData in paths {
-            var parser = ShatlSVGPathParser(pathData: pathData, viewport: viewport, rect: rect)
-            path.addPath(parser.parse())
-        }
-
-        return path
-    }
-}
-
-private nonisolated struct ShatlSVGPathParser {
-    private enum Token {
-        case command(Character)
-        case number(CGFloat)
-    }
-
-    private let tokens: [Token]
-    private let viewport: CGSize
-    private let rect: CGRect
-    private var index = 0
-
-    init(pathData: String, viewport: CGSize, rect: CGRect) {
-        self.tokens = Self.tokenize(pathData)
-        self.viewport = viewport
-        self.rect = rect
-    }
-
-    mutating func parse() -> Path {
-        var path = Path()
-        var command: Character?
-        var current = CGPoint.zero
-        var subpathStart = CGPoint.zero
-
-        while index < tokens.count {
-            if case let .command(nextCommand) = tokens[index] {
-                index += 1
-
-                if nextCommand == "Z" || nextCommand == "z" {
-                    path.closeSubpath()
-                    current = subpathStart
-                    command = nil
-                    continue
-                }
-
-                command = nextCommand
-            }
-
-            guard let currentCommand = command else { break }
-
-            switch currentCommand {
-            case "M", "m":
-                guard let x = readNumber(), let y = readNumber() else { return path }
-                current = mappedPoint(x, y, relativeTo: currentCommand == "m" ? current : nil)
-                subpathStart = current
-                path.move(to: current)
-                command = currentCommand == "m" ? "l" : "L"
-
-            case "L", "l":
-                guard let x = readNumber(), let y = readNumber() else { return path }
-                current = mappedPoint(x, y, relativeTo: currentCommand == "l" ? current : nil)
-                path.addLine(to: current)
-
-            case "H", "h":
-                guard let x = readNumber() else { return path }
-                let nextX = currentCommand == "h" ? current.x + scaledX(x) : mappedX(x)
-                current = CGPoint(x: nextX, y: current.y)
-                path.addLine(to: current)
-
-            case "V", "v":
-                guard let y = readNumber() else { return path }
-                let nextY = currentCommand == "v" ? current.y + scaledY(y) : mappedY(y)
-                current = CGPoint(x: current.x, y: nextY)
-                path.addLine(to: current)
-
-            case "C", "c":
-                guard
-                    let x1 = readNumber(), let y1 = readNumber(),
-                    let x2 = readNumber(), let y2 = readNumber(),
-                    let x = readNumber(), let y = readNumber()
-                else { return path }
-
-                let relativeOrigin = currentCommand == "c" ? current : nil
-                let control1 = mappedPoint(x1, y1, relativeTo: relativeOrigin)
-                let control2 = mappedPoint(x2, y2, relativeTo: relativeOrigin)
-                current = mappedPoint(x, y, relativeTo: relativeOrigin)
-                path.addCurve(to: current, control1: control1, control2: control2)
-
-            default:
-                return path
-            }
-        }
-
-        return path
-    }
-
-    private mutating func readNumber() -> CGFloat? {
-        guard index < tokens.count else { return nil }
-        guard case let .number(number) = tokens[index] else { return nil }
-        index += 1
-        return number
-    }
-
-    private func mappedPoint(_ x: CGFloat, _ y: CGFloat, relativeTo origin: CGPoint?) -> CGPoint {
-        let point = CGPoint(x: scaledX(x), y: scaledY(y))
-        guard let origin else {
-            return CGPoint(x: rect.minX + point.x, y: rect.minY + point.y)
-        }
-        return CGPoint(x: origin.x + point.x, y: origin.y + point.y)
-    }
-
-    private func mappedX(_ x: CGFloat) -> CGFloat {
-        rect.minX + scaledX(x)
-    }
-
-    private func mappedY(_ y: CGFloat) -> CGFloat {
-        rect.minY + scaledY(y)
-    }
-
-    private func scaledX(_ x: CGFloat) -> CGFloat {
-        x * rect.width / viewport.width
-    }
-
-    private func scaledY(_ y: CGFloat) -> CGFloat {
-        y * rect.height / viewport.height
-    }
-
-    private static func tokenize(_ pathData: String) -> [Token] {
-        var tokens: [Token] = []
-        var numberBuffer = ""
-        var previousCharacter: Character?
-
-        func flushNumber() {
-            guard !numberBuffer.isEmpty else { return }
-            if let value = Double(numberBuffer) {
-                tokens.append(.number(CGFloat(value)))
-            }
-            numberBuffer.removeAll(keepingCapacity: true)
-        }
-
-        for character in pathData {
-            if isCommand(character) {
-                flushNumber()
-                tokens.append(.command(character))
-            } else if character == "-" || character == "+" {
-                if numberBuffer.isEmpty || previousCharacter == "e" || previousCharacter == "E" {
-                    numberBuffer.append(character)
-                } else {
-                    flushNumber()
-                    numberBuffer.append(character)
-                }
-            } else if character.isNumber || character == "." || character == "e" || character == "E" {
-                numberBuffer.append(character)
-            } else {
-                flushNumber()
-            }
-
-            previousCharacter = character
-        }
-
-        flushNumber()
-        return tokens
-    }
-
-    private static func isCommand(_ character: Character) -> Bool {
-        "MmLlHhVvCcZz".contains(character)
-    }
-}
-
 private nonisolated struct ShatlLogomarkAppShape: Shape {
     private static let baseSize = ShatlTypeWordmark.logomarkSize
-    private static let outline =
-        ShatlSVGPathShape(
-            paths: ["M0 35.2C0 22.8788 0 16.7183 2.39786 12.0122C4.50707 7.87264 7.87264 4.50707 12.0122 2.39786C16.7183 0 22.8788 0 35.2 0H48.8C61.1212 0 67.2817 0 71.9878 2.39786C76.1274 4.50707 79.4929 7.87264 81.6021 12.0122C84 16.7183 84 22.8788 84 35.2V48.8C84 61.1212 84 67.2817 81.6021 71.9878C79.4929 76.1274 76.1274 79.4929 71.9878 81.6021C67.2817 84 61.1212 84 48.8 84H35.2C22.8788 84 16.7183 84 12.0122 81.6021C7.87264 79.4929 4.50707 76.1274 2.39786 71.9878C0 67.2817 0 61.1212 0 48.8V35.2Z"],
-            viewport: CGSize(width: 84, height: 84)
-        )
-        .path(in: CGRect(origin: .zero, size: baseSize))
+    private static let outline = Path { path in
+        path.move(to: CGPoint(x: 0, y: 35.2))
+        path.addCurve(to: CGPoint(x: 2.39786, y: 12.0122), control1: CGPoint(x: 0, y: 22.8788), control2: CGPoint(x: 0, y: 16.7183))
+        path.addCurve(to: CGPoint(x: 12.0122, y: 2.39786), control1: CGPoint(x: 4.50707, y: 7.87264), control2: CGPoint(x: 7.87264, y: 4.50707))
+        path.addCurve(to: CGPoint(x: 35.2, y: 0), control1: CGPoint(x: 16.7183, y: 0), control2: CGPoint(x: 22.8788, y: 0))
+        path.addLine(to: CGPoint(x: 48.8, y: 0))
+        path.addCurve(to: CGPoint(x: 71.9878, y: 2.39786), control1: CGPoint(x: 61.1212, y: 0), control2: CGPoint(x: 67.2817, y: 0))
+        path.addCurve(to: CGPoint(x: 81.6021, y: 12.0122), control1: CGPoint(x: 76.1274, y: 4.50707), control2: CGPoint(x: 79.4929, y: 7.87264))
+        path.addCurve(to: CGPoint(x: 84, y: 35.2), control1: CGPoint(x: 84, y: 16.7183), control2: CGPoint(x: 84, y: 22.8788))
+        path.addLine(to: CGPoint(x: 84, y: 48.8))
+        path.addCurve(to: CGPoint(x: 81.6021, y: 71.9878), control1: CGPoint(x: 84, y: 61.1212), control2: CGPoint(x: 84, y: 67.2817))
+        path.addCurve(to: CGPoint(x: 71.9878, y: 81.6021), control1: CGPoint(x: 79.4929, y: 76.1274), control2: CGPoint(x: 76.1274, y: 79.4929))
+        path.addCurve(to: CGPoint(x: 48.8, y: 84), control1: CGPoint(x: 67.2817, y: 84), control2: CGPoint(x: 61.1212, y: 84))
+        path.addLine(to: CGPoint(x: 35.2, y: 84))
+        path.addCurve(to: CGPoint(x: 12.0122, y: 81.6021), control1: CGPoint(x: 22.8788, y: 84), control2: CGPoint(x: 16.7183, y: 84))
+        path.addCurve(to: CGPoint(x: 2.39786, y: 71.9878), control1: CGPoint(x: 7.87264, y: 79.4929), control2: CGPoint(x: 4.50707, y: 76.1274))
+        path.addCurve(to: CGPoint(x: 0, y: 48.8), control1: CGPoint(x: 0, y: 67.2817), control2: CGPoint(x: 0, y: 61.1212))
+        path.addLine(to: CGPoint(x: 0, y: 35.2))
+        path.closeSubpath()
+    }
 
     func path(in rect: CGRect) -> Path {
         Self.outline.applying(CGAffineTransform(
@@ -979,31 +638,6 @@ private nonisolated struct ShatlLogomarkAppShape: Shape {
             c: 0, d: rect.height / Self.baseSize.height,
             tx: rect.minX, ty: rect.minY
         ))
-    }
-}
-
-private nonisolated struct ShatlLogomarkAStrokeShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        ShatlSVGPathShape(
-            paths: ["M20.236 49.9821C14.7612 31.1451 28.972 18.8118 42.1744 19.0342C55.4296 19.2575 67.8536 31.4135 64.0772 47.6361C63.043 52.0791 59.3624 58.0043 53.8955 61.4227C49.4457 64.2052 44.8972 64.966 41.3967 63.4563C38.545 62.2264 36.1679 59.0767 36.1679 54.6076C36.1679 51.3452 37.5086 47.9487 40.1008 45.4908C42.6921 43.0337 46.4313 41.7101 50.469 42.0497C55.2507 42.4518 61.999 46.2058 65.5742 53.5797C67.4536 57.4559 68.8814 64.2161 65.5296 70.875"],
-            viewport: CGSize(width: 84, height: 84)
-        )
-        .path(in: rect)
-    }
-}
-
-private nonisolated struct ShatlLogomarkAStrokeGlassShape: Shape {
-    var lineWidth: CGFloat
-
-    var animatableData: CGFloat {
-        get { lineWidth }
-        set { lineWidth = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        ShatlLogomarkAStrokeShape()
-            .path(in: rect)
-            .strokedPath(StrokeStyle(lineWidth: lineWidth))
     }
 }
 
