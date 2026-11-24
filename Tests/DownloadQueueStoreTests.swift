@@ -79,7 +79,8 @@ final class DownloadQueueStoreTests: XCTestCase {
             store.observeDownloadTasterForTesting(snapshots, at: Double(second))
             await store.waitForDownloadQueueForTesting()
         }
-        let trials = records[5...7]
+        // Three stalled and two walking downloads open all four scouting places.
+        let trials = records[5...8]
         for record in trials {
             XCTAssertEqual(store.torrentRecord(for: record.id)?.downloadTasterOrder, record.downloadQueueOrder)
             XCTAssertTrue(store.rowState(for: record.id)?.showsSpeedProbe == true)
@@ -112,6 +113,31 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(starts.count, 4)
         XCTAssertEqual(store.torrents.count(where: DownloadQueuePolicy.occupiesSlot), 9)
         XCTAssertTrue(store.torrents.allSatisfy { $0.downloadTasterOrder == nil })
+    }
+
+    func testOneOrdinaryPlaceUsesRelativeSpeedAtBothEndsOfTheScale() async throws {
+        for (ordinary, candidate, shouldSwap): (Int64, Int64, Bool) in [
+            (100_000, 135_000, true), (3_000_000, 4_049_999, false),
+            (3_000_000, 4_050_000, true), (14_000_000, 20_000_000, true)
+        ] {
+            let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+            let store = bundle.store
+            store.setDownloadQueueLimit(1)
+            await store.waitForDownloadQueueForTesting()
+            await driveAdaptiveGroup(store, engine: engine, records: records, until: 60) { i, _ in
+                i == 0 ? ordinary : candidate
+            }
+            let starts = await engine.recordedRestoreSessionEntries()
+            let removed = await engine.recordedRemoveCalls()
+            let label = "\(ordinary) vs \(candidate)"
+            XCTAssertEqual(starts.map(\.torrentID), [records[1].id], label)
+            XCTAssertEqual(removed.map(\.id), [records[shouldSwap ? 0 : 1].id], label)
+            let winner = try XCTUnwrap(store.torrentRecord(for: records[shouldSwap ? 1 : 0].id))
+            XCTAssertEqual(winner.status, .downloading, label)
+            XCTAssertNil(winner.downloadTasterOrder, label)
+            let cap = await engine.assignedProbeDownloadLimit(id: winner.id)
+            XCTAssertNil(cap, label)
+        }
     }
 
     func testAdaptivePromotionPreservesCandidateHandleAndReleasesMeasurementCap() async throws {

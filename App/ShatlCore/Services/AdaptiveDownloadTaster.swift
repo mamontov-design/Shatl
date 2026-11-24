@@ -6,6 +6,7 @@ import Foundation
 /// The store serializes these commands with ordinary admissions. Each stage starts only
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
+    static let policyVersion = 18
     static let discovery = 1024
     static let entry = Int(TransferSpeedLevel.walk.threshold)
     static let measuring = 2 * entry
@@ -123,6 +124,9 @@ nonisolated struct AdaptiveDownloadTaster {
     private var turns = 0
     private var proposedTargets: Set<UUID> = []
     private var previousTime: Double?
+    private var healthySince: Double?
+    private var ordinaryGroup: Set<UUID> = []
+    private var lastProbeEnd: Double?
 
     static func width(limit: Int, weak: Int) -> Int {
         guard weak > 0 else { return 0 }
@@ -147,11 +151,13 @@ nonisolated struct AdaptiveDownloadTaster {
                 probes[id]?.raisedAt = t
             }
         case .keep(let displaced):
+            lastProbeEnd = t
             if let rate = action.candidateRate { measurements[id] = (at: t, rate: rate) }
             lastOpportunity[displaced] = t
             retry[displaced] = (after: t + 120, failures: 0)
             probes.removeValue(forKey: id)
         case .park:
+            lastProbeEnd = t
             // A scheduling interruption says nothing about the swarm's ability to deliver.
             // Keep its turn in the fairness history, but charge only measured failures.
             if let rate = action.candidateRate, (action.speedSeconds ?? 0) >= 8 {
@@ -170,7 +176,7 @@ nonisolated struct AdaptiveDownloadTaster {
     }
 
     mutating func forgetProbe(_ id: UUID) {
-        probes.removeValue(forKey: id)
+        if probes.removeValue(forKey: id) != nil { lastProbeEnd = previousTime }
     }
 
     private func rates(_ ids: [UUID], from start: Double, to end: Double) -> [UUID: Double] {
@@ -211,7 +217,11 @@ nonisolated struct AdaptiveDownloadTaster {
         }
         let regular = active.filter { probes[$0.id] == nil }
         let ids = regular.map(\.id)
-        guard regular.count == limit else { return [] }
+        guard regular.count == limit else {
+            ordinaryGroup.removeAll()
+            healthySince = nil
+            return []
+        }
         let earlier = rates(ids, from: t - 20, to: t - 10)
         let latest = rates(ids, from: t - 10, to: t)
         let firstHalf = rates(ids, from: t - 10, to: t - 5)
@@ -220,24 +230,40 @@ nonisolated struct AdaptiveDownloadTaster {
         let fastTransfer = ids.contains {
             min(firstHalf[$0] ?? 0, secondHalf[$0] ?? 0) >= fastThreshold
         }
-        // One scouting place can compare against a walking transfer. A sustained fast
-        // neighbour shortens observation to ten seconds; it does not establish spare bandwidth.
-        // A fast neighbour can open the first probe early. Once a target qualified,
-        // continue observing that pair even if the neighbour subsequently slows.
+        // A sustained fast neighbour can open urgent scouting after ten seconds.
+        // An existing probe keeps observing its pair if the neighbour subsequently slows.
         let observedTargets = Set(probes.values.flatMap(\.initialTargets))
         let ready = !latest.isEmpty && (!earlier.isEmpty || fastTransfer || !observedTargets.isEmpty)
+        let threshold = Double(TransferSpeedLevel.run.threshold)
+        let group = Set(ids)
+        if ordinaryGroup != group {
+            healthySince = nil
+            ordinaryGroup = group
+        }
+        if secondHalf.count == ids.count && secondHalf.values.allSatisfy({ $0 >= threshold }) {
+            if healthySince == nil { healthySince = t - 5 }
+        } else {
+            healthySince = nil
+        }
+        var urgent = Set<UUID>()
         let targets = regular.filter { item in
             guard ready, item.canYield, let rate = latest[item.id], let last = secondHalf[item.id],
                   let remaining = item.remaining, remaining > 0 else { return false }
             let useShortWindow = fastTransfer || observedTargets.contains(item.id)
             guard let observed = useShortWindow ? firstHalf[item.id] : earlier[item.id] else { return false }
             let upper = max(observed, rate, last)
-            return upper < Double(TransferSpeedLevel.run.threshold) && Double(remaining) > 180 * upper
+            guard Double(remaining) > 180 * upper else { return false }
+            if upper < threshold { urgent.insert(item.id) }
+            return true
         }.sorted { (secondHalf[$0.id] ?? 0, $0.id.uuidString) < (secondHalf[$1.id] ?? 0, $1.id.uuidString) }
         let weakCount = targets.count {
-            max(earlier[$0.id] ?? .infinity, latest[$0.id] ?? .infinity) < Double(Self.entry)
+            urgent.contains($0.id) && (earlier[$0.id] ?? .infinity) < threshold
         }
-        let width = max(targets.isEmpty ? 0 : 1, Self.width(limit: limit, weak: weakCount))
+        // A steady group also scouts, one candidate per opportunity. Urgent searches
+        // bypass this timer. Each candidate still observes its own retry delay.
+        let periodicDue = healthySince.map { t - max($0, lastProbeEnd ?? -.infinity) >= 30 } ?? false
+        let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || !probes.isEmpty)
+        let width = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
         let atProfileLimit = profile == .economical && latest.values.reduce(0, +) >= 0.99 * 5 * 1024 * 1024
         var eligible = waiting.filter { retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil }
         searchState = SearchState(
@@ -255,7 +281,7 @@ nonisolated struct AdaptiveDownloadTaster {
         credit.removeAll { t - $0.at >= 30 }
         let sharedRate = latest.values.reduce(0, +)
         // Peer discovery can run in parallel, but only one scout samples at hare speed.
-        var canMeasureSpeedLevel = !probes.values.contains { $0.cap == Self.speedLevelAllowance }
+        var canMeasureSpeedLevel = !probes.values.contains { $0.cap >= Self.speedLevelAllowance }
         for (index, item) in running.enumerated() {
             guard var probe = probes[item.id] else { continue }
             if ready && index >= width {
@@ -292,6 +318,8 @@ nonisolated struct AdaptiveDownloadTaster {
             let best = eligible.indices.min { lhs, rhs in
                 let a = eligible[lhs], b = eligible[rhs]
                 if !fair {
+                    let freshA = lastOpportunity[a.id] == nil, freshB = lastOpportunity[b.id] == nil
+                    if freshA != freshB { return freshA }
                     let left = probePriority(a), right = probePriority(b)
                     if left != right { return left > right }
                 }
@@ -325,7 +353,6 @@ nonisolated struct AdaptiveDownloadTaster {
     ) -> Action? {
         let id = item.id
         let weak = targets.first
-        let runningSpeed = Double(TransferSpeedLevel.run.threshold)
         func cap(_ value: Int, _ reason: Reason) -> Action? {
             value == probe.cap ? nil : Action(id: id, operation: .cap(value), reason: reason)
         }
@@ -349,7 +376,9 @@ nonisolated struct AdaptiveDownloadTaster {
         if probe.raisedAt == nil, canMeasureSpeedLevel, weak != nil, age < 20,
            let bytes = item.bytes, let origin = probe.firstObservedBytes,
            bytes >= origin, bytes - origin >= Self.block {
-            return Action(id: id, operation: .cap(Self.speedLevelAllowance), reason: .measureSpeedLevel,
+            let incumbentRate = weak.flatMap { series[$0.id]?.rate(from: t - 5, to: t) } ?? 0
+            let wideCap = max(Self.speedLevelAllowance, Int(min(Double(Int32.max), 2 * incumbentRate)))
+            return Action(id: id, operation: .cap(wideCap), reason: .measureSpeedLevel,
                           candidateBytes: Double(bytes - origin), width: width)
         }
         if probe.entryAt == nil, soloAvailable, weak != nil, age < 9 {
@@ -402,14 +431,14 @@ nonisolated struct AdaptiveDownloadTaster {
             for target in targets {
                 guard let previous = series[target.id]?.rate(from: end - 8, to: end - 4),
                       let latest = series[target.id]?.rate(from: end - 4, to: end),
-                      max(previous, latest) < runningSpeed,
                       let incumbentNow = series[target.id]?.rate(from: end - 2, to: end) else { continue }
                 let incumbent = (previous + latest) / 2
                 // A burst can straddle the four-second boundary. Require delivery to
                 // still beat the same incumbent at the end of the eight observed seconds.
-                if first >= max(Double(Self.entry), 1.35 * previous),
-                   last >= max(Double(Self.entry), 1.35 * latest),
-                   candidateNow >= max(Double(Self.entry), 1.35 * incumbentNow) {
+                if min(first, last, candidateNow) > 0,
+                   100 * first >= 135 * previous,
+                   100 * last >= 135 * latest,
+                   100 * candidateNow >= 135 * incumbentNow {
                     var swap = evidence(.keep(target.id), .candidateFaster, (first + last) / 2, 8)
                     swap.finalCandidateRate = candidateNow
                     swap.finalIncumbentRate = incumbentNow

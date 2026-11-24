@@ -53,7 +53,7 @@ final class DownloadQueueJournalTests: XCTestCase {
         XCTAssertEqual(records.compactMap { $0["elapsedMilliseconds"] as? UInt64 }, [0, 0, 2500, 2500, 2500])
         XCTAssertEqual(records.compactMap { $0["torrent"] as? Int }, [1, 1, 1, 2])
         XCTAssertEqual(records.compactMap { $0["fifoOrder"] as? Int64 }, [order, order])
-        XCTAssertEqual(records.compactMap { $0["policyVersion"] as? Int }, Array(repeating: 17, count: 5))
+        XCTAssertEqual(records.compactMap { $0["policyVersion"] as? Int }, Array(repeating: 18, count: 5))
         XCTAssertEqual(records.compactMap { $0["parallelDiscoveryEnabled"] as? Bool }, Array(repeating: true, count: 5))
         XCTAssertEqual(Set(records.compactMap { $0["run"] as? UInt64 }).count, 1)
         let firstRecord = try XCTUnwrap(records.first)

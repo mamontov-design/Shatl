@@ -147,7 +147,7 @@ final class DownloadQueueJournal {
             lastParallelSkipReason = cause
         }
         let torrent = torrentID.map(number)
-        let entry = Entry(policyVersion: 17, parallelDiscoveryEnabled: true,
+        let entry = Entry(policyVersion: AdaptiveDownloadTaster.policyVersion, parallelDiscoveryEnabled: true,
                           run: run, elapsedMilliseconds: (clock() - startedAt) / 1_000_000,
                           reason: reason, torrent: torrent, limit: limit, active: active,
                           waiting: waiting, fifoOrder: fifoOrder, otherTorrent: otherTorrentID.map(number), affectedTorrent: affectedTorrentID.map(number),
