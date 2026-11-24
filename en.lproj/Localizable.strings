@@ -677,3 +677,16 @@
 "torrent.behavior.body.sequential_disabled" = "Pieces are downloaded without prioritizing those near the beginning of the download.";
 "torrent.behavior.body.seeding_disabled" = "File sharing will stop when the download finishes.";
 "torrent.behavior.body.removal_disabled" = "The download card will remain in the list after downloading.";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "Customize download behavior.";
+"behavior_intro.settings" = "Configure .torrent file removal, seeding after downloading, automatic queue management, and other options.";
+"behavior_intro.badge" = "The Behavior badge to the left of a download’s name appears when you choose an individual setting that differs from the global setting.";
+"behavior_intro.analysis" = "With automatic queue management enabled, the badge also appears while download speed is being analyzed.";
+"behavior_intro.got_it" = "Got It";
+"update_message.1_0_7.title" = "New in Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.features" = "You can now customize download behavior: .torrent file removal, seeding after downloading, automatic queue management, and other options.";
+"update_message.1_0_7.location" = "All these settings are in the Behavior section.";
+"update_message.1_0_7.configure" = "Configure Behavior";
+
+"menu.debug.preview_behavior_introduction" = "Show the Behavior introduction";

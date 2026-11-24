@@ -7,6 +7,45 @@ import XCTest
 
 @MainActor
 final class SettingsBuiltInCardTests: XCTestCase {
+    func testBehaviorIntroductionHeroRendering() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for mono in [false, true] {
+                let view = BehaviorIntroductionMessage(monochrome: mono, locale: .russian, dismiss: {})
+                    .frame(width: 408)
+                    .background(ShatlColor.backgroundWindow)
+                    .shatlMonochromeAppearance(true)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.nsImage)
+                let data = try XCTUnwrap(image.tiffRepresentation)
+                let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                    .write(to: URL(fileURLWithPath: "/tmp/shatl-intro-\(scheme)-\(mono).png"))
+                XCTAssertGreaterThan(image.size.height, 132)
+            }
+        }
+    }
+
+    func testPulsarUpdateMessageRendering() throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        for filled in [false, true] {
+            let view = ShatlUpdateMessageView(fillsWidth: filled)
+                .environmentObject(bundle.store)
+                .frame(width: filled ? 424 : 340)
+                .background(ShatlColor.backgroundWindow)
+                .shatlMonochromeAppearance(true)
+                .environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.nsImage)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: "/tmp/shatl-pulsar-update-\(filled).png"))
+        }
+    }
+
     func testBehaviorBadgeUsesOneAppearanceAndSystemAccentMatchesMonochrome() throws {
         var record = makeTestRecord()
         record.sequentialDownload = true

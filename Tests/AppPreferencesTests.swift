@@ -8,6 +8,30 @@ import XCTest
 
 @MainActor
 final class AppPreferencesTests: XCTestCase {
+    func testPulsarIntroductionMigrationAndIndependentDismissals() throws {
+        let fresh = AppPreferences.defaultValue
+        XCTAssertFalse(fresh.showsUpdateMessage107(appVersion: "1.0.7"))
+        XCTAssertFalse(fresh.hasDismissedBehaviorIntroduction)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(fresh)) as? [String: Any])
+        old.removeValue(forKey: "skipsUpdateMessage107")
+        old.removeValue(forKey: "hasDismissedBehaviorIntroduction")
+        for dismissed106 in [false, true] {
+            old["skipsUpdateMessage106"] = dismissed106
+            var upgraded = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: old))
+            XCTAssertTrue(upgraded.showsUpdateMessage107(appVersion: "1.0.7"))
+            XCTAssertFalse(upgraded.showsUpdateMessage107(appVersion: "1.0.8"))
+            upgraded.skipsUpdateMessage107 = true
+            var reopened = try decoder.decode(AppPreferences.self, from: encoder.encode(upgraded))
+            XCTAssertFalse(reopened.showsUpdateMessage107(appVersion: "1.0.7"))
+            XCTAssertFalse(reopened.hasDismissedBehaviorIntroduction)
+            reopened.hasDismissedBehaviorIntroduction = true
+            reopened = try decoder.decode(AppPreferences.self, from: encoder.encode(reopened))
+            XCTAssertTrue(reopened.hasDismissedBehaviorIntroduction)
+        }
+    }
+
     func testUpdateMessageIsForOlderPreferencesAndOnlyIn106() throws {
         let fresh = AppPreferences.defaultValue
         XCTAssertFalse(fresh.showsUpdateMessage106(appVersion: "1.0.6"))

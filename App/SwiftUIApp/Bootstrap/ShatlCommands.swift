@@ -9,6 +9,7 @@ struct ShatlCommands: Commands {
     @ObservedObject var menuBarSpeeds: ShatlMenuBarSpeeds
     #if DEBUG
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     #endif
 
     var body: some Commands {
@@ -38,6 +39,12 @@ struct ShatlCommands: Commands {
             }
             Button("menu.debug.preview_update_message") {
                 store.previewUpdateMessageForDebug()
+                openWindow(id: AppWindowID.main)
+            }
+            Button("menu.debug.preview_behavior_introduction") {
+                store.preferences.hasDismissedBehaviorIntroduction = false
+                ShatlSettingsNavigation.shared.requestsBehavior = true
+                openSettings()
             }
             Button("menu.debug.preview_restore_status") {
                 store.previewRestoreStatusForDebug()

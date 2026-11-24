@@ -2,11 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import Combine
 import SwiftUI
+
+@MainActor
+final class ShatlSettingsNavigation: ObservableObject {
+    static let shared = ShatlSettingsNavigation()
+    @Published var requestsBehavior = false
+}
 
 struct ShatlSettingsView: View {
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @EnvironmentObject private var store: AppStore
+    @ObservedObject private var navigation = ShatlSettingsNavigation.shared
     @State private var selectedTab: SettingsTab = .downloads
     @State private var animatesPortStatusDot = false
 
@@ -55,8 +63,12 @@ struct ShatlSettingsView: View {
                 .tag(SettingsTab.debug)
             #endif
         }
-        .onAppear {
-            selectedTab = .downloads
+        .onReceive(navigation.$requestsBehavior) { requested in
+            guard requested else { return }
+            selectedTab = .behavior
+            // @Published delivers before storing its value; consume the request
+            // on the next turn rather than writing back inside that delivery.
+            Task { @MainActor in navigation.requestsBehavior = false }
         }
     }
 
@@ -441,6 +453,8 @@ private enum SettingsTab {
 
 struct BehaviorSettingsTab: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
+    @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var queueChoices = ShatlSettingsChoiceAvailability(isEnabled: false)
@@ -449,6 +463,18 @@ struct BehaviorSettingsTab: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
+                if !store.preferences.hasDismissedBehaviorIntroduction {
+                    BehaviorIntroductionMessage(
+                        monochrome: usesMonochrome || usesSystemAccent,
+                        locale: store.preferences.localeOverride
+                    ) {
+                        withAnimation(reduceMotion ? nil : ShatlMotion.metricResize) {
+                            store.preferences.hasDismissedBehaviorIntroduction = true
+                        }
+                    }
+                    .padding(.top, 16)
+                    .transition(reduceMotion ? .opacity : ShatlMotion.appearFromTop)
+                }
                 ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
                 ShatlSettingsParameter {
                     ShatlOriginalTorrentRemovalOptions(
@@ -1990,4 +2016,22 @@ private struct SleepInfoPopover: View {
         .padding(16)
         .frame(width: 340, alignment: .leading)
     }
+}
+
+struct BehaviorIntroductionMessage: View {
+    let monochrome: Bool
+    let locale: AppLocaleOverride
+    let dismiss: () -> Void
+
+    var body: some View {
+        ShatlMessageBlockPrimary(
+            heroImageName: monochrome ? "behaviorOnboardingMonochrome" : "behaviorOnboardingBrandAccent",
+            title: text("behavior_intro.title"),
+            message: text("behavior_intro.settings"),
+            paragraphs: [text("behavior_intro.badge"), text("behavior_intro.analysis")],
+            primaryButton: ShatlMessageBlockPrimaryButton(title: text("behavior_intro.got_it"), action: dismiss),
+            width: nil)
+    }
+
+    private func text(_ key: String) -> String { L10n.string(key, localeOverride: locale) }
 }

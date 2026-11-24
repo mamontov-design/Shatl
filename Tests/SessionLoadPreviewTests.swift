@@ -56,7 +56,7 @@ final class SessionLoadPreviewTests: XCTestCase {
 
     func testUpdateMessageInDebugRequiresTheMenuAndKeepsTheReleasePreference() {
         var preferences = AppPreferences.defaultValue
-        preferences.skipsUpdateMessage106 = false
+        preferences.skipsUpdateMessage107 = false
         let bundle = makeTestStoreBundle(
             engine: FakeTorrentEngine(),
             torrents: [makeTestRecord()],
@@ -70,7 +70,7 @@ final class SessionLoadPreviewTests: XCTestCase {
         XCTAssertTrue(bundle.store.showsUpdateMessage)
         bundle.store.dismissUpdateMessage()
         XCTAssertFalse(bundle.store.showsUpdateMessage)
-        XCTAssertFalse(bundle.store.preferences.skipsUpdateMessage106)
+        XCTAssertFalse(bundle.store.preferences.skipsUpdateMessage107)
     }
 }
 #endif

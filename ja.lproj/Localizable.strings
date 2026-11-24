@@ -669,3 +669,16 @@
 "torrent.behavior.body.sequential_disabled" = "ダウンロードの先頭に近いピースを優先せずにダウンロードします。";
 "torrent.behavior.body.seeding_disabled" = "ダウンロードが完了すると、ファイルの共有を停止します。";
 "torrent.behavior.body.removal_disabled" = "ダウンロード後もダウンロードカードはリストに残ります。";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "ダウンロードの動作を設定しましょう。";
+"behavior_intro.settings" = ".torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
+"behavior_intro.badge" = "ダウンロード名の左側にある「動作」アイコンは、そのダウンロードに全体設定とは異なる設定を指定すると表示されます。";
+"behavior_intro.analysis" = "自動キュー管理が有効な場合は、速度の分析中にもアイコンが表示されます。";
+"behavior_intro.got_it" = "了解";
+"update_message.1_0_7.title" = "Shatl 1.0.7 — Pulsar の新機能";
+"update_message.1_0_7.features" = "ダウンロードの動作を設定できるようになりました。.torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
+"update_message.1_0_7.location" = "これらの設定はすべて「動作」セクションにあります。";
+"update_message.1_0_7.configure" = "動作を設定";
+
+"menu.debug.preview_behavior_introduction" = "動作設定の紹介を表示";

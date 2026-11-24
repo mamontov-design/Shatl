@@ -170,6 +170,12 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     // New installations skip the 1.0.6 message. Older preferences have no
     // dismissal key, so they keep showing it until their owner closes it.
     var skipsUpdateMessage106 = true
+    var skipsUpdateMessage107 = true
+    var hasDismissedBehaviorIntroduction = false
+
+    func showsUpdateMessage107(appVersion: String) -> Bool {
+        appVersion == "1.0.7" && !skipsUpdateMessage107
+    }
 
     func showsUpdateMessage106(appVersion: String) -> Bool {
         appVersion == "1.0.6" && !skipsUpdateMessage106
@@ -241,6 +247,8 @@ extension AppPreferences {
         case lastUsageStatisticsSentAt
         case hasCompletedOnboarding
         case skipsUpdateMessage106
+        case skipsUpdateMessage107
+        case hasDismissedBehaviorIntroduction
         case preferredBrandMark
         case opensRouterPortAutomatically
         case showsHaloSpeedNotice
@@ -332,6 +340,8 @@ extension AppPreferences {
             Bool.self,
             forKey: .hasCompletedOnboarding
         ) ?? false
+        skipsUpdateMessage107 = try container.decodeIfPresent(Bool.self, forKey: .skipsUpdateMessage107) ?? false
+        hasDismissedBehaviorIntroduction = try container.decodeIfPresent(Bool.self, forKey: .hasDismissedBehaviorIntroduction) ?? false
         skipsUpdateMessage106 = try container.decodeIfPresent(Bool.self, forKey: .skipsUpdateMessage106) ?? false
         preferredBrandMark = try container.decodeIfPresent(
             ShatlBrandMark.self,

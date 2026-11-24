@@ -677,3 +677,16 @@
 "torrent.behavior.body.sequential_disabled" = "Teile werden heruntergeladen, ohne diejenigen am Anfang des Downloads zu bevorzugen.";
 "torrent.behavior.body.seeding_disabled" = "Die Dateifreigabe endet, sobald der Download abgeschlossen ist.";
 "torrent.behavior.body.removal_disabled" = "Die Download-Karte bleibt nach dem Download in der Liste.";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "Passen Sie das Verhalten von Downloads an.";
+"behavior_intro.settings" = "Konfigurieren Sie das Entfernen von .torrent-Dateien, das Seeden nach dem Herunterladen, die automatische Warteschlangenverwaltung und weitere Optionen.";
+"behavior_intro.badge" = "Das Verhalten-Symbol links neben dem Downloadnamen erscheint, wenn Sie eine individuelle Einstellung wählen, die von der allgemeinen Einstellung abweicht.";
+"behavior_intro.analysis" = "Bei aktivierter automatischer Warteschlangenverwaltung erscheint das Symbol auch während der Geschwindigkeitsanalyse.";
+"behavior_intro.got_it" = "Verstanden";
+"update_message.1_0_7.title" = "Neu in Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.features" = "Sie können jetzt das Verhalten von Downloads anpassen: das Entfernen von .torrent-Dateien, das Seeden nach dem Herunterladen, die automatische Warteschlangenverwaltung und weitere Optionen.";
+"update_message.1_0_7.location" = "Alle diese Einstellungen finden Sie im Bereich „Verhalten“.";
+"update_message.1_0_7.configure" = "Verhalten konfigurieren";
+
+"menu.debug.preview_behavior_introduction" = "Einführung zum Verhalten anzeigen";

@@ -286,7 +286,7 @@ struct TorrentCardView: View, Equatable {
             }
         }
         .animation(ShatlMotion.cardLayout, value: row.isExpanded)
-        .animation(ShatlMotion.cardLayout, value: row.errorState != nil)
+        .animation(ShatlMotion.cardErrorLayout, value: row.errorState != nil)
         .padding(TorrentCardLayout.contentInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -570,10 +570,10 @@ struct TorrentCardView: View, Equatable {
                     .transition(ShatlMotion.selectedIndicator)
             }
         }
-        .animation(ShatlMotion.cardControlSlide, value: row.errorState != nil)
+        .animation(ShatlMotion.cardErrorLayout, value: row.errorState != nil)
         .animation(ShatlMotion.cardControlSlide, value: row.isExpanded)
         .animation(ShatlMotion.cardControlSlide, value: row.isSelected)
-        .animation(reduceMotion ? nil : ShatlMotion.cardControlSlide, value: row.behavior.isVisible || isBehaviorPopoverPresented)
+        .animation(reduceMotion ? nil : ShatlMotion.behaviorBadgeSlide, value: row.behavior.isVisible || isBehaviorPopoverPresented)
         // The badge beside the title widens with its status under the
         // pointer, or with a new status, and the title moves with it.
         .animation(ShatlMotion.progressGroupResize, value: isStatusBadgeHovered)
@@ -1257,7 +1257,7 @@ struct TorrentCardView: View, Equatable {
                 isStatusBadgeHovered = false
             }
             guard layoutStage != .regular else { return }
-            withAnimation(reduceMotion ? nil : ShatlMotion.cardLayout) {
+            withAnimation(reduceMotion ? nil : (row.errorState != nil ? ShatlMotion.cardErrorLayout : ShatlMotion.cardLayout)) {
                 finishStage = .regular
             }
             return
@@ -1315,7 +1315,7 @@ struct TorrentCardView: View, Equatable {
         }
 
         if layoutStage < .merged {
-            withAnimation(ShatlMotion.cardLayout) {
+            withAnimation(ShatlMotion.metricResize) {
                 finishStage = .merged
             }
             guard await settle(for: ShatlMotion.finishedStatusSettleDuration + ShatlMotion.finishedCardStepPause) else { return }

@@ -125,7 +125,7 @@ struct ShatlApp: App {
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
                 #if DEBUG
                 // Leave room for the extra Debug tab.
-                .frame(width: 460)
+                .frame(width: 480)
                 // Keep scrolling content behind the native toolbar background.
                 .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
                 #else

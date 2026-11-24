@@ -456,9 +456,10 @@ struct TorrentRowPresentationObserver<Content: View>: View {
                 // expanded content or error block: siblings move with its height.
                 // Published snapshots need their own transaction even when the
                 // original click transaction has already ended.
-                if displayedState.isExpanded != next.isExpanded
-                    || (displayedState.errorState != nil) != (next.errorState != nil) {
-                    withAnimation(reduceMotion ? nil : ShatlMotion.cardLayout) {
+                let errorChanged = (displayedState.errorState != nil) != (next.errorState != nil)
+                if displayedState.isExpanded != next.isExpanded || errorChanged {
+                    let animation = errorChanged ? ShatlMotion.cardErrorLayout : ShatlMotion.cardLayout
+                    withAnimation(reduceMotion ? nil : animation) {
                         displayedState = next
                     }
                 } else {

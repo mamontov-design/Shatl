@@ -36,6 +36,8 @@ enum ShatlMotion {
     /// Local animation for card height changes as large blocks appear or disappear.
     static let cardLayout = Animation.smooth(duration: cardLayoutDuration)
     static let cardLayoutDuration: TimeInterval = 0.28
+    /// Error content and the surrounding rows change layout together.
+    static let cardErrorLayout = Animation.smooth(duration: 0.5)
 
     /// Smooth content transformation for the pinned row when its folder changes.
     static let stickyContentReplace = Animation.smooth(duration: 0.38)
@@ -131,6 +133,8 @@ enum ShatlMotion {
 
     /// Local animation for trailing control icons in a card.
     static let cardControlSlide = Animation.smooth(duration: 0.24)
+    /// Behavior badge entrance and exit, including the title's accompanying shift.
+    static let behaviorBadgeSlide = Animation.smooth(duration: 0.48)
     /// A one-line card's trailing controls go to its top as it opens, and
     /// back to the middle as it closes, only after this pause: by then the
     /// expand symbol has been replaced, and a symbol replaced while it moves

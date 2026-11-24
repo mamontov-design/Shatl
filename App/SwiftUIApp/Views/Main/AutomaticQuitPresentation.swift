@@ -70,6 +70,7 @@ struct AutomaticQuitPresentation: ViewModifier {
                 action: { coordinator.cancel() }),
             iconColorOverride: ShatlColor.automaticQuitIcon,
             primaryTextIndices: [paragraphs.count + 1],
+            customTextRows: [paragraphs.count + 1: { AnyView(AutomaticQuitCountdownText(text: $0)) }],
             progressAccessibilityLabel: countdown,
             progressAnimation: .linear(duration: 10),
             progress: remainingProgress)
@@ -106,5 +107,48 @@ private struct AutomaticQuitWindowReader: NSViewRepresentable {
             ]
         }
         isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+}
+
+/// Keeps the sentence and rolling digits mounted when the plural ending changes.
+struct AutomaticQuitCountdownParts: Equatable {
+    let prefix: String
+    let number: String
+    let suffix: String
+
+    init(_ text: String) {
+        guard let start = text.firstIndex(where: { $0.isNumber }) else {
+            prefix = text; number = ""; suffix = ""
+            return
+        }
+        let end = text[start...].firstIndex(where: { !$0.isNumber }) ?? text.endIndex
+        prefix = String(text[..<start])
+        number = String(text[start..<end])
+        suffix = String(text[end...])
+    }
+}
+
+private struct AutomaticQuitCountdownText: View {
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let parts = AutomaticQuitCountdownParts(text)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(parts.prefix)
+            Text(parts.number)
+                .monospacedDigit()
+                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+            ZStack(alignment: .leading) {
+                Text(parts.suffix)
+                    .id(parts.suffix)
+                    .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+            }
+        }
+        .shatlTypography(ShatlTypography.bodyRegular)
+        .foregroundStyle(ShatlColor.typographyPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 }

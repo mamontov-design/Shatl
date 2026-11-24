@@ -677,3 +677,16 @@
 "torrent.behavior.body.sequential_disabled" = "Las partes se descargan sin dar prioridad a las del principio de la descarga.";
 "torrent.behavior.body.seeding_disabled" = "Los archivos dejarán de compartirse al finalizar la descarga.";
 "torrent.behavior.body.removal_disabled" = "La tarjeta de descarga permanecerá en la lista tras la descarga.";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "Personaliza el comportamiento de las descargas.";
+"behavior_intro.settings" = "Configura la eliminación de archivos .torrent, la distribución tras la descarga, la gestión automática de la cola y otras opciones.";
+"behavior_intro.badge" = "El icono «Comportamiento», a la izquierda del nombre de la descarga, aparece cuando eliges para ella un ajuste distinto del general.";
+"behavior_intro.analysis" = "Con la gestión automática de la cola activada, el icono también aparece durante el análisis de velocidad.";
+"behavior_intro.got_it" = "Entendido";
+"update_message.1_0_7.title" = "Novedades de Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.features" = "Ahora puedes personalizar el comportamiento de las descargas: eliminación de archivos .torrent, distribución tras la descarga, gestión automática de la cola y otras opciones.";
+"update_message.1_0_7.location" = "Todos estos ajustes están en la sección «Comportamiento».";
+"update_message.1_0_7.configure" = "Configurar comportamiento";
+
+"menu.debug.preview_behavior_introduction" = "Mostrar la introducción al comportamiento";

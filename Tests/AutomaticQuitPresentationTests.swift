@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 final class AutomaticQuitPresentationTests: XCTestCase {
+    func testCountdownKeepsPrefixSeparateFromPluralEnding() {
+        for language in ["ru", "en", "de", "fr", "es", "ja", "zh-Hans"] {
+            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            let strings = NSDictionary(contentsOf: root.appendingPathComponent("\(language).lproj/Localizable.strings"))!
+            var prefixes: Set<String> = []
+            for (form, count) in [("many", 5), ("few", 4), ("one", 1)] {
+                let format = strings["automatic_quit.countdown.\(form)"] as! String
+                let text = String(format: format, Int64(count))
+                let parts = AutomaticQuitCountdownParts(text)
+                XCTAssertEqual(parts.prefix + parts.number + parts.suffix, text)
+                XCTAssertEqual(parts.number, String(count))
+                prefixes.insert(parts.prefix)
+            }
+            XCTAssertEqual(prefixes.count, 1, language)
+        }
+    }
+
     func testOpenCoveredAndClosedWindowAndMessageRendering() async throws {
         for dark in [false, true] {
             let coordinator = AutomaticQuitCoordinator()

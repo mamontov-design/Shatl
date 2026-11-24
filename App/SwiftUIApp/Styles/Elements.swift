@@ -502,6 +502,7 @@ struct ShatlMessageBlockPrimary: View {
         case error
     }
 
+    var heroImageName: String? = nil
     var systemImage = "exclamationmark.circle"
     let title: String
     var message: String?
@@ -518,6 +519,7 @@ struct ShatlMessageBlockPrimary: View {
     var iconColorOverride: Color? = nil
     /// Detail row indices in the combined title/message/paragraph sequence.
     var primaryTextIndices: Set<Int> = []
+    var customTextRows: [Int: (String) -> AnyView] = [:]
     var progressAccessibilityLabel: String? = nil
     var progressAnimation: Animation = ShatlMotion.progressBarFill
     /// The block's width; `nil` takes its container's.
@@ -536,16 +538,32 @@ struct ShatlMessageBlockPrimary: View {
     static let iconCellHeight: CGFloat = 30
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            labelGroup
-
-            if !presentation.buttons.isEmpty {
-                buttonGroup
-                    .transition(contentReplace)
+        VStack(alignment: .leading, spacing: 0) {
+            if let heroImageName {
+                ShatlColor.messageHeroBackground
+                    .frame(height: 132)
+                    .overlay {
+                        Image(heroImageName)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 132)
+                            .accessibilityHidden(true)
+                    }
+                    .clipped()
+                    .overlay(alignment: .bottom) {
+                        ShatlColor.outlineTertiary.frame(height: 0.5)
+                    }
             }
+            VStack(alignment: .leading, spacing: 12) {
+                labelGroup
+                if !presentation.buttons.isEmpty {
+                    buttonGroup
+                        .transition(contentReplace)
+                }
+            }
+            .geometryGroup()
+            .padding(10)
         }
-        .geometryGroup()
-        .padding(10)
         .frame(width: width, alignment: .leading)
         .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
         .background(ShatlColor.backgroundSecondary)
@@ -682,18 +700,20 @@ struct ShatlMessageBlockPrimary: View {
 
     private var labelGroup: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: presentation.symbol)
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(iconColor)
-                .contentTransition(.symbolEffect(.replace))
-                // One height for every icon. Symbols of one font size differ
-                // in height, from 25 to 34 pt here: laid out by its own
-                // height, a new icon changed the block's height in one frame,
-                // before the replace was drawn. The tallest reach a point or
-                // two past the cell, into the room around it.
-                .frame(height: Self.iconCellHeight)
+            if heroImageName == nil {
+                Image(systemName: presentation.symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(iconColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    // One height for every icon. Symbols of one font size differ
+                    // in height, from 25 to 34 pt here: laid out by its own
+                    // height, a new icon changed the block's height in one frame,
+                    // before the replace was drawn. The tallest reach a point or
+                    // two past the cell, into the room around it.
+                    .frame(height: Self.iconCellHeight)
+            }
 
-            ShatlMessageParts(parts: presentation.parts, primaryTextIndices: primaryTextIndices)
+            ShatlMessageParts(parts: presentation.parts, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
                 .geometryGroup()
             if let visibleProgress = presentation.progress {
                 ShatlDownloadProgressBar(progress: visibleProgress, isComplete: false, fillAnimation: progressAnimation)
@@ -808,21 +828,26 @@ nonisolated enum ShatlMessagePartsSequence {
 private struct ShatlMessageParts: View {
     let parts: [String]
     var primaryTextIndices: Set<Int> = []
+    var customTextRows: [Int: (String) -> AnyView] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                 ZStack(alignment: .topLeading) {
-                    Text(part)
-                        .shatlTypography(index == 0 ? ShatlTypography.bodySemibold : ShatlTypography.bodyRegular)
-                        .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary)
-                        .monospacedDigit()
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .id(ShatlMessagePartsSequence.identity(of: part))
-                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                    if let customRow = customTextRows[index] {
+                        customRow(part)
+                    } else {
+                        Text(part)
+                            .shatlTypography(index == 0 ? ShatlTypography.bodySemibold : ShatlTypography.bodyRegular)
+                            .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary)
+                            .monospacedDigit()
+                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(ShatlMessagePartsSequence.identity(of: part))
+                            .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                    }
                 }
                 .geometryGroup()
                 .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
@@ -1265,7 +1290,7 @@ struct ShatlSettingsInputCard<Content: View>: View {
     private var labelContainer: some View {
         labelText(
             typography: placement == .builtIn ? ShatlTypography.metricSemibold : ShatlTypography.bodyMedium,
-            color: showsSelection ? accent : ShatlColor.typographySecondary
+            color: showsSelection ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.text)

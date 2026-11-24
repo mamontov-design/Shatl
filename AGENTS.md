@@ -152,6 +152,7 @@ something new shows a part listed here, add the place to its line.
   continuous 16 pt highlight surface. Dividers use 8 pt horizontal / 4 pt
   vertical padding. Toggle changes do not pulse their row (owner, 2026-11-23). Selector cards retain their activation pulse.
   Standalone selectors stay outside groups and keep medium labels in both states.
+  Selected standalone labels use typographyPrimary regardless of the system accent.
   Built-in selectors belong to a parent toggle: 16 pt corners, 14 pt check at
   9 pt inset, primary background, semibold metric labels with 8 pt insets / 4 pt
   gap. Disabled selectors keep the saved value but hide selection and use 50%
@@ -279,6 +280,14 @@ something new shows a part listed here, add the place to its line.
   Debug → Test Message Block exercises these changes individually and in
   random combinations.
   Screens own the transition that brings the whole block into their layout.
+  Optional hero images occupy a 132 pt edge-to-edge header; text and buttons retain
+  their own insets and independent blurReplace transitions. Behavior Settings uses
+  brand/monochrome hero assets (system accent also uses monochrome) until its own
+  persisted acknowledgement. The 1.0.7 update notice is for older preferences only;
+  Configure Behavior acknowledges that notice and routes to the Behavior tab without
+  acknowledging the introduction. New installs only see the Settings introduction.
+  Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
+  digits and a separately replaced plural suffix. Other message rows keep their defaults.
 - Brand marks (`ShatlWordmark`: the type wordmark `ShatlTypeWordmark` and
   the logomark): the empty list, where the box follows the mark shown
   (`heightFollowsMark`) and the window's title fades with the wordmark

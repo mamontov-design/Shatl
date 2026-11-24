@@ -1119,7 +1119,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         #if DEBUG
         return previewsUpdateMessage
         #else
-        return preferences.showsUpdateMessage106(appVersion: appVersion)
+        return preferences.showsUpdateMessage107(appVersion: appVersion)
         #endif
     }
 
@@ -1127,7 +1127,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         #if DEBUG
         previewsUpdateMessage = false
         #else
-        preferences.skipsUpdateMessage106 = true
+        preferences.skipsUpdateMessage107 = true
         #endif
     }
 

@@ -693,3 +693,16 @@
 "torrent.behavior.body.sequential_disabled" = "Части скачиваются без приоритета по их расположению в начале загрузки.";
 "torrent.behavior.body.seeding_disabled" = "После скачивания раздача файлов прекратится.";
 "torrent.behavior.body.removal_disabled" = "После скачивания карточка загрузки останется в списке.";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "Настройте поведение загрузок.";
+"behavior_intro.settings" = "Настройте удаление .torrent‑файлов, раздачу после скачивания, автоматическое управление очередью и другие параметры.";
+"behavior_intro.badge" = "Значок «Поведение» слева от названия загрузки появляется, когда вы задаёте для неё настройку, отличную от общей.";
+"behavior_intro.analysis" = "При включённом автоматическом управлении очередью значок также появляется на время анализа скорости.";
+"behavior_intro.got_it" = "Понятно";
+"update_message.1_0_7.title" = "Новое в Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.features" = "Теперь можно настроить поведение загрузок: удаление .torrent‑файлов, раздачу после скачивания, автоматическое управление очередью и другие параметры.";
+"update_message.1_0_7.location" = "Все эти настройки собраны в разделе «Поведение».";
+"update_message.1_0_7.configure" = "Настроить поведение";
+
+"menu.debug.preview_behavior_introduction" = "Показать сообщение в разделе «Поведение»";

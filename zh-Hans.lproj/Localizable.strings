@@ -669,3 +669,16 @@
 "torrent.behavior.body.sequential_disabled" = "下载时不会优先下载靠近开头的分块。";
 "torrent.behavior.body.seeding_disabled" = "下载完成后将停止共享文件。";
 "torrent.behavior.body.removal_disabled" = "下载完成后，下载卡片将保留在列表中。";
+
+// Behavior introduction and Pulsar update
+"behavior_intro.title" = "设置下载行为。";
+"behavior_intro.settings" = "设置 .torrent 文件移除、下载完成后做种、自动队列管理及其他选项。";
+"behavior_intro.badge" = "当你为某项下载选择与全局设置不同的设置时，下载名称左侧会显示“行为”图标。";
+"behavior_intro.analysis" = "启用自动队列管理后，分析下载速度期间也会显示该图标。";
+"behavior_intro.got_it" = "知道了";
+"update_message.1_0_7.title" = "Shatl 1.0.7 — Pulsar 新功能";
+"update_message.1_0_7.features" = "现在可以设置下载行为：.torrent 文件移除、下载完成后做种、自动队列管理及其他选项。";
+"update_message.1_0_7.location" = "这些设置均位于“行为”部分。";
+"update_message.1_0_7.configure" = "设置行为";
+
+"menu.debug.preview_behavior_introduction" = "显示行为设置介绍";
