@@ -292,12 +292,15 @@ something new shows a part listed here, add the place to its line.
   the logomark): the empty list, where the box follows the mark shown
   (`heightFollowsMark`) and the window's title fades with the wordmark
   (`MainWindowTitle`); Settings → About, one box for both marks; the
-  onboarding, the logomark alone. In About, “Shatl” appears beside Licences
+  onboarding, the logomark alone. Both use the single-storey SF Pro a (ss07).
+  The logomark centres the black 100 pt glyph by its ink bounds on the 84 pt
+  plate and runs the wordmark’s weight and width animation. The handwritten
+  letter and star are temporarily hidden. In About, “Shatl” appears beside Licences
   under the logomark, after the choice has held for one second. The
   wordmark's colours (`ShatlColor.Wordmark`: four hues, grey in monochrome, the macOS accent
   mixed by weight) and timings (`ShatlMotion.wordmark*`,
   `brandMarkChangeDuration`); under Reduce Motion both marks stand still,
-  and both pause when unwatched. The wordmark brakes for 600 ms if its
+  and both pause when unwatched. Each mark brakes for 600 ms if its
   window stays visible after losing focus and freezes when hidden. It
   resumes from the last rendered frame. Both marks keep separate cycle
   positions per window while their selection is shared.

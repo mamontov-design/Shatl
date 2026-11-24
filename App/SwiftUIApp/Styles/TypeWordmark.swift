@@ -12,8 +12,7 @@ import SwiftUI
 /// 64 pt: smaller ones are made for small text and open wide gaps between
 /// large letters.
 nonisolated enum ShatlTypeWordmark {
-    static let text = "Shatl"
-    static let fontSize: CGFloat = 64
+    static let logomarkSize = CGSize(width: 84, height: 84)
     /// Wide enough for the widest letters (weight 1000 at width 150 make
     /// 230 pt); as tall as the logomark's box, so where the box stays (About)
     /// one fits both marks.
@@ -61,18 +60,28 @@ nonisolated enum ShatlTypeWordmark {
     private static let weightTag = 0x7767_6874 // 'wght'
     private static let widthTag = 0x7764_7468 // 'wdth'
 
-    /// The system font itself: SF Pro, with all its axes and the optical
-    /// size the system sets for 64 pt. A copy of it is made for every set of
-    /// axes, keeping that optical size; Core Text keeps no more of the copies
-    /// than it needs (80 000 sets in a row left the memory where it was).
-    nonisolated(unsafe) private static let systemFont: CTFont = CTFontCreateUIFontForLanguage(.system, fontSize, nil)
-        ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
+    // Create each base font at its actual drawing size to retain SF Pro's optical sizing.
+    nonisolated(unsafe) private static let wordFont = systemFont(size: 64)
+    nonisolated(unsafe) private static let letterFont = systemFont(size: 100)
+
+    private static func systemFont(size: CGFloat) -> CTFont {
+        let base = CTFontCreateUIFontForLanguage(.system, size, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        // SF Pro names stylistic set 7 “One storey a”.
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontFeatureSettingsAttribute: [[
+                kCTFontOpenTypeFeatureTag: "ss07",
+                kCTFontOpenTypeFeatureValue: 1
+            ]]
+        ] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(base, size, nil, descriptor)
+    }
 
     /// The baseline stays where the capitals of the standard set stand in
     /// the middle of the frame, whatever the axes.
-    static let capHeight: CGFloat = CTFontGetCapHeight(font(standard))
+    static let capHeight: CGFloat = CTFontGetCapHeight(font(standard, mark: .wordmark))
 
-    static func font(_ axes: Axes) -> CTFont {
+    static func font(_ axes: Axes, mark: ShatlBrandMark) -> CTFont {
         let variation: [NSNumber: Double] = [
             NSNumber(value: weightTag): axes.weight,
             NSNumber(value: widthTag): axes.width,
@@ -80,15 +89,16 @@ nonisolated enum ShatlTypeWordmark {
         let descriptor = CTFontDescriptorCreateWithAttributes(
             [kCTFontVariationAttribute: variation] as CFDictionary
         )
-        return CTFontCreateCopyWithAttributes(systemFont, fontSize, nil, descriptor)
+        let base = mark == .wordmark ? wordFont : letterFont
+        return CTFontCreateCopyWithAttributes(base, CTFontGetSize(base), nil, descriptor)
     }
 
     /// The outlines of the letters in Core Text's space: the baseline at
     /// y = 0, y up.
-    static func letters(_ axes: Axes) -> CGPath {
-        let font = font(axes)
+    static func letters(_ axes: Axes, mark: ShatlBrandMark = .wordmark) -> CGPath {
+        let font = font(axes, mark: mark)
         let string = NSAttributedString(
-            string: text,
+            string: mark == .wordmark ? "Shatl" : "a",
             attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]
         )
         let line = CTLineCreateWithAttributedString(string)
@@ -116,12 +126,13 @@ nonisolated enum ShatlTypeWordmark {
 /// across the frame, so the word grows and narrows to both sides, and the
 /// baseline never moves.
 nonisolated struct ShatlTypeWordmarkShape: Shape {
+    var mark: ShatlBrandMark = .wordmark
     var axes: ShatlTypeWordmark.Axes
 
     func path(in rect: CGRect) -> Path {
-        let letters = ShatlTypeWordmark.letters(axes)
+        let letters = ShatlTypeWordmark.letters(axes, mark: mark)
         let ink = letters.boundingBoxOfPath
-        let baseline = rect.midY + ShatlTypeWordmark.capHeight / 2
+        let baseline = rect.midY + (mark == .logomark ? ink.midY : ShatlTypeWordmark.capHeight / 2)
         var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.midX - ink.midX, ty: baseline)
         return Path(letters.copy(using: &flip) ?? letters)
     }
@@ -697,6 +708,7 @@ struct ShatlTypeWordmarkArtwork: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var player = ShatlTypeWordmarkPlayer()
 
+    let mark: ShatlBrandMark
     let isAnimating: Bool
     let isVisible: Bool
     let isActive: Bool
@@ -710,10 +722,9 @@ struct ShatlTypeWordmarkArtwork: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: playback == .stopped || (playback == .braking && !isBraking))) { context in
             let style = player.style(at: context.date, standsStill: reduceMotion)
-            ShatlTypeWordmarkShape(axes: style.axes)
+            ShatlTypeWordmarkShape(mark: mark, axes: style.axes)
                 .fill(fillColor(for: style))
         }
-        .frame(width: ShatlTypeWordmark.frameSize.width, height: ShatlTypeWordmark.frameSize.height)
         .onChange(of: playback, initial: true) { previous, next in
             let shouldBrake = next == .braking && previous == .playing
             isBraking = shouldBrake
@@ -730,11 +741,13 @@ struct ShatlTypeWordmarkArtwork: View {
     /// Standing still, the letters change only their hue, and only the
     /// app's own accent has hues: nothing is left to draw anew.
     private var standsStillInOneColour: Bool {
-        reduceMotion && (usesMonochrome || !accentState.isUsingAppAccent)
+        reduceMotion && (mark == .logomark || usesMonochrome || !accentState.isUsingAppAccent)
     }
 
     private func fillColor(for style: ShatlTypeWordmark.Style) -> Color {
-        if usesMonochrome {
+        if mark == .logomark {
+            ShatlColor.logomarkLetter
+        } else if usesMonochrome {
             ShatlColor.Wordmark.gray.color(weight: style.weight)
         } else if accentState.isUsingAppAccent {
             ShatlColor.Wordmark.color(hue: style.hue, weight: style.weight)

@@ -277,6 +277,8 @@ extension ShatlColor {
 }
 
 extension ShatlColor {
+    static let logomarkLetter = ShatlPalette.black
+
     /// The type wordmark in the app's own accent. Its hue is one of four
     /// neighbours on the colour wheel, kept in their order so that a change
     /// of hue passes through the ones between; its step follows only the

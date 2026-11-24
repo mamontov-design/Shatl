@@ -20,14 +20,9 @@ struct ShatlWordmark: View {
 
     private let selection: Binding<ShatlBrandMark>?
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlTabIsShown) private var tabIsShown
     @Environment(\.appearsActive) private var appearsActive
 
-    @StateObject private var logomarkAnimationState = ShatlBrandAnimationState(
-        originalStrokeWidth: ShatlBrandAnimation.logomarkOriginalStrokeWidth,
-        strokeWidths: ShatlBrandAnimation.logomarkStrokeWidths
-    )
     @State private var interactionScale: CGFloat = 1
     @State private var localSelection: ShatlBrandMark
     @State private var logomarkProgress: CGFloat
@@ -89,23 +84,16 @@ struct ShatlWordmark: View {
 
     var body: some View {
         ZStack(alignment: artworkAlignment) {
-            ShatlTypeWordmarkArtwork(
-                isAnimating: selectedBrandMark == .wordmark,
-                isVisible: windowShowsMark && tabIsShown,
-                isActive: appearsActive
-            )
+            typeArtwork(.wordmark)
+                .frame(width: ShatlTypeWordmark.frameSize.width, height: ShatlTypeWordmark.frameSize.height)
                 .compositingGroup()
                 .opacity(Double(1 - logomarkProgress))
                 .blur(radius: logomarkProgress * ShatlBrandTransition.blurRadius)
                 .zIndex(selectedBrandMark == .logomark ? 0 : 1)
 
-            TimelineView(.animation(paused: !playsLogomark)) { context in
-                ShatlLogomarkArtwork(
-                    animationPhase: logomarkAnimationState.phase(at: context.date, reduceMotion: reduceMotion),
-                    renderingMode: renderingMode
-                )
-            }
-                .frame(width: 84, height: 84)
+            ShatlLogomarkBackground(renderingMode: renderingMode)
+                .overlay { typeArtwork(.logomark) }
+                .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
                 .compositingGroup()
                 .opacity(Double(logomarkProgress))
                 .blur(radius: (1 - logomarkProgress) * ShatlBrandTransition.blurRadius)
@@ -145,20 +133,15 @@ struct ShatlWordmark: View {
             ShatlWindowVisibilityReader(isVisible: $windowShowsMark)
                 .frame(width: 0, height: 0)
         }
-        .onChange(of: playsLogomark, initial: true) { _, plays in
-            logomarkAnimationState.setPlaying(plays)
-        }
     }
 
-    private var playsLogomark: Bool {
-        selectedBrandMark == .logomark && isWatched && !reduceMotion
-    }
-
-    /// The marks move only while they are watched: in sight, in the window
-    /// the user works in. Out of sight they would draw for no one; behind
-    /// another window they stand, as the inactive look will have them.
-    private var isWatched: Bool {
-        windowShowsMark && tabIsShown && appearsActive
+    private func typeArtwork(_ mark: ShatlBrandMark) -> some View {
+        ShatlTypeWordmarkArtwork(
+            mark: mark,
+            isAnimating: selectedBrandMark == mark,
+            isVisible: windowShowsMark && tabIsShown,
+            isActive: appearsActive
+        )
     }
 
     private var boxHeight: CGFloat {
@@ -377,7 +360,30 @@ private nonisolated struct ShatlMorphCubicSegment {
     let end: CGPoint
 }
 
-private struct ShatlLogomarkArtwork: View {
+private struct ShatlLogomarkBackground: View {
+    let renderingMode: ShatlBrandRenderingMode
+
+    var body: some View {
+        switch renderingMode {
+        case .glass:
+            Color.clear
+                .glassEffect(
+                    .regular.tint(.accent.opacity(ShatlGlassTint.subtleOpacity)),
+                    in: ShatlLogomarkAppShape()
+                )
+        case .flat:
+            ShatlLogomarkAppShape()
+                .fill(ShatlColor.backgroundSecondary)
+                .overlay {
+                    ShatlLogomarkAppShape()
+                        .stroke(ShatlColor.outlineTertiary, lineWidth: 0.5)
+                }
+        }
+    }
+}
+
+/// The original artwork is retained while its letter and star are being redesigned.
+private struct ShatlHandwrittenLogomarkLayers: View {
     @EnvironmentObject private var accentState: ShatlAccentState
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
 
@@ -431,33 +437,10 @@ private struct ShatlLogomarkArtwork: View {
 
     var body: some View {
         ZStack {
-            backgroundLayer
             aLayer
             starLayer
         }
         .frame(width: 84, height: 84)
-    }
-
-    /// Flat is macOS 26 (see `ShatlWordmark.renderingMode`): the
-    /// letter and the star take the glass's colors as solid ones, over a
-    /// plain shape.
-    @ViewBuilder
-    private var backgroundLayer: some View {
-        switch renderingMode {
-        case .glass:
-            Color.clear
-                .glassEffect(
-                    .regular.tint(.accent.opacity(ShatlGlassTint.subtleOpacity)),
-                    in: ShatlLogomarkAppShape()
-                )
-        case .flat:
-            ShatlLogomarkAppShape()
-                .fill(ShatlColor.backgroundSecondary)
-                .overlay {
-                    ShatlLogomarkAppShape()
-                        .stroke(ShatlColor.outlineTertiary, lineWidth: 0.5)
-                }
-        }
     }
 
     @ViewBuilder

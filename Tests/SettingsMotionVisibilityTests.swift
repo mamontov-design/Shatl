@@ -93,8 +93,6 @@ final class SettingsMotionVisibilityTests: XCTestCase {
         XCTAssertGreaterThan(shownAgain, Self.moving, "The wordmark did not move again when its window came back")
     }
 
-    /// The logomark moves for 2.2 s after a pause of 2 s: on screen it is
-    /// read over a whole round, closed once the move under way is over.
     func testTheLogomarkStandsInAClosedWindow() throws {
         try skipUnderReduceMotion()
         let window = makeWindow(
@@ -105,10 +103,9 @@ final class SettingsMotionVisibilityTests: XCTestCase {
         )
         defer { window.orderOut(nil) }
 
-        let round = ShatlBrandAnimation.pauseDuration + ShatlBrandAnimation.fullDuration
-        let shown = show(window, over: round + 0.3)
-        let closed = hide(window, settling: ShatlBrandAnimation.fullDuration + 0.3)
-        let shownAgain = show(window, over: round + 0.3)
+        let shown = show(window)
+        let closed = hide(window)
+        let shownAgain = show(window)
 
         XCTAssertGreaterThan(shown, Self.moving, "The logomark must move on screen for this to test anything")
         XCTAssertLessThan(closed, Self.standing, "The logomark went on moving in a closed window")

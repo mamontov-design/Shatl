@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import CoreText
 import SwiftUI
 import XCTest
 @testable import Shatl
@@ -327,6 +328,71 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         let halfway = try components(ShatlColor.Wordmark.color(hue: 1.5, weight: 540), in: .light)
         XCTAssertNotEqual(halfway, violet)
         XCTAssertNotEqual(halfway, purple)
+    }
+
+    func testBothMarksUseTheSingleStoreyA() {
+        for mark in [ShatlBrandMark.wordmark, .logomark] {
+            let font = ShatlTypeWordmark.font(standard, mark: mark)
+            XCTAssertEqual(CTFontGetSize(font), mark == .logomark ? 100 : 64)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "a", attributes: [.font: font]))
+            let runs = CTLineGetGlyphRuns(line) as? [CTRun]
+            guard let run = runs?.first else { return XCTFail("Missing a glyph run") }
+            var glyph = CGGlyph()
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 1), &glyph)
+            XCTAssertEqual(CTFontCopyNameForGlyph(font, glyph) as String?, "a.1")
+        }
+    }
+
+    func testLogomarkInkStaysCentredInsideThePlate() {
+        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        for weight in [100.0, 540, 1000] {
+            for width in [100.0, 132, 150] {
+                let ink = ShatlTypeWordmarkShape(mark: .logomark, axes: .init(weight: weight, width: width))
+                    .path(in: plate).cgPath.boundingBoxOfPath
+                XCTAssertFalse(ink.isEmpty)
+                XCTAssertTrue(plate.contains(ink))
+                XCTAssertEqual(ink.midX, plate.midX, accuracy: 0.001)
+                XCTAssertEqual(ink.midY, plate.midY, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testLogomarkRendersOneBlackLetterAtTheCentre() throws {
+        let view = ShatlWordmark(initialSelection: .logomark, isInteractive: false)
+            .environmentObject(ShatlAccentState())
+            .environment(\.colorScheme, .light)
+            .padding(12)
+            .background(Color.white)
+        let host = NSHostingView(rootView: view)
+        let frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+
+        var ink = CGRect.null
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      pixel.alphaComponent > 0.95,
+                      max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.05 else { continue }
+                ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        let scale = CGFloat(bitmap.pixelsWide) / frame.width
+        XCTAssertEqual(ink.midX, CGFloat(bitmap.pixelsWide) / 2, accuracy: scale)
+        XCTAssertEqual(ink.midY, CGFloat(bitmap.pixelsHigh) / 2, accuracy: scale)
+        XCTAssertEqual(ink.height / scale, 53, accuracy: 2)
+        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                       uniformTypeIdentifier: "public.png")
+        attachment.name = "Logomark"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// The letters are as wide as the font sets them, and the widest fit
