@@ -357,23 +357,68 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
+    func testLogomarkStarUsesBothDisplayedAxesAndReachesBothSVGOutlines() {
+        func frame(playerWeight: Double, width: Double) -> ShatlLogomarkFrame {
+            ShatlLogomarkFrame(playerAxes: .init(weight: playerWeight, width: width))
+        }
+        let narrow = frame(playerWeight: 1000, width: 100)
+        let wide = frame(playerWeight: 1000, width: 150)
+        XCTAssertEqual(narrow.axes.weight, 600)
+        XCTAssertEqual(narrow.plateWidth, 88)
+        XCTAssertEqual(wide.axes.weight, 600)
+        XCTAssertEqual(wide.plateWidth, 88)
+        XCTAssertEqual(narrow.starProgress, 1)
+        XCTAssertEqual(wide.starProgress, 1)
+
+        // The player’s 100...1000 maps to a displayed weight of 100...600.
+        let thin = frame(playerWeight: 496, width: 100)
+        XCTAssertEqual(thin.axes.weight, 320)
+        XCTAssertEqual(thin.starProgress, 0)
+        XCTAssertEqual(thin.plateWidth, 84)
+        XCTAssertEqual(frame(playerWeight: 748, width: 150).plateWidth, 84) // weight 460
+        XCTAssertEqual(frame(playerWeight: 874, width: 150).plateWidth, 86) // weight 530
+        let narrowMiddle = frame(playerWeight: 676, width: 100)
+        let wideMiddle = frame(playerWeight: 676, width: 150)
+        XCTAssertEqual(narrowMiddle.axes.weight, 420)
+        XCTAssertEqual(wideMiddle.axes.weight, 420)
+        XCTAssertLessThan(wideMiddle.starProgress, narrowMiddle.starProgress)
+        XCTAssertGreaterThan(wideMiddle.starProgress, 0)
+
+        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        for (frame, size) in [(thin, 26.0), (wide, 20.0)] {
+            let ink = ShatlLogomarkStarMorphShape(progress: frame.starProgress).path(in: plate).cgPath.boundingBoxOfPath
+            XCTAssertEqual(ink.width, size, accuracy: 0.01)
+            XCTAssertEqual(ink.height, size, accuracy: 0.01)
+            XCTAssertEqual(ink.midX, plate.midX, accuracy: 0.01)
+            XCTAssertEqual(ink.midY, plate.midY, accuracy: 0.01)
+        }
+    }
+
+    func testLogomarkKeepsSpaceBetweenTheLetterAndTheMorphingStar() {
+        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        for width in stride(from: 100.0, through: 150, by: 5) {
+            for weight in stride(from: 100.0, through: 1000, by: 25) {
+                let frame = ShatlLogomarkFrame(playerAxes: .init(weight: weight, width: width))
+                let letter = ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes).path(in: plate)
+                let star = ShatlLogomarkStarMorphShape(progress: frame.starProgress).path(in: plate)
+                let margin = star.strokedPath(.init(lineWidth: 4, lineJoin: .round))
+                XCTAssertTrue(letter.intersection(star).cgPath.isEmpty)
+                XCTAssertTrue(letter.intersection(margin).cgPath.isEmpty, "Less than 2 pt at \(frame.axes)")
+            }
+        }
+    }
+
     func testLogomarkRendersOneBlackLetterAtTheCentre() throws {
         let view = ShatlWordmark(initialSelection: .logomark, isInteractive: false)
             .environmentObject(ShatlAccentState())
             .environment(\.colorScheme, .light)
             .padding(12)
             .background(Color.white)
-        let host = NSHostingView(rootView: view)
-        let frame = CGRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host
-        defer { window.close() }
-        host.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        // Render the SwiftUI ink directly. The glass material is composited by
+        // the window server and cannot be captured by NSView.cacheDisplay.
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
 
         var ink = CGRect.null
         for y in 0..<bitmap.pixelsHigh {
@@ -384,7 +429,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
                 ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
             }
         }
-        let scale = CGFloat(bitmap.pixelsWide) / frame.width
+        let scale = renderer.scale
         XCTAssertEqual(ink.midX, CGFloat(bitmap.pixelsWide) / 2, accuracy: scale)
         XCTAssertEqual(ink.midY, CGFloat(bitmap.pixelsHigh) / 2, accuracy: scale)
         XCTAssertEqual(ink.height / scale, 53, accuracy: 2)

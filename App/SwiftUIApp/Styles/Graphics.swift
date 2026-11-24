@@ -91,8 +91,7 @@ struct ShatlWordmark: View {
                 .blur(radius: logomarkProgress * ShatlBrandTransition.blurRadius)
                 .zIndex(selectedBrandMark == .logomark ? 0 : 1)
 
-            ShatlLogomarkBackground(renderingMode: renderingMode)
-                .overlay { typeArtwork(.logomark) }
+            typeArtwork(.logomark)
                 .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
                 .compositingGroup()
                 .opacity(Double(logomarkProgress))
@@ -138,6 +137,7 @@ struct ShatlWordmark: View {
     private func typeArtwork(_ mark: ShatlBrandMark) -> some View {
         ShatlTypeWordmarkArtwork(
             mark: mark,
+            renderingMode: renderingMode,
             isAnimating: selectedBrandMark == mark,
             isVisible: windowShowsMark && tabIsShown,
             isActive: appearsActive
@@ -360,7 +360,7 @@ private nonisolated struct ShatlMorphCubicSegment {
     let end: CGPoint
 }
 
-private struct ShatlLogomarkBackground: View {
+struct ShatlLogomarkBackground: View {
     let renderingMode: ShatlBrandRenderingMode
 
     var body: some View {
@@ -382,8 +382,8 @@ private struct ShatlLogomarkBackground: View {
     }
 }
 
-/// The original artwork is retained while its letter and star are being redesigned.
-private struct ShatlHandwrittenLogomarkLayers: View {
+/// Retained while the handwritten letter is disabled.
+private struct ShatlHandwrittenLogomarkLetter: View {
     @EnvironmentObject private var accentState: ShatlAccentState
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
 
@@ -407,16 +407,6 @@ private struct ShatlHandwrittenLogomarkLayers: View {
         )
     }
 
-    private var starOpacity: Double {
-        guard renderingMode == .glass else { return 1 }
-
-        return ShatlBrandAnimation.interpolatedOpacity(
-            phase: animationPhase,
-            from: ShatlLogomarkOpacity.starAtMinimumWidth,
-            to: ShatlLogomarkOpacity.starAtMaximumWidth
-        )
-    }
-
     private var aColor: Color {
         if usesMonochrome {
             ShatlColor.accentMonochrome.opacity(strokeOpacity)
@@ -427,24 +417,7 @@ private struct ShatlHandwrittenLogomarkLayers: View {
         }
     }
 
-    private var starColor: Color {
-        if accentState.isUsingAppAccent {
-            ShatlColor.accentColored.opacity(starOpacity)
-        } else {
-            accentState.systemAccentColor.opacity(starOpacity)
-        }
-    }
-
     var body: some View {
-        ZStack {
-            aLayer
-            starLayer
-        }
-        .frame(width: 84, height: 84)
-    }
-
-    @ViewBuilder
-    private var aLayer: some View {
         switch renderingMode {
         case .glass:
             ShatlLogomarkAStrokeShape()
@@ -464,21 +437,47 @@ private struct ShatlHandwrittenLogomarkLayers: View {
                 )
         }
     }
+}
 
-    @ViewBuilder
-    private var starLayer: some View {
+struct ShatlLogomarkStar: View {
+    @EnvironmentObject private var accentState: ShatlAccentState
+    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
+
+    let progress: CGFloat
+    let renderingMode: ShatlBrandRenderingMode
+
+    private var starOpacity: Double {
+        guard renderingMode == .glass else { return 1 }
+
+        return ShatlBrandAnimation.interpolatedOpacity(
+            phase: progress,
+            from: ShatlLogomarkOpacity.starAtMinimumWidth,
+            to: ShatlLogomarkOpacity.starAtMaximumWidth
+        )
+    }
+
+    private var starColor: Color {
+        if accentState.isUsingAppAccent {
+            ShatlColor.accentColored.opacity(starOpacity)
+        } else {
+            accentState.systemAccentColor.opacity(starOpacity)
+        }
+    }
+
+    var body: some View {
+        let shape = ShatlLogomarkStarMorphShape(progress: progress)
         if usesMonochrome {
-            ShatlMonochromeStar(shape: ShatlLogomarkStarMorphShape(progress: animationPhase))
+            ShatlMonochromeStar(shape: shape)
         } else {
             switch renderingMode {
             case .glass:
-                ShatlLogomarkStarMorphShape(progress: animationPhase)
+                shape
                     .glassEffect(
                         .clear.tint(starColor),
-                        in: ShatlLogomarkStarMorphShape(progress: animationPhase)
+                        in: shape
                     )
             case .flat:
-                ShatlLogomarkStarMorphShape(progress: animationPhase)
+                shape
                     .fill(starColor)
             }
         }
@@ -997,12 +996,20 @@ private nonisolated struct ShatlSVGPathParser {
 }
 
 private nonisolated struct ShatlLogomarkAppShape: Shape {
-    func path(in rect: CGRect) -> Path {
+    private static let baseSize = ShatlTypeWordmark.logomarkSize
+    private static let outline =
         ShatlSVGPathShape(
             paths: ["M0 35.2C0 22.8788 0 16.7183 2.39786 12.0122C4.50707 7.87264 7.87264 4.50707 12.0122 2.39786C16.7183 0 22.8788 0 35.2 0H48.8C61.1212 0 67.2817 0 71.9878 2.39786C76.1274 4.50707 79.4929 7.87264 81.6021 12.0122C84 16.7183 84 22.8788 84 35.2V48.8C84 61.1212 84 67.2817 81.6021 71.9878C79.4929 76.1274 76.1274 79.4929 71.9878 81.6021C67.2817 84 61.1212 84 48.8 84H35.2C22.8788 84 16.7183 84 12.0122 81.6021C7.87264 79.4929 4.50707 76.1274 2.39786 71.9878C0 67.2817 0 61.1212 0 48.8V35.2Z"],
             viewport: CGSize(width: 84, height: 84)
         )
-        .path(in: rect)
+        .path(in: CGRect(origin: .zero, size: baseSize))
+
+    func path(in rect: CGRect) -> Path {
+        Self.outline.applying(CGAffineTransform(
+            a: rect.width / Self.baseSize.width, b: 0,
+            c: 0, d: rect.height / Self.baseSize.height,
+            tx: rect.minX, ty: rect.minY
+        ))
     }
 }
 
@@ -1031,7 +1038,7 @@ private nonisolated struct ShatlLogomarkAStrokeGlassShape: Shape {
     }
 }
 
-private nonisolated struct ShatlLogomarkStarMorphShape: Shape {
+nonisolated struct ShatlLogomarkStarMorphShape: Shape {
     var progress: CGFloat
 
     var animatableData: CGFloat {
@@ -1041,11 +1048,11 @@ private nonisolated struct ShatlLogomarkStarMorphShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: mapped(interpolated(thinStart, boldStart), in: rect))
+        path.move(to: mapped(interpolated(Self.thinStart, Self.boldStart), in: rect))
 
-        for index in thinSegments.indices {
-            let thin = thinSegments[index]
-            let bold = boldSegments[index]
+        for index in Self.thinSegments.indices {
+            let thin = Self.thinSegments[index]
+            let bold = Self.boldSegments[index]
             path.addCurve(
                 to: mapped(interpolated(thin.end, bold.end), in: rect),
                 control1: mapped(interpolated(thin.control1, bold.control1), in: rect),
@@ -1071,37 +1078,38 @@ private nonisolated struct ShatlLogomarkStarMorphShape: Shape {
         )
     }
 
-    private let thinStart = CGPoint(x: 19.0029, y: 59.0013)
-    private let boldStart = CGPoint(x: 17.8294, y: 56.3358)
-
-    private let thinSegments = [
-        ShatlMorphCubicSegment(control1: CGPoint(x: 19.2998, y: 59.0013), control2: CGPoint(x: 19.415, y: 59.3223), end: CGPoint(x: 19.5029, y: 59.8724)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 20.0029, y: 62.9999), control2: CGPoint(x: 21.0029, y: 63.9999), end: CGPoint(x: 24.1311, y: 64.4999)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 24.6818, y: 64.5879), control2: CGPoint(x: 25.0029, y: 64.6971), end: CGPoint(x: 25.0029, y: 65.0008)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 25.0029, y: 65.3046), control2: CGPoint(x: 24.6817, y: 65.4119), end: CGPoint(x: 24.1311, y: 65.4999)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 21.0029, y: 65.9999), control2: CGPoint(x: 20.0029, y: 66.9999), end: CGPoint(x: 19.5029, y: 70.1302)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 19.4151, y: 70.6804), control2: CGPoint(x: 19.3076, y: 71.0013), end: CGPoint(x: 19.0029, y: 71.0013)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 18.6982, y: 71.0013), control2: CGPoint(x: 18.5908, y: 70.6804), end: CGPoint(x: 18.5029, y: 70.1302)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 18.0029, y: 66.9999), control2: CGPoint(x: 17.0029, y: 65.9999), end: CGPoint(x: 13.8747, y: 65.4999)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 13.3241, y: 65.4119), control2: CGPoint(x: 13.0029, y: 65.2968), end: CGPoint(x: 13.0029, y: 65.0008)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 13.0029, y: 64.7049), control2: CGPoint(x: 13.3241, y: 64.5879), end: CGPoint(x: 13.8747, y: 64.4999)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 17.0029, y: 63.9999), control2: CGPoint(x: 18.0029, y: 62.9999), end: CGPoint(x: 18.5029, y: 59.8724)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 18.5909, y: 59.3223), control2: CGPoint(x: 18.7061, y: 59.0013), end: CGPoint(x: 19.0029, y: 59.0013)),
+    // star-shape-thin.svg, in the 84 pt plate.
+    private static let thinStart = CGPoint(x: 42, y: 29)
+    private static let thinSegments = [
+        ShatlMorphCubicSegment(control1: CGPoint(x: 42.6432, y: 29), control2: CGPoint(x: 42.8928, y: 29.6953), end: CGPoint(x: 43.0833, y: 30.8874)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 44.1667, y: 37.6635), control2: CGPoint(x: 46.3333, y: 39.8302), end: CGPoint(x: 53.1111, y: 40.9135)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 54.3041, y: 41.1042), control2: CGPoint(x: 55, y: 41.3408), end: CGPoint(x: 55, y: 41.9989)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 55, y: 42.657), control2: CGPoint(x: 54.3041, y: 42.8895), end: CGPoint(x: 53.1111, y: 43.0802)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 46.3333, y: 44.1635), control2: CGPoint(x: 44.1667, y: 46.3302), end: CGPoint(x: 43.0833, y: 53.1126)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 42.8929, y: 54.3046), control2: CGPoint(x: 42.6602, y: 55), end: CGPoint(x: 42, y: 55)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 41.3398, y: 55), control2: CGPoint(x: 41.1071, y: 54.3046), end: CGPoint(x: 40.9167, y: 53.1126)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 39.8333, y: 46.3302), control2: CGPoint(x: 37.6667, y: 44.1635), end: CGPoint(x: 30.8889, y: 43.0802)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 29.6959, y: 42.8895), control2: CGPoint(x: 29, y: 42.6401), end: CGPoint(x: 29, y: 41.9989)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 29, y: 41.3577), control2: CGPoint(x: 29.6959, y: 41.1042), end: CGPoint(x: 30.8889, y: 40.9135)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 37.6667, y: 39.8302), control2: CGPoint(x: 39.8333, y: 37.6635), end: CGPoint(x: 40.9167, y: 30.8874)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 41.1072, y: 29.6953), control2: CGPoint(x: 41.3568, y: 29), end: CGPoint(x: 42, y: 29)),
     ]
 
-    private let boldSegments = [
-        ShatlMorphCubicSegment(control1: CGPoint(x: 18.6194, y: 56.2248), control2: CGPoint(x: 19.3781, y: 56.6457), end: CGPoint(x: 19.8088, y: 57.3172)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 21.2556, y: 59.5731), control2: CGPoint(x: 23.4749, y: 61.245), end: CGPoint(x: 26.0422, y: 62.014)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 26.807, y: 62.2431), control2: CGPoint(x: 27.4212, y: 62.8569), end: CGPoint(x: 27.5323, y: 63.6475)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 27.6434, y: 64.4381), control2: CGPoint(x: 27.2222, y: 65.1974), end: CGPoint(x: 26.5502, y: 65.6284)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 24.2942, y: 67.0756), control2: CGPoint(x: 22.6218, y: 69.2953), end: CGPoint(x: 21.853, y: 71.8629)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 21.6241, y: 72.6272), control2: CGPoint(x: 21.0109, y: 73.2409), end: CGPoint(x: 20.2209, y: 73.3519)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 19.4309, y: 73.4629), control2: CGPoint(x: 18.6722, y: 73.042), end: CGPoint(x: 18.2416, y: 72.3705)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 16.7948, y: 70.1142), control2: CGPoint(x: 14.5753, y: 68.4415), end: CGPoint(x: 12.0078, y: 67.6722)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 11.243, y: 67.4431), control2: CGPoint(x: 10.6289, y: 66.8294), end: CGPoint(x: 10.5177, y: 66.0388)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 10.4066, y: 65.2481), control2: CGPoint(x: 10.8278, y: 64.4888), end: CGPoint(x: 11.4999, y: 64.0578)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 13.7558, y: 62.611), control2: CGPoint(x: 15.4283, y: 60.392), end: CGPoint(x: 16.1972, y: 57.8248)),
-        ShatlMorphCubicSegment(control1: CGPoint(x: 16.4261, y: 57.0606), control2: CGPoint(x: 17.0394, y: 56.4469), end: CGPoint(x: 17.8294, y: 56.3358)),
+    // star-shape-default.svg, in the 84 pt plate.
+    private static let boldStart = CGPoint(x: 41.8255, y: 32.0003)
+    private static let boldSegments = [
+        ShatlMorphCubicSegment(control1: CGPoint(x: 42.7541, y: 31.9841), control2: CGPoint(x: 43.571, y: 32.5781), end: CGPoint(x: 43.9734, y: 33.415)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 45.325, y: 36.2266), control2: CGPoint(x: 47.6522, y: 38.4732), end: CGPoint(x: 50.5096, y: 39.7259)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 51.3609, y: 40.0991), control2: CGPoint(x: 51.9835, y: 40.8954), end: CGPoint(x: 51.9997, y: 41.8246)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 52.0159, y: 42.7538), control2: CGPoint(x: 51.4215, y: 43.5713), end: CGPoint(x: 50.5838, y: 43.974)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 47.7717, y: 45.3259), control2: CGPoint(x: 45.5244, y: 47.6533), end: CGPoint(x: 44.2717, y: 50.5109)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 43.8989, y: 51.3614), control2: CGPoint(x: 43.1032, y: 51.9835), end: CGPoint(x: 42.1746, y: 51.9997)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 41.246, y: 52.0159), control2: CGPoint(x: 40.4291, y: 51.4219), end: CGPoint(x: 40.0268, y: 50.5849)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 38.6751, y: 47.7728), control2: CGPoint(x: 36.3479, y: 45.5253), end: CGPoint(x: 33.4903, y: 44.2723)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 32.6391, y: 43.8991), control2: CGPoint(x: 32.0166, y: 43.1029), end: CGPoint(x: 32.0003, y: 42.1737)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 31.9841, y: 41.2444), control2: CGPoint(x: 32.5785, y: 40.4269), end: CGPoint(x: 33.4162, y: 40.0242)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 36.2282, y: 38.6726), control2: CGPoint(x: 38.4755, y: 36.3462), end: CGPoint(x: 39.7282, y: 33.4891)),
+        ShatlMorphCubicSegment(control1: CGPoint(x: 40.1011, y: 32.6386), control2: CGPoint(x: 40.8968, y: 32.0165), end: CGPoint(x: 41.8255, y: 32.0003)),
     ]
 }
 

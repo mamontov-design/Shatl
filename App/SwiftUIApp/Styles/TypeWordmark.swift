@@ -138,6 +138,33 @@ nonisolated struct ShatlTypeWordmarkShape: Shape {
     }
 }
 
+/// Samples the letter, star and plate from the same instant of the wordmark cycle.
+nonisolated struct ShatlLogomarkFrame {
+    let axes: ShatlTypeWordmark.Axes
+    let starProgress: CGFloat
+    let plateWidth: CGFloat
+
+    init(playerAxes: ShatlTypeWordmark.Axes) {
+        let widths = ShatlTypeWordmark.widths
+        let weights = ShatlTypeWordmark.weights
+        let widthFraction = (playerAxes.width - widths.lowerBound) / (widths.upperBound - widths.lowerBound)
+        let weightFraction = (playerAxes.weight - weights.lowerBound) / (weights.upperBound - weights.lowerBound)
+        // Rescale the trajectory into 100...600, including its slow glide.
+        let weight = weights.lowerBound + weightFraction * (600 - weights.lowerBound)
+        axes = .init(weight: weight, width: playerAxes.width)
+
+        // The widest bowl can keep the thin contour up to weight 400.
+        let lastThinWeight = 320 + 80 * widthFraction
+        starProgress = Self.smoothProgress(weight, from: lastThinWeight, to: 600)
+        plateWidth = ShatlTypeWordmark.logomarkSize.width + 4 * Self.smoothProgress(weight, from: 460, to: 600)
+    }
+
+    private static func smoothProgress(_ value: Double, from start: Double, to end: Double) -> Double {
+        let t = min(max((value - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+}
+
 /// How the type wordmark moves. A cycle is a rebuild to a new set, the hue
 /// and one or both axes at once, then a slow glide on the way the rebuild
 /// went. An axis the rebuild leaves keeps gliding through it. The glide is
@@ -709,6 +736,7 @@ struct ShatlTypeWordmarkArtwork: View {
     @StateObject private var player = ShatlTypeWordmarkPlayer()
 
     let mark: ShatlBrandMark
+    let renderingMode: ShatlBrandRenderingMode
     let isAnimating: Bool
     let isVisible: Bool
     let isActive: Bool
@@ -722,8 +750,20 @@ struct ShatlTypeWordmarkArtwork: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: playback == .stopped || (playback == .braking && !isBraking))) { context in
             let style = player.style(at: context.date, standsStill: reduceMotion)
-            ShatlTypeWordmarkShape(mark: mark, axes: style.axes)
-                .fill(fillColor(for: style))
+            if mark == .logomark {
+                let frame = ShatlLogomarkFrame(playerAxes: style.axes)
+                ZStack {
+                    ShatlLogomarkBackground(renderingMode: renderingMode)
+                        .frame(width: frame.plateWidth, height: ShatlTypeWordmark.logomarkSize.height)
+                    ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes)
+                        .fill(ShatlColor.logomarkLetter)
+                    ShatlLogomarkStar(progress: frame.starProgress, renderingMode: renderingMode)
+                }
+                .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
+            } else {
+                ShatlTypeWordmarkShape(axes: style.axes)
+                    .fill(fillColor(for: style))
+            }
         }
         .onChange(of: playback, initial: true) { previous, next in
             let shouldBrake = next == .braking && previous == .playing
@@ -745,9 +785,7 @@ struct ShatlTypeWordmarkArtwork: View {
     }
 
     private func fillColor(for style: ShatlTypeWordmark.Style) -> Color {
-        if mark == .logomark {
-            ShatlColor.logomarkLetter
-        } else if usesMonochrome {
+        if usesMonochrome {
             ShatlColor.Wordmark.gray.color(weight: style.weight)
         } else if accentState.isUsingAppAccent {
             ShatlColor.Wordmark.color(hue: style.hue, weight: style.weight)
