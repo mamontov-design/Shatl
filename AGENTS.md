@@ -293,11 +293,11 @@ something new shows a part listed here, add the place to its line.
   (`heightFollowsMark`) and the window's title fades with the wordmark
   (`MainWindowTitle`); Settings → About, one box for both marks; the
   onboarding, the logomark alone. Both use the single-storey SF Pro a (ss07).
-  The logomark centres the black 100 pt glyph by its ink bounds on the 84 pt
+  The logomark centres the typographyPrimary 100 pt glyph by its ink bounds on the 84 pt
   plate. Its weight ranges from 100 to 600. Above 460 the plate alone widens
   smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star through three SVG contours.
   Below weight 300 and above width 120, the thin star extends towards the
-  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star shares the wordmark’s hue and weight palette under
+  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star follows the wordmark’s hue cycle at a fixed palette step 9 under
   the app accent, including the hue drift under Reduce Motion. A system accent
   gives the star a solid system colour, and monochrome uses a 1 pt inner outline. The handwritten letter is hidden. In About, “Shatl” appears beside Licences
   under the logomark, after the choice has held for one second. The

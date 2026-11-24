@@ -277,8 +277,6 @@ extension ShatlColor {
 }
 
 extension ShatlColor {
-    static let logomarkLetter = ShatlPalette.black
-
     /// The type wordmark in the app's own accent. Its hue is one of four
     /// neighbours on the colour wheel, kept in their order so that a change
     /// of hue passes through the ones between; its step follows only the
@@ -308,6 +306,12 @@ extension ShatlColor {
 
         /// In the order of the colour wheel, from blue to pink.
         static let hues = [iris, violet, purple, plum]
+        static let step9Hues = [
+            Color(light: ShatlPalette.iris9, dark: ShatlPalette.irisDark9),
+            Color(light: ShatlPalette.violet9, dark: ShatlPalette.violetDark9),
+            Color(light: ShatlPalette.purple9, dark: ShatlPalette.purpleDark9),
+            Color(light: ShatlPalette.plum9, dark: ShatlPalette.plumDark9),
+        ]
 
         /// The monochrome appearance: grey at the steps of the hues.
         static let gray = ShatlWordmarkHue(
@@ -359,13 +363,21 @@ extension ShatlColor {
         /// the colours are mixed as the eye sees them, so the middle does not
         /// turn grey.
         static func color(hue: Double, weight: Double) -> Color {
+            interpolate(hue: hue) { hues[$0].color(weight: weight) }
+        }
+
+        static func starColor(at hue: Double) -> Color {
+            interpolate(hue: hue) { step9Hues[$0] }
+        }
+
+        private static func interpolate(hue: Double, colorAt: (Int) -> Color) -> Color {
             let place = min(max(hue, 0), Double(hues.count - 1))
             let lower = Int(place.rounded(.down))
             let upper = min(lower + 1, hues.count - 1)
-            let lowerColor = hues[lower].color(weight: weight)
+            let lowerColor = colorAt(lower)
             let share = place - Double(lower)
             guard share > 0, upper != lower else { return lowerColor }
-            return lowerColor.mix(with: hues[upper].color(weight: weight), by: share, in: .perceptual)
+            return lowerColor.mix(with: colorAt(upper), by: share, in: .perceptual)
         }
     }
 }
@@ -385,12 +397,7 @@ extension ShatlColor {
             Color(light: ShatlPalette.plum2, dark: ShatlPalette.plumDarkA3),
         ]
         /// Same hue order as the plates; the symbol shares their pulse clock.
-        static let iconHues = [
-            Color(light: ShatlPalette.iris9, dark: ShatlPalette.irisDark9),
-            Color(light: ShatlPalette.violet9, dark: ShatlPalette.violetDark9),
-            Color(light: ShatlPalette.purple9, dark: ShatlPalette.purpleDark9),
-            Color(light: ShatlPalette.plum9, dark: ShatlPalette.plumDark9),
-        ]
+        static let iconHues = Wordmark.step9Hues
 
         static func iconColor(selected: Bool, active: Bool, hue: Int,
                               systemAccent: Bool, monochrome: Bool, accent: Color) -> Color {

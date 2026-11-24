@@ -414,8 +414,21 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
+    func testStarInterpolatesTheNinthStepInBothThemes() throws {
+        let anchors = [ShatlPalette.iris9, ShatlPalette.violet9, ShatlPalette.purple9, ShatlPalette.plum9]
+        for scheme in [ColorScheme.light, .dark] {
+            for (index, anchor) in anchors.enumerated() {
+                let star = ShatlColor.Wordmark.starColor(at: Double(index))
+                XCTAssertEqual(try components(star, in: scheme), try components(anchor, in: scheme))
+            }
+            let middle = ShatlPalette.violet9.mix(with: ShatlPalette.purple9, by: 0.5, in: .perceptual)
+            XCTAssertEqual(try components(ShatlColor.Wordmark.starColor(at: 1.5), in: scheme),
+                           try components(middle, in: scheme))
+        }
+    }
+
     func testStarHasASolidAccentFillAndAHollowMonochromeOutline() throws {
-        let fill = ShatlColor.Wordmark.color(hue: 1.5, weight: 540)
+        let fill = ShatlColor.Wordmark.starColor(at: 1.5)
         let swatch = ImageRenderer(content: fill.frame(width: 1, height: 1).environment(\.colorScheme, .light))
         let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
         let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
@@ -440,24 +453,36 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
-    func testLogomarkRendersOneBlackLetterAtTheCentre() throws {
+    func testLogomarkRendersPrimaryTextInkAtTheCentreInBothThemes() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            try checkLogomarkInk(in: scheme)
+        }
+    }
+
+    private func checkLogomarkInk(in scheme: ColorScheme) throws {
         let view = ShatlWordmark(initialSelection: .logomark, isInteractive: false)
             .environmentObject(ShatlAccentState())
-            .environment(\.colorScheme, .light)
             .padding(12)
-            .background(Color.white)
+            .background(ShatlColor.backgroundWindow)
+            .environment(\.colorScheme, scheme)
         // Render the SwiftUI ink directly. The glass material is composited by
         // the window server and cannot be captured by NSView.cacheDisplay.
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
 
+        let swatch = ImageRenderer(content: ShatlColor.typographyPrimary
+            .frame(width: 1, height: 1).environment(\.colorScheme, scheme))
+        let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
+        let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
         var ink = CGRect.null
         for y in 0..<bitmap.pixelsHigh {
             for x in 0..<bitmap.pixelsWide {
                 guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                       pixel.alphaComponent > 0.95,
-                      max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.05 else { continue }
+                      abs(pixel.redComponent - expected.redComponent) < 0.005,
+                      abs(pixel.greenComponent - expected.greenComponent) < 0.005,
+                      abs(pixel.blueComponent - expected.blueComponent) < 0.005 else { continue }
                 ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
             }
         }
@@ -467,7 +492,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         XCTAssertEqual(ink.height / scale, 53, accuracy: 2)
         let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
                                        uniformTypeIdentifier: "public.png")
-        attachment.name = "Logomark"
+        attachment.name = "Logomark-\(scheme)"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

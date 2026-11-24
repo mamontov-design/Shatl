@@ -761,8 +761,13 @@ struct ShatlTypeWordmarkArtwork: View {
                     ShatlLogomarkBackground(renderingMode: renderingMode)
                         .frame(width: frame.plateWidth, height: ShatlTypeWordmark.logomarkSize.height)
                     ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes)
-                        .fill(ShatlColor.logomarkLetter)
-                    ShatlLogomarkStar(progress: frame.starProgress, fill: fillColor(for: style))
+                        .fill(ShatlColor.typographyPrimary)
+                    ShatlLogomarkStar(
+                        progress: frame.starProgress,
+                        fill: accentState.isUsingAppAccent
+                            ? ShatlColor.Wordmark.starColor(at: style.hue)
+                            : accentState.systemAccentColor
+                    )
                 }
                 .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
             } else {
@@ -794,8 +799,6 @@ struct ShatlTypeWordmarkArtwork: View {
             ShatlColor.Wordmark.gray.color(weight: style.weight)
         } else if accentState.isUsingAppAccent {
             ShatlColor.Wordmark.color(hue: style.hue, weight: style.weight)
-        } else if mark == .logomark {
-            accentState.systemAccentColor
         } else {
             ShatlColor.Wordmark.systemAccent(
                 accentState.systemAccentColor,
