@@ -297,8 +297,9 @@ something new shows a part listed here, add the place to its line.
   plate. Its weight ranges from 100 to 600. Above 460 the plate alone widens
   smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star through three SVG contours.
   Below weight 300 and above width 120, the thin star extends towards the
-  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star uses a solid app or system accent fill
-  and a 1 pt inner outline in monochrome. The handwritten letter is hidden. In About, “Shatl” appears beside Licences
+  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star shares the wordmark’s hue and weight palette under
+  the app accent, including the hue drift under Reduce Motion. A system accent
+  gives the star a solid system colour, and monochrome uses a 1 pt inner outline. The handwritten letter is hidden. In About, “Shatl” appears beside Licences
   under the logomark, after the choice has held for one second. The
   wordmark's colours (`ShatlColor.Wordmark`: four hues, grey in monochrome, the macOS accent
   mixed by weight) and timings (`ShatlMotion.wordmark*`,

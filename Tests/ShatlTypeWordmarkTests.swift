@@ -415,14 +415,12 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     func testStarHasASolidAccentFillAndAHollowMonochromeOutline() throws {
-        let accent = ShatlAccentState()
-        let fill = accent.isUsingAppAccent ? ShatlColor.accentColored : accent.systemAccentColor
+        let fill = ShatlColor.Wordmark.color(hue: 1.5, weight: 540)
         let swatch = ImageRenderer(content: fill.frame(width: 1, height: 1).environment(\.colorScheme, .light))
         let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
         let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
         for monochrome in [false, true] {
-            let star = ShatlLogomarkStar(progress: 1)
-                .environmentObject(accent)
+            let star = ShatlLogomarkStar(progress: 1, fill: fill)
                 .environment(\.shatlUsesMonochromeAppearance, monochrome)
                 .environment(\.colorScheme, .light)
                 .frame(width: 84, height: 84)

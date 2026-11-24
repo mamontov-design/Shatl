@@ -438,17 +438,17 @@ private struct ShatlHandwrittenLogomarkLetter: View {
 }
 
 struct ShatlLogomarkStar: View {
-    @EnvironmentObject private var accentState: ShatlAccentState
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
 
     let progress: CGFloat
+    let fill: Color
 
     var body: some View {
         let shape = ShatlLogomarkStarMorphShape(progress: progress)
         if usesMonochrome {
             ShatlMonochromeStar(shape: shape)
         } else {
-            shape.fill(accentState.isUsingAppAccent ? ShatlColor.accentColored : accentState.systemAccentColor)
+            shape.fill(fill)
         }
     }
 }

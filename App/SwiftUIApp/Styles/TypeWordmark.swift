@@ -762,7 +762,7 @@ struct ShatlTypeWordmarkArtwork: View {
                         .frame(width: frame.plateWidth, height: ShatlTypeWordmark.logomarkSize.height)
                     ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes)
                         .fill(ShatlColor.logomarkLetter)
-                    ShatlLogomarkStar(progress: frame.starProgress)
+                    ShatlLogomarkStar(progress: frame.starProgress, fill: fillColor(for: style))
                 }
                 .frame(width: ShatlTypeWordmark.logomarkSize.width, height: ShatlTypeWordmark.logomarkSize.height)
             } else {
@@ -786,7 +786,7 @@ struct ShatlTypeWordmarkArtwork: View {
     /// Standing still, the letters change only their hue, and only the
     /// app's own accent has hues: nothing is left to draw anew.
     private var standsStillInOneColour: Bool {
-        reduceMotion && (mark == .logomark || usesMonochrome || !accentState.isUsingAppAccent)
+        reduceMotion && (usesMonochrome || !accentState.isUsingAppAccent)
     }
 
     private func fillColor(for style: ShatlTypeWordmark.Style) -> Color {
@@ -794,6 +794,8 @@ struct ShatlTypeWordmarkArtwork: View {
             ShatlColor.Wordmark.gray.color(weight: style.weight)
         } else if accentState.isUsingAppAccent {
             ShatlColor.Wordmark.color(hue: style.hue, weight: style.weight)
+        } else if mark == .logomark {
+            accentState.systemAccentColor
         } else {
             ShatlColor.Wordmark.systemAccent(
                 accentState.systemAccentColor,
