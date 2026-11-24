@@ -102,7 +102,6 @@
 "torrent.action.starting" = "開始中…";
 
 "torrent.status.downloading" = "ダウンロード中";
-"torrent.status.adding" = "追加中…";
 "torrent.status.stopped" = "停止中";
 "torrent.status.saved" = "保存済み";
 "torrent.status.seeding" = "シード中";

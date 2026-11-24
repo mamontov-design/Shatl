@@ -127,4 +127,25 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         XCTAssertEqual(try height(of: finished), ShatlMetricLayout.containerHeight + cardPadding, accuracy: 0.5)
         XCTAssertGreaterThan(try height(of: downloading), ShatlMetricLayout.containerHeight * 2 + cardPadding)
     }
+
+    func testStatusBadgeWidthFollowsThePercentageAndStaysStableWhenTheSymbolChanges() {
+        let downloading = "square.and.arrow.down.fill"
+        let stopped = "stop.fill"
+        let checking = "text.magnifyingglass"
+
+        for profile in [ShatlTypographyProfile.standard, .cjk] {
+            func width(symbol: String, text: String?) -> CGFloat {
+                let badge = TorrentStatusBadgeContent(symbolName: symbol, text: text)
+                    .environment(\.shatlTypographyProfile, profile)
+                return NSHostingView(rootView: badge).fittingSize.width
+            }
+
+            let singleDigit = width(symbol: downloading, text: "9%")
+            XCTAssertEqual(width(symbol: stopped, text: "9%"), singleDigit)
+            XCTAssertEqual(width(symbol: checking, text: "9%"), singleDigit)
+            XCTAssertGreaterThan(width(symbol: downloading, text: "10%"), singleDigit)
+            XCTAssertGreaterThan(width(symbol: downloading, text: "100%"), width(symbol: downloading, text: "10%"))
+            XCTAssertEqual(width(symbol: stopped, text: nil), width(symbol: checking, text: nil))
+        }
+    }
 }

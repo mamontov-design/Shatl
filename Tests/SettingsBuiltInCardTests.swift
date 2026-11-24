@@ -7,6 +7,55 @@ import XCTest
 
 @MainActor
 final class SettingsBuiltInCardTests: XCTestCase {
+    func testBehaviorBadgeUsesOneAppearanceAndSystemAccentMatchesMonochrome() throws {
+        var record = makeTestRecord()
+        record.sequentialDownload = true
+        record.explicitBehaviorChoices = .init(sequential: true)
+        let defaults = TorrentBehaviorDefaults(preferences: .defaultValue)
+        let ordinary = TorrentBehaviorPresentation(record: record, defaults: defaults)
+        let analysis = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
+        for scheme in [ColorScheme.light, .dark] {
+            func badge(_ presentation: TorrentBehaviorPresentation, mono: Bool = false, system: Bool = false) -> some View {
+                TorrentBehaviorBadge(presentation: presentation, monochrome: mono, locale: .russian, isPresented: .constant(false))
+                    .environment(\.shatlUsesSystemAccent, system)
+                    .padding(20)
+            }
+            let plain = try render(badge(ordinary), scheme)
+            XCTAssertEqual(plain, try render(badge(analysis), scheme))
+            XCTAssertEqual(try render(badge(ordinary, mono: true), scheme),
+                           try render(badge(ordinary, system: true), scheme))
+            let attachment = XCTAttachment(data: plain, uniformTypeIdentifier: "public.png")
+            attachment.name = "Behavior-badge-\(scheme)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            try plain.write(to: URL(fileURLWithPath: "/tmp/shatl-behavior-badge-\(scheme).png"))
+            XCTAssertEqual(try render(ShatlBetaBadge().environment(\.shatlUsesMonochromeAppearance, true), scheme),
+                           try render(ShatlBetaBadge().environment(\.shatlUsesSystemAccent, true), scheme))
+        }
+    }
+
+    func testCaptionDebouncesRapidChoicesAndCancelsOnReturnOrLeaving() async throws {
+        let caption = ShatlSettingsChoiceCaption(1)
+        caption.update(5)
+        XCTAssertEqual(caption.value, 1)
+        try await Task.sleep(for: .milliseconds(180))
+        caption.update(10)
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertEqual(caption.value, 1, "An obsolete choice must not reach the caption")
+        let updated = await waitForCondition { caption.value == 10 }
+        XCTAssertTrue(updated)
+        caption.update(15)
+        caption.update(10)
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(caption.value, 10)
+        caption.update(5)
+        caption.cancel()
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(caption.value, 10)
+        caption.reset(5)
+        XCTAssertEqual(caption.value, 5, "Reopening uses the current saved choice immediately")
+    }
+
     func testChoicesWaitForLastToggleAndCancelObsoleteChanges() async throws {
         let choices = ShatlSettingsChoiceAvailability(isEnabled: false)
         choices.update(true)

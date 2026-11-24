@@ -230,20 +230,23 @@ something new shows a part listed here, add the place to its line.
   The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
   box, so it does not raise the title row or offset the behavior badge downward.
   The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
-  Taster analysis adds a transient Short Activity appearance and explanation,
-  from admission preparation through the probe. Open popovers freeze their text;
+  Taster analysis adds a transient explanation with the same normal badge appearance,
+  from admission preparation through the probe. Popover content is prepared in the anchor body before opening. Open popovers freeze their text;
   their anchor remains until dismissal even if analysis ends. Probe speed uses
   the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
   Status text crossfades without blurReplace in every card layout.
-  Queue waiting uses moon.fill, analysis loupe, pending addition plus.circle.fill.
+  Queue waiting uses moon.fill and analysis uses loupe. A new card first
+  appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
   so sibling cards move with the changing height; the initial state is unanimated.
   Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
 - Status badges (`ShatlStatusBadgePalette`): the card's badge, on one line
-  too, the demo cards, the monochrome appearance; Figma
+  too, the demo cards and the monochrome appearance. The symbol occupies
+  a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
+  to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
   descriptions.
 - Selection mark (`ShatlSelectionMark`): the download card and the option
@@ -547,3 +550,12 @@ pulse through tintsContentOnActivation, including system accent and monochrome.
 The add completion header shares settings.behavior.section.after with Settings.
 The original-removal row retains its own 8 pt padding; its outer gap to selector
 cards is 4 pt. The add review settings column uses 8 pt vertical stack spacing.
+
+Queue selector availability uses the same 500 ms debounce as original-torrent
+removal. Selector clicks and preferences update immediately; removal-mode and
+queue-count captions follow the latest choice after 300 ms. Cancel delayed
+updates on disappearance and reset from saved preferences on appearance.
+
+Behavior badge rest colors follow Figma teal tokens (2026-11-24); Short Activity
+is not selected in the UI. Behavior and beta badges use their monochrome palette
+when shatlUsesSystemAccent is true, as well as in monochrome appearance.

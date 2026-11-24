@@ -104,7 +104,6 @@
 "torrent.action.starting" = "Démarrage…";
 
 "torrent.status.downloading" = "Téléchargement";
-"torrent.status.adding" = "Ajout…";
 "torrent.status.stopped" = "Arrêté";
 "torrent.status.saved" = "Enregistré";
 "torrent.status.seeding" = "Envoi";

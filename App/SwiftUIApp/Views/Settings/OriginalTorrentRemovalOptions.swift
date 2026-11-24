@@ -32,24 +32,55 @@ final class ShatlSettingsChoiceAvailability {
     }
 }
 
+/// Delays only the caption; selection and the saved preference stay immediate.
+@MainActor @Observable
+final class ShatlSettingsChoiceCaption<Value: Equatable> {
+    private(set) var value: Value
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    init(_ value: Value) { self.value = value }
+
+    func update(_ value: Value) {
+        cancel()
+        guard value != self.value else { return }
+        task = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.value = value
+        }
+    }
+
+    func reset(_ value: Value) {
+        cancel()
+        self.value = value
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+}
+
 /// The parent switch preserves the chosen mode while its choices are disabled.
 struct ShatlOriginalTorrentRemovalOptions: View {
     @Binding var isOn: Bool
     @Binding var permanently: Bool
     var isAvailable = true
     @State private var choices: ShatlSettingsChoiceAvailability
+    @State private var caption: ShatlSettingsChoiceCaption<Bool>
 
     init(isOn: Binding<Bool>, permanently: Binding<Bool>, isAvailable: Bool = true) {
         _isOn = isOn
         _permanently = permanently
         self.isAvailable = isAvailable
+        _caption = State(initialValue: ShatlSettingsChoiceCaption(permanently.wrappedValue))
         _choices = State(initialValue: ShatlSettingsChoiceAvailability(isEnabled: isOn.wrappedValue && isAvailable))
     }
 
     var body: some View {
         VStack(spacing: 4) {
             ShatlSettingsToggleRow(
-                localizedTitle: permanently ? "settings.behavior.remove_torrent.toggle.permanently" : "settings.behavior.remove_torrent.toggle.trash",
+                localizedTitle: caption.value ? "settings.behavior.remove_torrent.toggle.permanently" : "settings.behavior.remove_torrent.toggle.trash",
                 isOn: $isOn,
                 isEnabled: isAvailable,
                 animatesTitle: true
@@ -79,9 +110,16 @@ struct ShatlOriginalTorrentRemovalOptions: View {
                 .accessibilityLabel(Text("settings.behavior.remove_torrent.permanently"))
             }
         }
-        .onAppear { choices.reset(isOn && isAvailable) }
+        .onAppear {
+            choices.reset(isOn && isAvailable)
+            caption.reset(permanently)
+        }
+        .onChange(of: permanently) { _, value in caption.update(value) }
         .onChange(of: isOn && isAvailable) { _, enabled in choices.update(enabled) }
-        .onDisappear { choices.cancel() }
+        .onDisappear {
+            choices.cancel()
+            caption.cancel()
+        }
     }
 }
 

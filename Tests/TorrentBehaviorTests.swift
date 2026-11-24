@@ -62,6 +62,23 @@ final class TorrentBehaviorTests: XCTestCase {
         XCTAssertFalse(TorrentBehaviorPresentation(record: record, defaults: global).isVisible)
     }
 
+    func testPopoverContentIsCompleteBeforeOpeningAndSnapshotDoesNotChange() {
+        var record = makeTestRecord()
+        record.sequentialDownload = true
+        record.explicitBehaviorChoices = .init(sequential: true)
+        let analyzing = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
+        let prepared = TorrentBehaviorPopoverContent(presentation: analyzing, locale: .russian)
+        XCTAssertEqual(prepared.paragraphs.count, 2)
+        XCTAssertFalse(prepared.title.isEmpty)
+        XCTAssertTrue(prepared.paragraphs.allSatisfy { !$0.isEmpty })
+        let opened = prepared
+        let finished = TorrentBehaviorPresentation(record: record, defaults: defaults)
+        let nextOpening = TorrentBehaviorPopoverContent(presentation: finished, locale: .russian)
+        XCTAssertEqual(opened.paragraphs.count, 2)
+        XCTAssertEqual(nextOpening.paragraphs.count, 1)
+        XCTAssertNotEqual(opened.title, nextOpening.title)
+    }
+
     func testAnalysisIsTransientAndCombinesWithExplicitBehavior() {
         var record = makeTestRecord()
         let analysis = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)

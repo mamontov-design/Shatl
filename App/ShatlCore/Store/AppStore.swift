@@ -36,8 +36,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let attemptID: UUID
         let draft: AddTorrentDraft
         let shortDisplayName: String
-        let presentationStartedAt: ContinuousClock.Instant
-        let skipsAddingToDownloadingTextTransition: Bool
         /// Goes to the list stopped and past the engine: see `saveDraftToList`.
         var queueOrder: Int64? = nil
         var savesToList = false
@@ -366,7 +364,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var pendingTorrentAdditionTasks: [UUID: Task<Void, Never>] = [:]
     private var cancelledPendingTorrentAdditionIDs: Set<UUID> = []
     private var deferredAddTorrentFailures: [DeferredAddTorrentFailure] = []
-    private static let minimumPendingAdditionPresentationDuration = Duration.milliseconds(600)
     private var pendingIncomingURLs: [URL] = []
     /// Torrents that must intentionally ignore engine snapshots.
     /// Prevents delayed polling from resurrecting an already stopped torrent.
@@ -529,15 +526,19 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         return torrentRecord(for: selectedTorrentID)
     }
 
-    /// Visual order only. The durable records stay newest first and the scheduler owns FIFO ranks.
+    /// Reserve each confirmed draft's position, even before it becomes a row.
+    private var torrentRowOrder: [UUID] = []
     private(set) var torrentRowIDs: [UUID] = []
 
     private func refreshTorrentRowOrder() {
-        // Cards enter once, when the user confirms. Concurrent add tasks may finish in any order.
-        let oldestFirst = torrents.reversed().map(\.id) + pendingTorrentAdditions.reversed().map(\.id)
+        // Concurrent additions can finish in a different order from confirmation.
+        let confirmedIDs = torrents.reversed().map(\.id)
+        let oldestFirst = confirmedIDs + pendingTorrentAdditions.reversed().map(\.id)
         var remaining = Set(oldestFirst)
-        let survivors = torrentRowIDs.filter { remaining.remove($0) != nil }
-        torrentRowIDs = survivors + oldestFirst.filter { remaining.remove($0) != nil }
+        let survivors = torrentRowOrder.filter { remaining.remove($0) != nil }
+        torrentRowOrder = survivors + oldestFirst.filter { remaining.remove($0) != nil }
+        let confirmed = Set(confirmedIDs)
+        torrentRowIDs = torrentRowOrder.filter { confirmed.contains($0) }
     }
 
     var bottomTransferChips: [BottomTransferChipPresentation] {
@@ -556,12 +557,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let normalizedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedQuery.isEmpty else { return torrentRowIDs }
 
-        let pendingMatches = Dictionary(uniqueKeysWithValues: pendingTorrentAdditions.map { addition in
-            (addition.id, addition.draft.originalName.localizedCaseInsensitiveContains(normalizedQuery)
-                || addition.draft.alias.localizedCaseInsensitiveContains(normalizedQuery))
-        })
         return torrentRowIDs.filter { id in
-            if let matches = pendingMatches[id] { return matches }
             guard let record = torrentRecord(for: id) else { return false }
             return record.originalName.localizedCaseInsensitiveContains(normalizedQuery)
                 || record.alias?.localizedCaseInsensitiveContains(normalizedQuery) == true
@@ -622,55 +618,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
     /// Built from scratch, bypassing the card cache.
     func rowState(for id: UUID) -> TorrentRowState? {
-        if let record = torrentRecord(for: id) {
-            return Self.makeRowState(
-                rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id))).inputs(for: record)
-            )
-        }
-        guard let addition = pendingTorrentAdditions.first(where: { $0.id == id }) else {
-            return nil
-        }
-
-        return makeRowState(for: addition)
-    }
-
-    private func makeRowState(for addition: PendingTorrentAddition) -> TorrentRowState {
-        var state = TorrentRowState(
-            id: addition.id,
-            // The name alone, as on any card; the badge says it is being added.
-            title: Self.pendingDisplayName(for: addition.draft),
-            originalTitle: addition.draft.originalName,
-            hasAlias: addition.draft.alias.isEmpty == false,
-            status: .downloading,
-            statusTitle: L10n.string(
-                "torrent.status.adding",
-                localeOverride: preferences.localeOverride,
-                defaultValue: "Добавляется…"
-            ),
-            progress: 0,
-            compactTransferMetricSet: nil,
-            expandedMetricGroups: nil,
-            metricsMode: preferences.metricsMode,
-            colorizesDownloadSpeed: preferences.colorizesDownloadSpeed,
-            usesMonochromeAppearance: preferences.usesMonochromeAppearance,
-            animatesNumberChanges: preferences.rollsNumberChanges,
-            errorState: nil,
-            isSelected: selection.contains(addition.id),
-            isExpanded: false,
-            canToggleRunningState: false,
-            canRemoveFromList: !isRestoringSession,
-            canRemoveWithFiles: false,
-            navigationAvailabilityKey: "pending-addition|\(addition.id.uuidString)",
-            localeOverride: preferences.localeOverride,
-            isPendingAddition: true,
-            skipsAddingToDownloadingTextTransition: addition.skipsAddingToDownloadingTextTransition,
-            canExpand: false
+        guard let record = torrentRecord(for: id) else { return nil }
+        return Self.makeRowState(
+            rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id))).inputs(for: record)
         )
-        #if DEBUG
-        state.enablesCardLayoutDiagnostics = ShatlCardLayoutDiagnosticsLog.isEnabled
-        state.enablesMetricAnimationDiagnostics = ShatlMetricAnimationDiagnosticsLog.isEnabled
-        #endif
-        return state
     }
 
     private static func pendingDisplayName(for draft: AddTorrentDraft) -> String {
@@ -967,7 +918,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private func refreshTorrentPresentations() {
         updateCardSimplification()
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
-        let currentIDs = Set(torrents.map(\.id)).union(pendingIDs)
+        let currentIDs = Set(torrents.map(\.id))
         if torrentRowPresentationModelsByID.count != currentIDs.count
             || torrentRowPresentationModelsByID.keys.contains(where: { !currentIDs.contains($0) }) {
             torrentRowPresentationModelsByID = torrentRowPresentationModelsByID.filter {
@@ -976,23 +927,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             torrentRowInputsByID = torrentRowInputsByID.filter { currentIDs.contains($0.key) }
         }
 
-        for addition in pendingTorrentAdditions {
-            let state = makeRowState(for: addition)
-            if let model = torrentRowPresentationModelsByID[addition.id] {
-                model.update(state: state)
-            } else {
-                torrentRowPresentationModelsByID[addition.id] = TorrentRowPresentationModel(state: state)
-            }
-        }
-
         rowUpdateConductor.arrange(torrents.map(\.id))
         let sources = rowInputSources(pendingIDs: pendingIDs)
         for record in torrents {
             let inputs = sources.inputs(for: record)
-            // A record still listed as a pending addition shares its model with
-            // the pending card built above, so it is always rebuilt over it.
-            if !inputs.isPendingAddition,
-               torrentRowInputsByID[record.id] == inputs,
+            if torrentRowInputsByID[record.id] == inputs,
                torrentRowPresentationModelsByID[record.id] != nil {
                 continue
             }
@@ -1836,8 +1775,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// repeats is in the list, and that download. A list of one needs no
     /// showing: closing the window is enough.
     private func duplicateError(named name: String?, infoHash: String?) -> (errorState: TorrentErrorState, duplicateID: UUID?) {
-        let listsSeveralDownloads = torrents.count + pendingTorrentAdditions.count > 1
-        let duplicateID = listsSeveralDownloads ? torrentID(forInfoHash: infoHash) : nil
+        let duplicateID = torrentRowIDs.count > 1 ? torrentID(forInfoHash: infoHash).flatMap { id in
+            torrentRowIDs.contains(id) ? id : nil
+        } : nil
         let errorState = ShatlErrorCatalog.duplicateDraftError(
             torrentName: name,
             showsInList: duplicateID != nil,
@@ -3216,8 +3156,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             attemptID: UUID(),
             draft: draft,
             shortDisplayName: Self.shortenedPendingDisplayName(for: draft),
-            presentationStartedAt: ContinuousClock().now,
-            skipsAddingToDownloadingTextTransition: !savesToList && addTorrentReview.isBatch,
             queueOrder: preferences.downloadQueueEnabled && !savesToList ? nextDownloadQueueOrder() : nil,
             savesToList: savesToList,
             savesByChoice: savesToList && byChoice,
@@ -3301,7 +3239,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
 
             // Session records are newest first. An earlier confirmation may reach disk last.
-            let olderIDs = Set(torrentRowIDs.prefix { $0 != record.id })
+            let olderIDs = Set(torrentRowOrder.prefix { $0 != record.id })
             let saveOutcome = await sessionStore.commitAdd(record, lease: addLease, olderIDs: olderIDs)
             recordSessionSaveOutcome(saveOutcome)
             guard saveOutcome == .saved else {
@@ -3311,8 +3249,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 )
                 throw persistenceError
             }
-
-            await waitForMinimumPendingAdditionPresentation(addition)
 
             guard !isPendingAdditionCancelled(id: addition.id) else {
                 await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: true, olderIDs: olderIDs)
@@ -3357,16 +3293,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         }
     }
 
-    private func waitForMinimumPendingAdditionPresentation(
-        _ addition: PendingTorrentAddition
-    ) async {
-        let elapsed = addition.presentationStartedAt.duration(to: ContinuousClock().now)
-        let remaining = Self.minimumPendingAdditionPresentationDuration - elapsed
-        guard remaining > .zero else { return }
-
-        try? await Task.sleep(for: remaining)
-    }
-
     private func rollbackCancelledPendingAddition(
         record: TorrentRecord,
         lease: SessionAddLease,
@@ -3397,7 +3323,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         objectWillChange.send()
         pendingTorrentAdditions.insert(addition, at: 0)
         refreshTorrentRowOrder()
-        refreshTorrentPresentations()
     }
 
     private func completePendingTorrentAddition(with record: TorrentRecord, olderIDs: Set<UUID>) {

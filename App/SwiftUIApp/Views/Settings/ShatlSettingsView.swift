@@ -443,6 +443,9 @@ struct BehaviorSettingsTab: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var queueChoices = ShatlSettingsChoiceAvailability(isEnabled: false)
+    @State private var queueCountCaption = ShatlSettingsChoiceCaption(5)
+
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
@@ -481,7 +484,7 @@ struct BehaviorSettingsTab: View {
                         ForEach(AppPreferences.downloadQueueLimits, id: \.self) { limit in
                             ShatlSettingsInputCard(title: "", showsTitle: false, tintsContentOnActivation: true,
                                 isSelected: store.preferences.downloadQueueLimit == limit,
-                                isEnabled: store.preferences.downloadQueueEnabled,
+                                isEnabled: queueChoices.isEnabled,
                                 placement: .builtIn, imageContainerHeight: 73,
                                 imageContentVerticalPadding: 16, overlaysSelectionMark: true,
                                 action: { store.setDownloadQueueLimit(limit) }) {
@@ -489,7 +492,7 @@ struct BehaviorSettingsTab: View {
                                     .font(.system(size: 24, weight: .regular))
                             }
                             .accessibilityLabel(Text(verbatim: String(limit)))
-                            .accessibilityAddTraits(store.preferences.downloadQueueEnabled
+                            .accessibilityAddTraits(queueChoices.isEnabled
                                 && store.preferences.downloadQueueLimit == limit ? .isSelected : [])
                         }
                     }
@@ -525,6 +528,20 @@ struct BehaviorSettingsTab: View {
             .padding(.bottom, 16)
         }
         .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+        .onAppear {
+            queueChoices.reset(store.preferences.downloadQueueEnabled)
+            queueCountCaption.reset(store.preferences.downloadQueueLimit)
+        }
+        .onChange(of: store.preferences.downloadQueueEnabled) { _, enabled in
+            queueChoices.update(enabled)
+        }
+        .onChange(of: store.preferences.downloadQueueLimit) { _, limit in
+            queueCountCaption.update(limit)
+        }
+        .onDisappear {
+            queueChoices.cancel()
+            queueCountCaption.cancel()
+        }
     }
 
     private var queueCaption: some View {
@@ -532,10 +549,10 @@ struct BehaviorSettingsTab: View {
             Text("settings.behavior.queue.caption")
             Text("settings.behavior.queue.analysis")
             ZStack(alignment: .leading) {
-                if store.preferences.downloadQueueEnabled {
-                    Text("settings.behavior.queue.count \(Text(verbatim: String(store.preferences.downloadQueueLimit)).monospacedDigit())")
+                if queueChoices.isEnabled {
+                    Text("settings.behavior.queue.count \(Text(verbatim: String(queueCountCaption.value)).monospacedDigit())")
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: store.preferences.downloadQueueLimit)
+                        .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: queueCountCaption.value)
                         .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
                 } else {
                     Text("settings.behavior.queue.unlimited")
@@ -543,7 +560,7 @@ struct BehaviorSettingsTab: View {
                 }
             }
             .foregroundStyle(ShatlColor.typographyPrimary)
-            .animation(reduceMotion ? nil : ShatlMotion.onboardingStepChange, value: store.preferences.downloadQueueEnabled)
+            .animation(reduceMotion ? nil : ShatlMotion.onboardingStepChange, value: queueChoices.isEnabled)
         }
         .shatlTypography(ShatlTypography.captionRegular)
         .foregroundStyle(ShatlColor.typographySecondary)

@@ -108,7 +108,6 @@
 "torrent.action.starting" = "Запуск…";
 
 "torrent.status.downloading" = "Скачивается";
-"torrent.status.adding" = "Добавляется…";
 "torrent.status.stopped" = "Остановлена";
 "torrent.status.saved" = "Сохранена";
 "torrent.status.seeding" = "Раздаётся";

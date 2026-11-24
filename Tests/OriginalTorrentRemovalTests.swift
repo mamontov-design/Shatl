@@ -385,7 +385,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
             if failure == "cancel" {
                 let began = await waitForAsyncCondition { await engine.addCallCount() == 1 }
                 XCTAssertTrue(began)
-                bundle.store.cancelPendingAddition(id: try XCTUnwrap(bundle.store.torrentRowIDs.first))
+                bundle.store.cancelPendingAddition(id: try XCTUnwrap(bundle.store.torrentID(forInfoHash: prepared.infoHash)))
                 await engine.setAddSuspended(false)
             }
             try await Task.sleep(for: .milliseconds(800))

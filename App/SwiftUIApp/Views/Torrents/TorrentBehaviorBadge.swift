@@ -8,12 +8,17 @@ struct TorrentBehaviorBadge: View {
     let locale: AppLocaleOverride
     @State private var isHovered = false
     @Binding var isPresented: Bool
-    @State private var openedPresentation = TorrentBehaviorPresentation()
+    @State private var openedContent: TorrentBehaviorPopoverContent?
+    @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button {
-            if !isPresented { openedPresentation = presentation }
+        // Read the snapshot in the anchor body, not only in the lazy popover closure.
+        // The first presentation therefore already has complete, localized content.
+        let preparedContent = TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
+        let content = openedContent ?? preparedContent
+        return Button {
+            if !isPresented { openedContent = preparedContent }
             isPresented.toggle()
         } label: {
             Image(systemName: "arrow.triangle.branch")
@@ -26,16 +31,15 @@ struct TorrentBehaviorBadge: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : ShatlMotion.cardState, value: isHovered)
-        .animation(reduceMotion ? nil : ShatlMotion.cardState, value: presentation.isAnalyzing)
         // The visible/hit circle overflows the 16 pt layout slot by 2 pt on each side.
         .frame(width: 16, height: 16)
         .accessibilityLabel(Text(L10n.string(presentation.titleKey, localeOverride: locale)))
         .shatlPopover(isPresented: $isPresented) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.string(openedPresentation.titleKey, localeOverride: locale))
+                Text(verbatim: content.title)
                     .shatlTypography(ShatlTypography.subheadlineBold)
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(openedPresentation.paragraphs(locale: locale).enumerated()), id: \.offset) { _, paragraph in
+                    ForEach(Array(content.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph).shatlTypography(ShatlTypography.bodyRegular)
                     }
                 }
@@ -45,27 +49,33 @@ struct TorrentBehaviorBadge: View {
             .padding(16)
             .frame(width: 340, alignment: .leading)
         }
+        .onChange(of: isPresented) { _, shown in
+            if !shown { openedContent = nil }
+        }
         .onDisappear { isPresented = false }
     }
 
     private var background: Color {
-        if presentation.isAnalyzing {
-            if monochrome { return isHovered ? ShatlColor.statusBadgeBehaviorActiveHoverMonochrome : ShatlColor.statusBadgeBehaviorActiveDefaultMonochrome }
-            return isHovered ? ShatlColor.statusBadgeBehaviorActiveHover : ShatlColor.statusBadgeBehaviorActiveDefault
-        }
-        if monochrome {
+        if monochrome || usesSystemAccent {
             return isHovered ? ShatlColor.statusBadgeBehaviorHoverMonochrome : ShatlColor.statusBadgeBehaviorDefaultMonochrome
         }
         return isHovered ? ShatlColor.statusBadgeBehaviorHover : ShatlColor.statusBadgeBehaviorDefault
     }
     private var foreground: Color {
-        if presentation.isAnalyzing {
-            if monochrome { return isHovered ? ShatlColor.statusTextBehaviorActiveHoverMonochrome : ShatlColor.statusTextBehaviorActiveDefaultMonochrome }
-            return isHovered ? ShatlColor.statusTextBehaviorActiveHover : ShatlColor.statusTextBehaviorActiveDefault
-        }
-        if monochrome {
+        if monochrome || usesSystemAccent {
             return isHovered ? ShatlColor.statusTextBehaviorHoverMonochrome : ShatlColor.statusTextBehaviorDefaultMonochrome
         }
         return isHovered ? ShatlColor.statusTextBehaviorHover : ShatlColor.statusTextBehaviorDefault
+    }
+}
+
+/// A fully prepared value, frozen for the lifetime of an open popover.
+struct TorrentBehaviorPopoverContent: Equatable {
+    let title: String
+    let paragraphs: [String]
+
+    init(presentation: TorrentBehaviorPresentation, locale: AppLocaleOverride) {
+        title = L10n.string(presentation.titleKey, localeOverride: locale)
+        paragraphs = presentation.paragraphs(locale: locale)
     }
 }

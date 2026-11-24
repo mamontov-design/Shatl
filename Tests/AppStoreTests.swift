@@ -165,7 +165,7 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNil(bundle.store.selectedTorrentID)
     }
 
-    func testFastConfirmedDraftKeepsPendingCardVisibleBeforeMorph() async throws {
+    func testFastConfirmedDraftAppearsWithItsActualStatus() async throws {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)
         addTeardownBlock {
@@ -188,32 +188,20 @@ final class AppStoreTests: XCTestCase {
 
         bundle.store.confirmDraft()
 
-        let pendingID = try XCTUnwrap(bundle.store.torrentRowIDs.first)
-        let didPersistTorrentWhileCardIsPending = await waitForCondition {
-            guard let data = try? Data(contentsOf: bundle.directories.sessionSnapshotURL),
-                  let snapshot = try? JSONDecoder().decode(SessionSnapshot.self, from: data) else {
-                return false
-            }
-            return snapshot.torrents.contains(where: { $0.torrentID == pendingID })
-        }
+        let pendingID = try XCTUnwrap(bundle.store.torrentID(forInfoHash: "new-info-hash"))
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
+        XCTAssertNil(bundle.store.torrentRowPresentationModel(for: pendingID))
 
-        XCTAssertTrue(didPersistTorrentWhileCardIsPending)
-        XCTAssertTrue(bundle.store.torrents.isEmpty)
-        let pendingRow = try XCTUnwrap(bundle.store.rowState(for: pendingID))
-        XCTAssertTrue(pendingRow.isPendingAddition)
-        XCTAssertFalse(pendingRow.skipsAddingToDownloadingTextTransition)
-        XCTAssertNil(bundle.store.selectedTorrentID)
-
-        let didAddTorrent = await waitForCondition {
-            bundle.store.torrents.count == 1
-        }
-
-        XCTAssertTrue(didAddTorrent)
-        XCTAssertEqual(bundle.store.torrents.first?.id, pendingID)
+        let didAppear = await waitForCondition { !bundle.store.torrentRowIDs.isEmpty }
+        XCTAssertTrue(didAppear)
+        XCTAssertEqual(bundle.store.torrentRowIDs, [pendingID])
+        let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: pendingID)).state
+        XCTAssertEqual(row.status, .downloading)
+        XCTAssertEqual(row.statusTitle, TorrentStatus.downloading.localizedTitle(localeOverride: row.localeOverride))
         XCTAssertNil(bundle.store.selectedTorrentID)
     }
 
-    func testConfirmDraftImmediatelyShowsPendingCardThenMorphsUsingSameID() async throws {
+    func testSlowConfirmedDraftStaysOutOfListUntilPersisted() async throws {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)
         addTeardownBlock {
@@ -241,23 +229,16 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNil(bundle.store.presentedModal)
         XCTAssertNil(bundle.store.currentAddTorrentDraft)
         XCTAssertTrue(bundle.store.torrents.isEmpty)
-        let pendingID = try XCTUnwrap(bundle.store.torrentRowIDs.first)
-        let pendingModel = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: pendingID))
-        let pendingRow = pendingModel.state
-        XCTAssertTrue(pendingRow.isPendingAddition)
-        XCTAssertFalse(pendingRow.canExpand)
-        XCTAssertEqual(pendingRow.progress, 0)
-        XCTAssertEqual(pendingRow.statusTitle, "Добавляется…")
-        XCTAssertEqual(pendingRow.title, "12345678901234567890123456789012345")
-        XCTAssertNil(pendingRow.compactTransferMetricSet)
-        XCTAssertFalse(pendingRow.canToggleRunningState)
-        XCTAssertTrue(pendingRow.canRemoveFromList)
-        XCTAssertFalse(pendingRow.canRemoveWithFiles)
+        let pendingID = try XCTUnwrap(bundle.store.torrentID(forInfoHash: "new-info-hash"))
 
         let didStartEngineAdd = await waitForAsyncCondition {
             await engine.addCallCount() == 1
         }
         XCTAssertTrue(didStartEngineAdd)
+
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
+        XCTAssertNil(bundle.store.rowState(for: pendingID))
+        XCTAssertNil(bundle.store.torrentRowPresentationModel(for: pendingID))
 
         await engine.setAddSuspended(false)
         let didCommitTorrent = await waitForCondition {
@@ -266,9 +247,10 @@ final class AppStoreTests: XCTestCase {
         XCTAssertTrue(didCommitTorrent)
         XCTAssertEqual(bundle.store.torrents.first?.id, pendingID)
         XCTAssertEqual(bundle.store.torrentRowIDs, [pendingID])
-        XCTAssertTrue(bundle.store.torrentRowPresentationModel(for: pendingID) === pendingModel)
-        XCTAssertFalse(try XCTUnwrap(bundle.store.rowState(for: pendingID)).isPendingAddition)
-        XCTAssertTrue(try XCTUnwrap(bundle.store.rowState(for: pendingID)).canExpand)
+        let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: pendingID)).state
+        XCTAssertEqual(row.title, "12345678901234567890123456789012345")
+        XCTAssertTrue(row.canExpand)
+        XCTAssertEqual(row.status, .downloading)
         XCTAssertNil(bundle.store.selectedTorrentID)
 
         let persistedData = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
@@ -348,15 +330,11 @@ final class AppStoreTests: XCTestCase {
         )
 
         bundle.store.confirmDraft()
-        let pendingID = try XCTUnwrap(bundle.store.torrentRowIDs.first)
+        let pendingID = try XCTUnwrap(bundle.store.torrentID(forInfoHash: "cancelled-info-hash"))
         let didStartEngineAdd = await waitForAsyncCondition {
             await engine.addCallCount() == 1
         }
         XCTAssertTrue(didStartEngineAdd)
-
-        bundle.store.selectTorrent(id: pendingID)
-        XCTAssertTrue(bundle.store.isToolbarRemoveEnabled)
-        XCTAssertFalse(bundle.store.isToolbarStartStopEnabled)
 
         bundle.store.cancelPendingAddition(id: pendingID)
         XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
@@ -403,7 +381,7 @@ final class AppStoreTests: XCTestCase {
 
         bundle.store.currentAddTorrentDraft = draft
         bundle.store.confirmDraft()
-        let pendingID = try XCTUnwrap(bundle.store.torrentRowIDs.first)
+        let pendingID = try XCTUnwrap(bundle.store.torrentID(forInfoHash: "pending-duplicate-info-hash"))
         let didStartEngineAdd = await waitForAsyncCondition {
             await engine.addCallCount() == 1
         }
@@ -413,7 +391,7 @@ final class AppStoreTests: XCTestCase {
         bundle.store.currentAddTorrentDraft = draft
         bundle.store.confirmDraft()
 
-        XCTAssertEqual(bundle.store.torrentRowIDs, [pendingID])
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
         let addCallCount = await engine.addCallCount()
         XCTAssertEqual(addCallCount, 1)
         XCTAssertEqual(bundle.store.presentedModal, .addTorrentReview)
@@ -1003,13 +981,16 @@ final class AppStoreTests: XCTestCase {
         XCTAssertTrue(didPrepareDraft)
         XCTAssertTrue(bundle.store.isAddTorrentReviewWindowActive)
 
+        let draftID = bundle.store.currentAddTorrentDraft?.id
         bundle.store.confirmDraft()
-        let didDeferFailure = await waitForCondition {
-            bundle.store.torrentRowIDs.isEmpty
-                && bundle.store.presentedModal == nil
-                && bundle.store.currentAddTorrentDraft == nil
+        let didDeferFailure = await waitForAsyncCondition {
+            guard let draftID else { return false }
+            return await !engine.heldPreparedDraftIDs().contains(draftID)
         }
         XCTAssertTrue(didDeferFailure)
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
+        XCTAssertNil(bundle.store.presentedModal)
+        XCTAssertNil(bundle.store.currentAddTorrentDraft)
 
         bundle.store.addTorrentReviewWindowDidClose()
 

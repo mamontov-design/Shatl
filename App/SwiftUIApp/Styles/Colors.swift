@@ -815,12 +815,12 @@ extension View {
 
 // Figma UI: status/{badge,text}/behavior, preserving all eight semantic tokens.
 extension ShatlColor {
-    static let statusBadgeBehaviorDefault = Color(light: ShatlPalette.mint4, dark: ShatlPalette.mintDark5)
-    static let statusBadgeBehaviorHover = Color(light: ShatlPalette.mint5, dark: ShatlPalette.mintDark6)
+    static let statusBadgeBehaviorDefault = Color(light: ShatlPalette.teal4, dark: ShatlPalette.tealDark6)
+    static let statusBadgeBehaviorHover = Color(light: ShatlPalette.teal5, dark: ShatlPalette.tealDark7)
     static let statusBadgeBehaviorDefaultMonochrome = Color(light: ShatlPalette.gray4, dark: ShatlPalette.grayDark7)
     static let statusBadgeBehaviorHoverMonochrome = Color(light: ShatlPalette.gray5, dark: ShatlPalette.grayDark8)
-    static let statusTextBehaviorDefault = Color(light: ShatlPalette.mint11, dark: ShatlPalette.mintDark11)
-    static let statusTextBehaviorHover = Color(light: ShatlPalette.mint12, dark: ShatlPalette.mintDark12)
+    static let statusTextBehaviorDefault = Color(light: ShatlPalette.teal9, dark: ShatlPalette.tealDark10)
+    static let statusTextBehaviorHover = Color(light: ShatlPalette.teal10, dark: ShatlPalette.tealDark11)
     static let statusTextBehaviorDefaultMonochrome = Color(light: ShatlPalette.gray12, dark: ShatlPalette.grayDark12)
     static let statusTextBehaviorHoverMonochrome = Color(light: ShatlPalette.gray12, dark: ShatlPalette.grayDark12)
 }

@@ -27,19 +27,19 @@ final class AddTorrentQueueTests: XCTestCase {
 
         store.confirmDraft()
         store.saveDraftToList(byChoice: true)
+        XCTAssertEqual(store.torrentRowIDs, active.reversed().map(\.id) + [oldWaiter.id, finished.id])
+        XCTAssertTrue(store.torrentRowIDs(matching: "New").isEmpty)
+
+        let settled = await waitForCondition {
+            store.torrents.contains { $0.originalName == "New queued" && $0.isWaitingInDownloadQueue }
+                && store.torrents.contains { $0.originalName == "New saved" && $0.isSavedForLater }
+        }
+        XCTAssertTrue(settled)
         let queuedID = try XCTUnwrap(store.torrentRowIDs(matching: "New queued").first)
         let savedID = try XCTUnwrap(store.torrentRowIDs(matching: "New saved").first)
         let expected = active.reversed().map(\.id) + [oldWaiter.id, finished.id, queuedID, savedID]
-        XCTAssertEqual(store.torrents.count, 7, "Both new cards are still pending on this turn")
         XCTAssertEqual(store.torrentRowIDs, expected)
         XCTAssertEqual(store.torrentRowIDs(matching: "New"), [queuedID, savedID])
-
-        let settled = await waitForCondition {
-            store.torrentRecord(for: queuedID)?.isWaitingInDownloadQueue == true
-                && store.torrentRecord(for: savedID)?.isSavedForLater == true
-        }
-        XCTAssertTrue(settled)
-        XCTAssertEqual(store.torrentRowIDs, expected)
         let restored = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(restored?.torrents.reversed().map(\.torrentID), [queuedID, savedID])
     }
@@ -359,18 +359,15 @@ final class AddTorrentQueueTests: XCTestCase {
         XCTAssertNil(bundle.store.currentAddTorrentDraft)
         XCTAssertNil(bundle.store.presentedModal)
 
-        let pendingRows = bundle.store.torrentRowIDs.compactMap { bundle.store.rowState(for: $0) }
-        XCTAssertEqual(pendingRows.count, 3)
-        XCTAssertTrue(pendingRows.allSatisfy(\.skipsAddingToDownloadingTextTransition))
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
 
         let didAddAll = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
             bundle.store.torrents.count == 3
         }
         XCTAssertTrue(didAddAll, "Every download kept its prepared metadata until it was added")
         XCTAssertEqual(Set(bundle.store.torrents.map(\.originalName)), ["Alpha", "Bravo", "Charlie"])
-        for row in pendingRows {
-            XCTAssertFalse(try XCTUnwrap(bundle.store.rowState(for: row.id)).skipsAddingToDownloadingTextTransition)
-        }
+        let visibleNames = bundle.store.torrentRowIDs.compactMap { bundle.store.torrentRecord(for: $0)?.originalName }
+        XCTAssertEqual(visibleNames, ["Alpha", "Bravo", "Charlie"])
     }
 
     func testDownloadingTheLastInLineShowsTheOneBefore() async throws {

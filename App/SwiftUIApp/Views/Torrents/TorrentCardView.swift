@@ -113,7 +113,6 @@ private enum TorrentCardOutlineState: Equatable {
 private enum TorrentStatusBadgeLook: Equatable {
     case downloading
     case downloadingIdle
-    case adding
     case saved
     case paused
     case seeding
@@ -128,13 +127,13 @@ private enum TorrentStatusBadgeLook: Equatable {
             return switch self {
             case .downloading, .seeding: .monochromaticFilled
             case .error: .monochromaticError
-            case .downloadingIdle, .seedingIdle, .adding, .paused, .completed: .monochromaticStalled
+            case .downloadingIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
             case .saved: .monochromaticSaved
             }
         }
         return switch self {
         case .downloading: .downloading
-        case .downloadingIdle, .adding: .downloadingStalled
+        case .downloadingIdle: .downloadingStalled
         case .saved: .saved
         case .paused: .paused
         case .seeding: .seeding
@@ -142,6 +141,34 @@ private enum TorrentStatusBadgeLook: Equatable {
         case .completed: .completed
         case .error: .error
         }
+    }
+}
+
+struct TorrentStatusBadgeContent: View {
+    let symbolName: String
+    let text: String?
+
+    @Environment(\.shatlTypographyProfile) private var typographyProfile
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbolName)
+                .shatlTypography(ShatlTypography.metricSemibold)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: symbolWidth, height: ShatlMetricLayout.contentHeight)
+
+            if let text {
+                Text(text)
+                    .shatlTypography(ShatlTypography.metricSemibold)
+                    .monospacedDigit()
+                    .frame(height: ShatlMetricLayout.contentHeight)
+            }
+        }
+    }
+
+    /// Fit the widest status symbol at each typography size.
+    private var symbolWidth: CGFloat {
+        typographyProfile == .cjk ? 18 : 15
     }
 }
 
@@ -200,7 +227,6 @@ struct TorrentCardView: View, Equatable {
     var cardBackgroundColorOverride: Color? = nil
     var cardOutlineColorOverride: Color? = nil
     var usesCompactExpandedMetricsLayout = false
-    @Environment(\.shatlTypographyProfile) private var typographyProfile
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @State private var isExpandButtonHovered = false
@@ -781,11 +807,7 @@ struct TorrentCardView: View, Equatable {
         Text(row.statusTitle)
             .shatlTypography(ShatlTypography.metricSemibold)
             .foregroundStyle(ShatlColor.typographyPrimary)
-            // In a batch, keep the pending label in place when downloading
-            // starts. The badge still uses its own presentation key.
-            .id(row.skipsAddingToDownloadingTextTransition && row.isPendingAddition
-                ? TorrentStatus.downloading.rawValue
-                : statusPresentationKey)
+            .id(statusPresentationKey)
     }
 
     /// Days later "Сохранена" may puzzle: the "i" says why the download is
@@ -985,24 +1007,9 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressGroupContent: some View {
-        HStack(spacing: 4) {
-            Image(systemName: progressIconName)
-                .shatlTypography(ShatlTypography.metricSemibold)
-                .foregroundStyle(progressGroupForegroundColor)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(height: ShatlMetricLayout.contentHeight, alignment: .center)
-                .frame(minWidth: progressIconMinimumWidth)
-
-            if let progressText {
-                Text(progressText)
-                    .shatlTypography(ShatlTypography.metricSemibold)
-                    .foregroundStyle(progressGroupForegroundColor)
-                    .monospacedDigit()
-                    .frame(height: ShatlMetricLayout.contentHeight, alignment: .center)
-            }
-        }
-        .padding(Self.progressGroupPadding)
-        .frame(minWidth: progressGroupMinimumWidth, alignment: .center)
+        TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
+        .foregroundStyle(progressGroupForegroundColor)
+        .padding(6)
         .background(progressGroupColor)
         .clipShape(progressGroupShape)
         .overlay {
@@ -1017,26 +1024,6 @@ struct TorrentCardView: View, Equatable {
         .frame(height: ShatlMetricLayout.containerHeight)
         .animation(ShatlMotion.cardState, value: badgeLook)
         .animation(ShatlMotion.cardState, value: row.usesMonochromeAppearance)
-    }
-
-    private static let progressGroupPadding: CGFloat = 6
-
-    /// A badge with its icon alone centres the icon in its minimum width; one
-    /// with text puts the icon at its padding. Beside the title, where the
-    /// badge opens under the pointer, the icon keeps a box as wide as that
-    /// centre, so it stays put as the status comes in.
-    private var progressIconMinimumWidth: CGFloat? {
-        guard layoutStage >= .merged else { return nil }
-        return progressGroupMinimumWidth - Self.progressGroupPadding * 2
-    }
-
-    private var progressGroupMinimumWidth: CGFloat {
-        switch typographyProfile {
-        case .standard:
-            27
-        case .cjk:
-            28
-        }
     }
 
     private var progressGroupShape: RoundedRectangle {
@@ -1056,20 +1043,11 @@ struct TorrentCardView: View, Equatable {
     private var statusPresentationKey: String {
         if row.showsSpeedProbe { return "analyzing" }
         if row.isAutomaticRemovalPending { return "automatic-removal" }
-        if row.isPendingAddition {
-            return "pending-addition"
-        }
         if row.isWaitingInDownloadQueue { return "queued" }
         if row.isSavedForLater {
             return "saved"
         }
         return row.isIdle ? "\(statusKind.rawValue)-idle" : statusKind.rawValue
-    }
-
-    /// The badge of a download being added and of a saved one shows its icon
-    /// alone.
-    private var usesOutlinedProgressGroup: Bool {
-        row.isPendingAddition || row.isSavedForLater
     }
 
     private var badgePalette: ShatlStatusBadgePalette {
@@ -1078,9 +1056,6 @@ struct TorrentCardView: View, Equatable {
 
     private var badgeLook: TorrentStatusBadgeLook {
         if row.isAutomaticRemovalPending { return row.usesMonochromeAppearance ? .completed : .error }
-        if row.isPendingAddition {
-            return .adding
-        }
         if row.isSavedForLater {
             return .saved
         }
@@ -1104,9 +1079,6 @@ struct TorrentCardView: View, Equatable {
 
     private var progressIconName: String {
         if row.isAutomaticRemovalPending { return "trash.fill" }
-        if row.isPendingAddition {
-            return "plus.circle.fill"
-        }
 
         if row.showsSpeedProbe { return "loupe" }
         if row.isWaitingInDownloadQueue { return "moon.fill" }
@@ -1132,7 +1104,7 @@ struct TorrentCardView: View, Equatable {
 
     private var progressText: String? {
         if row.isAutomaticRemovalPending { return nil }
-        if usesOutlinedProgressGroup {
+        if row.isSavedForLater {
             return nil
         }
 
