@@ -292,6 +292,13 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (BOOL)applyPerformanceProfile:(LTPerformanceProfile)profile
                            error:(NSError * _Nullable * _Nullable)error;
 
+/// Session-wide payload rate limits in bytes per second; zero means unlimited.
+- (BOOL)applyTransferLimitsWithDownload:(NSInteger)download
+                                upload:(NSInteger)upload
+                                 error:(NSError * _Nullable * _Nullable)error;
+- (NSInteger)currentDownloadRateLimit;
+- (NSInteger)currentUploadRateLimit;
+
 /// What a profile gets under a limit. Boot raises the soft limit towards
 /// 10 240, and boot and every profile switch fit connections and the file
 /// pool into it.

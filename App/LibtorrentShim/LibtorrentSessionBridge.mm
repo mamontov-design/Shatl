@@ -35,6 +35,7 @@
 #include "libtorrent/magnet_uri.hpp"
 #include "libtorrent/read_resume_data.hpp"
 #include "libtorrent/session.hpp"
+#include "libtorrent/ip_filter.hpp"
 #include "libtorrent/settings_pack.hpp"
 #include "libtorrent/torrent_flags.hpp"
 #include "libtorrent/torrent_handle.hpp"
@@ -127,8 +128,8 @@ static lt::settings_pack LTMakePerformanceSettingsPack(LTPerformanceProfile prof
         pack.set_int(lt::settings_pack::connections_limit, 24);
         pack.set_int(lt::settings_pack::max_peerlist_size, 100);
         pack.set_int(lt::settings_pack::max_paused_peerlist_size, 20);
-        pack.set_int(lt::settings_pack::download_rate_limit, 5 * 1024 * 1024);
-        pack.set_int(lt::settings_pack::upload_rate_limit, 2560 * 1024);
+        pack.set_int(lt::settings_pack::download_rate_limit, 0);
+        pack.set_int(lt::settings_pack::upload_rate_limit, 0);
         pack.set_int(lt::settings_pack::dht_upload_rate_limit, 2048);
         pack.set_int(lt::settings_pack::connection_speed, 3);
         pack.set_int(lt::settings_pack::torrent_connect_boost, 4);
@@ -1098,6 +1099,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     BOOL _portForwardingEnabled;
     LTPortMappingSummary _portMapping;
     LTPerformanceProfile _performanceProfile;
+    int _downloadRateLimit;
+    int _uploadRateLimit;
     int _initialOpenFileLimit;
     BOOL _isShutDown;
     uint64_t _snapshotTickCounter;
@@ -1308,7 +1311,15 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     );
 
     try {
+        pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
+        pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
         _session = std::make_unique<lt::session>(pack);
+        // All peers, including LAN, share the session's bandwidth budget.
+        // Install before any torrent or metadata transfer can make connections.
+        lt::ip_filter classes;
+        classes.add_rule(lt::make_address("0.0.0.0"), lt::make_address("255.255.255.255"), 1);
+        classes.add_rule(lt::make_address("::"), lt::make_address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), 1);
+        _session->set_peer_class_filter(classes);
     } catch (std::exception const& exception) {
         if (error != nullptr) {
             *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
@@ -1400,12 +1411,15 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     try {
-        _session->apply_settings(LTMakeSessionSettingsPack(
+        auto pack = LTMakeSessionSettingsPack(
             profile,
             LTCurrentOpenFileLimit(),
             _portForwardingEnabled,
             LT_DIAGNOSTIC_ALERTS_ENABLED
-        ));
+        );
+        pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
+        pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
+        _session->apply_settings(pack);
         int const perTorrent = LTConnectionsPerTorrent(profile);
         for (lt::torrent_handle const& handle : _session->get_torrents()) {
             handle.set_max_connections(perTorrent);
@@ -1418,6 +1432,31 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     return YES;
+}
+
+- (BOOL)applyTransferLimitsWithDownload:(NSInteger)download upload:(NSInteger)upload
+                                 error:(NSError * _Nullable __autoreleasing *)error {
+    _downloadRateLimit = static_cast<int>(std::clamp<NSInteger>(download, 0, INT_MAX));
+    _uploadRateLimit = static_cast<int>(std::clamp<NSInteger>(upload, 0, INT_MAX));
+    if (_session == nullptr) return YES;
+    try {
+        lt::settings_pack pack;
+        pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
+        pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
+        _session->apply_settings(pack);
+        return YES;
+    } catch (std::exception const& exception) {
+        if (error != nullptr) *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        return NO;
+    }
+}
+
+- (NSInteger)currentDownloadRateLimit {
+    return _session == nullptr ? _downloadRateLimit : _session->get_settings().get_int(lt::settings_pack::download_rate_limit);
+}
+
+- (NSInteger)currentUploadRateLimit {
+    return _session == nullptr ? _uploadRateLimit : _session->get_settings().get_int(lt::settings_pack::upload_rate_limit);
 }
 
 + (LTResourceBudget *)resourceBudgetForProfile:(LTPerformanceProfile)profile

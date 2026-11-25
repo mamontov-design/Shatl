@@ -97,6 +97,18 @@ nonisolated enum AppLocaleOverride: String, CaseIterable, Codable, Sendable, Ide
     }
 }
 
+/// User-selected total rate limits; zero means unlimited.
+nonisolated enum TransferRateLimit: Int, Codable, Sendable {
+    case unlimited = 0, two = 2, five = 5, ten = 10, fifteen = 15
+    static let sliderValues: [Self] = [.two, .five, .ten, .fifteen, .unlimited]
+    var bytesPerSecond: Int { rawValue * 1024 * 1024 }
+    var sliderPosition: Double { Double(Self.sliderValues.firstIndex(of: self)! + 1) }
+    static func at(position: Double) -> Self {
+        guard position.isFinite else { return .unlimited }
+        return sliderValues[Int(min(5, max(1, position.rounded()))) - 1]
+    }
+}
+
 nonisolated enum EnginePerformanceMode: Int, Equatable, Sendable {
     case economical
     case balanced
@@ -107,6 +119,8 @@ nonisolated struct EnginePerformanceSettings: Equatable, Sendable {
     var mode: EnginePerformanceMode
     /// Asks the router to open the listen port, so peers can connect to Shatl.
     var opensRouterPort = false
+    var downloadLimit: TransferRateLimit = .unlimited
+    var uploadLimit: TransferRateLimit = .unlimited
 }
 
 nonisolated enum ShatlBrandMark: String, Codable, Sendable {
@@ -183,6 +197,8 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     var preferredBrandMark: ShatlBrandMark = .wordmark
     /// Settings → Downloads → Network. On by default, like other torrent clients.
     var opensRouterPortAutomatically = true
+    var downloadRateLimit: TransferRateLimit = .unlimited
+    var uploadRateLimit: TransferRateLimit = .unlimited
     /// The bar that tells why speed is limited in Halo; off after
     /// "Больше не показывать".
     var showsHaloSpeedNotice = true
@@ -190,11 +206,9 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     /// at launch.
     var hasSeenHaloSpeedNotice = false
 
-    /// Settings name Halo's speed limit only once the bar no longer will:
-    /// after "Больше не показывать" nothing else in the app says it.
-    var namesHaloSpeedLimitInSettings: Bool {
-        !showsHaloSpeedNotice
-    }
+    /// Legacy caption is disabled: Halo no longer has a private speed ceiling.
+    var namesHaloSpeedLimitInSettings: Bool { false }
+
 }
 
 extension AppPreferences {
@@ -250,6 +264,7 @@ extension AppPreferences {
         case skipsUpdateMessage107
         case hasDismissedBehaviorIntroduction
         case preferredBrandMark
+        case downloadRateLimit, uploadRateLimit
         case opensRouterPortAutomatically
         case showsHaloSpeedNotice
         case hasSeenHaloSpeedNotice
@@ -351,6 +366,8 @@ extension AppPreferences {
             Bool.self,
             forKey: .opensRouterPortAutomatically
         ) ?? true
+        downloadRateLimit = try container.decodeIfPresent(TransferRateLimit.self, forKey: .downloadRateLimit) ?? .unlimited
+        uploadRateLimit = try container.decodeIfPresent(TransferRateLimit.self, forKey: .uploadRateLimit) ?? .unlimited
         showsHaloSpeedNotice = try container.decodeIfPresent(
             Bool.self,
             forKey: .showsHaloSpeedNotice
@@ -447,6 +464,7 @@ extension AppPreferences {
         case .balanced: .balanced
         case .maximum: .maximum
         }
-        return EnginePerformanceSettings(mode: mode, opensRouterPort: opensRouterPortAutomatically)
+        return EnginePerformanceSettings(mode: mode, opensRouterPort: opensRouterPortAutomatically,
+                                         downloadLimit: downloadRateLimit, uploadLimit: uploadRateLimit)
     }
 }

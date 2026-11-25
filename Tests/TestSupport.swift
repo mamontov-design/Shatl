@@ -74,7 +74,17 @@ actor FakeTorrentEngine {
         bootCallCountValue += 1
     }
 
+    private var performanceApplyDelay: Duration = .zero
+    private var performanceApplicationsInFlight = 0
+    private var maxPerformanceApplicationsInFlight = 0
+    func setPerformanceApplyDelay(_ delay: Duration) { performanceApplyDelay = delay }
+    func peakPerformanceApplicationsInFlight() -> Int { maxPerformanceApplicationsInFlight }
+
     func applyPerformanceSettings(_ settings: EnginePerformanceSettings) async throws {
+        performanceApplicationsInFlight += 1
+        maxPerformanceApplicationsInFlight = max(maxPerformanceApplicationsInFlight, performanceApplicationsInFlight)
+        defer { performanceApplicationsInFlight -= 1 }
+        if performanceApplyDelay != .zero { try await Task.sleep(for: performanceApplyDelay) }
         appliedPerformanceSettingsValue.append(settings)
     }
 

@@ -121,9 +121,8 @@ enum ShatlColor {
     /// on a popover.
     static let outlineOnPopover = Color(light: ShatlPalette.grayA8, dark: ShatlPalette.grayDarkA8)
 
-    /// `backgroundTertiary` in light; 20% black in dark, so the empty part of
-    /// the bar does not read as a hole in the card.
-    static let progressBarTrack = Color(light: ShatlPalette.white, dark: ShatlPalette.blackA4)
+    /// Figma `card/background/progress-bar/track`: gray/1 and gray-dark/2.
+    static let progressBarTrack = Color(light: ShatlPalette.gray1, dark: ShatlPalette.grayDark2)
 
     static let speedBadgeTortoise = Color(light: ShatlPalette.slate3, dark: ShatlPalette.slateDark4)
     static let speedBadgeWalk = Color(light: ShatlPalette.grass3, dark: ShatlPalette.grassDark4)

@@ -363,7 +363,7 @@ nonisolated struct DownloadTasterModel {
     /// The waiting list is in durable FIFO order. Only a probe opportunity
     /// examines its candidates. A live probe also runs when that list is empty.
     mutating func observe(now: TimeInterval, active: [Active], waiting: [Candidate], limit: Int,
-                          profile: AppPerformanceProfile) -> Decision? {
+                          profile: AppPerformanceProfile, downloadLimit: Int = 0) -> Decision? {
         guard now.isFinite, lastObservation.map({ now > $0 }) ?? true else { return nil }
         lastObservation = now
         lastEvaluation = nil
@@ -493,7 +493,7 @@ nonisolated struct DownloadTasterModel {
             return nil
         }
         let cachedETA = measuredETA(for: next, now: now)
-        if profile == .economical, group.rate >= 0.90 * 5 * 1024 * 1024 {
+        if downloadLimit > 0, group.rate >= 0.90 * Double(downloadLimit) {
             guard weak.rate == 0, Self.finishesEarlier(cachedETA, than: group.earliestETA) else {
                 observationReason = .haloAtLimit
                 return nil

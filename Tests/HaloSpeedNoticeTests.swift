@@ -6,10 +6,7 @@ import SwiftUI
 import XCTest
 @testable import Shatl
 
-/// Halo caps downloads at 5 MB/s and uploads at 2.5 MB/s. A bar under the
-/// toolbar says so each time Halo is switched on, until "Больше не
-/// показывать"; a Mac already in Halo sees it once at launch. Settings say
-/// it only after that button, when the bar no longer will.
+/// Legacy preferences must never resurrect the retired Halo warning.
 @MainActor
 final class HaloSpeedNoticeTests: XCTestCase {
     private func makeStore(_ configure: (inout AppPreferences) -> Void = { _ in }) -> AppStore {
@@ -20,82 +17,21 @@ final class HaloSpeedNoticeTests: XCTestCase {
         return bundle.store
     }
 
-    func testSwitchingToHaloShowsTheBarAndLeavingHidesIt() {
-        let store = makeStore()
-        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
-
-        store.setPerformanceProfile(.economical)
-        XCTAssertTrue(store.isHaloSpeedNoticeVisible)
-        XCTAssertTrue(store.preferences.hasSeenHaloSpeedNotice)
-
-        // "Включить Orbit" and any other way out of Halo.
-        store.setPerformanceProfile(.balanced)
-        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
-    }
-
-    func testGotItHidesTheBarUntilTheNextSwitchToHalo() {
-        let store = makeStore()
-        store.setPerformanceProfile(.economical)
-
-        store.dismissHaloSpeedNotice()
-        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
-
-        store.setPerformanceProfile(.maximum)
-        store.setPerformanceProfile(.economical)
-        XCTAssertTrue(store.isHaloSpeedNoticeVisible)
-    }
-
-    func testDontShowAgainIsKept() {
-        let store = makeStore()
-        store.setPerformanceProfile(.economical)
-
-        store.stopShowingHaloSpeedNotice()
-        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
-        XCTAssertFalse(store.preferences.showsHaloSpeedNotice)
-
-        store.setPerformanceProfile(.balanced)
-        store.setPerformanceProfile(.economical)
-        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
-    }
-
-    func testSettingsNameTheLimitOnlyAfterDontShowAgain() {
-        let store = makeStore()
-        XCTAssertFalse(store.preferences.namesHaloSpeedLimitInSettings)
-
-        store.setPerformanceProfile(.economical)
-        store.dismissHaloSpeedNotice()
-        XCTAssertFalse(store.preferences.namesHaloSpeedLimitInSettings)
-
-        store.stopShowingHaloSpeedNotice()
-        XCTAssertTrue(store.preferences.namesHaloSpeedLimitInSettings)
-
-        // The line stays whatever the mode: the tab's height never follows
-        // the mode.
-        store.setPerformanceProfile(.balanced)
-        XCTAssertTrue(store.preferences.namesHaloSpeedLimitInSettings)
-    }
-
-    /// Halo chosen before the bar existed: shown once at launch, then only on
-    /// a switch.
-    func testHaloAtLaunchShowsTheBarOnce() async {
-        let unseen = makeStore {
+    func testHaloShowsNoWarningAfterSwitchOrLaunch() async {
+        let store = makeStore {
             $0.performanceProfile = .economical
+            $0.showsHaloSpeedNotice = true
             $0.hasSeenHaloSpeedNotice = false
         }
-        unseen.bootstrapRuntimeState()
-        let didShow = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
-            unseen.isHaloSpeedNoticeVisible
-        }
-        XCTAssertTrue(didShow)
-        XCTAssertTrue(unseen.preferences.hasSeenHaloSpeedNotice)
-
-        let seen = makeStore {
-            $0.performanceProfile = .economical
-            $0.hasSeenHaloSpeedNotice = true
-        }
-        seen.bootstrapRuntimeState()
+        store.bootstrapRuntimeState()
         try? await Task.sleep(for: .milliseconds(300))
-        XCTAssertFalse(seen.isHaloSpeedNoticeVisible)
+        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
+        store.setPerformanceProfile(.maximum)
+        store.setPerformanceProfile(.economical)
+        XCTAssertFalse(store.isHaloSpeedNoticeVisible)
+        XCTAssertFalse(store.preferences.namesHaloSpeedLimitInSettings)
+        store.stopShowingHaloSpeedNotice()
+        XCTAssertFalse(store.preferences.namesHaloSpeedLimitInSettings)
     }
 
     /// Preferences saved before the bar existed read as before, with the bar

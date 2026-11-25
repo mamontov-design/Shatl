@@ -682,3 +682,8 @@
 "update_message.1_0_7.configure" = "動作を設定";
 
 "menu.debug.preview_behavior_introduction" = "動作設定の紹介を表示";
+
+"settings.downloads.slider_experiment.download" = "ダウンロード速度";
+"settings.downloads.slider_experiment.upload" = "アップロード速度";
+
+"settings.downloads.slider_experiment.indicator" = "ダウンロードリストに速度制限を表示";

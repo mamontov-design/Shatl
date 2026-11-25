@@ -6,6 +6,18 @@ import XCTest
 @testable import Shatl
 
 final class AdaptiveDownloadTasterTests: XCTestCase {
+    func testHaloNoLongerReportsAnImplicitFiveMegabyteCeiling() {
+        var model = AdaptiveDownloadTaster()
+        let id = UUID()
+        for second in 0...25 {
+            _ = model.observe(at: Double(second), active: [
+                .init(id: id, bytes: Int64(second * 5 * 1024 * 1024),
+                      remaining: 900_000_000_000, connected: true, canYield: true)
+            ], waiting: [], limit: 1, profile: .economical)
+        }
+        XCTAssertEqual(model.searchState?.atProfileLimit, false)
+    }
+
     private struct Run {
         var actions: [(Int, AdaptiveDownloadTaster.Action)] = []
         var contact: Int?

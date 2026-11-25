@@ -121,6 +121,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 clearUsageTelemetryActiveState()
             }
             preferencesStore?.save(preferences)
+            if oldValue.downloadRateLimit != preferences.downloadRateLimit
+                || oldValue.uploadRateLimit != preferences.uploadRateLimit {
+                schedulePerformanceSettingsApply()
+            }
             if oldValue.performanceProfile != preferences.performanceProfile
                 || oldValue.downloadQueueEnabled != preferences.downloadQueueEnabled
                 || oldValue.downloadQueueLimit != preferences.downloadQueueLimit {
@@ -257,6 +261,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var initialSessionLoadTask: Task<SessionLoadResult, Never>?
     private var bootstrapTask: Task<Void, Never>?
     private var performanceApplyTask: Task<Void, Never>?
+    private var isApplyingStartupPerformanceSettings = false
     private var usageTelemetrySendTask: Task<Void, Never>?
     private var usageTelemetryWeekMonitorTask: Task<Void, Never>?
     private let usageTelemetryWeekCheckInterval: Duration
@@ -984,13 +989,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         guard preferences.performanceProfile != profile else { return }
 
         preferences.performanceProfile = profile
-        if profile == .economical {
-            if preferences.showsHaloSpeedNotice {
-                showHaloSpeedNotice()
-            }
-        } else {
-            isHaloSpeedNoticeVisible = false
-        }
+        isHaloSpeedNoticeVisible = false
         schedulePerformanceSettingsApply()
     }
 
@@ -1003,13 +1002,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     func stopShowingHaloSpeedNotice() {
         preferences.showsHaloSpeedNotice = false
         isHaloSpeedNoticeVisible = false
-    }
-
-    private func showHaloSpeedNotice() {
-        isHaloSpeedNoticeVisible = true
-        if !preferences.hasSeenHaloSpeedNotice {
-            preferences.hasSeenHaloSpeedNotice = true
-        }
     }
 
     func setOpensRouterPortAutomatically(_ isEnabled: Bool) {
@@ -3513,10 +3505,23 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
         if !isEngineReady {
             do {
-                let performanceSettings = preferences.enginePerformanceSettings
-                lastRequestedPerformanceSettings = performanceSettings
-                try await engine.applyPerformanceSettings(performanceSettings)
+                isApplyingStartupPerformanceSettings = true
+                defer { isApplyingStartupPerformanceSettings = false }
+                // An earlier UI command may still be running. Finish it before
+                // the startup snapshot, and absorb edits made during boot.
+                await performanceApplyTask?.value
+                var applied: EnginePerformanceSettings
+                repeat {
+                    applied = preferences.enginePerformanceSettings
+                    lastRequestedPerformanceSettings = applied
+                    try await engine.applyPerformanceSettings(applied)
+                } while applied != preferences.enginePerformanceSettings
                 try await engine.boot()
+                while applied != preferences.enginePerformanceSettings {
+                    applied = preferences.enginePerformanceSettings
+                    lastRequestedPerformanceSettings = applied
+                    try await engine.applyPerformanceSettings(applied)
+                }
                 isEngineReady = true
             } catch {
                 isRestoringSession = false
@@ -3578,12 +3583,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         refreshAutomaticRemoval()
         refreshIdleSleepPolicy()
         flushPendingIncomingURLs()
-        // Halo chosen before the bar existed: shown once.
-        if preferences.performanceProfile == .economical,
-           preferences.showsHaloSpeedNotice,
-           !preferences.hasSeenHaloSpeedNotice {
-            showHaloSpeedNotice()
-        }
         physicalNetworkMonitor?.start { [weak self] in
             guard let self else { return }
             Task { @MainActor in
@@ -3648,14 +3647,19 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         guard settings != lastRequestedPerformanceSettings else { return }
 
         lastRequestedPerformanceSettings = settings
-        performanceApplyTask?.cancel()
-        performanceApplyTask = Task { [weak self, settings] in
+        // One worker drains the latest snapshot. In-flight commands finish before
+        // another starts; intermediate slider positions may be coalesced.
+        guard performanceApplyTask == nil, !isApplyingStartupPerformanceSettings else { return }
+        performanceApplyTask = Task { [weak self] in
             guard let self else { return }
-
-            do {
-                try await self.engine.applyPerformanceSettings(settings)
-            } catch {
-                Self.logger.error("Failed to apply performance settings: \(String(describing: error))")
+            defer { self.performanceApplyTask = nil }
+            while !Task.isCancelled, let requested = self.lastRequestedPerformanceSettings {
+                do {
+                    try await self.engine.applyPerformanceSettings(requested)
+                } catch {
+                    Self.logger.error("Failed to apply performance settings: \(String(describing: error))")
+                }
+                if requested == self.lastRequestedPerformanceSettings { break }
             }
         }
     }
@@ -5764,7 +5768,8 @@ extension AppStore {
                     canYield: transfer.canYield)
             }
             adaptiveActions = adaptiveTaster.observe(at: now, active: inputs, waiting: candidates,
-                limit: preferences.downloadQueueLimit, profile: preferences.performanceProfile)
+                limit: preferences.downloadQueueLimit, profile: preferences.performanceProfile,
+                downloadLimit: preferences.downloadRateLimit.bytesPerSecond)
             if let journal, let state = adaptiveTaster.searchState, state != loggedAdaptiveSearch,
                !candidates.isEmpty || !adaptiveInitial.isEmpty {
                 var context = DownloadQueueJournal.TasterContext(reason: "regular", profile: preferences.performanceProfile.rawValue)
@@ -5791,7 +5796,8 @@ extension AppStore {
               !occupied.contains(where: { $0.isDownloadQueueOverride && $0.downloadTasterOrder == nil }) else { return }
         let baseline = parallelDownloadID.map { second in active.filter { $0.id != second } } ?? active
         if let decision = taster.observe(now: now, active: baseline, waiting: candidates,
-                                        limit: preferences.downloadQueueLimit, profile: preferences.performanceProfile) {
+                                        limit: preferences.downloadQueueLimit, profile: preferences.performanceProfile,
+                                        downloadLimit: preferences.downloadRateLimit.bytesPerSecond) {
             pendingTasterDecision = decision
             tasterDecisionUptime = ProcessInfo.processInfo.systemUptime
             tasterDecisionObservationTime = now

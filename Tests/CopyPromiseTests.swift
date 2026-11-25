@@ -78,9 +78,8 @@ final class CopyPromiseTests: XCTestCase {
         )
     }
 
-    /// The Halo limits are named in two texts and set in the engine's
-    /// settings pack; they must be the same numbers.
-    func testTheHaloTextsNameTheEngineLimits() throws {
+    /// Halo retains resource tuning but no longer imposes transfer speed caps.
+    func testHaloHasNoPrivateSpeedLimits() throws {
         let bridge = try String(contentsOf: Self.sourceURL("App/LibtorrentShim/LibtorrentSessionBridge.mm"), encoding: .utf8)
         let economical = try XCTUnwrap(
             bridge.range(of: "LTMakePerformanceSettingsPack(LTPerformanceProfile profile) {").flatMap { function in
@@ -92,14 +91,8 @@ final class CopyPromiseTests: XCTestCase {
         )
         let download = try Self.limit("download_rate_limit", in: economical)
         let upload = try Self.limit("upload_rate_limit", in: economical)
-        let named = [Self.megabytesPerSecond(download), Self.megabytesPerSecond(upload)]
-
-        for key in ["settings.downloads.performance.caption.economical", "halo_notice.message"] {
-            let text = russian(key)
-            for speed in named {
-                XCTAssertTrue(text.contains(speed), "\(key) should name \(speed): \(text)")
-            }
-        }
+        XCTAssertEqual(download, 0)
+        XCTAssertEqual(upload, 0)
     }
 
     /// Settings → Appearance → "i" by "Анимировать смену чисел": from the

@@ -44,6 +44,8 @@ actor LibtorrentEngine: TorrentEngine {
 
     func applyPerformanceSettings(_ settings: EnginePerformanceSettings) async throws {
         do {
+            try bridge.applyTransferLimits(withDownload: settings.downloadLimit.bytesPerSecond,
+                                           upload: settings.uploadLimit.bytesPerSecond)
             try bridge.apply(mapPerformanceProfile(settings.mode))
             try bridge.applyPortForwarding(settings.opensRouterPort)
         } catch {

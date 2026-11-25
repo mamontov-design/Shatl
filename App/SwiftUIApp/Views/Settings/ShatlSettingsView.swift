@@ -63,6 +63,12 @@ struct ShatlSettingsView: View {
                 .tag(SettingsTab.debug)
             #endif
         }
+        .background {
+            SettingsWindowCloseReader {
+                selectedTab = .downloads
+            }
+            .frame(width: 0, height: 0)
+        }
         .onReceive(navigation.$requestsBehavior) { requested in
             guard requested else { return }
             selectedTab = .behavior
@@ -73,109 +79,118 @@ struct ShatlSettingsView: View {
     }
 
     private var downloadsTab: some View {
-        VStack(spacing: 8) {
-            ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.performance.section")
-
+        ScrollView {
             VStack(spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(AppPerformanceProfile.allCases) { profile in
-                        ShatlSettingsInputCard(
-                            localizedTitle: profile.settingsTitleKey,
-                            isSelected: store.preferences.performanceProfile == profile,
-                            imageContainerHeight: 100,
-                            imageContentVerticalPadding: 26,
-                            overlaysSelectionMark: true
-                        ) {
-                            store.setPerformanceProfile(profile)
-                        } content: {
-                            ShatlPerformanceProfileSpeedometer(profile: profile)
+                ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.performance.section")
+
+                VStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(AppPerformanceProfile.allCases) { profile in
+                            ShatlSettingsInputCard(
+                                localizedTitle: profile.settingsTitleKey,
+                                isSelected: store.preferences.performanceProfile == profile,
+                                imageContainerHeight: 100,
+                                imageContentVerticalPadding: 26,
+                                overlaysSelectionMark: true
+                            ) {
+                                store.setPerformanceProfile(profile)
+                            } content: {
+                                ShatlPerformanceProfileSpeedometer(profile: profile)
+                            }
                         }
                     }
+
+                    VStack(spacing: 4) {
+                        ShatlSettingsParameterCaption(localizedText: "settings.downloads.performance.caption.main")
+
+                        // The bar under the toolbar names Halo's limit; this
+                        // line takes over once the bar is switched off for good.
+                        if store.preferences.namesHaloSpeedLimitInSettings {
+                            ShatlSettingsParameterCaption(
+                                localizedText: "settings.downloads.performance.caption.economical"
+                            )
+                        }
+
+                        #if DEBUG
+                        EngineResourceBudgetCaption()
+                        #endif
+                    }
+                }
+
+                ExperimentalTransferSliders(localeOverride: store.preferences.localeOverride,
+                    downloadLimit: store.preferences.downloadRateLimit,
+                    uploadLimit: store.preferences.uploadRateLimit,
+                    saveDownload: { store.preferences.downloadRateLimit = $0 },
+                    saveUpload: { store.preferences.uploadRateLimit = $0 })
+
+                ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.folder.section")
+
+                ShatlSettingsParameter {
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(defaultDownloadFolderName)
+                                .shatlTypography(ShatlTypography.bodyRegular)
+                                .foregroundStyle(ShatlColor.typographyPrimary)
+                                .lineLimit(1)
+
+                            Text(store.preferences.defaultDownloadPath)
+                                .shatlTypography(ShatlTypography.bodyRegular)
+                                .foregroundStyle(ShatlColor.typographySecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        ShatlButton(localizedTitle: "common.change", role: .borderedNeutral) {
+                            presentDefaultDownloadFolderPicker()
+                        }
+                    }
+                    .shatlSettingsRow()
+                }
+
+                ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.network.section")
+
+                ShatlSettingsParameter {
+                    ShatlSettingsToggleRow(
+                        localizedTitle: "settings.downloads.network.port_forwarding",
+                        isOn: Binding(
+                            get: { store.preferences.opensRouterPortAutomatically },
+                            set: { store.setOpensRouterPortAutomatically($0) }
+                        ),
+                        statusDot: portStatusDot,
+                        animatesStatusDot: animatesPortStatusDot
+                    )
+                }
+                .task {
+                    // The first answer puts the dot in place; later ones animate.
+                    await store.refreshPortForwardingIndicator()
+                    animatesPortStatusDot = true
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        await store.refreshPortForwardingIndicator()
+                    }
+                }
+                .onDisappear {
+                    animatesPortStatusDot = false
                 }
 
                 VStack(spacing: 4) {
-                    ShatlSettingsParameterCaption(localizedText: "settings.downloads.performance.caption.main")
-
-                    // The bar under the toolbar names Halo's limit; this
-                    // line takes over once the bar is switched off for good.
-                    if store.preferences.namesHaloSpeedLimitInSettings {
-                        ShatlSettingsParameterCaption(
-                            localizedText: "settings.downloads.performance.caption.economical"
-                        )
-                    }
+                    ShatlSettingsParameterCaption(localizedText: "settings.downloads.network.port_forwarding.caption")
 
                     #if DEBUG
-                    EngineResourceBudgetCaption()
+                    if store.preferences.opensRouterPortAutomatically {
+                        PortMappingStatusCaption()
+                    }
                     #endif
                 }
             }
-
-            ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.folder.section")
-
-            ShatlSettingsParameter {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(defaultDownloadFolderName)
-                            .shatlTypography(ShatlTypography.bodyRegular)
-                            .foregroundStyle(ShatlColor.typographyPrimary)
-                            .lineLimit(1)
-
-                        Text(store.preferences.defaultDownloadPath)
-                            .shatlTypography(ShatlTypography.bodyRegular)
-                            .foregroundStyle(ShatlColor.typographySecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    ShatlButton(localizedTitle: "common.change", role: .borderedNeutral) {
-                        presentDefaultDownloadFolderPicker()
-                    }
-                }
-                .shatlSettingsRow()
-            }
-
-            ShatlSettingsParameterHeader(localizedTitle: "settings.downloads.network.section")
-
-            ShatlSettingsParameter {
-                ShatlSettingsToggleRow(
-                    localizedTitle: "settings.downloads.network.port_forwarding",
-                    isOn: Binding(
-                        get: { store.preferences.opensRouterPortAutomatically },
-                        set: { store.setOpensRouterPortAutomatically($0) }
-                    ),
-                    statusDot: portStatusDot,
-                    animatesStatusDot: animatesPortStatusDot
-                )
-            }
-            .task {
-                // The first answer puts the dot in place; later ones animate.
-                await store.refreshPortForwardingIndicator()
-                animatesPortStatusDot = true
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
-                    await store.refreshPortForwardingIndicator()
-                }
-            }
-            .onDisappear {
-                animatesPortStatusDot = false
-            }
-
-            VStack(spacing: 4) {
-                ShatlSettingsParameterCaption(localizedText: "settings.downloads.network.port_forwarding.caption")
-
-                #if DEBUG
-                if store.preferences.opensRouterPortAutomatically {
-                    PortMappingStatusCaption()
-                }
-                #endif
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 0)
+            .padding(.bottom, 16)
+            .animation(ShatlMotion.cardState, value: store.preferences.performanceProfile)
+            .animation(ShatlMotion.cardState, value: store.preferences.namesHaloSpeedLimitInSettings)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 0)
-        .padding(.bottom, 16)
-        .animation(ShatlMotion.cardState, value: store.preferences.performanceProfile)
-        .animation(ShatlMotion.cardState, value: store.preferences.namesHaloSpeedLimitInSettings)
+        .frame(height: ShatlSettingsPageLayout.viewportHeight)
     }
 
     private var appearanceTab: some View {
@@ -553,7 +568,7 @@ struct BehaviorSettingsTab: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
-        .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+        .frame(height: ShatlSettingsPageLayout.viewportHeight)
         .onAppear {
             queueChoices.reset(store.preferences.downloadQueueEnabled)
             queueCountCaption.reset(store.preferences.downloadQueueLimit)
@@ -1344,7 +1359,7 @@ struct AppearanceSettingsTab: View {
         }
         // At the top, the lower edge crosses the theme plates near their middle,
         // inviting a scroll. Reserve room for chrome on smaller displays too.
-        .frame(height: min(485, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 120)))
+        .frame(height: ShatlSettingsPageLayout.viewportHeight)
         .task {
             guard ShatlLaunchMode.current != .unitTestHost else { return }
             systemThemeSymbol = await MacDeviceSymbol.current()

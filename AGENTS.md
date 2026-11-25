@@ -259,9 +259,27 @@ something new shows a part listed here, add the place to its line.
   descriptions.
 - Selection mark (`ShatlSelectionMark`): the download card and the option
   cards (`ShatlSettingsInputCard`: performance modes, themes).
-- Performance profiles (`LTMakePerformanceSettingsPack`): Halo's limits are
-  named in `settings.downloads.performance.caption.economical` and
-  `halo_notice.message`; the speedometers; README. Orbit (500 connections,
+- Transfer rate sliders (`ExperimentalTransferSliders`, Settings → Downloads):
+  two independent saved choices 2/5/10/15 MiB/s or unlimited, default unlimited.
+  Keep each native slider bound to its own local `@State`; initialize it from
+  saved preferences and save through `onChange` callbacks. Do not replace those
+  bindings with computed AppStore bindings. The owner confirmed smooth native
+  thumb movement after persistence, engine integration and visual changes,
+  separately (2026-11-26). Keep the plain NSSlider and its existing coordinator;
+  do not add mouse/focus/hover subclassing for number colors. Number color stays
+  primary; horizontal padding 19 pt, number 24 pt Regular with monospaced digits,
+  unit 13 pt Medium. numericText and the unit's metricResize transition are
+  separate from the native thumb animation. Automated value/layout tests do not
+  prove thumb smoothness: manually click separated tick marks, including quickly
+  and in both directions, before declaring an animation fix. A previous attempt
+  to suppress doubleValue echo writes did not fix the reported regression;
+  do not document that hypothesis as an established cause.
+  AppStore serializes/coalesces rate changes and applies saved settings before
+  restoring transfers. Session limits include LAN peers and taster probes;
+  profiles preserve them. Both taster models receive the selected ceiling.
+- Performance profiles (`LTMakePerformanceSettingsPack`): the speedometers;
+  README. Halo retains resource tuning but has no private transfer-rate caps,
+  speed warning or speed-limit caption. Orbit (500 connections,
   50 new a second, TCP before uTP) also holds each torrent to 120
   connections (`LTConnectionsPerTorrent`), which libtorrent takes per
   torrent: as each is added or restored and on every switch of profile

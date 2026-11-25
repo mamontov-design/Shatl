@@ -30,7 +30,8 @@ struct EngineFixture {
     static func make(
         named name: String,
         announceURL: String? = nil,
-        webSeedURL: String? = nil
+        webSeedURL: String? = nil,
+        payloadSize: Int = 32 * 1024
     ) throws -> EngineFixture {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("LibtorrentEngine-\(name)-\(UUID().uuidString)", isDirectory: true)
@@ -42,7 +43,7 @@ struct EngineFixture {
 
         let saveURL = rootURL.appendingPathComponent("Downloads", isDirectory: true)
         try FileManager.default.createDirectory(at: saveURL, withIntermediateDirectories: true)
-        let payload = Data((0..<(32 * 1024)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let payload = Data((0..<payloadSize).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         try payload.write(to: saveURL.appendingPathComponent("payload.bin", isDirectory: false))
 
         let torrentURL = rootURL.appendingPathComponent("fixture.torrent", isDirectory: false)

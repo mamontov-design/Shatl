@@ -690,3 +690,8 @@
 "update_message.1_0_7.configure" = "Configurer le comportement";
 
 "menu.debug.preview_behavior_introduction" = "Afficher la présentation du comportement";
+
+"settings.downloads.slider_experiment.download" = "Vitesse de téléchargement";
+"settings.downloads.slider_experiment.upload" = "Vitesse d’envoi";
+
+"settings.downloads.slider_experiment.indicator" = "Afficher la limite de vitesse dans la liste des téléchargements";

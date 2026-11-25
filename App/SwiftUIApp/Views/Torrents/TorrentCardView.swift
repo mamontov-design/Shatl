@@ -52,7 +52,7 @@ private nonisolated struct TorrentProgressFillShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        let horizontalInset: CGFloat = 3
+        let horizontalInset: CGFloat = 4
         let fillHeight: CGFloat = 4
         let innerWidth = max(0, rect.width - horizontalInset * 2)
         let clampedProgress = min(max(progress, 0), 1)
@@ -1619,11 +1619,11 @@ struct ShatlDownloadProgressBar: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(ShatlColor.progressBarTrack)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(ShatlColor.outlinePrimary, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(ShatlColor.outlinePrimary, lineWidth: 0.5)
                 }
 
             TorrentProgressFillShape(progress: CGFloat(progress))
@@ -1632,7 +1632,7 @@ struct ShatlDownloadProgressBar: View {
                 .animation(ShatlMotion.progressBarFill, value: isComplete)
                 .animation(ShatlMotion.progressBarFill, value: isRemoving)
         }
-        .frame(height: 10)
+        .frame(height: 12)
     }
 
     private var progressBarFillColor: Color {

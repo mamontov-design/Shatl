@@ -189,7 +189,7 @@ nonisolated struct AdaptiveDownloadTaster {
 
     mutating func observe(
         at t: Double, active: [Input], waiting: [DownloadTasterModel.Candidate],
-        limit: Int, profile: AppPerformanceProfile
+        limit: Int, profile: AppPerformanceProfile, downloadLimit: Int = 0
     ) -> [Action] {
         guard t.isFinite, previousTime.map({ t > $0 }) ?? true else { return [] }
         previousTime = t
@@ -264,7 +264,7 @@ nonisolated struct AdaptiveDownloadTaster {
         let periodicDue = healthySince.map { t - max($0, lastProbeEnd ?? -.infinity) >= 30 } ?? false
         let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || !probes.isEmpty)
         let width = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
-        let atProfileLimit = profile == .economical && latest.values.reduce(0, +) >= 0.99 * 5 * 1024 * 1024
+        let atProfileLimit = downloadLimit > 0 && latest.values.reduce(0, +) >= 0.99 * Double(downloadLimit)
         var eligible = waiting.filter { retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil }
         searchState = SearchState(
             width: width, weak: weakCount, walkers: targets.count { (latest[$0.id] ?? 0) >= Double(Self.entry) },
@@ -407,7 +407,7 @@ nonisolated struct AdaptiveDownloadTaster {
                 if probe.solo || profile == .economical {
                     let incumbent = weak.flatMap { series[$0.id]?.rate(from: t - 5, to: t) } ?? 0
                     let ceiling = Int(TransferSpeedLevel.run.threshold) * 3 / 2
-                    // The session enforces Halo's total limit. A probe can still use the
+                    // A probe can use the
                     // bandwidth needed to compare its own delivery with a walking target.
                     allowance = Int(min(Double(ceiling), max(Double(Self.measuring), 2 * incumbent)))
                 }

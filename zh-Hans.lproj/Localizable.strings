@@ -682,3 +682,8 @@
 "update_message.1_0_7.configure" = "设置行为";
 
 "menu.debug.preview_behavior_introduction" = "显示行为设置介绍";
+
+"settings.downloads.slider_experiment.download" = "下载速度";
+"settings.downloads.slider_experiment.upload" = "上传速度";
+
+"settings.downloads.slider_experiment.indicator" = "在下载列表中显示速度限制";

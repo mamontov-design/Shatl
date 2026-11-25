@@ -706,3 +706,8 @@
 "update_message.1_0_7.configure" = "Настроить поведение";
 
 "menu.debug.preview_behavior_introduction" = "Показать сообщение в разделе «Поведение»";
+
+"settings.downloads.slider_experiment.download" = "Скорость скачивания";
+"settings.downloads.slider_experiment.upload" = "Скорость раздачи";
+
+"settings.downloads.slider_experiment.indicator" = "Показывать ограничение скорости в списке загрузок";

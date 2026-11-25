@@ -1,11 +1,56 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
+import SwiftUI
 import XCTest
 @testable import Shatl
 
 @MainActor
 final class AddTorrentReviewLayoutTests: XCTestCase {
+    func testNativeFolderHeaderPrototypeRendersNestedSections() throws {
+        let levels = [0] + Array(repeating: 1, count: 5) + [1]
+            + Array(repeating: 2, count: 9) + Array(repeating: 1, count: 10)
+            + [0] + Array(repeating: 1, count: 15)
+        let nodes = AddTorrentNativeSection.make(levels: levels)
+        func flatten(_ nodes: [AddTorrentNativeSection]) -> [Int] {
+            nodes.flatMap { [$0.rowIndex] + flatten($0.children) }
+        }
+        XCTAssertEqual(flatten(nodes), Array(levels.indices))
+        let headers: Set<Int> = [0, 6, 26]
+        let view = ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                AddTorrentNativeSectionRows(nodes: nodes, isFolderHeader: { headers.contains($0) }) { index in
+                    Text(headers.contains(index) ? "Folder \(index)" : "File \(index)")
+                        .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
+                        .background(headers.contains(index) ? Color.gray : Color.white)
+                }
+            }
+        }.frame(width: 320, height: 200)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 200),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.compactMap(findScroll).first
+        }
+        let scroll = try XCTUnwrap(findScroll(host))
+        for offset in [80, 260, 600, 900, 600, 260, 80] {
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                .write(to: URL(fileURLWithPath: "/tmp/shatl-native-sticky-\(offset).png"))
+        }
+    }
+
     func testTextSegmentSpacingMovesUnicodeWhitespaceToFollowingNumber() {
         let separators = [" ", "\u{00A0}", "\u{202F}"]
 
@@ -173,12 +218,14 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
         if #available(macOS 27.0, *) {
             XCTAssertEqual(ShatlCornerRadius.window, 16)
             XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 12)
-            XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 12)
-            XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 396)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 16)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryLeadingInset, 16)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 388)
         } else {
             XCTAssertEqual(ShatlCornerRadius.window, 26)
             XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 18)
             XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 8)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryLeadingInset, 8)
             XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 404)
         }
         XCTAssertEqual(AddTorrentReviewLayout.summaryCornerRadius, 18)
@@ -523,5 +570,50 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
             L10nPluralCategory.resolve(count: 1, localeOverride: .japanese),
             .other
         )
+    }
+}
+
+// Native nested-section experiment: only the outer header pins in this layout.
+/// Cached hierarchy of visible rows for native Section headers. Each row occurs once.
+struct AddTorrentNativeSection: Identifiable {
+    let rowIndex: Int
+    let children: [AddTorrentNativeSection]
+    var id: Int { rowIndex }
+
+    static func make(levels: [Int]) -> [Self] {
+        var index = 0
+        func consume(level: Int) -> [Self] {
+            var result: [Self] = []
+            while index < levels.count, levels[index] == level {
+                let row = index
+                index += 1
+                let children = index < levels.count && levels[index] > level
+                    ? consume(level: levels[index]) : []
+                result.append(Self(rowIndex: row, children: children))
+            }
+            return result
+        }
+        return levels.isEmpty ? [] : consume(level: levels[0])
+    }
+}
+
+struct AddTorrentNativeSectionRows<Row: View>: View {
+    let nodes: [AddTorrentNativeSection]
+    let isFolderHeader: (Int) -> Bool
+    let row: (Int) -> Row
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if isFolderHeader(node.rowIndex) {
+                Section {
+                    AnyView(AddTorrentNativeSectionRows(nodes: node.children,
+                        isFolderHeader: isFolderHeader, row: row))
+                } header: {
+                    row(node.rowIndex)
+                }
+            } else {
+                row(node.rowIndex)
+            }
+        }
     }
 }

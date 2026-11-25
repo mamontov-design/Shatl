@@ -24,7 +24,7 @@ final class DownloadTasterModelTests: XCTestCase {
         mutating func tick(weak: Int64? = 0, other: Int64 = 1_048_576, trial: Int64? = 0,
                            weakRemaining: Int64? = 800_000_000_000, trialRemaining: Int64? = 800_000_000_000,
                            canYield: Bool = true, profile: AppPerformanceProfile = .balanced,
-                           waiters: [Candidate]? = nil, step: Int = 5, limit: Int? = nil) -> Decision? {
+                           waiters: [Candidate]? = nil, step: Int = 5, limit: Int? = nil, downloadLimit: Int = 0) -> Decision? {
             time += step
             let probe = model.activeProbeCandidate
             var inputs: [(UUID, Int64?, Int64?, Bool)] = [
@@ -42,7 +42,7 @@ final class DownloadTasterModelTests: XCTestCase {
             let waiting = waiters ?? (probe == nil ? [Candidate(id: challenger, fifoOrder: 1)] : [])
             let regularSlots = steadyHelper == nil ? 2 : 3
             lastActive = active
-            return model.observe(now: Double(time), active: active, waiting: waiting, limit: limit ?? regularSlots, profile: profile)
+            return model.observe(now: Double(time), active: active, waiting: waiting, limit: limit ?? regularSlots, profile: profile, downloadLimit: downloadLimit)
         }
 
         mutating func parallelAction(for second: Candidate, counter: Int64? = nil) -> DownloadTasterModel.ParallelAction? {
@@ -457,9 +457,9 @@ final class DownloadTasterModelTests: XCTestCase {
         }
     }
 
-    func testHaloDoesNotProbeAtItsCeilingAndIsMorePatientBelowIt() {
+    func testExplicitCeilingPreventsProbeAndHaloRemainsPatient() {
         var cap = Fixture()
-        for _ in 0..<90 { XCTAssertNil(cap.tick(other: 5 * Self.mib, profile: .economical)) }
+        for _ in 0..<90 { XCTAssertNil(cap.tick(other: 5 * Self.mib, profile: .economical, downloadLimit: 5 * 1024 * 1024)) }
         XCTAssertEqual(cap.model.observationReason, .haloAtLimit)
 
         var below = Fixture()

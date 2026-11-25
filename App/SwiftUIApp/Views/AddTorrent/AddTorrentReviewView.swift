@@ -456,17 +456,18 @@ enum AddTorrentReviewLayout {
         if #available(macOS 27.0, *) { 12 } else { 18 }
     }
     static let leftColumnOutlineWidth: CGFloat = 1
-    /// The summary card's distance from the window's edges, below and at
-    /// the sides: 12 pt, and 8 pt on macOS 26, where the window's rounder
-    /// corner leaves the card's corner one gap all round.
+    /// Bottom and trailing clearance; macOS 26 retains its original inset.
     static var summaryInset: CGFloat {
-        if #available(macOS 27.0, *) { 12 } else { 8 }
+        if #available(macOS 27.0, *) { 16 } else { 8 }
+    }
+    static var summaryLeadingInset: CGFloat {
+        if #available(macOS 27.0, *) { 16 } else { 8 }
     }
     /// The summary card grows with the files' side up to this width, then
-    /// stands in the middle of it as the window is widened further: 396 pt,
+    /// stands in the available space as the window is widened further: 388 pt,
     /// and 404 pt on macOS 26 (the owner's measures, November 2026).
     static var summaryMaximumWidth: CGFloat {
-        if #available(macOS 27.0, *) { 396 } else { 404 }
+        if #available(macOS 27.0, *) { 388 } else { 404 }
     }
 
     static let standardListItemHeight: CGFloat = 32
@@ -478,7 +479,7 @@ enum AddTorrentReviewLayout {
     static let rootFolderLeadingPadding: CGFloat = 10
     static let rootFileLeadingPadding: CGFloat = 6
     static let nestedItemLeadingPadding: CGFloat = 20
-    static let itemTrailingPadding: CGFloat = 6
+    static let itemTrailingPadding: CGFloat = 16
     static let hierarchyGuideWidth: CGFloat = 20
     static let nearestHierarchyGuideWidth: CGFloat = 10
     static let hierarchyGuideLineWidth: CGFloat = 1
@@ -677,7 +678,6 @@ private struct AddTorrentFileListItem<SelectionControl: View>: View {
             if isPinned {
                 stickyBackground
                     .padding(.trailing, AddTorrentReviewLayout.stickyBackgroundTrailingInset)
-                    .animation(ShatlMotion.stickyContentReplace, value: isPinned)
             }
         }
         .zIndex(isPinned ? 1 : 0)
@@ -688,11 +688,13 @@ private struct AddTorrentFileListItem<SelectionControl: View>: View {
     }
 
     private var stickyBackground: some View {
-        Color.clear
-            .glassEffect(
-                .regular.interactive(false),
-                in: Rectangle()
-            )
+        ShatlColor.backgroundSecondary
+            .background(ShatlColor.backgroundWindow)
+            .overlay(alignment: .bottom) {
+                ShatlColor.outlinePrimary
+                    .frame(height: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 
     private var hierarchyGuides: some View {
@@ -837,16 +839,17 @@ private struct AddTorrentFileListItem<SelectionControl: View>: View {
                 .foregroundStyle(foregroundColor)
                 .contentTransition(contentTransition)
                 .id(folderSummarySegmentIdentity(segment, mode: mode))
-                .transition(.blurReplace)
+                .transition(.opacity)
         case .number:
             // A changing number rolls in place; one that comes or goes with
             // the wording, as "3 файла" giving way to "Файлы не выбраны",
-            // blurs like the words around it.
+            // fades like the words around it. Folder replacement keeps its
+            // separate blur transition on the enclosing title group.
             Text(segment.value)
                 .foregroundStyle(foregroundColor)
                 .contentTransition(contentTransition)
                 .id(folderSummarySegmentIdentity(segment, mode: mode))
-                .transition(.blurReplace)
+                .transition(.opacity)
                 .animation(
                     segment.animatesNumericChange ? ShatlMotion.metricResize : nil,
                     value: segment.value
@@ -1974,8 +1977,25 @@ private struct AddTorrentReviewContent: View {
                     AddTorrentReviewLayout.summaryOverlayHeight(for: typographyProfile)
                         + summaryExtraHeight
                 )
+                // Keep the pinned row inside the scroll content, below AppKit's
+                // scroller. Its visual offset cancels scrolling without changing
+                // the tree's layout or publishing a state update for every pixel.
+                .overlay(alignment: .top) {
+                    Group {
+                        if let pinnedFolderID,
+                           let pinnedRowIndex = filePresentation.rowIndexByID[pinnedFolderID],
+                           rows.indices.contains(pinnedRowIndex) {
+                            let pinnedRow = rows[pinnedRowIndex]
+                            fileListItem(pinnedRow, isPinned: true)
+                                .transition(.identity)
+                        }
+                    }
+                    .visualEffect { content, geometry in
+                        content.offset(y: max(0, -geometry.frame(in: .scrollView(axis: .vertical)).minY))
+                    }
+                }
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.automatic)
             // Nothing found: a tree with no rows looked like a torrent with
             // no files. The message stands on the tree's ground, above the
             // summary, not over the whole window.
@@ -2025,19 +2045,6 @@ private struct AddTorrentReviewContent: View {
                 logFilesContainerLifecycleEvent("files.container.disappeared", rows: rows)
             }
             #endif
-            .overlay(alignment: .top) {
-                Group {
-                    if let pinnedFolderID,
-                       let pinnedRowIndex = filePresentation.rowIndexByID[pinnedFolderID],
-                       rows.indices.contains(pinnedRowIndex) {
-                        let pinnedRow = rows[pinnedRowIndex]
-                        fileListItem(pinnedRow, isPinned: true)
-                            .transition(ShatlMotion.stickyPinInsertion)
-                    }
-                }
-                .animation(ShatlMotion.stickyContentReplace, value: pinnedFolderID)
-                .animation(ShatlMotion.stickyContentReplace, value: pinnedFolderID != nil)
-            }
         }
         .frame(
             maxWidth: .infinity,
@@ -2238,7 +2245,8 @@ private struct AddTorrentReviewContent: View {
 
     private var torrentSummaryContainer: some View {
         torrentSummary
-            .padding(.horizontal, AddTorrentReviewLayout.summaryInset)
+            .padding(.leading, AddTorrentReviewLayout.summaryLeadingInset)
+            .padding(.trailing, AddTorrentReviewLayout.summaryInset)
             .padding(.bottom, AddTorrentReviewLayout.summaryInset)
     }
 
@@ -2278,7 +2286,7 @@ private struct AddTorrentReviewContent: View {
             .overlay {
                 summaryShape
                     .strokeBorder(
-                        ShatlColor.cardOutlineDefault,
+                        ShatlColor.cardOutlineHover,
                         lineWidth: AddTorrentReviewLayout.summaryOutlineWidth
                     )
             }
@@ -2673,7 +2681,12 @@ private struct AddTorrentReviewContent: View {
                 )
             }
             #endif
-            pinnedFolderID = newPinnedFolderID
+            // Pin/unpin follows the scroll immediately. Only changing an
+            // already pinned folder uses the existing content animation.
+            let replacesFolder = pinnedFolderID != nil && newPinnedFolderID != nil
+            withAnimation(replacesFolder && !reduceMotion ? ShatlMotion.stickyContentReplace : nil) {
+                pinnedFolderID = newPinnedFolderID
+            }
         }
     }
 
