@@ -42,11 +42,13 @@ struct ShatlSettingsView: View {
                 }
                 .tag(SettingsTab.appearance)
 
+            #if !DEBUG
             dataTab
                 .tabItem {
                     Label("settings.tab.data", systemImage: "chart.bar")
                 }
                 .tag(SettingsTab.data)
+            #endif
 
             aboutTab
                 .environment(\.shatlTabIsShown, selectedTab == .about)

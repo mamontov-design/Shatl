@@ -123,13 +123,10 @@ struct ShatlApp: App {
                 .modifier(ShatlApplicationAppearanceModifier(theme: store.preferences.theme))
                 .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
+                .frame(width: 440)
                 #if DEBUG
-                // Leave room for the extra Debug tab.
-                .frame(width: 480)
                 // Keep scrolling content behind the native toolbar background.
                 .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-                #else
-                .frame(width: 440)
                 #endif
                 .windowFullScreenBehavior(.disabled)
         }
