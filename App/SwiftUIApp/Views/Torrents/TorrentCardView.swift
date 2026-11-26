@@ -1069,8 +1069,9 @@ struct TorrentCardView: View, Equatable {
 
     @State private var isBehaviorPopoverPresented = false
 
-    private var statusPresentationKey: String {
-        if row.showsSpeedProbe { return "analyzing" }
+    var statusPresentationKey: String {
+        // Preserve the text identity during probes; activity animates through badgeLook.
+        if row.showsSpeedProbe { return "queued" }
         if row.isAutomaticRemovalPending { return "automatic-removal" }
         if row.isWaitingInDownloadQueue { return "queued" }
         if row.isSavedForLater {

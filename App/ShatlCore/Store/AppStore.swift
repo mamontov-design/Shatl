@@ -963,9 +963,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let isIdle = errorState == nil && inputs.isIdle
         let isWaiting = record.status == .stopped && record.isWaitingInDownloadQueue
             && !record.isAutomaticallyRemoving && errorState == nil && !isSavedForLater
-        let statusTitle = if inputs.showsSpeedProbe && errorState == nil {
-            L10n.string("torrent.status.analyzing", localeOverride: shared.localeOverride)
-        } else if isWaiting {
+        let statusTitle = if (inputs.showsSpeedProbe && errorState == nil) || isWaiting {
             L10n.string("torrent.status.queued", localeOverride: shared.localeOverride)
         } else if isSavedForLater {
             L10n.string("torrent.status.saved", localeOverride: shared.localeOverride)

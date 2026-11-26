@@ -10,6 +10,35 @@ import XCTest
 /// the title, without the progress bar or the status under it.
 @MainActor
 final class TorrentCardFinishedLayoutTests: XCTestCase {
+    func testProbeKeepsWaitingTextIdentityAcrossRuntimeStatusChanges() throws {
+        var record = makeTestRecord(status: .stopped)
+        record.downloadQueueOrder = 1
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        func key(_ row: TorrentRowState) -> String {
+            TorrentCardView(
+                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+                onRemove: {}, onRemoveWithFiles: {}
+            ).statusPresentationKey
+        }
+        let waitingKey = key(row)
+        row.showsSpeedProbe = true
+        XCTAssertEqual(key(row), waitingKey, "Admission must not replace the waiting text")
+        row.status = .downloading
+        row.isWaitingInDownloadQueue = false
+        XCTAssertEqual(key(row), waitingKey, "Live probe activity must not replace the waiting text")
+        row.status = .stopped
+        row.isWaitingInDownloadQueue = true
+        row.showsSpeedProbe = false
+        XCTAssertEqual(key(row), waitingKey, "Returning to the queue must not replace the text")
+        row.status = .downloading
+        row.isWaitingInDownloadQueue = false
+        XCTAssertNotEqual(key(row), waitingKey, "An admitted regular download still changes its title")
+    }
+
     func testDownloadedAndSeedingCardsTakeOneLine() throws {
         let cases: [(record: TorrentRecord, isOneLine: Bool, name: String)] = [
             (makeTestRecord(status: .completed, progress: 1), true, "downloaded"),

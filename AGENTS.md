@@ -255,7 +255,9 @@ something new shows a part listed here, add the place to its line.
   Status text crossfades without blurReplace in every card layout.
   Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
   avoiding symbol replacement between these presentations. Waiting keeps an outline;
-  analysis uses the active fill. A new card first
+  analysis uses the active fill. Both show the queued title with the same text
+  identity and animation key: starting/ending a probe must not replace the text
+  or trigger its status transition. A new card first
   appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,

@@ -172,7 +172,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(started.map(\.torrentID), [candidate])
         XCTAssertEqual(removed.map(\.id), [candidate])
         let analyzing = try XCTUnwrap(publishedRows.first { $0.showsSpeedProbe && $0.behavior.isVisible })
-        XCTAssertEqual(analyzing.statusTitle, L10n.string("torrent.status.analyzing", localeOverride: analyzing.localeOverride))
+        XCTAssertEqual(analyzing.statusTitle, L10n.string("torrent.status.queued", localeOverride: analyzing.localeOverride))
         XCTAssertTrue(row.state.isWaitingInDownloadQueue)
         XCTAssertFalse(row.state.behavior.isVisible)
         XCTAssertEqual(row.state.statusTitle, L10n.string("torrent.status.queued", localeOverride: row.state.localeOverride))
@@ -278,7 +278,7 @@ final class DownloadQueueStoreTests: XCTestCase {
             XCTAssertTrue(store.rowState(for: record.id)?.showsSpeedProbe == true)
             let row = try XCTUnwrap(store.rowState(for: record.id))
             XCTAssertTrue(row.behavior.isAnalyzing)
-            XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.analyzing", localeOverride: row.localeOverride))
+            XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.queued", localeOverride: row.localeOverride))
             XCTAssertFalse(row.rollsDownloadSpeedDigits)
             XCTAssertNil(row.compactTransferMetricSet)
 
