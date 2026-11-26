@@ -569,7 +569,7 @@ struct TorrentCardView: View, Equatable {
         .animation(ShatlMotion.cardErrorLayout, value: row.errorState != nil)
         .animation(ShatlMotion.cardControlSlide, value: row.isExpanded)
         .animation(ShatlMotion.cardControlSlide, value: row.isSelected)
-        .animation(reduceMotion ? nil : ShatlMotion.behaviorBadgeSlide, value: row.behavior.isVisible || isBehaviorPopoverPresented)
+        .animation(reduceMotion ? nil : ShatlMotion.behaviorBadgeSlide, value: showsBehaviorBadge)
         // The badge beside the title widens with its status under the
         // pointer, or with a new status, and the title moves with it.
         .animation(ShatlMotion.progressGroupResize, value: isStatusBadgeHovered)
@@ -579,7 +579,7 @@ struct TorrentCardView: View, Equatable {
     /// Hidden while a finished download takes its steps, so a click cannot
     /// open the card halfway through.
     private var showsBehaviorBadge: Bool {
-        row.behavior.isVisible || isBehaviorPopoverPresented
+        row.showsBehaviorBadge || isBehaviorPopoverPresented
     }
 
     private var behaviorBadge: some View {
@@ -590,6 +590,8 @@ struct TorrentCardView: View, Equatable {
             #if DEBUG
             .recordingDiagnostics(for: presentationMode == .normal ? row.id : nil)
             #endif
+            .allowsHitTesting(row.behavior.isVisible || isBehaviorPopoverPresented)
+            .accessibilityHidden(!row.behavior.isVisible && !isBehaviorPopoverPresented)
     }
 
     @ViewBuilder private var standardBehaviorBadge: some View {

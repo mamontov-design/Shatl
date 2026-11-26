@@ -259,13 +259,18 @@ final class DownloadQueueStoreTests: XCTestCase {
     func testAdaptiveProbesUseDurableRanksAndUncapWithoutRestartOnDisable() async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 4)
         let store = bundle.store
-        for second in 0...20 {
+        var firstAdmission: ContinuousClock.Instant?
+        for second in 0...23 {
             let snapshots = records.prefix(5).enumerated().map { i, record in
                 transfer(record, rate: i < 3 ? 0 : 1_000_000, seconds: second)
             }
             store.observeDownloadTasterForTesting(snapshots, at: Double(second))
             await store.waitForDownloadQueueForTesting()
+            let started = await engine.recordedRestoreSessionEntries()
+            XCTAssertEqual(started.count, max(0, second - 19), "A new engine handle starts on each successive tick")
+            if second == 20 { firstAdmission = .now }
         }
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(firstAdmission).duration(to: .now), .seconds(2.9))
         // Three stalled and two walking downloads open all four scouting places.
         let trials = records[5...8]
         for record in trials {
@@ -292,6 +297,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertNil(store.rowState(for: trial.id)?.compactTransferMetricSet)
         let before = await engine.recordedRestoreSessionEntries()
         XCTAssertEqual(Set(before.map(\.torrentID)), Set(trials.map(\.id)))
+        let disabledAt = ContinuousClock.now
         store.setDownloadQueueEnabled(false)
         await store.waitForDownloadQueueForTesting()
         let uncapped = await engine.clearedProbeDownloadLimitIDs()
@@ -300,6 +306,49 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(starts.count, 4)
         XCTAssertEqual(store.torrents.count(where: DownloadQueuePolicy.occupiesSlot), 9)
         XCTAssertTrue(store.torrents.allSatisfy { $0.downloadTasterOrder == nil })
+        // Disable ends the analysis and releases all caps before the last icons slide away.
+        let inListOrder = store.torrentRowIDs.filter { id in trials.contains(where: { $0.id == id }) }
+        func heldBadges() -> [UUID] {
+            inListOrder.filter { store.rowState(for: $0)?.holdsDepartingAnalysisBadge == true }
+        }
+        XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
+        for record in trials {
+            let row = try XCTUnwrap(store.rowState(for: record.id))
+            XCTAssertFalse(row.showsSpeedProbe)
+            XCTAssertFalse(row.behavior.isAnalyzing)
+        }
+        store.setDownloadQueueEnabled(true)
+        store.setDownloadQueueEnabled(false)
+        XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
+        for removed in 2...4 {
+            let expected = Array(inListOrder.dropFirst(removed))
+            let advanced = await waitForCondition(timeoutNanoseconds: 1_800_000_000) { heldBadges() == expected }
+            XCTAssertTrue(advanced)
+            XCTAssertGreaterThanOrEqual(disabledAt.duration(to: .now), .seconds(removed - 1))
+        }
+    }
+
+    func testDisableDuringStaggerKeepsIndividualBadgeAndDropsPendingProbe() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 4)
+        let store = bundle.store
+        let individual = records[5].id
+        store.torrents[5].removesAfterDownload = true
+        store.torrents[5].explicitBehaviorChoices = ExplicitBehaviorChoices(removal: true)
+        for second in 0...23 {
+            let samples = records.prefix(5).map { transfer($0, rate: 0, seconds: second) }
+            store.observeDownloadTasterForTesting(samples, at: Double(second))
+            if second < 23 { await store.waitForDownloadQueueForTesting() }
+        }
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        let starts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(starts.compactMap(\.probeDownloadLimit).count, 3)
+        XCTAssertEqual(starts.count, 4, "The remaining waiter gets an ordinary handle on disable")
+        let row = try XCTUnwrap(store.rowState(for: individual))
+        XCTAssertTrue(row.showsBehaviorBadge)
+        XCTAssertFalse(row.holdsDepartingAnalysisBadge)
+        XCTAssertFalse(row.behavior.isAnalyzing)
+        XCTAssertEqual(row.behavior.items.map(\.kind), [.removal])
     }
 
     func testOneOrdinaryPlaceUsesRelativeSpeedAtBothEndsOfTheScale() async throws {
@@ -509,7 +558,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 4)
         let store = bundle.store
         store.setPerformanceProfile(.maximum)
-        for t in 0...20 {
+        for t in 0...23 {
             store.observeDownloadTasterForTesting(records.prefix(5).map { transfer($0, rate: 0, seconds: t) }, at: Double(t))
             await store.waitForDownloadQueueForTesting()
         }

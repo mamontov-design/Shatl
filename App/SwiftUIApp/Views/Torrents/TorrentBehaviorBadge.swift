@@ -32,6 +32,7 @@ struct TorrentBehaviorBadge: View {
         let preparedContent = TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
         let content = openedContent ?? preparedContent
         return Button {
+            guard presentation.isVisible || isPresented else { return }
             if !isPresented { openedContent = preparedContent }
             isPresented.toggle()
         } label: {

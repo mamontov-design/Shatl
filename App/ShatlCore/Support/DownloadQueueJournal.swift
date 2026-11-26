@@ -294,7 +294,7 @@ final class DownloadQueueJournal {
             status = row.status
             waiting = row.isWaitingInDownloadQueue
             analyzing = row.showsSpeedProbe
-            badgeVisible = row.behavior.isVisible
+            badgeVisible = row.showsBehaviorBadge
         }
     }
 

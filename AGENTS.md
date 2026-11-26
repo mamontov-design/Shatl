@@ -101,7 +101,11 @@ something new shows a part listed here, add the place to its line.
   A restored seed finishes verification outside the download limit. If the engine
   finds missing pieces, its verified progress and ordinary queue rules apply.
   Keep probes ephemeral and their original queue ranks durable. A search can use
-  up to four extra handles and one wide speed measurement. A healthy full group
+  up to four extra handles and one wide speed measurement. Start eligible probes
+  at least one second apart and choose each from the latest queue observation.
+  On disable, release the probe caps immediately. Analysis-only badges leave
+  in list order one second apart, with their analysis actions already inactive.
+  A healthy full group
   scouts one candidate after 30 seconds. Slow places can open urgent parallel probes.
   Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
   wait 2/4/6/8/10 minutes. Model changes and

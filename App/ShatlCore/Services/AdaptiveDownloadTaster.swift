@@ -7,6 +7,7 @@ import Foundation
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
     static let policyVersion = 18
+    static let probeStartInterval: TimeInterval = 1
     static let discovery = 1024
     static let entry = Int(TransferSpeedLevel.walk.threshold)
     static let measuring = 2 * entry
@@ -132,6 +133,7 @@ nonisolated struct AdaptiveDownloadTaster {
     private var healthySince: Double?
     private var ordinaryGroup: Set<UUID> = []
     private var lastProbeEnd: Double?
+    private var lastStartProposal = -Double.infinity
 
     static func width(limit: Int, weak: Int) -> Int {
         guard weak > 0 else { return 0 }
@@ -277,7 +279,7 @@ nonisolated struct AdaptiveDownloadTaster {
         let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || !probes.isEmpty)
         let width = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
         let atProfileLimit = downloadLimit > 0 && latest.values.reduce(0, +) >= 0.99 * Double(downloadLimit)
-        var eligible = waiting.filter { retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil }
+        let eligible = waiting.filter { retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil }
         searchState = SearchState(
             width: width, weak: weakCount, walkers: targets.count { (latest[$0.id] ?? 0) >= Double(Self.entry) },
             fastTransfer: fastTransfer, eligible: eligible.count,
@@ -323,33 +325,30 @@ nonisolated struct AdaptiveDownloadTaster {
                 actions.append(action)
             }
         }
-        guard actions.allSatisfy({ if case .cap = $0.operation { return true }; return false }),
-            ready, width > probes.count,
+        // An expired probe can park while another already-vacant scouting place fills.
+        guard ready, width > probes.count,
             !probes.values.contains(where: \.solo), !actions.contains(where: { $0.reason == .singleEntry })
         else { return actions }
+        // Re-evaluate the remaining candidates on the next observation. A late poll
+        // gets one start too, even if several intervals have elapsed.
+        guard t - lastStartProposal >= Self.probeStartInterval else { return actions }
+        let fair = (turns + 1).isMultiple(of: 4)
+        guard let candidate = eligible.min(by: { a, b in
+            if !fair {
+                let freshA = lastOpportunity[a.id] == nil, freshB = lastOpportunity[b.id] == nil
+                if freshA != freshB { return freshA }
+                let left = probePriority(a), right = probePriority(b)
+                if left != right { return left > right }
+            }
+            return (lastOpportunity[a.id] ?? -.infinity, a.fifoOrder)
+                 < (lastOpportunity[b.id] ?? -.infinity, b.fifoOrder)
+        }) else { return actions }
+        lastStartProposal = t
         proposedTargets = Set(targets.map(\.id))
-        for offset in 0..<(width - probes.count) {
-            guard !eligible.isEmpty else { break }
-            let fair = (turns + offset + 1).isMultiple(of: 4)
-            let best = eligible.indices.min { lhs, rhs in
-                let a = eligible[lhs], b = eligible[rhs]
-                if !fair {
-                    let freshA = lastOpportunity[a.id] == nil, freshB = lastOpportunity[b.id] == nil
-                    if freshA != freshB { return freshA }
-                    let left = probePriority(a), right = probePriority(b)
-                    if left != right { return left > right }
-                }
-                return (lastOpportunity[a.id] ?? -.infinity, a.fifoOrder)
-                     < (lastOpportunity[b.id] ?? -.infinity, b.fifoOrder)
-            }!
-            let candidate = eligible.remove(at: best)
-            let id = candidate.id
-            actions.append(
-                .init(
-                    id: id, operation: .start, reason: lastOpportunity[id] == nil ? .freshCandidate : .retryCandidate,
-                    width: width, selection: Selection(fairness: fair, seeds: candidate.seeds, leechers: candidate.peers,
-                                                       measuredBytesPerSecond: measurements[id]?.rate)))
-        }
+        actions.append(.init(id: candidate.id, operation: .start,
+                             reason: lastOpportunity[candidate.id] == nil ? .freshCandidate : .retryCandidate,
+                             width: width, selection: Selection(fairness: fair, seeds: candidate.seeds,
+                                 leechers: candidate.peers, measuredBytesPerSecond: measurements[candidate.id]?.rate)))
         return actions
     }
 

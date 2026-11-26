@@ -133,6 +133,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 updateTasterDiagnostics()
             }
             #endif
+            if oldValue.downloadQueueEnabled && !preferences.downloadQueueEnabled {
+                staggerAnalysisBadgeExits()
+            }
             if oldValue.performanceProfile != preferences.performanceProfile
                 || oldValue.downloadQueueEnabled != preferences.downloadQueueEnabled
                 || oldValue.downloadQueueLimit != preferences.downloadQueueLimit {
@@ -333,6 +336,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var adaptiveInitial: [UUID: TorrentRecord] = [:]
     private var adaptiveActions: [AdaptiveDownloadTaster.Action] = []
     private var startingAnalysisIDs: Set<UUID> = []
+    private var nextAdaptiveStart: ContinuousClock.Instant?
+    private var adaptiveStartWakeup: Task<Void, Never>?
+    private var departingAnalysisBadges: [UUID] = []
+    private var badgeExitTask: Task<Void, Never>?
     private var adaptiveMutationInFlight = false
     private var pendingTasterDecision: DownloadTasterModel.Decision?
     private var tasterDecisionUptime = -Double.infinity
@@ -529,6 +536,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         initialSessionLoadTask?.cancel()
         bootstrapTask?.cancel()
         queueTask?.cancel()
+        adaptiveStartWakeup?.cancel()
+        badgeExitTask?.cancel()
         orphanQueueDetachTask?.cancel()
         for task in pendingTrackerHints.values { task.cancel() }
         performanceApplyTask?.cancel()
@@ -708,6 +717,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var groupCanStop: Bool
         var hasAvailableQueueOverride: Bool
         var showsSpeedProbe: Bool
+        var holdsDepartingAnalysisBadge: Bool
         var isSelectedWithOthers = false
         var selectionNumber: Int?
         var isExpanded: Bool
@@ -740,6 +750,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var selectedIDs: Set<UUID>
         var adaptiveProbes: [UUID: TorrentRecord]
         var startingAnalysisIDs: Set<UUID>
+        var departingAnalysisBadges: [UUID]
         var primaryProbe: TorrentRecord?
         var parallelProbe: TorrentRecord?
         var groupCanStart: Bool
@@ -781,6 +792,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 groupCanStop: groupCanStop && selectedIDs.contains(record.id),
                 hasAvailableQueueOverride: (record.isWaitingInDownloadQueue || probeCard != nil) && hasAvailableQueueOverride,
                 showsSpeedProbe: (probeCard != nil || startingAnalysisIDs.contains(record.id)) && record.errorState == nil && record.status != .error,
+                holdsDepartingAnalysisBadge: departingAnalysisBadges.contains(record.id) && record.errorState == nil && record.status != .error,
                 isSelectedWithOthers: selectedIDs.count > 1 && selectedIDs.contains(record.id),
                 selectionNumber: selectionNumbers[record.id],
                 isExpanded: expandedTorrentID == record.id,
@@ -813,10 +825,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private func rowInputSources(pendingIDs: Set<UUID>) -> RowInputSources {
         RowInputSources(
             selectedIDs: selection.ids,
-            adaptiveProbes: adaptiveInitial,
-            startingAnalysisIDs: startingAnalysisIDs,
-            primaryProbe: tastingInitialRecord,
-            parallelProbe: parallelInitialRecord,
+            adaptiveProbes: preferences.downloadQueueEnabled ? adaptiveInitial : [:],
+            startingAnalysisIDs: preferences.downloadQueueEnabled ? startingAnalysisIDs : [],
+            departingAnalysisBadges: departingAnalysisBadges,
+            primaryProbe: preferences.downloadQueueEnabled ? tastingInitialRecord : nil,
+            parallelProbe: preferences.downloadQueueEnabled ? parallelInitialRecord : nil,
             groupCanStart: selection.count > 1 && canStartSelectedTorrents,
             groupCanStop: selection.count > 1 && canStopSelectedTorrents,
             hasAvailableQueueOverride: hasAvailableDownloadQueueOverride,
@@ -932,6 +945,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             groupCanStart: inputs.groupCanStart,
             groupCanStop: inputs.groupCanStop,
             behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition, isAnalyzing: inputs.showsSpeedProbe),
+            holdsDepartingAnalysisBadge: inputs.holdsDepartingAnalysisBadge,
             isAutomaticRemovalPending: record.isAutomaticallyRemoving,
             stopAfterDownload: record.stopAfterDownload,
             showsStopAfterDownloadSetting: record.progress < 1 && record.status != .completed
@@ -5436,6 +5450,33 @@ extension AppStore: AutomaticRemovalHost {
 // MARK: - Download queue
 
 extension AppStore {
+    /// Snapshot the visible analysis-only badges before publishing the disabled setting.
+    /// This short visual tail never participates in queue admission or probe cleanup.
+    private func staggerAnalysisBadgeExits() {
+        let disappearing = torrentRowIDs.filter { id in
+            guard let row = torrentRowPresentationModelsByID[id]?.state,
+                  row.behavior.items.isEmpty else { return false }
+            return row.behavior.isAnalyzing || row.holdsDepartingAnalysisBadge
+        }
+        // A quick off/on/off can arrive during an earlier wave. Keep its beat.
+        if !departingAnalysisBadges.isEmpty {
+            departingAnalysisBadges = disappearing
+            return
+        }
+        badgeExitTask?.cancel()
+        departingAnalysisBadges = Array(disappearing.dropFirst())
+        guard !departingAnalysisBadges.isEmpty else { return }
+        badgeExitTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard !Task.isCancelled, let self, !departingAnalysisBadges.isEmpty else { return }
+                departingAnalysisBadges.removeFirst()
+                refreshTorrentPresentations()
+                if departingAnalysisBadges.isEmpty { return }
+            }
+        }
+    }
+
     func setDownloadQueueEnabled(_ enabled: Bool) {
         guard enabled != preferences.downloadQueueEnabled else { return }
         automaticQuit.cancel()
@@ -5809,6 +5850,8 @@ extension AppStore {
             active: torrents.count(where: DownloadQueuePolicy.occupiesSlot), waiting: torrents.count(where: \.isWaitingInDownloadQueue),
             context: .init(reason: reason, profile: preferences.performanceProfile.rawValue))
         tasterGeneration &+= 1
+        adaptiveStartWakeup?.cancel()
+        adaptiveStartWakeup = nil
         adaptiveActions.removeAll()
         loggedAdaptiveSearch = nil
         adaptiveTaster = AdaptiveDownloadTaster()
@@ -6105,10 +6148,27 @@ extension AppStore {
         switch action.operation {
         case .start:
             guard mayStartAdaptive(action) else { return true }
+            // Disk validation and earlier engine commands can delay an admission
+            // beyond its observation. Leave the queue free during the remaining gap.
+            if let nextAdaptiveStart, ContinuousClock.now < nextAdaptiveStart {
+                adaptiveActions.insert(action, at: 0)
+                if adaptiveStartWakeup == nil {
+                    adaptiveStartWakeup = Task { [weak self] in
+                        do { try await Task.sleep(until: nextAdaptiveStart, clock: .continuous) } catch { return }
+                        guard !Task.isCancelled, let self else { return }
+                        await queueTask?.value
+                        guard !Task.isCancelled else { return }
+                        adaptiveStartWakeup = nil
+                        scheduleDownloadQueue()
+                    }
+                }
+                return false
+            }
             logAdaptive(action, event: .probePreparing)
             startingAnalysisIDs.insert(action.id)
             refreshTorrentPresentations()
             defer {
+                nextAdaptiveStart = .now + .seconds(AdaptiveDownloadTaster.probeStartInterval)
                 startingAnalysisIDs.remove(action.id)
                 refreshTorrentPresentations()
             }
@@ -6547,6 +6607,10 @@ extension AppStore {
 
     func waitForDownloadQueueForTesting() async {
         await queueTask?.value
+        while let wakeup = adaptiveStartWakeup {
+            await wakeup.value
+            await queueTask?.value
+        }
     }
     #endif
 }

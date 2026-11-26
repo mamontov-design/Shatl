@@ -23,7 +23,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         var contact: Int?
         var entry: Int?
         var raised: Int?
-        var firstWidth = 0
+        var peakProbeCount = 0
     }
 
     /// One delayed fast candidate shares the bench with silent candidates. Byte counters
@@ -70,12 +70,13 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                 }
             }
             let actions = model.observe(at: time, active: active, waiting: waiting, limit: limit, profile: profile)
-            if result.firstWidth == 0 { result.firstWidth = actions.filter { $0.operation == .start }.count }
             for action in actions {
                 result.actions.append((t, action))
                 model.acknowledge(action, at: time + 0.015)
                 switch action.operation {
-                case .start: caps[action.id] = AdaptiveDownloadTaster.discovery
+                case .start:
+                    caps[action.id] = AdaptiveDownloadTaster.discovery
+                    result.peakProbeCount = max(result.peakProbeCount, caps.count)
                 case .cap(let n):
                     caps[action.id] = n
                     if action.id == candidate && n == AdaptiveDownloadTaster.entry { result.entry = t }
@@ -96,7 +97,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                 for busy in [false, true] {
                     let result = run(limit: limit, weak: weak, profile: profile, busy: busy, jitter: 1.03)
                     let label = "\(profile)/\(limit) busy=\(busy)"
-                    XCTAssertEqual(result.firstWidth, AdaptiveDownloadTaster.width(limit: limit, weak: weak), label)
+                    XCTAssertEqual(result.peakProbeCount, AdaptiveDownloadTaster.width(limit: limit, weak: weak), label)
                     let (end, action) = try XCTUnwrap(result.actions.last, label)
                     guard case .keep = action.operation else {
                         XCTFail("\(label) \(result.actions)")
@@ -123,7 +124,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
 
     func testSilentGroupCanDiscoverFirstMovingDownload() throws {
         let run = run(limit: 15, weak: 15, profile: .economical, cold: true)
-        XCTAssertEqual(run.firstWidth, 4)
+        XCTAssertEqual(run.peakProbeCount, 4)
         let result = try XCTUnwrap(run.actions.last?.1)
         guard case .keep = result.operation else { return XCTFail("Expected admission: \(run.actions)") }
     }
@@ -159,7 +160,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     }
 
     func testNearFinishedSlowOrdinaryHandleIsProtected() {
-        XCTAssertEqual(run(limit: 5, weak: 1, profile: .maximum, nearFinish: true).firstWidth, 0)
+        XCTAssertEqual(run(limit: 5, weak: 1, profile: .maximum, nearFinish: true).peakProbeCount, 0)
     }
 
     func testPromotedCandidateRemainsUncappedThroughNeighbourSlowdown() {
@@ -224,15 +225,29 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     }
 
     /// Real policy entry point, with a full idle group and space for four scouts.
-    private func rankedWave(_ waiting: [Candidate], model: inout AdaptiveDownloadTaster, startingAt start: Int = 0)
+    private func rankedWave(_ waiting: [Candidate], model initial: AdaptiveDownloadTaster, startingAt start: Int = 0)
         -> [AdaptiveDownloadTaster.Action] {
+        var model = initial
         let active = (0..<5).map { _ in
             AdaptiveDownloadTaster.Input(id: UUID(), bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
         }
         for t in start..<(start + 20) {
             _ = model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced)
         }
-        return model.observe(at: Double(start + 20), active: active, waiting: waiting, limit: 5, profile: .balanced)
+        var starts: [AdaptiveDownloadTaster.Action] = []
+        for tick in 0..<8 {
+            let t = Double(start + 20) + Double(tick) / 2
+            let running = model.probes.keys.map {
+                AdaptiveDownloadTaster.Input(id: $0, bytes: 0, remaining: 1_000_000, connected: false, canYield: false)
+            }
+            let eligible = waiting.filter { model.probes[$0.id] == nil }
+            let actions = model.observe(at: t, active: active + running, waiting: eligible, limit: 5, profile: .balanced)
+            let new = actions.filter { $0.operation == .start }
+            XCTAssertEqual(new.count, tick.isMultiple(of: 2) && starts.count < min(4, waiting.count) ? 1 : 0)
+            for action in actions { model.acknowledge(action, at: t) }
+            starts += new
+        }
+        return starts
     }
 
     func testTrackerTiersRankFirstThreeScoutsAndOldestGetsFourthPlace() {
@@ -244,8 +259,8 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
             Candidate(id: ids[3], fifoOrder: 4, seeds: 5, peers: 200),
             Candidate(id: ids[4], fifoOrder: 5, seeds: 200, peers: 0)
         ]
-        var model = AdaptiveDownloadTaster()
-        let wave = rankedWave(waiting, model: &model)
+        let model = AdaptiveDownloadTaster()
+        let wave = rankedWave(waiting, model: model)
         XCTAssertEqual(wave.map(\.id), [ids[4], ids[3], ids[2], ids[0]])
         XCTAssertEqual(wave.compactMap { $0.selection?.fairness }, [false, false, false, true])
         XCTAssertEqual(wave[0].selection?.seeds, 200)
@@ -254,8 +269,8 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
 
     func testPeerOnlyAnswerOrdersUnknownSeedCountsWithoutWaitingForMoreHints() {
         let waiting = [10, 200, 2].enumerated().map { i, n in Candidate(id: UUID(), fifoOrder: Int64(i), peers: n) }
-        var model = AdaptiveDownloadTaster()
-        XCTAssertEqual(rankedWave(waiting, model: &model).map(\.id), [waiting[1].id, waiting[0].id, waiting[2].id])
+        let model = AdaptiveDownloadTaster()
+        XCTAssertEqual(rankedWave(waiting, model: model).map(\.id), [waiting[1].id, waiting[0].id, waiting[2].id])
     }
 
     func testRecentPayloadPrecedesSwarmSizeAndExpires() {
@@ -268,8 +283,8 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         }
         let popular = Candidate(id: UUID(), fifoOrder: 1, seeds: 200)
         let proven = Candidate(id: measured, fifoOrder: 2, seeds: 1)
-        XCTAssertEqual(rankedWave([popular, proven], model: &model, startingAt: 16).first?.id, measured)
-        XCTAssertEqual(rankedWave([popular, proven], model: &model, startingAt: 1216).first?.id, popular.id)
+        XCTAssertEqual(rankedWave([popular, proven], model: model, startingAt: 16).first?.id, measured)
+        XCTAssertEqual(rankedWave([popular, proven], model: model, startingAt: 1216).first?.id, popular.id)
     }
 
     func testWidthCancellationLeavesWalkerCandidateEligibleWhenFinishProtectionEnds() {

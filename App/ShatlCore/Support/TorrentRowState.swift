@@ -179,6 +179,8 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var groupCanStart = false
     var groupCanStop = false
     var behavior = TorrentBehaviorPresentation()
+    var holdsDepartingAnalysisBadge = false
+    var showsBehaviorBadge: Bool { behavior.isVisible || holdsDepartingAnalysisBadge }
     var isAutomaticRemovalPending = false
     var stopAfterDownload = false
     var showsStopAfterDownloadSetting = false
