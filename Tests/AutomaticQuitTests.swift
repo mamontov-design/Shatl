@@ -1,10 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
+import Combine
 import XCTest
 @testable import Shatl
 
 @MainActor
 final class AutomaticQuitTests: XCTestCase {
+    func testIdleCancellationLeavesWindowQuietAndCancellingCountdownPublishes() {
+        let coordinator = AutomaticQuitCoordinator()
+        coordinator.requestQuit = { XCTFail("A cancelled countdown must not quit") }
+        var updates = 0
+        let subscription = coordinator.objectWillChange.sink { updates += 1 }
+        defer { subscription.cancel() }
+
+        coordinator.cancel()
+        coordinator.synchronize(records: [], enabled: false, busy: false)
+        XCTAssertEqual(updates, 0)
+
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        XCTAssertNotNil(coordinator.presentationID)
+        XCTAssertEqual(coordinator.secondsRemaining, 10)
+        updates = 0
+        coordinator.cancel()
+        XCTAssertGreaterThan(updates, 0)
+        XCTAssertNil(coordinator.presentationID)
+        XCTAssertNil(coordinator.secondsRemaining)
+
+        updates = 0
+        coordinator.cancel()
+        XCTAssertEqual(updates, 0)
+    }
+
     func testCountdownWaitsUntilPresentationFinishes() async throws {
         let coordinator = AutomaticQuitCoordinator(wait: { try await Task.sleep(for: .milliseconds(5)) })
         var requests = 0

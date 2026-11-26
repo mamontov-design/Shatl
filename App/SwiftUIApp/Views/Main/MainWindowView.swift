@@ -819,11 +819,15 @@ private struct TorrentListViewport: View {
     let onRemoveSelected: () -> Void
 
     var body: some View {
-        TorrentListView(
-            searchText: searchText,
-            bottomContentPadding: bottomListPadding,
-            onRemoveSelected: onRemoveSelected
-        )
+        // The window sizes the viewport. A change inside a card should not
+        // make AppKit measure the scrolling document to size the window.
+        Color.clear.overlay {
+            TorrentListView(
+                searchText: searchText,
+                bottomContentPadding: bottomListPadding,
+                onRemoveSelected: onRemoveSelected
+            )
+        }
     }
 
     private var bottomListPadding: CGFloat {

@@ -37,7 +37,7 @@ final class ShatlMenuBarSpeeds: ObservableObject {
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) {
         guard observation == nil else { return }
         display.connect(to: store, openMain: openMain, openSettings: openSettings)
-        preferencesObservation = store.$preferences.sink { [weak self] preferences in
+        preferencesObservation = store.preferenceValues.$current.sink { [weak self] preferences in
             guard let self else { return }
             self.locale = preferences.localeOverride
             #if DEBUG
@@ -178,7 +178,7 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
             button.addSubview(host)
             numbersModel = model
             numbersHost = host
-            animationObservation = store.$preferences.map(\.rollsNumberChanges).removeDuplicates().sink { [weak model] enabled in
+            animationObservation = store.preferenceValues.$current.map(\.rollsNumberChanges).removeDuplicates().sink { [weak model] enabled in
                 model?.animatesNumberChanges = enabled
             }
         }

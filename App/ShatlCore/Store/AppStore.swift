@@ -14,6 +14,16 @@ enum OnboardingPresentation: Equatable {
     }
 }
 
+/// Settings and the speed indicators observe preference changes independently of the torrent window.
+@MainActor
+final class AppPreferenceValues: ObservableObject {
+    @Published fileprivate(set) var current: AppPreferences
+
+    init(_ current: AppPreferences) {
+        self.current = current
+    }
+}
+
 /// The main store is the single source of truth for the UI.
 @MainActor
 final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAttentionHandling {
@@ -60,7 +70,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         set { replaceTorrentRecords(newValue, notifyStore: true, mayReorder: true) }
     }
 
-    private func replaceTorrentRecords(_ records: [TorrentRecord], notifyStore: Bool, mayReorder: Bool) {
+    private func replaceTorrentRecords(_ records: [TorrentRecord], notifyStore: Bool, mayReorder: Bool,
+                                      refreshingRow rowID: UUID? = nil) {
         guard records != storedTorrents else { return }
         let oldRecords = storedTorrents
         if notifyStore { objectWillChange.send() }
@@ -93,7 +104,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             scheduleDownloadQueue()
         }
         pruneFailedSelection()
-        refreshTorrentPresentations()
+        refreshTorrentPresentations(for: rowID)
     }
 
     /// The cards selected in the list: one by a click, several by Shift, ⌘
@@ -118,8 +129,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             refreshTorrentPresentations()
         }
     }
-    @Published var preferences: AppPreferences {
-        didSet {
+    let preferenceValues: AppPreferenceValues
+    var preferences: AppPreferences {
+        get { preferenceValues.current }
+        set {
+            let oldValue = preferences
+            let onlyDisablesQueue = newValue.onlyDisablesDownloadQueue(comparedTo: oldValue)
+                && !ShatlQueueCommandPresentation.showsStartNow
+            if !onlyDisablesQueue { objectWillChange.send() }
+            preferenceValues.current = newValue
             if oldValue.canSendAnonymousUsageStatistics && !preferences.canSendAnonymousUsageStatistics {
                 clearUsageTelemetryActiveState()
             }
@@ -133,8 +151,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 updateTasterDiagnostics()
             }
             #endif
+            var affectedQueueRows: Set<UUID>?
             if oldValue.downloadQueueEnabled && !preferences.downloadQueueEnabled {
-                staggerAnalysisBadgeExits()
+                let ids = staggerAnalysisBadgeExits()
+                if onlyDisablesQueue { affectedQueueRows = ids }
             }
             if oldValue.performanceProfile != preferences.performanceProfile
                 || oldValue.downloadQueueEnabled != preferences.downloadQueueEnabled
@@ -160,7 +180,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 preferences.isAddTorrentReviewDiagnosticsLoggingEnabled
             )
             #endif
-            refreshTorrentPresentations()
+            let changedRecords = affectedQueueRows.map { ids in
+                ids.compactMap(torrentIndex(for:)).sorted().map { torrents[$0] }
+            }
+            refreshTorrentPresentations(changedRecords)
         }
     }
 
@@ -233,8 +256,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
         }
         didSet {
-            guard oldValue != transitioningTorrentIDs else { return }
-            refreshTorrentPresentations()
+            let changed = oldValue.symmetricDifference(transitioningTorrentIDs)
+            guard !changed.isEmpty else { return }
+            if !preferences.downloadQueueEnabled, changed.count == 1,
+               let id = changed.first, adaptiveInitial[id] != nil {
+                // Retiring a probe locks its own actions and those shared by its selection.
+                refreshTorrentPresentations(for: id, includingSelectedGroup: true)
+            } else {
+                refreshTorrentPresentations()
+            }
             if transitioningTorrentIDs.isEmpty { scheduleDownloadQueue() }
         }
     }
@@ -427,6 +457,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// Positions in `torrents`, so lookups by ID do not scan the list.
     private var torrentIndexByID: [UUID: Int] = [:]
     #if DEBUG
+    private(set) var recordRowInputEvaluationCountForTesting = 0
     private(set) var recordRowStateBuildCountForTesting = 0
     #endif
 
@@ -497,7 +528,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         self.sessionLoadIssue = nil
         self.allowsUserFacingNotifications = resolvedHasLoadedInitialSession
         let resolvedPreferences = preferences ?? preferencesStore?.load() ?? .defaultValue
-        self.preferences = resolvedPreferences
+        self.preferenceValues = AppPreferenceValues(resolvedPreferences)
         self.portForwardingIndicator = PortForwardingIndicator(
             isEnabled: resolvedPreferences.opensRouterPortAutomatically,
             status: nil
@@ -563,6 +594,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// Reserve each confirmed draft's position, even before it becomes a row.
     private var torrentRowOrder: [UUID] = []
     private(set) var torrentRowIDs: [UUID] = []
+    /// One-based positions in the confirmed list, including rows outside the viewport.
+    private var torrentRowPositions: [UUID: Int] = [:]
 
     private func refreshTorrentRowOrder() {
         // Concurrent additions can finish in a different order from confirmation.
@@ -572,7 +605,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let survivors = torrentRowOrder.filter { remaining.remove($0) != nil }
         torrentRowOrder = survivors + oldestFirst.filter { remaining.remove($0) != nil }
         let confirmed = Set(confirmedIDs)
-        torrentRowIDs = torrentRowOrder.filter { confirmed.contains($0) }
+        let confirmedOrder = torrentRowOrder.filter { confirmed.contains($0) }
+        guard confirmedOrder != torrentRowIDs else { return }
+        torrentRowIDs = confirmedOrder
+        torrentRowPositions = Dictionary(uniqueKeysWithValues: confirmedOrder.enumerated().map { ($0.element, $0.offset + 1) })
     }
 
     var bottomTransferChips: [BottomTransferChipPresentation] {
@@ -622,23 +658,39 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         torrentIndex(for: id).map { torrents[$0] }
     }
 
-    /// Queue updates replace existing records by ID. Rows and transfer summaries always
-    /// refresh. The window also needs a signal for selected commands, search or an open disk estimate.
-    private func updateQueueRecords(_ changes: [TorrentRecord], forProbe: Bool) {
+    /// The window also needs a signal for selected commands, search or an open disk estimate.
+    private func updateQueueRecords(_ changes: [TorrentRecord], forProbe: Bool, ordinaryDrainOrder: Int64? = nil) {
         var records = torrents
         var notifyStore = !forProbe || isAddTorrentReviewWindowActive
+        var retiredProbeID: UUID?
         for change in changes {
             guard let index = torrentIndex(for: change.id) else { continue }
             let old = records[index]
             guard old != change else { continue }
+            if let ordinaryDrainOrder, changes.count == 1, selection.isEmpty, !isAddTorrentReviewWindowActive,
+               old.downloadQueueOrder == ordinaryDrainOrder, old.status == .stopped,
+               old.downloadTasterOrder == nil, old.errorState == nil {
+                // Compare against the live record after the admission save. The row and totals still refresh.
+                var admitted = old
+                admitted.downloadQueueOrder = nil
+                admitted.status = .downloading
+                if admitted == change { notifyStore = false }
+            }
             if selection.contains(change.id) || old.originalName != change.originalName || old.alias != change.alias
                 || old.persistentIssue != change.persistentIssue || old.runtimeErrorState != change.runtimeErrorState
                 || Self.holdsManualQueueOverride(old) != Self.holdsManualQueueOverride(change) {
                 notifyStore = true
             }
+            if forProbe, changes.count == 1, old.downloadTasterOrder != nil, change.downloadTasterOrder == nil {
+                // Compare with the current record. A status or metrics change also affects shared totals.
+                var ordinary = old
+                ordinary.downloadTasterOrder = nil
+                ordinary.isDownloadQueueOverride = false
+                if ordinary == change { retiredProbeID = change.id }
+            }
             records[index] = change
         }
-        replaceTorrentRecords(records, notifyStore: notifyStore, mayReorder: false)
+        replaceTorrentRecords(records, notifyStore: notifyStore, mayReorder: false, refreshingRow: retiredProbeID)
     }
 
     private func torrentIndex(for id: UUID) -> Int? {
@@ -832,7 +884,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             parallelProbe: preferences.downloadQueueEnabled ? parallelInitialRecord : nil,
             groupCanStart: selection.count > 1 && canStartSelectedTorrents,
             groupCanStop: selection.count > 1 && canStopSelectedTorrents,
-            hasAvailableQueueOverride: hasAvailableDownloadQueueOverride,
+            hasAvailableQueueOverride: ShatlQueueCommandPresentation.showsStartNow && hasAvailableDownloadQueueOverride,
             groupSeedingSelection: groupSeedingSelection(pendingIDs: pendingIDs),
             selectionNumbers: selectionNumbers,
             expandedTorrentID: expandedTorrentID,
@@ -999,7 +1051,18 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         return state
     }
 
-    private func refreshTorrentPresentations() {
+    /// A local change can also affect the commands shared by the selected rows.
+    /// Use the full refresh for changes to list order, shared inputs or transfer totals.
+    private func refreshTorrentPresentations(for id: UUID?, includingSelectedGroup: Bool = false) {
+        guard let id else {
+            refreshTorrentPresentations()
+            return
+        }
+        guard let record = torrentRecord(for: id) else { return }
+        refreshTorrentPresentations(includingSelectedGroup && isSelectedWithOthers(id) ? selectedRecords : [record])
+    }
+
+    private func refreshTorrentPresentations(_ changedRecords: [TorrentRecord]? = nil) {
         #if DEBUG
         let interval = configuredQueueJournal?.beginRowRefresh()
         let buildsBeforeRefresh = recordRowStateBuildCountForTesting
@@ -1010,20 +1073,33 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             }
         }
         #endif
-        updateCardSimplification()
-        let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
-        let currentIDs = Set(torrents.map(\.id))
-        if torrentRowPresentationModelsByID.count != currentIDs.count
-            || torrentRowPresentationModelsByID.keys.contains(where: { !currentIDs.contains($0) }) {
-            torrentRowPresentationModelsByID = torrentRowPresentationModelsByID.filter {
-                currentIDs.contains($0.key)
+        let records: [TorrentRecord]
+        if let changedRecords {
+            guard !changedRecords.isEmpty else {
+                dockSpeedBadges.refresh()
+                return
             }
-            torrentRowInputsByID = torrentRowInputsByID.filter { currentIDs.contains($0.key) }
+            records = changedRecords
+        } else {
+            updateCardSimplification()
+            records = torrents
+            let ids = records.map(\.id)
+            let currentIDs = Set(ids)
+            if torrentRowPresentationModelsByID.count != currentIDs.count
+                || torrentRowPresentationModelsByID.keys.contains(where: { !currentIDs.contains($0) }) {
+                torrentRowPresentationModelsByID = torrentRowPresentationModelsByID.filter {
+                    currentIDs.contains($0.key)
+                }
+                torrentRowInputsByID = torrentRowInputsByID.filter { currentIDs.contains($0.key) }
+            }
+            rowUpdateConductor.arrange(ids)
         }
 
-        rowUpdateConductor.arrange(torrents.map(\.id))
-        let sources = rowInputSources(pendingIDs: pendingIDs)
-        for record in torrents {
+        #if DEBUG
+        recordRowInputEvaluationCountForTesting += records.count
+        #endif
+        let sources = rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id)))
+        for record in records {
             let (inputs, speed) = sources.inputs(for: record)
             let existingModel = torrentRowPresentationModelsByID[record.id]
             existingModel?.foldedDownloadSpeed.update(speed)
@@ -1049,6 +1125,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             torrentRowInputsByID[record.id] = inputs
         }
 
+        guard changedRecords == nil else {
+            // A previously sampled Dock speed may have reached its display interval.
+            dockSpeedBadges.refresh()
+            return
+        }
         let totals = TorrentTransferTotals(records: torrents)
         torrentTransferSummary.update(chips: TorrentPresentation.bottomTransferChips(
             for: totals, mode: preferences.metricsMode, localeOverride: preferences.localeOverride
@@ -5450,31 +5531,39 @@ extension AppStore: AutomaticRemovalHost {
 // MARK: - Download queue
 
 extension AppStore {
-    /// Snapshot the visible analysis-only badges before publishing the disabled setting.
-    /// This short visual tail never participates in queue admission or probe cleanup.
-    private func staggerAnalysisBadgeExits() {
-        let disappearing = torrentRowIDs.filter { id in
-            guard let row = torrentRowPresentationModelsByID[id]?.state,
-                  row.behavior.items.isEmpty else { return false }
-            return row.behavior.isAnalyzing || row.holdsDepartingAnalysisBadge
-        }
+    /// Capture the rows affected by disabling analysis before the queue resets its policy.
+    /// Only badges without individual settings leave in staggered list order.
+    private func staggerAnalysisBadgeExits() -> Set<UUID> {
+        var affected = startingAnalysisIDs.union(adaptiveInitial.keys)
+        if let tastingDownloadID { affected.insert(tastingDownloadID) }
+        if let parallelDownloadID { affected.insert(parallelDownloadID) }
+        affected.formUnion(departingAnalysisBadges)
+
+        // Concurrent additions can give the visible list a different order from the records.
+        // Only these probes or previous departures could have an analysis badge on screen.
+        let disappearing = affected.compactMap { id -> (id: UUID, position: Int)? in
+            guard let position = torrentRowPositions[id], let row = torrentRowPresentationModelsByID[id]?.state,
+                  row.behavior.items.isEmpty, row.behavior.isAnalyzing || row.holdsDepartingAnalysisBadge else { return nil }
+            return (id, position)
+        }.sorted { $0.position < $1.position }.map(\.id)
         // A quick off/on/off can arrive during an earlier wave. Keep its beat.
         if !departingAnalysisBadges.isEmpty {
             departingAnalysisBadges = disappearing
-            return
+            return affected
         }
         badgeExitTask?.cancel()
         departingAnalysisBadges = Array(disappearing.dropFirst())
-        guard !departingAnalysisBadges.isEmpty else { return }
+        guard !departingAnalysisBadges.isEmpty else { return affected }
         badgeExitTask = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard !Task.isCancelled, let self, !departingAnalysisBadges.isEmpty else { return }
-                departingAnalysisBadges.removeFirst()
-                refreshTorrentPresentations()
+                let id = departingAnalysisBadges.removeFirst()
+                refreshTorrentPresentations(for: id)
                 if departingAnalysisBadges.isEmpty { return }
             }
         }
+        return affected
     }
 
     func setDownloadQueueEnabled(_ enabled: Bool) {
@@ -5808,7 +5897,9 @@ extension AppStore {
             tastingIncumbentID = incumbent
             tastingDownloadLimit = taster.activeProbeDownloadLimit
         }
-        updateQueueRecords([admitted], forProbe: isProbe)
+        let isOrdinaryDrain = !isProbe && !manual && !extra && drainingDisabledQueue
+            && !preferences.downloadQueueEnabled && generation == tasterGeneration
+        updateQueueRecords([admitted], forProbe: isProbe, ordinaryDrainOrder: isOrdinaryDrain ? record.downloadQueueOrder : nil)
         if let adaptive {
             logAdaptive(adaptive, event: .probeStarted, cap: AdaptiveDownloadTaster.discovery)
         } else if let parallel {
@@ -5919,7 +6010,6 @@ extension AppStore {
         if writesSamples { lastTasterJournal = now }
         // Decisions involving a brief contact can be over before the next 15-second experiment sample.
         let detailed = journal?.diagnosticsEnabled == true
-        let positions = detailed ? Dictionary(uniqueKeysWithValues: torrentRowIDs.enumerated().map { ($0.element, $0.offset + 1) }) : [:]
         tasterHints = tasterHints.filter { now - $0.value.at < 600 && torrentIndex(for: $0.key) != nil }
         let candidates = tasterCandidates(waiting, at: now)
         requestTasterHints(for: candidates, at: now)
@@ -5940,7 +6030,7 @@ extension AppStore {
                 context.secondsSinceContact = probe?.contact.map { max(0, now - $0) }
                 journal?.record(.tasterSample, torrentID: record.id, limit: preferences.downloadQueueLimit,
                     active: occupied.count, waiting: waiting.count, sample: sample, context: context,
-                    listPosition: positions[record.id], diagnosticsOnly: !writesSamples || sample == nil)
+                    listPosition: detailed ? torrentRowPositions[record.id] : nil, diagnosticsOnly: !writesSamples || sample == nil)
             }
             // A check of an incomplete download occupies a place but cannot measure the swarm.
             let isDownloading = record.status == .downloading && snapshot?.status == .downloading
@@ -6071,7 +6161,7 @@ extension AppStore {
                        active: torrents.count(where: DownloadQueuePolicy.occupiesSlot),
                        waiting: torrents.count(where: \.isWaitingInDownloadQueue), context: context,
                        otherTorrentID: other ?? action.comparedID, affectedTorrentID: action.protectedFinishID,
-                       listPosition: journal.diagnosticsEnabled ? torrentRowIDs.firstIndex(of: action.id).map { $0 + 1 } : nil)
+                       listPosition: journal.diagnosticsEnabled ? torrentRowPositions[action.id] : nil)
     }
 
     /// A promoted or completed handle can survive the exchange, still carrying its last
@@ -6103,7 +6193,12 @@ extension AppStore {
             adaptiveInitial.removeValue(forKey: id)
             adaptiveTaster.forgetProbe(id)
             adaptiveActions.removeAll { $0.id == id }
-            refreshTorrentPresentations()
+            if preferences.downloadQueueEnabled {
+                refreshTorrentPresentations(for: id)
+            } else {
+                // Disabling the queue already removed analysis from the row inputs.
+                dockSpeedBadges.refresh()
+            }
             return true
         }
         let regular = adaptiveRegularCount
@@ -6166,11 +6261,11 @@ extension AppStore {
             }
             logAdaptive(action, event: .probePreparing)
             startingAnalysisIDs.insert(action.id)
-            refreshTorrentPresentations()
+            refreshTorrentPresentations(for: action.id)
             defer {
                 nextAdaptiveStart = .now + .seconds(AdaptiveDownloadTaster.probeStartInterval)
                 startingAnalysisIDs.remove(action.id)
-                refreshTorrentPresentations()
+                refreshTorrentPresentations(for: action.id)
             }
             return await admitWaitingDownload(record, manual: false, extra: true, adaptive: action)
         case .cap(let value):

@@ -185,11 +185,6 @@ enum TorrentCardPresentationMode {
     }
 }
 
-enum ShatlQueueCommandPresentation {
-    // Hidden for 1.0.7; the command and admission model remain available internally.
-    static let showsStartNow = false
-}
-
 struct TorrentCardView: View, Equatable {
     let row: TorrentRowState
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil

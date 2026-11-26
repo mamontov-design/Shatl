@@ -80,8 +80,8 @@ final class AutomaticQuitCoordinator: ObservableObject {
         armed = false
         eligible = false
         hasRequestedQuit = false
-        secondsRemaining = nil
-        presentationID = nil
+        if secondsRemaining != nil { secondsRemaining = nil }
+        if presentationID != nil { presentationID = nil }
     }
 
     var canFinishQuit: Bool { hasRequestedQuit && eligible }

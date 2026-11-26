@@ -33,7 +33,7 @@ final class ShatlDockSpeedBadges: ObservableObject {
 
     func connect(to store: AppStore) {
         guard observation == nil else { return }
-        preferencesObservation = store.$preferences.sink { [weak self] preferences in
+        preferencesObservation = store.preferenceValues.$current.sink { [weak self] preferences in
             guard let self else { return }
             #if DEBUG
             let locationChanged = location != preferences.speedDisplayLocation

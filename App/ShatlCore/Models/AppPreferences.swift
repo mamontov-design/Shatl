@@ -130,6 +130,13 @@ nonisolated enum ShatlBrandMark: String, Codable, Sendable {
 
 /// Stores user preferences separately from torrent runtime state.
 nonisolated struct AppPreferences: Equatable, Codable, Sendable {
+    func onlyDisablesDownloadQueue(comparedTo previous: AppPreferences) -> Bool {
+        guard previous.downloadQueueEnabled, !downloadQueueEnabled else { return false }
+        var disabled = previous
+        disabled.downloadQueueEnabled = false
+        return self == disabled
+    }
+
     var launchAtLogin: Bool
     var launchMinimized: Bool
     var isLoggingEnabled: Bool

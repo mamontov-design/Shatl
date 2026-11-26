@@ -194,7 +194,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
         bundle.store.preferences.removesOriginalTorrent = true
         bundle.store.preferences.downloadQueueLimit = 15
         for scheme in [ColorScheme.light, .dark] {
-            let host = NSHostingView(rootView: BehaviorSettingsTab()
+            let host = NSHostingView(rootView: BehaviorSettingsTab(preferenceValues: bundle.store.preferenceValues)
                 .environmentObject(bundle.store)
                 .environment(\.locale, Locale(identifier: "ru"))
                 .environment(\.colorScheme, scheme)

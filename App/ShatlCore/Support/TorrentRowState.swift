@@ -146,6 +146,12 @@ nonisolated struct TorrentSeedingSelection: Equatable, Sendable {
     var isEnabled: Bool
 }
 
+nonisolated enum ShatlQueueCommandPresentation {
+    /// Both menus and the row cache share this switch. The store still
+    /// checks admission whenever the command is invoked.
+    static let showsStartNow = false
+}
+
 nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var id: UUID
     var title: String

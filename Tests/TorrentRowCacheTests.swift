@@ -110,8 +110,8 @@ final class TorrentRowCacheTests: XCTestCase {
         XCTAssertEqual(row.statusTitle, "Waiting…")
         XCTAssertFalse(row.startsOnToggle)
         XCTAssertTrue(row.canToggleRunningState)
-        XCTAssertTrue(row.canStartNow)
-        XCTAssertEqual(row.canStartNow, store.canStartTorrentNow(id: waiting.id))
+        XCTAssertTrue(store.canStartTorrentNow(id: waiting.id))
+        XCTAssertEqual(row.canStartNow, ShatlQueueCommandPresentation.showsStartNow)
         XCTAssertEqual(row.progress, 0.42, accuracy: 0.001)
         XCTAssertNil(row.compactTransferMetricSet)
         XCTAssertTrue(row.canRemoveWithFiles)
@@ -165,6 +165,38 @@ final class TorrentRowCacheTests: XCTestCase {
 
         XCTAssertEqual(store.recordRowStateBuildCountForTesting - buildsBefore, 2)
         XCTAssertEqual(store.torrentRowPresentationModel(for: activeID)?.state, store.rowState(for: activeID))
+    }
+
+    func testQueueSwitchOnlyUpdatesWaitingCardWhenStartNowIsShown() throws {
+        var waiting = makeTestRecord(status: .stopped)
+        waiting.downloadQueueOrder = 1
+        let active = makeTestRecord(status: .downloading)
+        var preferences = AppPreferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        preferences.downloadQueueLimit = 1
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [active, waiting], preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let model = try XCTUnwrap(store.torrentRowPresentationModel(for: waiting.id))
+        let initial = model.state
+        let builds = store.recordRowStateBuildCountForTesting
+        var publications = 0
+        let observation = model.$state.dropFirst().sink { _ in publications += 1 }
+        defer { observation.cancel() }
+
+        // Check the switch itself before the queue's asynchronous admission runs.
+        store.setDownloadQueueEnabled(false)
+        XCTAssertFalse(store.canStartTorrentNow(id: waiting.id))
+        var disabled = initial
+        disabled.canStartNow = false
+        XCTAssertEqual(model.state, disabled)
+
+        store.setDownloadQueueEnabled(true)
+        XCTAssertTrue(store.canStartTorrentNow(id: waiting.id))
+        XCTAssertEqual(model.state, initial)
+        let expectedUpdates = ShatlQueueCommandPresentation.showsStartNow ? 2 : 0
+        XCTAssertEqual(publications, expectedUpdates)
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, expectedUpdates)
     }
 
     func testHiddenSpeedTicksSkipRowBuildsAndOnlyInvalidateReadersOfTheNumber() throws {

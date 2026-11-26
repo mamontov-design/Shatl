@@ -29,7 +29,7 @@ struct ShatlSettingsView: View {
                 }
                 .tag(SettingsTab.downloads)
 
-            BehaviorSettingsTab()
+            BehaviorSettingsTab(preferenceValues: store.preferenceValues)
                 .tabItem {
                     Label("settings.tab.behavior", systemImage: "arrow.trianglehead.branch")
                 }
@@ -476,6 +476,7 @@ private enum SettingsTab {
 }
 
 struct BehaviorSettingsTab: View {
+    @ObservedObject var preferenceValues: AppPreferenceValues
     @EnvironmentObject private var store: AppStore
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
@@ -527,7 +528,7 @@ struct BehaviorSettingsTab: View {
                     }
                     ShatlSettingsParameterDivider()
                     ShatlSettingsToggleRow(localizedTitle: "settings.behavior.queue",
-                        isOn: Binding(get: { store.preferences.downloadQueueEnabled },
+                        isOn: Binding(get: { preferenceValues.current.downloadQueueEnabled },
                                       set: { store.setDownloadQueueEnabled($0) }), showsBeta: true)
                     queueCaption
                     ShatlSettingsInputCardGroup {
@@ -579,10 +580,10 @@ struct BehaviorSettingsTab: View {
         }
         .frame(height: ShatlSettingsPageLayout.viewportHeight)
         .onAppear {
-            queueChoices.reset(store.preferences.downloadQueueEnabled)
+            queueChoices.reset(preferenceValues.current.downloadQueueEnabled)
             queueCountCaption.reset(store.preferences.downloadQueueLimit)
         }
-        .onChange(of: store.preferences.downloadQueueEnabled) { _, enabled in
+        .onChange(of: preferenceValues.current.downloadQueueEnabled) { _, enabled in
             queueChoices.update(enabled)
         }
         .onChange(of: store.preferences.downloadQueueLimit) { _, limit in

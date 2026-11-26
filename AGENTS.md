@@ -105,6 +105,7 @@ something new shows a part listed here, add the place to its line.
   at least one second apart and choose each from the latest queue observation.
   On disable, release the probe caps immediately. Analysis-only badges leave
   in list order one second apart, with their analysis actions already inactive.
+  Every probe card shows its current status as soon as analysis ends.
   A healthy full group
   scouts one candidate after 30 seconds. Slow places can open urgent parallel probes.
   Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
@@ -222,6 +223,8 @@ something new shows a part listed here, add the place to its line.
   an independent AppKit process, never terminates the XCTest host.
   Automatic termination uses the normal save/shutdown path, rechecks after saving,
   and stays open on save failure. Unit-test hosts never connect the OS quit action.
+  Cancelling an idle countdown must keep its published values quiet. Queue
+  changes can cancel it repeatedly, and the main window observes this coordinator.
 - Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
   the download card's title row, in expanded and compact layouts. Compare current
   global defaults with explicitly overridden individual choices in either direction; show one
@@ -466,6 +469,39 @@ something new shows a part listed here, add the place to its line.
   artefacts. If a hang returns,
   sample it first. The large add-review file tree may use its separate
   cached/flattened `LazyVStack` path.
+- When one analysis badge left, AppKit remeasured the scrolling document to
+  update the main window's size constraints. Only one card changed, and the
+  window and list `body` counters stayed at zero (40 cards with Reduce Motion,
+  2026-11-27). Let the window size `TorrentListViewport` and place
+  `TorrentListView` in its overlay. In `AppStore`, refresh just the affected
+  row when its probe-preparation or departing-badge flag changes. When a
+  running probe becomes an ordinary download, clearing only its probe rank
+  and extra-slot flag also refreshes that row. During disable, locking or
+  unlocking its actions also updates its selected group, whose menus share
+  those actions. Clearing the disabled probe's in-memory state needs no row
+  refresh. When the only preference change disables the queue and Start Now
+  is hidden, Settings observes the saved value directly. Refresh the active,
+  starting and departing probe rows by ID and use their cached list positions
+  for badge order. A notification to the entire store made the list evaluate
+  every row observer. Re-enabling the queue, changing other preferences or
+  changing the active download count and transfer totals uses the full refresh.
+  During an ordinary admission after disable, the row and totals already
+  publish their changes. With an empty selection and the add window closed,
+  an admission that changes only status and FIFO rank can skip the separate
+  window notification. Compare the live record again after the admission save.
+  To check this, scroll a test queue through probe starts, then disable it
+  with several analysis-only badges in view. With Reduce Motion on, match
+  `Row Presentation` and `Behavior Badge` events to main-thread layout stacks
+  and frame delays in Instruments (Time Profiler and Animation Hitches).
+  Measure the first exit separately because disabling the queue also releases
+  every probe and admits waiting downloads. Each later timer hides one
+  analysis-only badge. In the 40-card replay, delaying each status label until
+  its badge left increased main-thread CPU time over the full scroll by 7%.
+  The initial 33 ms hitch occurred in two of four runs with either timing.
+  In the 40-card replay, `canStartNow` alone changed on all 26 waiting
+  cards while the Start Now command was hidden. Gate command
+  availability in row inputs with the same visibility switch as the menus.
+  The store still validates the action when it is invoked.
 - The list is moved with a card that expands, and to its new end after
   cards leave, through `TorrentListScrollDriver`, which sets the scroll
   view's clip origin in AppKit. An animated SwiftUI `scrollTo` (or
