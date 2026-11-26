@@ -246,7 +246,9 @@ something new shows a part listed here, add the place to its line.
   the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
   Status text crossfades without blurReplace in every card layout.
-  Queue waiting uses moon.fill and analysis uses loupe. A new card first
+  Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
+  avoiding symbol replacement between these presentations. Waiting keeps an outline;
+  analysis uses the active fill. A new card first
   appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,

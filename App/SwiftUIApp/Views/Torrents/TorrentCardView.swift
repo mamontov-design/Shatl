@@ -1112,8 +1112,11 @@ struct TorrentCardView: View, Equatable {
     private var progressIconName: String {
         if row.isAutomaticRemovalPending { return "trash.fill" }
 
-        if row.showsSpeedProbe { return "loupe" }
-        if row.isWaitingInDownloadQueue { return "moon.fill" }
+        // Queue and probe transitions keep the download symbol in place;
+        // only the title and activity palette change.
+        if row.showsSpeedProbe || row.isWaitingInDownloadQueue {
+            return "square.and.arrow.down.fill"
+        }
         if row.isSavedForLater {
             return "bookmark.fill"
         }
