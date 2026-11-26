@@ -38,6 +38,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         preferences.isSnapshotDiagnosticsLoggingEnabled = true
         preferences.isAddTorrentReviewDiagnosticsLoggingEnabled = true
         preferences.isCardLayoutDiagnosticsLoggingEnabled = true
+        preferences.isDownloadTasterDiagnosticsLoggingEnabled = true
         preferences.launchAtLogin = true
         preferences.defaultDownloadPath = "/tmp/Shatl Downloads"
         preferences.defaultDownloadBookmarkData = Data("selected-folder-bookmark".utf8)
@@ -188,6 +189,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertFalse(preferences.isSnapshotDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.isAddTorrentReviewDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.isCardLayoutDiagnosticsLoggingEnabled)
+        XCTAssertFalse(preferences.isDownloadTasterDiagnosticsLoggingEnabled)
         XCTAssertNil(preferences.defaultDownloadBookmarkData)
         XCTAssertEqual(preferences.performanceProfile, .balanced)
         XCTAssertFalse(preferences.usesUnrestrictedPerformanceMode)
@@ -237,6 +239,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertFalse(preferences.isSnapshotDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.isAddTorrentReviewDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.isCardLayoutDiagnosticsLoggingEnabled)
+        XCTAssertFalse(preferences.isDownloadTasterDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.usesUnrestrictedPerformanceMode)
         XCTAssertFalse(preferences.sendsAnonymousUsageStatistics)
         XCTAssertFalse(preferences.hasAnsweredUsageStatisticsOnboarding)

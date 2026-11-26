@@ -459,6 +459,7 @@
 "settings.debug.logging.section" = "Системы логирования";
 "settings.debug.logging.app" = "Логирование Shatl";
 "settings.debug.logging.disk_diagnostics" = "Диагностика файлов и путей";
+"settings.debug.logging.download_taster" = "Диагностика Дегустатора";
 "settings.debug.logging.metric_animation_diagnostics" = "Диагностика анимаций метрик";
 "settings.debug.logging.snapshot_diagnostics" = "Диагностика snapshot‑обновлений";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Диагностика окна добавления торрента";

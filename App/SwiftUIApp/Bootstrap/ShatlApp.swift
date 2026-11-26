@@ -176,11 +176,22 @@ struct ShatlApp: App {
     }
 }
 
-private struct AddTorrentReviewWindowRoot: View {
+struct AddTorrentReviewWindowRoot: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
-        AddTorrentReviewWindowContent(review: store.addTorrentReview)
+        ZStack {
+            // AppKit can retain a closed window. A temporarily hidden review
+            // keeps its editor and scroll position until the window really closes.
+            if store.isAddTorrentReviewWindowActive {
+                AddTorrentReviewWindowContent(review: store.addTorrentReview)
+            }
+        }
+        .onAppear {
+            guard !store.isAddTorrentReviewWindowActive else { return }
+            dismissWindow(id: AppWindowID.addTorrentReview)
+        }
     }
 }
 
@@ -219,10 +230,6 @@ private struct AddTorrentReviewWindowContent: View {
                     onClose: finishReviewWindowClosure
                 )
                 .frame(width: 0, height: 0)
-            }
-            .onAppear {
-                guard !store.isAddTorrentReviewWindowActive else { return }
-                dismissWindow(id: AppWindowID.addTorrentReview)
             }
             .onChange(of: store.presentedModal) { _, presentation in
                 guard presentation != .addTorrentReview else { return }

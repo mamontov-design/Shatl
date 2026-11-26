@@ -54,45 +54,48 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var canReveal = false
     }
 
+    private var storedTorrents: [TorrentRecord]
     var torrents: [TorrentRecord] {
-        willSet {
-            guard !suppressesTorrentChangePublication, newValue != torrents else { return }
-            objectWillChange.send()
+        get { storedTorrents }
+        set { replaceTorrentRecords(newValue, notifyStore: true, mayReorder: true) }
+    }
+
+    private func replaceTorrentRecords(_ records: [TorrentRecord], notifyStore: Bool, mayReorder: Bool) {
+        guard records != storedTorrents else { return }
+        let oldRecords = storedTorrents
+        if notifyStore { objectWillChange.send() }
+        storedTorrents = records
+        if mayReorder { updateTorrentIndexAndRowOrder(previous: oldRecords) }
+        refreshIdleSleepPolicy()
+        refreshAutomaticRemoval()
+        let previous = Dictionary(uniqueKeysWithValues: oldRecords.map { ($0.id, $0) })
+        if let id = selectedTorrentID, let old = previous[id], let new = torrentRecord(for: id),
+           old.hasUnstartedQueuePayload != new.hasUnstartedQueuePayload {
+            refreshSelectedTorrentNavigationAvailability()
         }
-        didSet {
-            guard oldValue != torrents else { return }
-            // Runtime snapshots preserve record positions and handle group changes as they arrive.
-            if !suppressesTorrentChangePublication { updateTorrentIndexAndRowOrder(previous: oldValue) }
-            refreshIdleSleepPolicy()
-            refreshAutomaticRemoval()
-            let previous = Dictionary(uniqueKeysWithValues: oldValue.map { ($0.id, $0) })
-            if let id = selectedTorrentID, let old = previous[id], let new = torrentRecord(for: id),
-               old.hasUnstartedQueuePayload != new.hasUnstartedQueuePayload {
-                refreshSelectedTorrentNavigationAvailability()
-            }
-            let completed = torrents.contains { record in
-                previous[record.id].map { AutomaticQuitCoordinator.finishedDownloading(previous: $0, current: record) } ?? false
-            }
-            refreshAutomaticQuit(completed: completed)
-            if completed, preferences.downloadQueueEnabled, DownloadQueueJournal.shared != nil {
-                for record in torrents {
-                    if let old = previous[record.id], AutomaticQuitCoordinator.finishedDownloading(previous: old, current: record) {
-                        logQueueDecision(.completed, id: record.id)
-                    }
+        let completed = torrents.contains { record in
+            previous[record.id].map { AutomaticQuitCoordinator.finishedDownloading(previous: $0, current: record) } ?? false
+        }
+        refreshAutomaticQuit(completed: completed)
+        if completed, preferences.downloadQueueEnabled, queueJournal != nil {
+            for record in torrents {
+                if let old = previous[record.id], AutomaticQuitCoordinator.finishedDownloading(previous: old, current: record) {
+                    logQueueDecision(.completed, id: record.id)
                 }
             }
-            if (preferences.downloadQueueEnabled || drainingDisabledQueue),
-               oldValue.count != torrents.count || torrents.contains(where: { record in
-                   guard let old = previous[record.id] else { return true }
-                   return old.status != record.status || old.downloadQueueOrder != record.downloadQueueOrder
-                       || old.isDownloadQueueOverride != record.isDownloadQueueOverride
-               }) {
-                scheduleDownloadQueue()
-            }
-            pruneFailedSelection()
-            refreshTorrentPresentations()
         }
+        if (preferences.downloadQueueEnabled || drainingDisabledQueue),
+           oldRecords.count != torrents.count || torrents.contains(where: { record in
+               guard let old = previous[record.id] else { return true }
+               return old.status != record.status || old.downloadQueueOrder != record.downloadQueueOrder
+                   || old.isDownloadQueueOverride != record.isDownloadQueueOverride
+           }) {
+            scheduleDownloadQueue()
+        }
+        pruneFailedSelection()
+        refreshTorrentPresentations()
     }
+
     /// The cards selected in the list: one by a click, several by Shift, ⌘
     /// and ⌘A. See `TorrentListSelection`.
     @Published private(set) var selection = TorrentListSelection() {
@@ -125,10 +128,15 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 || oldValue.uploadRateLimit != preferences.uploadRateLimit {
                 schedulePerformanceSettingsApply()
             }
+            #if DEBUG
+            if oldValue.isDownloadTasterDiagnosticsLoggingEnabled != preferences.isDownloadTasterDiagnosticsLoggingEnabled {
+                updateTasterDiagnostics()
+            }
+            #endif
             if oldValue.performanceProfile != preferences.performanceProfile
                 || oldValue.downloadQueueEnabled != preferences.downloadQueueEnabled
                 || oldValue.downloadQueueLimit != preferences.downloadQueueLimit {
-                resetDownloadTaster()
+                resetDownloadTaster(reason: "settingsChanged")
             }
             if oldValue.quitsAfterDownloads != preferences.quitsAfterDownloads {
                 automaticQuit.cancel()
@@ -214,7 +222,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// A first-launch or Debug onboarding owns the main window until it finishes.
     @Published private(set) var onboardingPresentation = OnboardingPresentation.hidden
     private var changingStopAfterDownloadIDs: Set<UUID> = []
-    @Published private(set) var transitioningTorrentIDs: Set<UUID> = [] {
+    private(set) var transitioningTorrentIDs: Set<UUID> = [] {
+        willSet {
+            // Row menus observe their own model. The toolbar and commands act on the selection.
+            if selection.ids.contains(where: { transitioningTorrentIDs.contains($0) != newValue.contains($0) }) {
+                objectWillChange.send()
+            }
+        }
         didSet {
             guard oldValue != transitioningTorrentIDs else { return }
             refreshTorrentPresentations()
@@ -310,6 +324,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     #else
     private let usesAdaptiveTaster = true
     #endif
+    private let configuredQueueJournal: DownloadQueueJournal?
+    private var queueJournal: DownloadQueueJournal? {
+        configuredQueueJournal?.isEnabled == true ? configuredQueueJournal : nil
+    }
     private var loggedAdaptiveSearch: AdaptiveDownloadTaster.SearchState?
     private var adaptiveTaster = AdaptiveDownloadTaster()
     private var adaptiveInitial: [UUID: TorrentRecord] = [:]
@@ -395,7 +413,6 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private var notifiedStoppedTorrentIDs: Set<UUID> = []
     private var unreadStoppedTorrentIDs: Set<UUID> = []
     private var removingTorrentHashesByID: [UUID: String] = [:]
-    private var suppressesTorrentChangePublication = false
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
     /// cards whose inputs changed, not the whole list.
@@ -414,6 +431,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     init(
         engine: any TorrentEngine,
         preferencesStore: AppPreferencesStore? = nil,
+        queueJournal: DownloadQueueJournal? = DownloadQueueJournal.shared,
         sessionStore: SessionStore,
         torrentArchiveStore: TorrentArchiveStore,
         bookmarkStore: BookmarkStore,
@@ -438,6 +456,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         rowUpdateConductor: TorrentRowUpdateConductor? = nil
     ) {
         self.rowUpdateConductor = rowUpdateConductor ?? TorrentRowUpdateConductor()
+        self.configuredQueueJournal = queueJournal
         self.preferencesStore = preferencesStore
         self.engine = engine
         self.addTorrentReview = AddTorrentReviewModel(engine: engine)
@@ -459,7 +478,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         self.usageTelemetrySender = usageTelemetrySender
         self.progressSaveInterval = progressSaveInterval
         self.usageTelemetryWeekCheckInterval = usageTelemetryWeekCheckInterval
-        self.torrents = torrents
+        self.storedTorrents = torrents
         self.torrentIndexByID = Self.makeTorrentIndex(torrents)
         self.lastPersistedProgressBucketByID = Dictionary(
             uniqueKeysWithValues: torrents.map {
@@ -477,6 +496,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             status: nil
         )
         #if DEBUG
+        updateTasterDiagnostics()
         ShatlFileLogger.shared.setEnabled(resolvedPreferences.isLoggingEnabled)
         ShatlDiskDiagnosticsLog.setEnabled(resolvedPreferences.isDiskDiagnosticsLoggingEnabled)
         ShatlMetricAnimationDiagnosticsLog.setEnabled(
@@ -593,6 +613,25 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         torrentIndex(for: id).map { torrents[$0] }
     }
 
+    /// Queue updates replace existing records by ID. Rows and transfer summaries always
+    /// refresh. The window also needs a signal for selected commands, search or an open disk estimate.
+    private func updateQueueRecords(_ changes: [TorrentRecord], forProbe: Bool) {
+        var records = torrents
+        var notifyStore = !forProbe || isAddTorrentReviewWindowActive
+        for change in changes {
+            guard let index = torrentIndex(for: change.id) else { continue }
+            let old = records[index]
+            guard old != change else { continue }
+            if selection.contains(change.id) || old.originalName != change.originalName || old.alias != change.alias
+                || old.persistentIssue != change.persistentIssue || old.runtimeErrorState != change.runtimeErrorState
+                || Self.holdsManualQueueOverride(old) != Self.holdsManualQueueOverride(change) {
+                notifyStore = true
+            }
+            records[index] = change
+        }
+        replaceTorrentRecords(records, notifyStore: notifyStore, mayReorder: false)
+    }
+
     private func torrentIndex(for id: UUID) -> Int? {
         guard let index = torrentIndexByID[id], torrents.indices.contains(index), torrents[index].id == id else {
             return nil
@@ -625,7 +664,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     func rowState(for id: UUID) -> TorrentRowState? {
         guard let record = torrentRecord(for: id) else { return nil }
         return Self.makeRowState(
-            rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id))).inputs(for: record)
+            rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id))).inputs(for: record).row
         )
     }
 
@@ -661,6 +700,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
         var record: TorrentRecord
         var speedLevels: TransferSpeedLevels?
+        var isIdle: Bool
+        var foldedDownload: FoldedDownload?
         var isSelected: Bool
         var groupSeedingSelection: TorrentSeedingSelection?
         var groupCanStart: Bool
@@ -714,19 +755,26 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         var speedLevels: [UUID: TransferSpeedLevels]
         var shared: TorrentRowInputs.Shared
 
-        func inputs(for record: TorrentRecord) -> TorrentRowInputs {
+        func inputs(for record: TorrentRecord) -> (row: TorrentRowInputs, speed: FoldedDownloadSpeed.Reading?) {
             let initial = adaptiveProbes[record.id] ?? (record.id == primaryProbe?.id ? primaryProbe : parallelProbe)
             let probeCard = initial.flatMap {
                 record.waitingCardDuringSpeedProbe(id: $0.id, initialProgress: $0.progress, initialMetrics: $0.metrics)
             }
-            let inputs = TorrentRowInputs(
+            let levels = probeCard == nil ? speedLevels[record.id] : nil
+            let isIdle = switch record.status {
+            case .downloading: levels?.downloadActivity.isIdle == true
+            case .seeding: levels?.uploadActivity.isIdle == true
+            default: false
+            }
+            var inputs = TorrentRowInputs(
                 record: probeCard.map { _ in
                     var live = record
                     live.status = .stopped
                     live.downloadQueueOrder = initial?.downloadQueueOrder ?? record.downloadTasterOrder
                     return live
                 } ?? record,
-                speedLevels: probeCard == nil ? speedLevels[record.id] : nil,
+                speedLevels: levels,
+                isIdle: isIdle,
                 isSelected: selectedIDs.contains(record.id),
                 groupSeedingSelection: selectedIDs.contains(record.id) ? groupSeedingSelection : nil,
                 groupCanStart: groupCanStart && selectedIDs.contains(record.id),
@@ -740,7 +788,25 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 isPendingAddition: pendingIDs.contains(record.id),
                 shared: shared
             )
-            return inputs
+            guard record.status == .downloading, shared.simplification.foldsDownloadSpeed,
+                  !inputs.isExpanded, !inputs.showsSpeedProbe, record.errorState == nil else {
+                return (inputs, nil)
+            }
+            let shown = TorrentPresentation.shownDownload(for: record, speedLevels: levels)
+            // A folded downloading card shows its level, ETA and idle state.
+            // Raw rates and the timers used to settle these stay in the store.
+            inputs.record.metrics.downloadSpeedBytesPerSecond = 0
+            inputs.record.metrics.etaSeconds = nil
+            inputs.speedLevels = nil
+            guard let shown else { return (inputs, nil) }
+            inputs.foldedDownload = FoldedDownload(
+                level: levels?.download ?? TransferSpeedLevel(bytesPerSecond: shown.bytesPerSecond),
+                etaSeconds: shown.etaSeconds
+            )
+            let reading = FoldedDownloadSpeed.Reading(
+                bytesPerSecond: shown.bytesPerSecond, mode: shared.metricsMode, localeOverride: shared.localeOverride
+            )
+            return (inputs, reading)
         }
     }
 
@@ -792,14 +858,19 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             metricsMode: shared.metricsMode,
             localeOverride: shared.localeOverride
         )
-        let compactTransferMetricSet = errorState == nil
-            ? TorrentPresentation.compactTransferMetricSet(
+        let compactTransferMetricSet: CompactTransferMetricSet? = if let folded = inputs.foldedDownload {
+            TorrentPresentation.compactTransferMetricSet(
+                level: folded.level, bytesPerSecond: nil, etaSeconds: folded.etaSeconds,
+                mode: shared.metricsMode, localeOverride: shared.localeOverride
+            )
+        } else if errorState == nil {
+            TorrentPresentation.compactTransferMetricSet(
                 for: record,
                 mode: shared.metricsMode,
                 localeOverride: shared.localeOverride,
                 speedLevels: inputs.speedLevels
             )
-            : nil
+        } else { nil }
         let expandedMetricGroups = errorState == nil && inputs.isExpanded
             ? TorrentPresentation.expandedMetricGroups(
                 for: record,
@@ -824,13 +895,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         let isSavedForLater = record.isSavedForLater && record.status == .stopped && errorState == nil
         // "Простаивает" is how a download or a seeding looks once it has gone
         // without speed for a while, not a status of its own.
-        let isIdle = errorState == nil && {
-            switch record.status {
-            case .downloading: inputs.speedLevels?.downloadActivity.isIdle == true
-            case .seeding: inputs.speedLevels?.uploadActivity.isIdle == true
-            default: false
-            }
-        }()
+        let isIdle = errorState == nil && inputs.isIdle
         let isWaiting = record.status == .stopped && record.isWaitingInDownloadQueue
             && !record.isAutomaticallyRemoving && errorState == nil && !isSavedForLater
         let statusTitle = if inputs.showsSpeedProbe && errorState == nil {
@@ -921,6 +986,16 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     }
 
     private func refreshTorrentPresentations() {
+        #if DEBUG
+        let interval = configuredQueueJournal?.beginRowRefresh()
+        let buildsBeforeRefresh = recordRowStateBuildCountForTesting
+        defer {
+            if let interval {
+                configuredQueueJournal?.endRowRefresh(interval, total: torrents.count,
+                    rebuilt: recordRowStateBuildCountForTesting - buildsBeforeRefresh)
+            }
+        }
+        #endif
         updateCardSimplification()
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
         let currentIDs = Set(torrents.map(\.id))
@@ -935,9 +1010,10 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         rowUpdateConductor.arrange(torrents.map(\.id))
         let sources = rowInputSources(pendingIDs: pendingIDs)
         for record in torrents {
-            let inputs = sources.inputs(for: record)
-            if torrentRowInputsByID[record.id] == inputs,
-               torrentRowPresentationModelsByID[record.id] != nil {
+            let (inputs, speed) = sources.inputs(for: record)
+            let existingModel = torrentRowPresentationModelsByID[record.id]
+            existingModel?.foldedDownloadSpeed.update(speed)
+            if existingModel != nil, torrentRowInputsByID[record.id] == inputs {
                 continue
             }
 
@@ -945,11 +1021,16 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             recordRowStateBuildCountForTesting += 1
             #endif
             let state = Self.makeRowState(inputs)
-            if let model = torrentRowPresentationModelsByID[record.id] {
+            if let model = existingModel {
                 // New numbers wait for the card's beat; see the conductor.
                 rowUpdateConductor.offer(state, to: model)
             } else {
-                torrentRowPresentationModelsByID[record.id] = TorrentRowPresentationModel(state: state)
+                let model = TorrentRowPresentationModel(state: state)
+                model.foldedDownloadSpeed.update(speed)
+                #if DEBUG
+                model.presentationJournal = configuredQueueJournal
+                #endif
+                torrentRowPresentationModelsByID[record.id] = model
             }
             torrentRowInputsByID[record.id] = inputs
         }
@@ -1018,7 +1099,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     /// turns grey and the router is asked again; a VPN is not a move.
     private func physicalNetworkDidChange() {
         guard didCompleteRuntimeBootstrap, !isPreparingForTermination else { return }
-        resetDownloadTaster()
+        resetDownloadTaster(reason: "networkChanged")
         guard preferences.opensRouterPortAutomatically else { return }
 
         Self.logger.notice("Network changed: asking the router to open the port again")
@@ -3323,7 +3404,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
            let observation = pendingTorrentAdditions.first(where: { $0.id == record.id })?.draft.trackerObservation,
            ProcessInfo.processInfo.systemUptime - observation.at < 600 {
             tasterHints[record.id] = (observation.hint.seeds, observation.hint.leechers, observation.at)
-            DownloadQueueJournal.shared?.record(.trackerHint, torrentID: record.id, limit: preferences.downloadQueueLimit,
+            queueJournal?.record(.trackerHint, torrentID: record.id, limit: preferences.downloadQueueLimit,
                 active: adaptiveRegularCount, waiting: torrents.count(where: \.isWaitingInDownloadQueue),
                 context: .init(reason: "trackerAtAddition"), trackerHint: observation.hint)
         }
@@ -3894,11 +3975,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         }
         // Before the records, whose change rebuilds the cards.
         transferSpeedLevels = speedLevels
-        if updatedTorrents != torrents {
-            suppressesTorrentChangePublication = true
-            torrents = updatedTorrents
-            suppressesTorrentChangePublication = false
-        }
+        replaceTorrentRecords(updatedTorrents, notifyStore: false, mayReorder: false)
         if shouldRefreshSelectedNavigationAvailability {
             refreshSelectedTorrentNavigationAvailability()
         }
@@ -4737,11 +4814,13 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         return (newlyErroredActiveTorrentIDs, didChangeState)
     }
 
-    private func applyValidationResult(_ result: DiskIssueValidationResult, to torrentID: UUID) {
+    private func applyValidationResult(_ result: DiskIssueValidationResult, to torrentID: UUID, forProbe: Bool = false) {
         guard let index = torrents.firstIndex(where: { $0.id == torrentID }) else { return }
 
-        if let footprint = result.footprint {
-            torrents[index].materializedSelectionFootprint = footprint
+        if let footprint = result.footprint, footprint != torrents[index].materializedSelectionFootprint {
+            var record = torrents[index]
+            record.materializedSelectionFootprint = footprint
+            updateQueueRecords([record], forProbe: forProbe)
         }
 
         if let issue = result.issue {
@@ -5048,9 +5127,11 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                    first.errorState == nil, first.status.isActive || first.status == .completed {
                     // A handle can report a disk error immediately. Only a successful first
                     // snapshot releases the protections on never-started queued payload.
-                    torrents[index].isSavedForLater = false
-                    torrents[index].isSavedByChoice = false
-                    torrents[index].hasUnstartedQueuePayload = false
+                    var started = torrents[index]
+                    started.isSavedForLater = false
+                    started.isSavedByChoice = false
+                    started.hasUnstartedQueuePayload = false
+                    updateQueueRecords([started], forProbe: record.downloadTasterOrder != nil)
                 }
 
                 Self.logger.notice("Restore-start succeeded for torrent id=\(record.id.uuidString)")
@@ -5082,15 +5163,16 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                         try await engine.startTorrent(id: record.id)
                         detachedTorrentIDs.remove(record.id)
 
-                        if let index = torrents.firstIndex(where: { $0.id == record.id }) {
+                        if var started = torrentRecord(for: record.id) {
                             if isManualStart {
-                                torrents[index].seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
+                                started.seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
                             }
-                            torrents[index].status = record.progress >= 1.0 ? .seeding : .downloading
-                            torrents[index].runtimeErrorState = nil
-                            torrents[index].isSavedForLater = false
-                            torrents[index].isSavedByChoice = false
-                            torrents[index].hasUnstartedQueuePayload = false
+                            started.status = record.progress >= 1.0 ? .seeding : .downloading
+                            started.runtimeErrorState = nil
+                            started.isSavedForLater = false
+                            started.isSavedByChoice = false
+                            started.hasUnstartedQueuePayload = false
+                            updateQueueRecords([started], forProbe: record.downloadTasterOrder != nil)
                         }
 
                         Self.logger.notice("Restore-start reused existing handle for torrent id=\(record.id.uuidString)")
@@ -5348,9 +5430,13 @@ extension AppStore {
         scheduleDownloadQueue()
     }
 
+    private static func holdsManualQueueOverride(_ record: TorrentRecord) -> Bool {
+        record.isDownloadQueueOverride && record.downloadTasterOrder == nil
+    }
+
     var hasAvailableDownloadQueueOverride: Bool {
         preferences.downloadQueueEnabled && requestedQueueOverride == nil
-            && failedQueueDetaches.isEmpty && !torrents.contains { $0.isDownloadQueueOverride && $0.downloadTasterOrder == nil }
+            && failedQueueDetaches.isEmpty && !torrents.contains(where: Self.holdsManualQueueOverride)
     }
 
     func canStartTorrentNow(id: UUID) -> Bool {
@@ -5368,7 +5454,7 @@ extension AppStore {
 
     private func logQueueDecision(_ reason: DownloadQueueJournal.Reason, id: UUID? = nil, order: Int64? = nil) {
         guard preferences.downloadQueueEnabled || reason == .disabled else { return }
-        DownloadQueueJournal.shared?.record(reason, torrentID: id,
+        queueJournal?.record(reason, torrentID: id,
             limit: preferences.downloadQueueEnabled ? preferences.downloadQueueLimit : nil,
             active: torrents.count(where: DownloadQueuePolicy.occupiesSlot),
             waiting: torrents.count(where: \.isWaitingInDownloadQueue),
@@ -5478,7 +5564,7 @@ extension AppStore {
         let hasRegularSlot = limit.map { DownloadQueuePolicy.availableSlots(in: torrents, limit: $0) > 0 } ?? true
         let manual = next.id == requestedQueueOverride
         guard hasRegularSlot || (manual && failedQueueDetaches.isEmpty && !torrents.contains(where: \.isDownloadQueueOverride)) else {
-            if DownloadQueueJournal.shared != nil, journalWaitingAtCapacity != next.id {
+            if queueJournal != nil, journalWaitingAtCapacity != next.id {
                 logQueueDecision(.atCapacity, id: next.id)
                 journalWaitingAtCapacity = next.id
             }
@@ -5523,6 +5609,11 @@ extension AppStore {
             } ?? false
             if invalidExchange || invalidParallelHandoff || generation != tasterGeneration || manualRequest != requestedQueueOverride {
                 // No handle has been detached. Persist the newer intents and re-evaluate.
+                if usesAdaptiveTaster {
+                    let finishing = incumbent.flatMap(torrentRecord(for:)).map(Self.finishingDuringHandoff) == true
+                    logTasterDecision(.probeSkipped, candidate: candidate, incumbent: incumbent,
+                                      cause: finishing ? "handoffNearCompletion" : "conditionsChanged")
+                }
                 return await commitCriticalState(changes.compactMap { torrentRecord(for: $0.id) }) == .saved
             }
         }
@@ -5533,18 +5624,18 @@ extension AppStore {
         let terminalIDs = Set(terminalRecords.map(\.id))
         let toDetach = plannedDetaches.filter { !terminalIDs.contains($0.id) }
         detachedTorrentIDs.formUnion(toDetach.map(\.id))
-        var records = torrents
-        for change in changes where !terminalIDs.contains(change.id) {
-            guard let index = torrentIndex(for: change.id) else { continue }
+        let updates = changes.compactMap { change -> TorrentRecord? in
+            guard !terminalIDs.contains(change.id), var current = torrentRecord(for: change.id) else { return nil }
             if let order = change.downloadQueueOrder {
-                DownloadQueuePolicy.enqueue(&records[index], order: order)
+                DownloadQueuePolicy.enqueue(&current, order: order)
             } else {
-                records[index].downloadQueueOrder = nil
+                current.downloadQueueOrder = nil
             }
-            records[index].isDownloadQueueOverride = change.isDownloadQueueOverride && DownloadQueuePolicy.occupiesSlot(records[index])
-            records[index].downloadTasterOrder = records[index].isDownloadQueueOverride ? change.downloadTasterOrder : nil
+            current.isDownloadQueueOverride = change.isDownloadQueueOverride && DownloadQueuePolicy.occupiesSlot(current)
+            current.downloadTasterOrder = current.isDownloadQueueOverride ? change.downloadTasterOrder : nil
+            return current
         }
-        torrents = records
+        updateQueueRecords(updates, forProbe: candidate != nil)
         if !terminalRecords.isEmpty {
             _ = await commitCriticalState(terminalRecords)
         }
@@ -5582,6 +5673,12 @@ extension AppStore {
     private func admitWaitingDownload(_ record: TorrentRecord, manual: Bool, extra: Bool, probeIncumbent: UUID? = nil,
                                       parallel: ParallelLaunch? = nil, adaptive: AdaptiveDownloadTaster.Action? = nil) async -> Bool {
         let id = record.id
+        var interrupted: String? = adaptive == nil ? nil : "admissionChanged"
+        defer {
+            if let interrupted {
+                logTasterDecision(.probeCancelled, candidate: id, incumbent: nil, cause: interrupted)
+            }
+        }
         guard transitioningTorrentIDs.insert(id).inserted else { return false }
         defer {
             if manual && requestedQueueOverride == id { requestedQueueOverride = nil }
@@ -5589,8 +5686,10 @@ extension AppStore {
         }
         let generation = tasterGeneration
         let validation = await diskIssueDetector.validateAfterUserAction(for: record)
-        applyValidationResult(validation, to: id)
+        let isProbe = adaptive != nil || parallel != nil || probeIncumbent != nil
+        applyValidationResult(validation, to: id, forProbe: isProbe)
         guard validation.issue == nil, await confirmsRoomForSavedDownload(record) else {
+            if adaptive != nil { interrupted = "diskValidationFailed" }
             if let index = torrentIndex(for: id) { torrents[index].downloadQueueOrder = nil }
             await persistCriticalState()
             logQueueDecision(.startFailed, id: id)
@@ -5617,7 +5716,10 @@ extension AppStore {
                   !(extra && requestedQueueOverride == id) { return true }
         admitted.isDownloadQueueOverride = extra && preferences.downloadQueueEnabled
         admitted.status = .downloading
-        guard await commitCriticalState([admitted]) == .saved else { return false }
+        guard await commitCriticalState([admitted]) == .saved else {
+            if adaptive != nil { interrupted = "sessionSaveFailed" }
+            return false
+        }
         guard let current = torrentIndex(for: id), torrents[current].attemptID == admitted.attemptID else { return true }
         if let adaptive {
             guard generation == tasterGeneration, mayStartAdaptive(adaptive) else {
@@ -5625,6 +5727,7 @@ extension AppStore {
             }
             adaptiveInitial[id] = record
             adaptiveTaster.acknowledge(adaptive, at: tasterHandoffTime)
+            interrupted = nil
         } else if let parallel {
             guard generation == tasterGeneration, !isPreparingForTermination, mayStartParallel(parallel, ownsAdmission: true) else {
                 return await commitCriticalState([torrents[current]]) == .saved
@@ -5641,7 +5744,7 @@ extension AppStore {
             tastingIncumbentID = incumbent
             tastingDownloadLimit = taster.activeProbeDownloadLimit
         }
-        torrents[current] = admitted
+        updateQueueRecords([admitted], forProbe: isProbe)
         if let adaptive {
             logAdaptive(adaptive, event: .probeStarted, cap: AdaptiveDownloadTaster.discovery)
         } else if let parallel {
@@ -5658,7 +5761,10 @@ extension AppStore {
             taster.confirmParallelDiscoveryStarted(primary: parallel.primary, secondary: parallel.secondary,
                                                   perProbeLimit: parallel.perProbeLimit, now: tasterHandoffTime)
         }
-        if torrentRecord(for: id)?.errorState != nil { logQueueDecision(.startFailed, id: id) }
+        if torrentRecord(for: id)?.errorState != nil {
+            logQueueDecision(.startFailed, id: id)
+            if adaptive != nil { interrupted = "engineStartFailed" }
+        }
         return true
     }
 }
@@ -5666,7 +5772,19 @@ extension AppStore {
 // MARK: - Automatic download probe
 
 extension AppStore {
-    private func resetDownloadTaster() {
+    #if DEBUG
+    private func updateTasterDiagnostics() {
+        configuredQueueJournal?.setDiagnosticsEnabled(preferences.isDownloadTasterDiagnosticsLoggingEnabled,
+            limit: preferences.downloadQueueEnabled ? preferences.downloadQueueLimit : nil, profile: preferences.performanceProfile,
+            active: torrents.count(where: DownloadQueuePolicy.occupiesSlot), waiting: torrents.count(where: \.isWaitingInDownloadQueue))
+        loggedAdaptiveSearch = nil
+    }
+    #endif
+
+    private func resetDownloadTaster(reason: String = "policyChanged") {
+        queueJournal?.record(.policyReset, limit: preferences.downloadQueueEnabled ? preferences.downloadQueueLimit : nil,
+            active: torrents.count(where: DownloadQueuePolicy.occupiesSlot), waiting: torrents.count(where: \.isWaitingInDownloadQueue),
+            context: .init(reason: reason, profile: preferences.performanceProfile.rawValue))
         tasterGeneration &+= 1
         adaptiveActions.removeAll()
         loggedAdaptiveSearch = nil
@@ -5711,7 +5829,7 @@ extension AppStore {
                 self.pendingTrackerHints[id] = nil
                 guard self.torrentRecord(for: id)?.isWaitingInDownloadQueue == true else { return }
                 self.tasterHints[id] = (hint?.seeds, hint?.leechers, now)
-                DownloadQueueJournal.shared?.record(.trackerHint, torrentID: id, limit: self.preferences.downloadQueueLimit,
+                self.queueJournal?.record(.trackerHint, torrentID: id, limit: self.preferences.downloadQueueLimit,
                     active: self.torrents.count(where: DownloadQueuePolicy.occupiesSlot),
                     waiting: self.torrents.count(where: \.isWaitingInDownloadQueue),
                     context: .init(reason: hint == nil ? "trackerUnavailable" : "trackerReplied"), trackerHint: hint)
@@ -5730,9 +5848,12 @@ extension AppStore {
         guard !occupied.isEmpty || tastingDownloadID != nil || !adaptiveInitial.isEmpty else { return }
         let waiting = DownloadQueuePolicy.waitingRecords(in: torrents)
         let latest = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
-        let journal = DownloadQueueJournal.shared
+        let journal = queueJournal
         let writesSamples = journal != nil && now - lastTasterJournal >= 15
         if writesSamples { lastTasterJournal = now }
+        // Decisions involving a brief contact can be over before the next 15-second experiment sample.
+        let detailed = journal?.diagnosticsEnabled == true
+        let positions = detailed ? Dictionary(uniqueKeysWithValues: torrentRowIDs.enumerated().map { ($0.element, $0.offset + 1) }) : [:]
         tasterHints = tasterHints.filter { now - $0.value.at < 600 && torrentIndex(for: $0.key) != nil }
         let candidates = tasterCandidates(waiting, at: now)
         requestTasterHints(for: candidates, at: now)
@@ -5743,11 +5864,17 @@ extension AppStore {
             if let sample, sample.trackerSeeds != nil || sample.trackerLeechers != nil {
                 tasterHints[record.id] = (sample.trackerSeeds, sample.trackerLeechers, now)
             }
-            if writesSamples, let sample {
+            if detailed || (writesSamples && sample != nil) {
+                let role = record.id == parallelDownloadID ? "parallelDiscovery" : (record.downloadTasterOrder == nil ? "regular" : "probe")
+                let probe = adaptiveTaster.probes[record.id]
+                var context = DownloadQueueJournal.TasterContext(reason: role, profile: preferences.performanceProfile.rawValue,
+                                                                 probeLimitBytesPerSecond: probe?.cap)
+                context.engineStatus = snapshot?.status
+                context.probeAgeSeconds = probe.map { max(0, now - $0.start) }
+                context.secondsSinceContact = probe?.contact.map { max(0, now - $0) }
                 journal?.record(.tasterSample, torrentID: record.id, limit: preferences.downloadQueueLimit,
-                    active: occupied.count, waiting: waiting.count, sample: sample,
-                    context: .init(reason: record.id == parallelDownloadID ? "parallelDiscovery" : (record.downloadTasterOrder == nil ? "regular" : "probe"),
-                                   profile: preferences.performanceProfile.rawValue))
+                    active: occupied.count, waiting: waiting.count, sample: sample, context: context,
+                    listPosition: positions[record.id], diagnosticsOnly: !writesSamples || sample == nil)
             }
             // Checking occupies a place. Its zero transfer count cannot measure the swarm.
             let isDownloading = record.status == .downloading && snapshot?.status == .downloading
@@ -5773,6 +5900,9 @@ extension AppStore {
             if let journal, let state = adaptiveTaster.searchState, state != loggedAdaptiveSearch,
                !candidates.isEmpty || !adaptiveInitial.isEmpty {
                 var context = DownloadQueueJournal.TasterContext(reason: "regular", profile: preferences.performanceProfile.rawValue)
+                context.eligibleOrdinaryCount = state.eligibleTargets
+                context.protectedOrdinaryCount = state.protectedFinishes
+                context.periodicSearchDue = state.periodicDue
                 context.searchWidth = state.width
                 context.weakOrdinaryCount = state.weak
                 context.walkingOrdinaryCount = state.walkers
@@ -5845,19 +5975,26 @@ extension AppStore {
         preferences.downloadQueueEnabled && !isPreparingForTermination && tasterComparisonIsFresh
             && requestedQueueOverride == nil && failedQueueDetaches.isEmpty && pendingTorrentAdditions.isEmpty
             && adaptiveRegularCount == preferences.downloadQueueLimit && adaptiveInitial.count < (action.width ?? 0)
-            && !torrents.contains { $0.isDownloadQueueOverride && $0.downloadTasterOrder == nil }
+            && !torrents.contains(where: Self.holdsManualQueueOverride)
             && torrentRecord(for: action.id)?.isWaitingInDownloadQueue == true
     }
 
     private func logAdaptive(_ action: AdaptiveDownloadTaster.Action, event: DownloadQueueJournal.Reason,
-                             cap: Int? = nil, other: UUID? = nil) {
-        guard preferences.downloadQueueEnabled, let journal = DownloadQueueJournal.shared else { return }
+                             cap: Int? = nil, other: UUID? = nil, endedProbe: AdaptiveDownloadTaster.Probe? = nil) {
+        guard preferences.downloadQueueEnabled, let journal = queueJournal else { return }
         var context = DownloadQueueJournal.TasterContext(reason: action.reason.rawValue,
             incumbentBytesPerSecond: action.incumbentRate.map { Int64($0.rounded()) },
             candidateBytesPerSecond: action.candidateRate.map { Int64($0.rounded()) },
             profile: preferences.performanceProfile.rawValue,
             evidenceSeconds: action.speedSeconds, probeLimitBytesPerSecond: cap,
             retryDelaySeconds: action.operation == .park ? adaptiveTaster.retryDelay(for: action.id, at: tasterHandoffTime) : nil)
+        if let probe = endedProbe ?? adaptiveTaster.probes[action.id] {
+            let now = tasterHandoffTime
+            context.probeAgeSeconds = max(0, now - probe.start)
+            context.secondsSinceContact = probe.contact.map { max(0, now - $0) }
+        }
+        context.protectedETASeconds = action.protectedETASeconds
+        context.requiredBytesPerSecond = action.incumbentRate.flatMap { Int64(exactly: ($0 * 1.35).rounded(.up)) }
         context.searchWidth = action.width
         context.selection = action.selection
         context.soloDecisionAfterDeadline = action.soloDecisionAfterDeadline
@@ -5867,7 +6004,8 @@ extension AppStore {
         journal.record(event, torrentID: action.id, limit: preferences.downloadQueueLimit,
                        active: torrents.count(where: DownloadQueuePolicy.occupiesSlot),
                        waiting: torrents.count(where: \.isWaitingInDownloadQueue), context: context,
-                       otherTorrentID: other ?? action.comparedID)
+                       otherTorrentID: other ?? action.comparedID, affectedTorrentID: action.protectedFinishID,
+                       listPosition: journal.diagnosticsEnabled ? torrentRowIDs.firstIndex(of: action.id).map { $0 + 1 } : nil)
     }
 
     /// A promoted or completed handle can survive the exchange, still carrying its last
@@ -5890,6 +6028,12 @@ extension AppStore {
             let current = torrentRecord(for: id)
             guard current?.downloadTasterOrder == nil || current.map(DownloadQueuePolicy.occupiesSlot) != true else { continue }
             if current?.isWaitingInDownloadQueue != true, !(await clearAdaptiveCap(id)) { return false }
+            if adaptiveTaster.probes[id] != nil, current?.isWaitingInDownloadQueue != true,
+               current.map(DownloadQueuePolicy.occupiesSlot) != true {
+                let finished = current.map { $0.status.showsFinishedCard(at: $0.progress) } == true
+                logTasterDecision(finished ? .probeKept : .probeCancelled, candidate: id, incumbent: nil,
+                                  cause: finished ? "candidateCompleted" : "candidateEnded")
+            }
             adaptiveInitial.removeValue(forKey: id)
             adaptiveTaster.forgetProbe(id)
             adaptiveActions.removeAll { $0.id == id }
@@ -5923,8 +6067,11 @@ extension AppStore {
             if adaptiveTaster.probes[id] == nil || requestedQueueOverride != nil || !failedQueueDetaches.isEmpty
                 || regular != limit || torrents.contains(where: { $0.isDownloadQueueOverride && $0.downloadTasterOrder == nil }) {
                 DownloadQueuePolicy.enqueue(&record, order: rank)
-                logTasterDecision(.probeCancelled, candidate: id, incumbent: nil, cause: "conditionsChanged")
-                return await applyQueueChanges([record], forProbe: id)
+                let applied = await applyQueueChanges([record], forProbe: id)
+                if applied, torrentRecord(for: id)?.isWaitingInDownloadQueue == true {
+                    logTasterDecision(.probeCancelled, candidate: id, incumbent: nil, cause: "conditionsChanged")
+                }
+                return applied
             }
         }
         guard !adaptiveActions.isEmpty else { return adaptiveInitial.isEmpty ? nil : false }
@@ -5935,6 +6082,7 @@ extension AppStore {
         switch action.operation {
         case .start:
             guard mayStartAdaptive(action) else { return true }
+            logAdaptive(action, event: .probePreparing)
             startingAnalysisIDs.insert(action.id)
             refreshTorrentPresentations()
             defer {
@@ -5963,20 +6111,26 @@ extension AppStore {
             DownloadQueuePolicy.enqueue(&record, order: rank)
             guard await applyQueueChanges([record], forProbe: action.id) else { return false }
             if generation == tasterGeneration, torrentRecord(for: action.id)?.isWaitingInDownloadQueue == true {
+                let probe = adaptiveTaster.probes[action.id]
                 adaptiveTaster.acknowledge(action, at: tasterHandoffTime)
-                logAdaptive(action, event: .probeDeferred)
+                logAdaptive(action, event: .probeDeferred, endedProbe: probe)
             }
         case .keep(let displaced):
             guard record.downloadTasterOrder != nil, var other = torrentRecord(for: displaced),
-                  other.status == .downloading, !other.isDownloadQueueOverride, !Self.finishingDuringHandoff(other) else { return true }
+                  other.status == .downloading, !other.isDownloadQueueOverride else { return true }
+            if Self.finishingDuringHandoff(other) {
+                logTasterDecision(.probeSkipped, candidate: action.id, incumbent: displaced, cause: "handoffNearCompletion")
+                return true
+            }
             DownloadQueuePolicy.enqueue(&other, order: nextDownloadQueueOrder())
             record.downloadTasterOrder = nil
             record.isDownloadQueueOverride = false
             guard await applyQueueChanges([other, record], exchanging: displaced, forProbe: action.id) else { return false }
             if generation == tasterGeneration, torrentRecord(for: displaced)?.isWaitingInDownloadQueue == true,
                let winner = torrentRecord(for: action.id), winner.downloadTasterOrder == nil, DownloadQueuePolicy.occupiesSlot(winner) {
+                let probe = adaptiveTaster.probes[action.id]
                 adaptiveTaster.acknowledge(action, at: tasterHandoffTime)
-                logAdaptive(action, event: .probeKept, other: displaced)
+                logAdaptive(action, event: .probeKept, other: displaced, endedProbe: probe)
             }
         }
         return true
@@ -6170,7 +6324,7 @@ extension AppStore {
 
     private func logTasterDecision(_ reason: DownloadQueueJournal.Reason, candidate: UUID,
                                    incumbent: UUID?, cause: String, limit: Int? = nil) {
-        guard preferences.downloadQueueEnabled, let journal = DownloadQueueJournal.shared else { return }
+        guard let journal = queueJournal, preferences.downloadQueueEnabled || journal.diagnosticsEnabled else { return }
         let usesEvaluation = cause == "probeStarted" || cause == "candidateFaster" || cause == "comparisonEnded"
         let details = usesEvaluation ? taster.lastEvaluation : nil
         let context = DownloadQueueJournal.TasterContext(
@@ -6185,9 +6339,10 @@ extension AppStore {
             incumbentETASeconds: details?.incumbentETASeconds, candidateETASeconds: details?.candidateETASeconds,
             evidenceSeconds: details?.evidenceSeconds, probeLimitBytesPerSecond: limit,
             retryDelaySeconds: details?.retryDelaySeconds.map(Double.init), comparison: details?.comparison)
-        journal.record(reason, torrentID: candidate, limit: preferences.downloadQueueLimit,
+        journal.record(reason, torrentID: candidate, limit: preferences.downloadQueueEnabled ? preferences.downloadQueueLimit : nil,
             active: torrents.count(where: DownloadQueuePolicy.occupiesSlot),
-            waiting: torrents.count(where: \.isWaitingInDownloadQueue), context: context, otherTorrentID: incumbent)
+            waiting: torrents.count(where: \.isWaitingInDownloadQueue), context: context, otherTorrentID: incumbent,
+            diagnosticsOnly: !preferences.downloadQueueEnabled)
     }
 
     // A fresh engine ETA can arrive between the model comparison and the session write.

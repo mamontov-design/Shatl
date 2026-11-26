@@ -71,6 +71,7 @@ struct TorrentListView: View {
                             TorrentRowPresentationObserver(model: rowModel) { row in
                                 TorrentCardView(
                                     row: row,
+                                    foldedDownloadSpeed: rowModel.foldedDownloadSpeed,
                                     resolvePrimaryLocation: {
                                         await store.primaryLocation(for: torrentID)
                                     },

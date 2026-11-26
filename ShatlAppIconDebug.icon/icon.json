@@ -1,0 +1,145 @@
+{
+  "features" : [
+    "specular-location"
+  ],
+  "fill-specializations" : [
+    {
+      "value" : "system-light"
+    },
+    {
+      "appearance" : "dark",
+      "value" : "system-dark"
+    }
+  ],
+  "groups" : [
+    {
+      "blur-material" : null,
+      "hidden" : false,
+      "layers" : [
+        {
+          "blend-mode" : "normal",
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.09412,0.09412,0.10588,1.00000",
+                  "srgb:0.24706,0.24706,0.27451,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.89412,0.89412,0.90588,1.00000",
+                  "srgb:0.97647,0.98039,0.98431,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "image-name" : "level-1-a-letter.svg",
+          "name" : "level-1-a-letter",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "blend-mode" : "normal",
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.09412,0.09412,0.10588,1.00000",
+                  "srgb:0.24706,0.24706,0.27451,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.89412,0.89412,0.90588,1.00000",
+                  "srgb:0.97647,0.98039,0.98431,1.00000"
+                ]
+              }
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
+          "image-name" : "level-1-a-letter 2.svg",
+          "name" : "level-1-a-letter-old",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.89804,0.27451,0.40000,1.00000",
+                  "srgb:0.96078,0.65882,0.59608,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "image-name" : "level-2-star.svg",
+          "name" : "level-2-star",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              -1,
+              0
+            ]
+          }
+        }
+      ],
+      "lighting" : "individual",
+      "name" : "Shatl Elements",
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : false,
+        "strength" : 0.5
+      },
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.5000000000000003
+      },
+      "specular" : "inside",
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.2
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

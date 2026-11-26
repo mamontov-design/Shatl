@@ -29,20 +29,91 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         )
     }
 
+    private actor CountingDisk: DiskSpaceReading {
+        private(set) var reads = 0
+
+        func diskSpace(atPath path: String) async -> DiskSpaceInfo? {
+            reads += 1
+            return DiskSpaceInfo(availableBytes: 4_000_000_000, volumeName: "Test Disk", volumeURL: nil)
+        }
+    }
+
+    func testDiskPollingPausesInAHiddenReviewAndResumesWhenShown() async throws {
+        let disk = CountingDisk()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), diskSpaceReader: disk)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft()
+        let hosted = makeWindow(store: bundle.store)
+        hosted.window.modelsUncoveredDisplay = true
+        defer { hosted.window.close() }
+        hosted.window.orderFrontRegardless()
+        let readWhileVisible = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(readWhileVisible)
+
+        hosted.window.orderOut(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        let beforeHiddenInterval = await disk.reads
+        try await Task.sleep(for: AddTorrentReviewLayout.freeSpaceRefreshInterval + .milliseconds(250))
+        let afterHiddenInterval = await disk.reads
+        XCTAssertEqual(afterHiddenInterval, beforeHiddenInterval)
+        XCTAssertNotNil(bundle.store.currentAddTorrentDraft)
+
+        hosted.window.orderFrontRegardless()
+        let resumed = await waitForAsyncCondition { await disk.reads > afterHiddenInterval }
+        XCTAssertTrue(resumed, "The free space should refresh as soon as the window comes back")
+    }
+
     private struct HostedWindow {
-        let window: NSWindow
+        let window: ReviewTestWindow
         let hosting: NSView
     }
 
     private func makeWindow(store: AppStore) -> HostedWindow {
+        makeWindow(content: AddTorrentReviewView().environmentObject(store))
+    }
+
+    /// A scene hosted here must not load or save the live review window's frame.
+    private final class ReviewTestWindow: NSWindow {
+        override func setFrameAutosaveName(_ name: NSWindow.FrameAutosaveName) -> Bool { false }
+
+        // The lock screen covers even a front-ordered window. Lifecycle tests
+        // can model an uncovered display while AppKit still orders and closes
+        // the actual window. Other appearance tests use native occlusion.
+        var modelsUncoveredDisplay = false
+        private var isShownOnModeledDisplay = false
+
+        override var occlusionState: NSWindow.OcclusionState {
+            guard modelsUncoveredDisplay else { return super.occlusionState }
+            return isShownOnModeledDisplay ? .visible : []
+        }
+
+        override func orderFrontRegardless() {
+            super.orderFrontRegardless()
+            reportModeledVisibility(true)
+        }
+
+        override func orderOut(_ sender: Any?) {
+            super.orderOut(sender)
+            reportModeledVisibility(false)
+        }
+
+        override func close() {
+            super.close()
+            reportModeledVisibility(false)
+        }
+
+        private func reportModeledVisibility(_ isShown: Bool) {
+            guard modelsUncoveredDisplay, isShownOnModeledDisplay != isShown else { return }
+            isShownOnModeledDisplay = isShown
+            NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+        }
+    }
+
+    private func makeWindow<V: View>(content: V) -> HostedWindow {
         let size = NSSize(width: AddTorrentReviewLayout.minimumWindowWidth, height: AddTorrentReviewLayout.minimumWindowHeight)
-        let hosting = NSHostingView(
-            rootView: AddTorrentReviewView()
-                .environmentObject(store)
-                .frame(width: size.width, height: size.height)
-        )
+        let hosting = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
         hosting.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(
+        let window = ReviewTestWindow(
             contentRect: hosting.frame,
             styleMask: [.titled, .closable],
             backing: .buffered,
@@ -55,6 +126,57 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
 
     private func allViews(in root: NSView) -> [NSView] {
         [root] + root.subviews.flatMap { allViews(in: $0) }
+    }
+
+    func testRealCloseUnmountsReviewAndReopeningShowsANewDraft() async throws {
+        let disk = CountingDisk()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), diskSpaceReader: disk)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let first = makeDraft()
+        bundle.store.currentAddTorrentDraft = first
+        bundle.store.addTorrentReviewPresentWindow()
+        let hosted = makeWindow(content: AddTorrentReviewWindowRoot().environmentObject(bundle.store))
+        hosted.window.modelsUncoveredDisplay = true
+        defer { hosted.window.close() }
+        hosted.window.orderFrontRegardless()
+        func aliasField() -> NSTextField? {
+            allViews(in: hosted.hosting).compactMap { $0 as? NSTextField }.first(where: \.isEditable)
+        }
+        let didShow = await waitForCondition { aliasField() != nil }
+        XCTAssertTrue(didShow)
+        let firstField = try XCTUnwrap(aliasField())
+        let readForFirstDraft = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(readForFirstDraft, "The first visible draft should read free space before the window is hidden")
+        hosted.window.orderOut(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(bundle.store.isAddTorrentReviewWindowActive)
+        hosted.window.orderFrontRegardless()
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, first.id)
+        XCTAssertTrue(aliasField() === firstField)
+
+        hosted.window.close()
+        XCTAssertFalse(bundle.store.isAddTorrentReviewWindowActive)
+        XCTAssertNil(bundle.store.currentAddTorrentDraft)
+        let didUnmount = await waitForCondition {
+            hosted.hosting.layoutSubtreeIfNeeded()
+            return aliasField() == nil
+        }
+        XCTAssertTrue(didUnmount, "The native window is retained; the old review must leave its view tree")
+        let readsAtClose = await disk.reads
+        try await Task.sleep(for: AddTorrentReviewLayout.freeSpaceRefreshInterval + .milliseconds(250))
+        let readsWhileClosed = await disk.reads
+        XCTAssertEqual(readsWhileClosed, readsAtClose)
+
+        let next = makeDraft()
+        XCTAssertNotEqual(first.id, next.id)
+        bundle.store.currentAddTorrentDraft = next
+        bundle.store.addTorrentReviewPresentWindow()
+        hosted.window.orderFrontRegardless()
+        let didReopen = await waitForCondition { aliasField() != nil && aliasField() !== firstField }
+        XCTAssertTrue(didReopen)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, next.id)
+        let readForNewDraft = await waitForAsyncCondition { await disk.reads > readsWhileClosed }
+        XCTAssertTrue(readForNewDraft, "The new editor should read free space after the same window reopens")
     }
 
     /// Something SwiftUI has drawn itself, a label first of all: a layer with

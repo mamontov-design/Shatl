@@ -435,6 +435,7 @@
 "settings.debug.logging.section" = "日志系统";
 "settings.debug.logging.app" = "Shatl 日志";
 "settings.debug.logging.disk_diagnostics" = "文件和路径诊断";
+"settings.debug.logging.download_taster" = "自动下载队列诊断";
 "settings.debug.logging.metric_animation_diagnostics" = "指标动画诊断";
 "settings.debug.logging.snapshot_diagnostics" = "快照更新诊断";
 "settings.debug.logging.add_torrent_review_diagnostics" = "添加种子窗口诊断";

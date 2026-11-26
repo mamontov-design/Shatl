@@ -318,6 +318,12 @@ nonisolated struct ShownDownload: Equatable, Sendable {
     var etaSeconds: Int?
 }
 
+/// The two visible inputs of a folded download plate.
+nonisolated struct FoldedDownload: Equatable {
+    var level: TransferSpeedLevel
+    var etaSeconds: Int?
+}
+
 /// The download speed level its icon shows, whether each way stands, and
 /// whom the title over seeds and peers names, kept from one update to the
 /// next.
@@ -375,13 +381,18 @@ nonisolated enum TorrentPresentation {
         // Kept from one update to the next, the set follows the badge
         // (`TransferSpeedLevels.shownDownload`); a card without them, the
         // demo one, shows the record as it is.
+        guard let shown = shownDownload(for: record, speedLevels: speedLevels) else { return nil }
+        return compactTransferMetricSet(for: shown, mode: mode, localeOverride: localeOverride,
+                                        speedLevel: speedLevels?.download)
+    }
+
+    static func shownDownload(for record: TorrentRecord, speedLevels: TransferSpeedLevels?) -> ShownDownload? {
         let shown = speedLevels.map(\.shownDownload) ?? ShownDownload(
             bytesPerSecond: record.metrics.downloadSpeedBytesPerSecond,
             etaSeconds: record.metrics.etaSeconds
         )
         guard let shown, shown.bytesPerSecond > 0 else { return nil }
-        return compactTransferMetricSet(for: shown, mode: mode, localeOverride: localeOverride,
-                                        speedLevel: speedLevels?.download)
+        return shown
     }
 
     static func compactTransferMetricSet(
@@ -390,21 +401,30 @@ nonisolated enum TorrentPresentation {
         localeOverride: AppLocaleOverride,
         speedLevel: TransferSpeedLevel? = nil
     ) -> CompactTransferMetricSet {
-        let speed = shown.bytesPerSecond
+        compactTransferMetricSet(
+            level: speedLevel ?? TransferSpeedLevel(bytesPerSecond: shown.bytesPerSecond),
+            bytesPerSecond: shown.bytesPerSecond, etaSeconds: shown.etaSeconds, mode: mode, localeOverride: localeOverride
+        )
+    }
 
-        let speedComponents = splitMetricValue(Metrics.formatSpeed(speed, mode: mode, localeOverride: localeOverride))
-        let speedLevel = speedLevel ?? TransferSpeedLevel(bytesPerSecond: speed)
+    static func compactTransferMetricSet(
+        level: TransferSpeedLevel, bytesPerSecond: Int64?, etaSeconds: Int?,
+        mode: MetricsPresentationMode, localeOverride: AppLocaleOverride
+    ) -> CompactTransferMetricSet {
+        let speedComponents = bytesPerSecond.map {
+            splitMetricValue(Metrics.formatSpeed($0, mode: mode, localeOverride: localeOverride))
+        }
         var items = [
             MetricItemPresentation(
                 id: "download-speed",
-                iconName: speedLevel.downloadIconName,
-                number: speedComponents.number,
-                unit: speedComponents.unit,
+                iconName: level.downloadIconName,
+                number: speedComponents?.number,
+                unit: speedComponents?.unit,
                 usesAccentIcon: true
             ),
         ]
 
-        if let etaSeconds = shown.etaSeconds, etaSeconds > 0 {
+        if let etaSeconds, etaSeconds > 0 {
             let etaComponents = splitMetricValue(Metrics.formatETA(etaSeconds, mode: mode, localeOverride: localeOverride))
             items.append(
                 MetricItemPresentation(

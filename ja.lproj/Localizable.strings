@@ -435,6 +435,7 @@
 "settings.debug.logging.section" = "ログシステム";
 "settings.debug.logging.app" = "Shatlログ";
 "settings.debug.logging.disk_diagnostics" = "ファイルとパスの診断";
+"settings.debug.logging.download_taster" = "自動ダウンロードキューの診断";
 "settings.debug.logging.metric_animation_diagnostics" = "メトリックアニメーション診断";
 "settings.debug.logging.snapshot_diagnostics" = "スナップショット更新診断";
 "settings.debug.logging.add_torrent_review_diagnostics" = "トレント追加ウインドウの診断";

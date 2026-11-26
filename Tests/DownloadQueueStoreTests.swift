@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
 import XCTest
 @testable import Shatl
 
 @MainActor
 final class DownloadQueueStoreTests: XCTestCase {
-    private func fixture(active: Int, waiting: Int, writer: ControllableSessionDataWriter? = nil) async throws
+    private func fixture(active: Int, waiting: Int, writer: ControllableSessionDataWriter? = nil,
+                         journal: DownloadQueueJournal? = nil) async throws
         -> (TestStoreBundle, FakeTorrentEngine, [TorrentRecord]) {
         let engine = FakeTorrentEngine()
         var preferences = AppPreferences.defaultValue
@@ -19,7 +21,7 @@ final class DownloadQueueStoreTests: XCTestCase {
             if index >= active { record.downloadQueueOrder = Int64(index - active + 1) }
             return record
         }
-        let bundle = makeTestStoreBundle(engine: engine, torrents: records, preferences: preferences,
+        let bundle = makeTestStoreBundle(engine: engine, torrents: records, preferences: preferences, queueJournal: journal,
             sessionWriteData: { data, url in
                 if let writer { try writer.write(data, to: url) } else { try data.write(to: url, options: .atomic) }
             })
@@ -68,6 +70,191 @@ final class DownloadQueueStoreTests: XCTestCase {
         let starts = await engine.recordedRestoreSessionEntries()
         XCTAssertEqual(starts.map(\.torrentID), [records[1].id])
     }
+
+    #if DEBUG
+    func testDebugSwitchRecordsWhyAPeerlessSoloProbeReturnedEarly() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let journal = DownloadQueueJournal(directory: nil, diagnosticsDirectory: directory)
+        let (bundle, _, records) = try await fixture(active: 1, waiting: 1, journal: journal)
+        let store = bundle.store
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        store.preferences.isDownloadTasterDiagnosticsLoggingEnabled = true
+        await drivePeerlessProbe(store, records: records)
+        store.preferences.isDownloadTasterDiagnosticsLoggingEnabled = false
+        store.observeDownloadTasterForTesting([transfer(records[0], rate: 0, seconds: 30)], at: 30)
+        journal.flushForTests()
+        let data = try Data(contentsOf: directory.appendingPathComponent("Shatl Download Taster.jsonl"))
+        let entries = try data.split(separator: 10).map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0)) as? [String: Any])
+        }
+        let reasons = entries.compactMap { $0["reason"] as? String }
+        XCTAssertEqual(reasons.first, "diagnosticsEnabled")
+        XCTAssertEqual(reasons.last, "diagnosticsDisabled")
+        XCTAssertTrue(reasons.contains("probePreparing"))
+        let started = try XCTUnwrap(entries.first { $0["reason"] as? String == "probeStarted" })
+        let ended = try XCTUnwrap(entries.first { $0["reason"] as? String == "probeDeferred" })
+        let candidate = try XCTUnwrap(started["torrent"] as? Int)
+        XCTAssertEqual(ended["torrent"] as? Int, candidate)
+        let rowUpdates = entries.filter { $0["reason"] as? String == "rowPresentation" && $0["torrent"] as? Int == candidate }
+        let states = rowUpdates.compactMap { $0["current"] as? [String: Any] }
+        XCTAssertTrue(states.contains { $0["analyzing"] as? Bool == true && $0["badgeVisible"] as? Bool == true })
+        XCTAssertTrue(states.contains { $0["analyzing"] as? Bool == false && $0["waiting"] as? Bool == true })
+        XCTAssertTrue(entries.contains { $0["reason"] as? String == "rowRefresh" && $0["total"] as? Int == 2 && ($0["rebuilt"] as? Int ?? 0) > 0 })
+        let evidence = try XCTUnwrap(ended["context"] as? [String: Any])
+        XCTAssertEqual(evidence["reason"] as? String, "widthReduced")
+        XCTAssertEqual(evidence["protectedETASeconds"] as? Int, 100)
+        XCTAssertNil(evidence["secondsSinceContact"])
+        XCTAssertEqual(evidence["retryDelaySeconds"] as? Int, 0)
+        let samples = entries.filter { $0["reason"] as? String == "tasterSample" && $0["torrent"] as? Int == candidate }
+        XCTAssertGreaterThanOrEqual(samples.count, 5)
+        XCTAssertEqual(samples.first?["listPosition"] as? Int, store.torrentRowIDs.firstIndex(of: records[1].id).map { $0 + 1 })
+        XCTAssertTrue(samples.allSatisfy { ($0["sample"] as? [String: Int])?["connectedSeeds"] == 0 })
+        XCTAssertNotEqual(try XCTUnwrap(ended["affectedTorrent"] as? Int), candidate)
+    }
+
+    /// The active download approaches completion after the waiting candidate starts.
+    /// This returns the candidate to its original queue rank without user interaction.
+    private func drivePeerlessProbe(_ store: AppStore, records: [TorrentRecord],
+                                   afterTick: () -> Void = {}) async {
+        for t in 0...28 {
+            var main = transfer(records[0], rate: 600_000, seconds: t)
+            if t > 20 { main.tasterSample?.selectedRemainingBytes = 60_000_000 }
+            var inputs = [main]
+            if store.torrentRecord(for: records[1].id)?.downloadTasterOrder != nil {
+                var probe = transfer(records[1], rate: 0, seconds: t)
+                probe.tasterSample?.connectedSeeds = 0
+                probe.tasterSample?.connectedLeechers = 0
+                inputs.append(probe)
+            }
+            store.observeDownloadTasterForTesting(inputs, at: Double(t))
+            await store.waitForDownloadQueueForTesting()
+            afterTick()
+        }
+    }
+
+    func testUnselectedProbePublishesItsRowWithoutRedrawingTheWindow() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        let ordinary = records[0].id, candidate = records[1].id
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.torrents[1].alias = "Probe candidate"
+        store.selectedTorrentID = ordinary
+
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: candidate))
+        let ordinaryRow = try XCTUnwrap(store.torrentRowPresentationModel(for: ordinary))
+        var publishedRows: [TorrentRowState] = []
+        var windowUpdates = 0, ordinaryUpdates = 0
+        let window = store.objectWillChange.sink { _ in windowUpdates += 1 }
+        let candidateUpdates = row.$state.sink { publishedRows.append($0) }
+        let other = ordinaryRow.objectWillChange.sink { _ in ordinaryUpdates += 1 }
+        defer {
+            window.cancel()
+            candidateUpdates.cancel()
+            other.cancel()
+        }
+
+        await drivePeerlessProbe(store, records: records) {
+            XCTAssertEqual(store.torrentRowIDs, [candidate, ordinary])
+            XCTAssertEqual(store.torrentRowIDs(matching: "pRoBe"), [candidate])
+            XCTAssertEqual(store.selectedTorrentID, ordinary)
+            XCTAssertEqual(store.selectedTorrentCount, 1)
+            XCTAssertEqual(store.toolbarRunAction, .stop)
+            XCTAssertTrue(store.isToolbarStartStopEnabled)
+            XCTAssertTrue(store.isToolbarRemoveEnabled)
+        }
+
+        let started = await engine.recordedRestoreSessionEntries()
+        let removed = await engine.recordedRemoveCalls()
+        XCTAssertEqual(started.map(\.torrentID), [candidate])
+        XCTAssertEqual(removed.map(\.id), [candidate])
+        let analyzing = try XCTUnwrap(publishedRows.first { $0.showsSpeedProbe && $0.behavior.isVisible })
+        XCTAssertEqual(analyzing.statusTitle, L10n.string("torrent.status.analyzing", localeOverride: analyzing.localeOverride))
+        XCTAssertTrue(row.state.isWaitingInDownloadQueue)
+        XCTAssertFalse(row.state.behavior.isVisible)
+        XCTAssertEqual(row.state.statusTitle, L10n.string("torrent.status.queued", localeOverride: row.state.localeOverride))
+        XCTAssertEqual(store.torrentRecord(for: candidate)?.downloadQueueOrder, records[1].downloadQueueOrder)
+        XCTAssertEqual(ordinaryUpdates, 0)
+        XCTAssertEqual(windowUpdates, 0)
+    }
+
+    func testSelectedProbePublishesToolbarAvailabilityDuringAdmission() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        let candidate = records[1].id
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.selectedTorrentID = candidate
+        XCTAssertTrue(store.isToolbarStartStopEnabled)
+        XCTAssertTrue(store.isToolbarRemoveEnabled)
+        await engine.setRestoreDelay(nanoseconds: 350_000_000)
+
+        var publications = 0
+        let observation = store.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+        let admission = Task {
+            for second in 0...20 {
+                store.observeDownloadTasterForTesting([transfer(records[0], rate: 600_000, seconds: second)], at: Double(second))
+                await store.waitForDownloadQueueForTesting()
+                if store.torrentRecord(for: candidate)?.downloadTasterOrder != nil { break }
+            }
+        }
+        let entering = await waitForCondition {
+            store.torrentRecord(for: candidate)?.downloadTasterOrder != nil && store.transitioningTorrentIDs.contains(candidate)
+        }
+        XCTAssertTrue(entering)
+        XCTAssertFalse(store.isToolbarRemoveEnabled)
+        XCTAssertFalse(store.isToolbarStartStopEnabled)
+        XCTAssertGreaterThan(publications, 0)
+        let duringAdmission = publications
+        await admission.value
+        XCTAssertEqual(store.selectedTorrentID, candidate)
+        XCTAssertTrue(store.isToolbarRemoveEnabled)
+        XCTAssertTrue(store.isToolbarStartStopEnabled)
+        XCTAssertGreaterThan(publications, duringAdmission)
+    }
+
+    func testOpenReviewReceivesChangesToSpacePromisedByAProbe() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        let candidate = records[1]
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        let folder = bundle.rootURL.appendingPathComponent("Candidate", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        store.torrents[1].canonicalSavePath = folder.path
+        let folders = Set([PromisedDiskSpace.folderKey(folder.path)])
+        let snapshot = EngineTorrentSnapshot(id: candidate.id, status: .downloading, progress: 0,
+                                            metrics: candidate.metrics, errorState: nil)
+        await engine.setRestoreSnapshot(snapshot, for: candidate.id)
+        store.continueFromTorrentFile(at: bundle.rootURL.appendingPathComponent("review.torrent").path)
+        let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
+        XCTAssertTrue(ready)
+        XCTAssertTrue(store.isAddTorrentReviewWindowActive)
+        XCTAssertTrue(store.writingDownloadFolders.isDisjoint(with: folders))
+        XCTAssertEqual(store.promisedBytes(inFolders: folders), 0)
+
+        var publications = 0
+        let observation = store.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+        var duringProbe: Int?
+        await drivePeerlessProbe(store, records: records) {
+            if store.torrentRecord(for: candidate.id)?.downloadTasterOrder != nil {
+                XCTAssertTrue(folders.isSubset(of: store.writingDownloadFolders))
+                XCTAssertEqual(store.promisedBytes(inFolders: folders), candidate.metrics.selectedBytes)
+                if duringProbe == nil { duringProbe = publications }
+            }
+        }
+        let afterAdmission = try XCTUnwrap(duringProbe)
+        XCTAssertGreaterThan(afterAdmission, 0)
+        XCTAssertGreaterThan(publications, afterAdmission)
+        XCTAssertTrue(store.writingDownloadFolders.isDisjoint(with: folders))
+        XCTAssertEqual(store.promisedBytes(inFolders: folders), 0)
+    }
+    #endif
 
     func testAdaptiveProbesUseDurableRanksAndUncapWithoutRestartOnDisable() async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 4)

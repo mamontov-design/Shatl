@@ -443,6 +443,7 @@
 "settings.debug.logging.section" = "Sistemas de registro";
 "settings.debug.logging.app" = "Registro de Shatl";
 "settings.debug.logging.disk_diagnostics" = "Diagnóstico de archivos y rutas";
+"settings.debug.logging.download_taster" = "Diagnóstico de la cola automática";
 "settings.debug.logging.metric_animation_diagnostics" = "Diagnóstico de animaciones de métricas";
 "settings.debug.logging.snapshot_diagnostics" = "Diagnóstico de actualizaciones de snapshots";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Diagnóstico de la ventana «Añadir torrent»";

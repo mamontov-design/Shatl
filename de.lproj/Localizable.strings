@@ -443,6 +443,7 @@
 "settings.debug.logging.section" = "Protokollierungssysteme";
 "settings.debug.logging.app" = "Shatl-Protokollierung";
 "settings.debug.logging.disk_diagnostics" = "Datei- und Pfaddiagnose";
+"settings.debug.logging.download_taster" = "Diagnose der automatischen Warteschlange";
 "settings.debug.logging.metric_animation_diagnostics" = "Diagnose der Metrik-Animationen";
 "settings.debug.logging.snapshot_diagnostics" = "Diagnose der Snapshot-Aktualisierungen";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Diagnose des Fensters „Torrent hinzufügen“";

@@ -52,11 +52,28 @@ Download the disk image from the
 [latest release](https://github.com/mamontov-design/Shatl/releases/latest),
 open it, and drag Shatl to the Applications folder.
 
+### Homebrew
+
+Install from the [Shatl tap](https://github.com/mamontov-design/homebrew-shatl):
+
+```sh
+brew install --cask mamontov-design/shatl/shatl
+```
+
+To update through Homebrew:
+
+```sh
+brew upgrade --cask --greedy mamontov-design/shatl/shatl
+```
+
+### First launch
+
 Shatl is not signed with an Apple Developer ID or notarized, so macOS blocks
 the first launch. Click **Done** in the warning, open
 **System Settings → Privacy & Security**, choose **Open Anyway** for Shatl, and
-confirm. The disk image includes a step-by-step guide. Future updates are
-delivered in the app through [Sparkle](https://sparkle-project.org/).
+confirm. The disk image includes a step-by-step guide, and Homebrew prints
+the instructions in the terminal. In-app updates are available through
+[Sparkle](https://sparkle-project.org/).
 
 ## Requirements
 

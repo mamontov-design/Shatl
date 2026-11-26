@@ -140,6 +140,7 @@ nonisolated struct AppPreferences: Equatable, Codable, Sendable {
     /// A probe on every card that logs its height as it changes. It weighs
     /// on scrolling, so it has its own switch rather than riding on the log.
     var isCardLayoutDiagnosticsLoggingEnabled = false
+    var isDownloadTasterDiagnosticsLoggingEnabled = false
     /// Debug: a readout over the list with its scroll speed and the cards
     /// that wait for their point in the second (`TorrentRowUpdateConductor`).
     var showsListScrollReadout = false
@@ -234,6 +235,7 @@ extension AppPreferences {
         case isSnapshotDiagnosticsLoggingEnabled
         case isAddTorrentReviewDiagnosticsLoggingEnabled
         case isCardLayoutDiagnosticsLoggingEnabled
+        case isDownloadTasterDiagnosticsLoggingEnabled
         case showsListScrollReadout
         case defaultDownloadPath
         case defaultDownloadBookmarkData
@@ -294,6 +296,9 @@ extension AppPreferences {
         isCardLayoutDiagnosticsLoggingEnabled = try container.decodeIfPresent(
             Bool.self,
             forKey: .isCardLayoutDiagnosticsLoggingEnabled
+        ) ?? false
+        isDownloadTasterDiagnosticsLoggingEnabled = try container.decodeIfPresent(
+            Bool.self, forKey: .isDownloadTasterDiagnosticsLoggingEnabled
         ) ?? false
         showsListScrollReadout = try container.decodeIfPresent(
             Bool.self,

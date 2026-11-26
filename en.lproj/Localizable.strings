@@ -443,6 +443,7 @@
 "settings.debug.logging.section" = "Logging systems";
 "settings.debug.logging.app" = "Shatl logging";
 "settings.debug.logging.disk_diagnostics" = "File and path diagnostics";
+"settings.debug.logging.download_taster" = "Download Taster diagnostics";
 "settings.debug.logging.metric_animation_diagnostics" = "Metric animation diagnostics";
 "settings.debug.logging.snapshot_diagnostics" = "Snapshot update diagnostics";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Add Torrent window diagnostics";

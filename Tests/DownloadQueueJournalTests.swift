@@ -78,6 +78,67 @@ final class DownloadQueueJournalTests: XCTestCase {
         XCTAssertFalse(raw.localizedCaseInsensitiveContains(second.uuidString))
     }
 
+    func testDownloadsSwitchPreservesIndependentExperimentOutput() throws {
+        let experiment = temporaryDirectory()
+        let downloads = temporaryDirectory()
+        let journal = DownloadQueueJournal(directory: experiment, diagnosticsDirectory: downloads)
+        let id = UUID()
+        func sample(detailedOnly: Bool = false) {
+            journal.record(.tasterSample, torrentID: id, limit: 1, active: 2, waiting: 0, diagnosticsOnly: detailedOnly)
+        }
+        sample()
+        journal.flushForTests()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.path))
+        journal.setDiagnosticsEnabled(true, limit: 1, profile: .balanced, active: 2, waiting: 0)
+        sample(detailedOnly: true)
+        journal.record(.probeKept, torrentID: id, limit: 1, active: 1, waiting: 1)
+        journal.setDiagnosticsEnabled(false, limit: 1, profile: .balanced, active: 1, waiting: 1)
+        sample()
+        journal.flushForTests()
+        let original = try readEntries(in: experiment)
+        XCTAssertEqual(original.compactMap { $0["reason"] as? String }, ["tasterSample", "probeKept", "tasterSample"])
+        let detailed = try readEntries(in: downloads, name: "Shatl Download Taster.jsonl")
+        XCTAssertEqual(detailed.compactMap { $0["reason"] as? String }, ["diagnosticsEnabled", "tasterSample", "probeKept", "diagnosticsDisabled"])
+        XCTAssertEqual(detailed[2]["torrent"] as? Int, original[1]["torrent"] as? Int)
+        XCTAssertNotNil(detailed[2]["timestamp"])
+    }
+
+    func testScrollDiagnosticsShareTheProbeNumberAndStayOutOfTheExperiment() throws {
+        let experiment = temporaryDirectory()
+        let diagnostics = temporaryDirectory()
+        var clock: UInt64 = 1_000_000_000
+        let journal = DownloadQueueJournal(directory: experiment, diagnosticsDirectory: diagnostics, clock: { clock })
+        let id = UUID()
+        XCTAssertNil(journal.beginRowRefresh())
+        journal.recordBehaviorBadge(.hoverEntered, id: id)
+        journal.setDiagnosticsEnabled(true, limit: 5, profile: .balanced, active: 5, waiting: 1)
+        journal.record(.probeStarted, torrentID: id, limit: 5, active: 6, waiting: 0)
+        let interval = try XCTUnwrap(journal.beginRowRefresh())
+        clock += 2_375_000
+        journal.endRowRefresh(interval, total: 6, rebuilt: 2)
+        for event: DownloadQueueJournal.BadgeEvent in [.appeared, .hoverEntered, .hoverExited, .disappeared] {
+            journal.recordBehaviorBadge(event, id: id)
+        }
+        journal.setDiagnosticsEnabled(false, limit: 5, profile: .balanced, active: 6, waiting: 0)
+        journal.recordBehaviorBadge(.hoverExited, id: id)
+        journal.flushForTests()
+
+        let records = try readEntries(in: diagnostics, name: "Shatl Download Taster.jsonl")
+        XCTAssertEqual(records.compactMap { $0["reason"] as? String }, [
+            "diagnosticsEnabled", "probeStarted", "rowRefresh",
+            "behaviorBadge", "behaviorBadge", "behaviorBadge", "behaviorBadge", "diagnosticsDisabled"
+        ])
+        let refresh = try XCTUnwrap(records.first { $0["reason"] as? String == "rowRefresh" })
+        XCTAssertEqual(refresh["durationMicroseconds"] as? Int, 2_375)
+        XCTAssertEqual(refresh["total"] as? Int, 6)
+        XCTAssertEqual(refresh["rebuilt"] as? Int, 2)
+        let number = try XCTUnwrap(records.first { $0["reason"] as? String == "probeStarted" }?["torrent"] as? Int)
+        let badges = records.filter { $0["reason"] as? String == "behaviorBadge" }
+        XCTAssertEqual(badges.compactMap { $0["badgeEvent"] as? String }, ["appeared", "hoverEntered", "hoverExited", "disappeared"])
+        XCTAssertTrue(badges.allSatisfy { $0["torrent"] as? Int == number })
+        XCTAssertEqual(try readEntries(in: experiment).compactMap { $0["reason"] as? String }, ["probeStarted"])
+    }
+
     func testSamplesTrackKnownZeroAndAnonymousParticipantsWithNoFreeFormText() throws {
         let directory = temporaryDirectory()
         let journal = DownloadQueueJournal(directory: directory)

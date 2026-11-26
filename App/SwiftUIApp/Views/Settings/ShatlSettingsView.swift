@@ -249,6 +249,13 @@ struct ShatlSettingsView: View {
                 ShatlSettingsParameterDivider()
 
                 ShatlSettingsToggleRow(
+                    localizedTitle: "settings.debug.logging.download_taster",
+                    isOn: binding(for: \.isDownloadTasterDiagnosticsLoggingEnabled)
+                )
+
+                ShatlSettingsParameterDivider()
+
+                ShatlSettingsToggleRow(
                     localizedTitle: "settings.debug.logging.metric_animation_diagnostics",
                     isOn: binding(for: \.isMetricAnimationDiagnosticsLoggingEnabled)
                 )
@@ -1136,7 +1143,7 @@ private struct AboutSettingsTab: View {
 
     private var appVersionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        return version == "1.0.6" ? "\(version) — Cluster" : version
+        return version == "1.0.7" ? "\(version) — Pulsar" : version
     }
 
     private func composeFeedbackEmail() {

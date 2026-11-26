@@ -192,6 +192,7 @@ enum ShatlQueueCommandPresentation {
 
 struct TorrentCardView: View, Equatable {
     let row: TorrentRowState
+    var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     let resolvePrimaryLocation: @Sendable () async -> ManagedTorrentLocation?
     /// A click on the card. `false` when the card refused to be selected; it
     /// then says so itself.
@@ -256,6 +257,7 @@ struct TorrentCardView: View, Equatable {
 
     static func == (lhs: TorrentCardView, rhs: TorrentCardView) -> Bool {
         lhs.row == rhs.row
+            && lhs.foldedDownloadSpeed === rhs.foldedDownloadSpeed
             && lhs.usesCompactExpandedMetricsLayout == rhs.usesCompactExpandedMetricsLayout
     }
 
@@ -526,13 +528,7 @@ struct TorrentCardView: View, Equatable {
                     .transition(ShatlMotion.finishedStatusBesideTitle)
             }
 
-            if row.behavior.isVisible || isBehaviorPopoverPresented {
-                TorrentBehaviorBadge(presentation: row.behavior,
-                                     monochrome: row.usesMonochromeAppearance,
-                                     locale: row.localeOverride,
-                                     isPresented: $isBehaviorPopoverPresented)
-                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
-            }
+            behaviorBadgePlacement
 
             // The title gives way to the card's answer when it could not
             // join the selected ones, and comes back by itself.
@@ -582,6 +578,41 @@ struct TorrentCardView: View, Equatable {
 
     /// Hidden while a finished download takes its steps, so a click cannot
     /// open the card halfway through.
+    private var showsBehaviorBadge: Bool {
+        row.behavior.isVisible || isBehaviorPopoverPresented
+    }
+
+    private var behaviorBadge: some View {
+        TorrentBehaviorBadge(presentation: row.behavior,
+                             monochrome: row.usesMonochromeAppearance,
+                             locale: row.localeOverride,
+                             isPresented: $isBehaviorPopoverPresented)
+            #if DEBUG
+            .recordingDiagnostics(for: presentationMode == .normal ? row.id : nil)
+            #endif
+    }
+
+    @ViewBuilder private var standardBehaviorBadge: some View {
+        if showsBehaviorBadge {
+            behaviorBadge
+                .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder private var behaviorBadgePlacement: some View {
+        #if DEBUG
+        if presentationMode == .normal, let experiment = BadgeSlotExperiment.shared, experiment.mode != .standard {
+            BehaviorBadgeExperimentSlot(retainsBadge: experiment.mode == .retained, showsBadge: showsBehaviorBadge) {
+                behaviorBadge
+            }
+        } else {
+            standardBehaviorBadge
+        }
+        #else
+        standardBehaviorBadge
+        #endif
+    }
+
     private var showsExpandButton: Bool {
         row.canExpand && (layoutStage == .regular || layoutStage == .finished)
     }
@@ -864,6 +895,7 @@ struct TorrentCardView: View, Equatable {
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             showsShadows: showsMetricShadows,
             foldsDownloadSpeed: foldsDownloadSpeed,
+            foldedDownloadSpeed: foldsDownloadSpeed ? foldedDownloadSpeed : nil,
             isAnalysis: row.showsSpeedProbe
         )
         .environment(\.shatlRollsMetricDigits, row.rollsDownloadSpeedDigits)
@@ -1494,6 +1526,35 @@ struct TorrentCardView: View, Equatable {
     }
 
 }
+
+#if DEBUG
+struct BehaviorBadgeExperimentSlot<Content: View>: View {
+    let retainsBadge: Bool
+    let showsBadge: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if retainsBadge || showsBadge {
+                content()
+                    .opacity(showsBadge ? 1 : 0)
+                    .disabled(!showsBadge)
+                    .allowsHitTesting(showsBadge)
+                    .accessibilityHidden(!showsBadge)
+                    .transition(.identity)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .transaction(value: showsBadge) { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+    }
+}
+#endif
 
 #if DEBUG
 private struct TorrentCardLayoutDiagnosticsProbe: View {

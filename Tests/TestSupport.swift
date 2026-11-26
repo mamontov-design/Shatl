@@ -648,6 +648,7 @@ func makeTestStoreBundle(
     router: ExternalOpenRouter,
     torrents: [TorrentRecord] = [],
     preferences: AppPreferences? = nil,
+    queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,
     usageTelemetryCoordinator: UsageTelemetryLocalCoordinator? = nil,
@@ -708,6 +709,7 @@ func makeTestStoreBundle(
     )
     let store = AppStore(
         engine: engine,
+        queueJournal: queueJournal,
         sessionStore: sessionStore,
         torrentArchiveStore: archiveStore,
         bookmarkStore: bookmarkStore,
@@ -752,6 +754,7 @@ func makeTestStoreBundle(
     engine: FakeTorrentEngine,
     torrents: [TorrentRecord] = [],
     preferences: AppPreferences? = nil,
+    queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,
     usageTelemetryCoordinator: UsageTelemetryLocalCoordinator? = nil,
@@ -778,6 +781,7 @@ func makeTestStoreBundle(
         router: ExternalOpenRouter(),
         torrents: torrents,
         preferences: preferences,
+        queueJournal: queueJournal,
         userEventNotifier: userEventNotifier,
         userEventBadgeDisplay: userEventBadgeDisplay,
         usageTelemetryCoordinator: usageTelemetryCoordinator,

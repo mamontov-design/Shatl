@@ -1801,9 +1801,35 @@ private struct TorrentCardPreviewHeightPreferenceKey: PreferenceKey {
     }
 }
 
+/// AppKit reads the current value when a client queries this cell. Browsing
+/// the accessibility tree doesn't subscribe the other folded cards to ticks.
+struct FoldedSpeedAccessibility: NSViewRepresentable {
+    let source: FoldedDownloadSpeed
+
+    final class ValueView: NSView {
+        var source: FoldedDownloadSpeed?
+
+        override func isAccessibilityElement() -> Bool { true }
+        override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+        override func accessibilityValue() -> Any? { source?.formattedSpeed }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> ValueView {
+        let view = ValueView()
+        view.source = source
+        return view
+    }
+
+    func updateNSView(_ nsView: ValueView, context: Context) {
+        nsView.source = source
+    }
+}
+
 struct ShatlMetricItem: View {
     @Environment(\.shatlAccent) private var accent
     let item: MetricItemPresentation
+    var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     var iconColorOverride: Color? = nil
     var isAnalysis = false
     var speedPalette: ShatlSpeedMetricPalette? = nil
@@ -1818,16 +1844,19 @@ struct ShatlMetricItem: View {
     var isMuted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlRollsMetricDigits) private var rollsDigits
+    @Environment(\.accessibilityEnabled) private var accessibilityEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
+        let item = foldedDownloadSpeed?.displayItem(self.item, isFolded: isFolded) ?? self.item
+        let usesSpeedAccessibility = isFolded && foldedDownloadSpeed != nil && (accessibilityEnabled || voiceOverEnabled)
         HStack(spacing: 5) {
             if isFolded, showsFoldMark {
                 Image(systemName: "chevron.backward")
                     .shatlTypography(ShatlTypography.metricSemibold)
                     .foregroundStyle(foldMarkColor)
                     .frame(height: ShatlMetricLayout.contentHeight, alignment: .center)
-                    // VoiceOver reads the hidden value here.
-                    .accessibilityLabel(Text(spokenValue))
+                    .accessibilityLabel(Text(spokenValue(of: item)))
                     .transition(contentTransition)
             }
 
@@ -1886,7 +1915,7 @@ struct ShatlMetricItem: View {
         }
         .frame(height: ShatlMetricLayout.contentHeight, alignment: .center)
         .fixedSize(horizontal: true, vertical: false)
-        .padding(.leading, leadingPadding)
+        .padding(.leading, leadingPadding(for: item))
         .padding(.trailing, trailingPadding)
         .padding(.vertical, 3)
         .frame(minWidth: iconAloneMinimumWidth)
@@ -1899,6 +1928,14 @@ struct ShatlMetricItem: View {
         .clipShape(MetricItemClip(clips: cellPalette != nil))
         .animation(ShatlMotion.speedMetricColor, value: speedPalette)
         .animation(ShatlMotion.speedMetricColor, value: showsSpeedBadge)
+        .animation(ShatlMotion.metricResize, value: foldedDownloadSpeed != nil && !isFolded ? item.widthAnimationSignature : nil)
+        .accessibilityHidden(usesSpeedAccessibility)
+        .overlay {
+            if usesSpeedAccessibility, let foldedDownloadSpeed {
+                FoldedSpeedAccessibility(source: foldedDownloadSpeed)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var contentTransition: AnyTransition {
@@ -1919,7 +1956,7 @@ struct ShatlMetricItem: View {
     /// The wider trailing padding leaves room after the unit; with the number
     /// folded away the paddings match, so what is left sits in the middle,
     /// as an icon alone does.
-    private var leadingPadding: CGFloat {
+    private func leadingPadding(for item: MetricItemPresentation) -> CGFloat {
         if isAnalysis { return 8 - ShatlMetricLayout.setPadding }
         if isFolded { return 4 }
         return item.iconName != nil && item.number != nil ? 3 : 5
@@ -1952,7 +1989,7 @@ struct ShatlMetricItem: View {
         return isMuted ? ShatlColor.typographySecondary : ShatlColor.typographyTertiary
     }
 
-    private var spokenValue: String {
+    private func spokenValue(of item: MetricItemPresentation) -> String {
         [item.number, item.unit, item.of, item.total].compactMap { $0 }.joined(separator: " ")
     }
 
@@ -2064,6 +2101,7 @@ struct ShatlMetricSet: View {
     /// The download speed shows its level icon alone; its number comes back
     /// while the pointer rests on the set.
     var foldsDownloadSpeed = false
+    var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     var isAnalysis = false
     #if DEBUG
     @Environment(\.shatlMetricSetDiagnosticsContext) private var diagnosticsContext
@@ -2095,6 +2133,7 @@ struct ShatlMetricSet: View {
 
                 ShatlMetricItem(
                     item: item,
+                    foldedDownloadSpeed: item.id == "download-speed" ? foldedDownloadSpeed : nil,
                     iconColorOverride: item.id == "download-speed"
                         ? monochromeSpeedIconColor ?? metricIconColorOverride
                         : metricIconColorOverride,

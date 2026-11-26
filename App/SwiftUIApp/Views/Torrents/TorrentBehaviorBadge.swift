@@ -11,6 +11,20 @@ struct TorrentBehaviorBadge: View {
     @State private var openedContent: TorrentBehaviorPopoverContent?
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+    var diagnosticsTorrentID: UUID?
+
+    func recordingDiagnostics(for torrentID: UUID?) -> Self {
+        var badge = self
+        badge.diagnosticsTorrentID = torrentID
+        return badge
+    }
+
+    private func record(_ event: DownloadQueueJournal.BadgeEvent) {
+        guard let diagnosticsTorrentID else { return }
+        DownloadQueueJournal.shared?.recordBehaviorBadge(event, id: diagnosticsTorrentID)
+    }
+    #endif
 
     var body: some View {
         // Read the snapshot in the anchor body, not only in the lazy popover closure.
@@ -29,7 +43,12 @@ struct TorrentBehaviorBadge: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            #if DEBUG
+            record(hovering ? .hoverEntered : .hoverExited)
+            #endif
+        }
         .animation(reduceMotion ? nil : ShatlMotion.cardState, value: isHovered)
         // The visible/hit circle overflows the 16 pt layout slot by 2 pt on each side.
         .frame(width: 16, height: 16)
@@ -52,7 +71,15 @@ struct TorrentBehaviorBadge: View {
         .onChange(of: isPresented) { _, shown in
             if !shown { openedContent = nil }
         }
-        .onDisappear { isPresented = false }
+        #if DEBUG
+        .onAppear { record(.appeared) }
+        #endif
+        .onDisappear {
+            isPresented = false
+            #if DEBUG
+            record(.disappeared)
+            #endif
+        }
     }
 
     private var background: Color {

@@ -3,6 +3,8 @@
 
 import Combine
 import Foundation
+import Observation
+import Synchronization
 import XCTest
 @testable import Shatl
 
@@ -165,6 +167,95 @@ final class TorrentRowCacheTests: XCTestCase {
         XCTAssertEqual(store.torrentRowPresentationModel(for: activeID)?.state, store.rowState(for: activeID))
     }
 
+    func testHiddenSpeedTicksSkipRowBuildsAndOnlyInvalidateReadersOfTheNumber() throws {
+        let (store, model, initial) = try foldedSpeedFixture()
+        let item = try XCTUnwrap(model.state.compactTransferMetricSet?.items.first)
+        XCTAssertEqual(item.id, "download-speed")
+        XCTAssertNil(item.number)
+        XCTAssertNil(item.unit)
+
+        let source = model.foldedDownloadSpeed
+        let hiddenItem = withObservationTracking {
+            source.displayItem(item, isFolded: true)
+        } onChange: {
+            XCTFail("A folded visual cell observed a hidden number")
+        }
+        XCTAssertEqual(hiddenItem, item)
+        let builds = store.recordRowStateBuildCountForTesting
+        var publications = 0
+        let observation = model.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+
+        var sample = initial
+        sample.metrics.downloadSpeedBytesPerSecond = 600_000
+        store.applySnapshotsForTesting([sample])
+        let hoverChanged = Mutex(false)
+        let hover = withObservationTracking {
+            source.displayItem(item, isFolded: false)
+        } onChange: {
+            hoverChanged.withLock { $0 = true }
+        }
+        let accessibleCell = FoldedSpeedAccessibility.ValueView(frame: .init(x: 0, y: 0, width: 20, height: 20))
+        accessibleCell.source = source
+        XCTAssertTrue(accessibleCell.isAccessibilityElement())
+        XCTAssertEqual(accessibleCell.accessibilityRole(), .staticText)
+        XCTAssertNil(accessibleCell.hitTest(.init(x: 10, y: 10)))
+        XCTAssertEqual(hover.number, "600")
+        XCTAssertEqual(hover.unit, "KB/s")
+        XCTAssertEqual(accessibleCell.accessibilityValue() as? String, "600 KB/s")
+
+        sample.metrics.downloadSpeedBytesPerSecond = 700_000
+        store.applySnapshotsForTesting([sample])
+        XCTAssertTrue(hoverChanged.withLock { $0 })
+        XCTAssertEqual(source.displayItem(item, isFolded: false).number, "700")
+        XCTAssertEqual(accessibleCell.accessibilityValue() as? String, "700 KB/s")
+        XCTAssertTrue(source === model.foldedDownloadSpeed)
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds)
+        XCTAssertEqual(publications, 0)
+
+        sample.metrics.downloadSpeedBytesPerSecond = 0
+        sample.metrics.etaSeconds = nil
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(source.displayItem(item, isFolded: false).number, "700")
+        XCTAssertEqual(accessibleCell.accessibilityValue() as? String, "700 KB/s")
+        XCTAssertEqual(model.state.compactTransferMetricSet?.items.last?.number, "2")
+        XCTAssertEqual(publications, 0)
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds)
+    }
+
+    func testFoldedCardPublishesVisibleETAAndSpeedLevelAndExpandsWithTheLatestNumber() throws {
+        let (store, model, initial) = try foldedSpeedFixture()
+        var publications = 0
+        let observation = model.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+        var sample = initial
+
+        sample.metrics.etaSeconds = 60
+        store.applySnapshotsForTesting([sample])
+        let eta = try XCTUnwrap(model.state.compactTransferMetricSet?.items.last)
+        XCTAssertEqual(eta.id, "eta")
+        XCTAssertEqual(eta.number, "1")
+        XCTAssertEqual(eta.unit, "min")
+        XCTAssertEqual(publications, 1)
+
+        sample.metrics.downloadSpeedBytesPerSecond = 3_000_000
+        store.applySnapshotsForTesting([sample])
+        let faster = try XCTUnwrap(model.state.compactTransferMetricSet?.items.first)
+        XCTAssertEqual(faster.iconName, "figure.run")
+        XCTAssertNil(faster.number)
+        XCTAssertEqual(publications, 2)
+
+        sample.metrics.downloadSpeedBytesPerSecond = 4_000_000
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(publications, 2)
+        store.expandedTorrentID = model.id
+        let expanded = try XCTUnwrap(model.state.compactTransferMetricSet?.items.first)
+        XCTAssertFalse(model.state.foldsDownloadSpeed)
+        XCTAssertEqual(expanded.number, "4")
+        XCTAssertEqual(expanded.unit, "MB/s")
+        XCTAssertEqual(model.state, store.rowState(for: model.id))
+    }
+
     func testSelectionAndExpansionRebuildOnlyTheCardsTheyTouch() {
         let (store, activeID) = makeStore(count: 1_000)
         let otherID = store.torrents[500].id
@@ -253,6 +344,24 @@ final class TorrentRowCacheTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func foldedSpeedFixture() throws -> (AppStore, TorrentRowPresentationModel, EngineTorrentSnapshot) {
+        let records = (0..<10).map { _ in makeTestRecord(status: .downloading) }
+        var preferences = AppPreferences.defaultValue
+        preferences.localeOverride = .english
+        preferences.metricsMode = .detailed
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let record = records[0]
+        var sample = EngineTorrentSnapshot(id: record.id, status: record.status, progress: record.progress,
+                                           metrics: record.metrics, errorState: nil)
+        sample.metrics.downloadSpeedBytesPerSecond = 500_000
+        sample.metrics.etaSeconds = 120
+        bundle.store.applySnapshotsForTesting([sample])
+        let model = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id))
+        XCTAssertTrue(model.state.foldsDownloadSpeed)
+        return (bundle.store, model, sample)
+    }
 
     private func makeStore(count: Int) -> (AppStore, UUID) {
         var records = (1..<count).map {

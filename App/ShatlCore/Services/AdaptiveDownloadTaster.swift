@@ -42,6 +42,9 @@ nonisolated struct AdaptiveDownloadTaster {
         let eligible: Int
         let ordinaryWindowReady: Bool
         let atProfileLimit: Bool
+        let eligibleTargets: Int
+        let protectedFinishes: Int
+        let periodicDue: Bool
     }
     private(set) var searchState: SearchState?
     /// Captured at selection so asynchronous admissions log the evidence that actually won the turn.
@@ -65,6 +68,8 @@ nonisolated struct AdaptiveDownloadTaster {
         var comparedID: UUID?
         var selection: Selection?
         var soloDecisionAfterDeadline: Bool?
+        var protectedFinishID: UUID?
+        var protectedETASeconds: Double?
     }
     struct Probe {
         var start: Double
@@ -246,13 +251,20 @@ nonisolated struct AdaptiveDownloadTaster {
             healthySince = nil
         }
         var urgent = Set<UUID>()
+        var protectedFinishes = 0
+        var nearestFinish: (id: UUID, seconds: Double)?
         let targets = regular.filter { item in
             guard ready, item.canYield, let rate = latest[item.id], let last = secondHalf[item.id],
                   let remaining = item.remaining, remaining > 0 else { return false }
             let useShortWindow = fastTransfer || observedTargets.contains(item.id)
             guard let observed = useShortWindow ? firstHalf[item.id] : earlier[item.id] else { return false }
             let upper = max(observed, rate, last)
-            guard Double(remaining) > 180 * upper else { return false }
+            guard Double(remaining) > 180 * upper else {
+                protectedFinishes += 1
+                let seconds = Double(remaining) / upper
+                if seconds < (nearestFinish?.seconds ?? .infinity) { nearestFinish = (item.id, seconds) }
+                return false
+            }
             if upper < threshold { urgent.insert(item.id) }
             return true
         }.sorted { (secondHalf[$0.id] ?? 0, $0.id.uuidString) < (secondHalf[$1.id] ?? 0, $1.id.uuidString) }
@@ -269,7 +281,8 @@ nonisolated struct AdaptiveDownloadTaster {
         searchState = SearchState(
             width: width, weak: weakCount, walkers: targets.count { (latest[$0.id] ?? 0) >= Double(Self.entry) },
             fastTransfer: fastTransfer, eligible: eligible.count,
-            ordinaryWindowReady: ready, atProfileLimit: atProfileLimit)
+            ordinaryWindowReady: ready, atProfileLimit: atProfileLimit, eligibleTargets: targets.count,
+            protectedFinishes: protectedFinishes, periodicDue: periodicDue)
         let running = active.filter { probes[$0.id] != nil }.sorted {
             let a = probes[$0.id]!
             let b = probes[$1.id]!
@@ -289,7 +302,10 @@ nonisolated struct AdaptiveDownloadTaster {
                 // slower target remains, let connected trials finish their existing peer deadline.
                 if probe.surplusSince == nil { probe.surplusSince = t }
                 if t - (probe.surplusSince ?? t) >= 5 && (targets.isEmpty || probe.contact == nil) {
-                    actions.append(.init(id: item.id, operation: .park, reason: .widthReduced))
+                    // Preserve the same ETA that excluded the target. The displayed card ETA can differ.
+                    let finish = targets.isEmpty ? nearestFinish : nil
+                    actions.append(.init(id: item.id, operation: .park, reason: .widthReduced, width: width,
+                                         protectedFinishID: finish?.id, protectedETASeconds: finish?.seconds))
                     continue
                 }
             } else {
