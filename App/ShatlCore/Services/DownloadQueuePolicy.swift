@@ -6,9 +6,15 @@ import Foundation
 /// Admission is decided before any engine action. The list is stored newest first.
 nonisolated enum DownloadQueuePolicy {
     static func occupiesSlot(_ record: TorrentRecord) -> Bool {
-        !record.isWaitingInDownloadQueue && !record.isSavedForLater
-            && !record.isAutomaticRemovalPending && record.errorState == nil
-            && (record.status == .downloading || record.status == .checking)
+        guard !record.isWaitingInDownloadQueue, !record.isSavedForLater,
+              !record.isAutomaticRemovalPending, record.errorState == nil else { return false }
+        switch record.status {
+        case .downloading: return true
+        // A restored seed verifies its files outside the download queue. If it
+        // needs pieces, the engine's next downloading status takes a normal slot.
+        case .checking: return record.lastKnownProgress < 1
+        case .seeding, .completed, .stopped, .error: return false
+        }
     }
 
     static func waitingRecords(in records: [TorrentRecord]) -> [TorrentRecord] {

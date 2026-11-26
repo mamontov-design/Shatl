@@ -98,6 +98,8 @@ something new shows a part listed here, add the place to its line.
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
+  A restored seed finishes verification outside the download limit. If the engine
+  finds missing pieces, its verified progress and ordinary queue rules apply.
   Keep probes ephemeral and their original queue ranks durable. A search can use
   up to four extra handles and one wide speed measurement. A healthy full group
   scouts one candidate after 30 seconds. Slow places can open urgent parallel probes.

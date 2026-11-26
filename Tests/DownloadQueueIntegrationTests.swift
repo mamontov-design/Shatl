@@ -147,6 +147,88 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         _ = await bundle.store.prepareForTermination()
     }
 
+    func testRestoredSeedsFinishCheckingBeforeTheDownloadLimitApplies() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = try makeBundle(engine: engine)
+        let store = bundle.store
+        store.setDownloadQueueLimit(1)
+        let path = store.preferences.defaultDownloadPath
+        try Data(repeating: 42, count: 1_024).write(to: URL(fileURLWithPath: path).appendingPathComponent("test-file.bin"))
+        let intact = makeTestRecord(infoHash: "intact", savePath: path, status: .seeding, progress: 0.999)
+        let repair = makeTestRecord(infoHash: "repair", savePath: path, status: .seeding, progress: 1)
+        let active = makeTestRecord(infoHash: "active", savePath: path, status: .downloading, progress: 0.4)
+        let records = [intact, repair, active]
+        for record in records {
+            let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+            try Data("archive".utf8).write(to: archive)
+        }
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        func snapshot(_ record: TorrentRecord, _ status: TorrentStatus, _ progress: Double) -> EngineTorrentSnapshot {
+            .init(id: record.id, status: status, progress: progress, metrics: record.metrics, errorState: nil)
+        }
+        await engine.setRestoreSnapshot(snapshot(active, .downloading, 0.4), for: active.id)
+        for seed in [intact, repair] {
+            await engine.setRestoreSnapshot(snapshot(seed, .checking, 0), for: seed.id)
+        }
+        store.bootstrapRuntimeState()
+        let restored = await waitForCondition { store.torrents.count == 3 && !store.isRestoringSession }
+        XCTAssertTrue(restored)
+        await store.waitForDownloadQueueForTesting()
+        for seed in [intact, repair] {
+            XCTAssertEqual(store.torrentRecord(for: seed.id)?.status, .checking)
+            XCTAssertEqual(store.torrentRecord(for: seed.id)?.progress, 1)
+            XCTAssertEqual(store.torrentRecord(for: seed.id)?.isWaitingInDownloadQueue, false)
+        }
+        let detachedDuringCheck = await engine.recordedRemoveCalls()
+        XCTAssertTrue(detachedDuringCheck.isEmpty)
+        XCTAssertEqual(store.torrents.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), [active.id])
+
+        let needsDownload = snapshot(repair, .downloading, 0.75)
+        store.applySnapshotsForTesting([snapshot(intact, .seeding, 1), needsDownload])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: intact.id)?.status, .seeding)
+        XCTAssertEqual(store.torrentRecord(for: repair.id)?.isWaitingInDownloadQueue, true)
+        XCTAssertEqual(store.torrentRecord(for: repair.id)?.progress, 0.75)
+        let detachedAfterCheck = await engine.recordedRemoveCalls()
+        XCTAssertEqual(detachedAfterCheck.map(\.id), [repair.id])
+        let persisted = await bundle.sessionStore.load().snapshot
+        let waiting = try XCTUnwrap(persisted?.torrents.first { $0.torrentID == repair.id })
+        XCTAssertNotNil(waiting.downloadQueueOrder)
+        XCTAssertEqual(waiting.progress, 0.75)
+
+        await engine.setRestoreSnapshot(needsDownload, for: repair.id)
+        store.applySnapshotsForTesting([snapshot(active, .seeding, 1)])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: repair.id)?.status, .downloading)
+        XCTAssertEqual(store.torrents.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), [repair.id])
+        _ = await store.prepareForTermination()
+    }
+
+    func testRestoredSeedCanResumeDownloadingWhenForcedCheckFinishesBetweenPolls() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = try makeBundle(engine: engine)
+        let path = bundle.store.preferences.defaultDownloadPath
+        try Data(repeating: 42, count: 1_024).write(to: URL(fileURLWithPath: path).appendingPathComponent("test-file.bin"))
+        let seed = makeTestRecord(savePath: path, status: .seeding, progress: 1)
+        let archive = try await bundle.archiveStore.destinationURL(for: seed.id)
+        try Data("archive".utf8).write(to: archive)
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: [seed])
+        let incomplete = EngineTorrentSnapshot(id: seed.id, status: .downloading, progress: 0.995,
+                                               metrics: seed.metrics, errorState: nil)
+        await engine.setRestoreSnapshot(incomplete, for: seed.id)
+        bundle.store.bootstrapRuntimeState()
+        let recheckRequested = await waitForAsyncCondition { await engine.recordedRecheckCallIDs() == [seed.id] }
+        XCTAssertTrue(recheckRequested)
+        await engine.enqueueActiveSnapshots([incomplete])
+        await bundle.store.refreshActiveSnapshotsForTesting()
+        await bundle.store.waitForDownloadQueueForTesting()
+        let record = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
+        XCTAssertEqual(record.status, .downloading)
+        XCTAssertEqual(record.lastKnownProgress, incomplete.progress)
+        XCTAssertTrue(DownloadQueuePolicy.occupiesSlot(record))
+        _ = await bundle.store.prepareForTermination()
+    }
+
     func testQueueSettingsAfterUnreadableSessionDoNotStartWorkOrRewriteIt() async throws {
         let engine = FakeTorrentEngine()
         let bundle = try makeBundle(engine: engine, startupMode: .requiresInitialLoad)

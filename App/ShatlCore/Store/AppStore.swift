@@ -3901,7 +3901,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 previousError: previousRuntimeError,
                 error: snapshot.errorState
             )
-            clearRestoreProgressFloorIfSatisfied(torrentID: torrentID, snapshot: snapshot)
+            if !protectsRestoreProgress {
+                clearRestoreProgressFloorIfSatisfied(torrentID: torrentID, snapshot: snapshot)
+            }
             notifyDownloadCompletionIfNeeded(
                 torrent: updatedTorrents[index],
                 previousStatus: previousStatus,
@@ -4028,6 +4030,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         progressSaveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
+            await self.queueTask?.value
+            guard !Task.isCancelled else { return }
             self.progressSaveTask = nil
             self.lastProgressSaveAt = .now
             await self.persistCriticalState()
@@ -4048,6 +4052,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             return false
         }
 
+        // Even one missing piece changes a restored seed into a download.
+        if progressFloor == 1, snapshot.status == .downloading { return snapshot.progress < 1 }
         return snapshot.progress + Self.restoreProgressRegressionTolerance < progressFloor
     }
 
@@ -4064,6 +4070,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
 
             do {
                 try await self.engine.forceRecheck(id: torrentID)
+                // A short verification can finish between two engine polls.
+                if progressFloor >= 1 { self.acceptSeedRecheck(torrentID: torrentID) }
                 await self.refreshActiveSnapshots()
             } catch {
                 self.restoreProgressFloorByID[torrentID] = nil
@@ -4078,12 +4086,23 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         torrentID: UUID,
         snapshot: EngineTorrentSnapshot
     ) {
+        if snapshot.status == .checking {
+            acceptSeedRecheck(torrentID: torrentID)
+            return
+        }
         guard let progressFloor = restoreProgressFloorByID[torrentID],
-              snapshot.status != .checking,
               snapshot.progress + Self.restoreProgressRegressionTolerance >= progressFloor else {
             return
         }
 
+        restoreProgressFloorByID[torrentID] = nil
+        restoreRecheckRequestedIDs.remove(torrentID)
+    }
+
+    /// Checking snapshots keep lastKnownProgress for display. Once the engine
+    /// checks a previously complete download, its verdict can legitimately be below 100%.
+    private func acceptSeedRecheck(torrentID: UUID) {
+        guard restoreProgressFloorByID[torrentID] == 1 else { return }
         restoreProgressFloorByID[torrentID] = nil
         restoreRecheckRequestedIDs.remove(torrentID)
     }
@@ -4113,7 +4132,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
                 materializedSelectionFootprint: $0.materializedSelectionFootprint,
                 persistentIssue: $0.persistentIssue,
                 runtimeErrorState: nil,
-                lastKnownProgress: $0.progress,
+                // Seeding confirms that all selected pieces were present before relaunch.
+                lastKnownProgress: restoredStatus == .seeding ? 1 : $0.progress,
                 resumeCheckpointedAt: $0.resumeCheckpointedAt,
                 resumeCheckpointProgress: $0.resumeCheckpointProgress,
                 stopAfterDownload: $0.stopAfterDownload,
@@ -4157,6 +4177,9 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     private func saveCriticalState() {
         Task { [weak self] in
             guard let self else { return }
+            // Queue changes commit before they appear in torrents. A background
+            // snapshot save must read the records after that handoff.
+            await self.queueTask?.value
             await self.persistCriticalState()
         }
     }
@@ -5876,7 +5899,7 @@ extension AppStore {
                     active: occupied.count, waiting: waiting.count, sample: sample, context: context,
                     listPosition: positions[record.id], diagnosticsOnly: !writesSamples || sample == nil)
             }
-            // Checking occupies a place. Its zero transfer count cannot measure the swarm.
+            // A check of an incomplete download occupies a place but cannot measure the swarm.
             let isDownloading = record.status == .downloading && snapshot?.status == .downloading
             let transfer = isDownloading ? sample : nil
             return .init(id: record.id, payloadDownloadedBytes: transfer?.payloadDownloadedBytes,

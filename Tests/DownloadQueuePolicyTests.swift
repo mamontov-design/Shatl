@@ -47,6 +47,16 @@ final class DownloadQueuePolicyTests: XCTestCase {
         XCTAssertEqual(result, DownloadQueuePolicy.normalizedForRestore(result, limit: 2))
     }
 
+    func testRelaunchDuringVerificationCountsOnlyPreviouslyIncompleteDownloads() {
+        let seed = makeTestRecord(status: .checking, progress: 1)
+        var partial = makeTestRecord(status: .checking, progress: 0.999)
+        partial.progress = 1  // A checking snapshot can differ from the last known download progress.
+        let records = DownloadQueuePolicy.normalizedForRestore([seed, partial], limit: 1)
+        XCTAssertTrue(DownloadQueuePolicy.waitingRecords(in: records).isEmpty)
+        XCTAssertEqual(records.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), [partial.id])
+        XCTAssertEqual(DownloadQueuePolicy.availableSlots(in: [seed], limit: 1), 1)
+    }
+
     func testRelaunchAdmitsOlderActiveFirstWhenThereAreNoFreshSpeeds() {
         let oldest = makeTestRecord(status: .checking)
         let middle = makeTestRecord()
