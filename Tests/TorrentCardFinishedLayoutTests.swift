@@ -157,6 +157,37 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         XCTAssertGreaterThan(try height(of: downloading), ShatlMetricLayout.containerHeight * 2 + cardPadding)
     }
 
+    func testFixedStatusSlotDoesNotCompressPercentageBesideSpeedMetrics() throws {
+        let record = makeTestRecord(status: .downloading, progress: 0)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        for percent in [0, 1, 10, 100] {
+            row.progress = Double(percent) / 100
+            let card = TorrentCardView(
+                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+                onRemove: {}, onRemoveWithFiles: {}
+            )
+            let text = percent == 0 ? nil : "\(percent)%"
+            let naturalBadge = NSHostingView(rootView: TorrentStatusBadgeContent(
+                symbolName: "square.and.arrow.down.fill", text: text))
+            let expected = naturalBadge.fittingSize.width + 12 + 8 + TorrentCardLayout.statusTitleWidth
+            var actual: CGFloat = 0
+            let host = NSHostingView(rootView: HStack(spacing: 8) {
+                card.statusBadge
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actual = $0 }
+                Color.clear.frame(width: 115, height: 27)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }.frame(width: 404))
+            host.frame = CGRect(x: 0, y: 0, width: 404, height: 40)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            XCTAssertEqual(actual, expected, accuracy: 0.5, "Percentage \(percent) must retain its intrinsic width")
+        }
+    }
+
     func testStatusBadgeWidthFollowsThePercentageAndStaysStableWhenTheSymbolChanges() {
         let downloading = "square.and.arrow.down.fill"
         let stopped = "stop.fill"

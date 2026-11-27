@@ -252,12 +252,20 @@ something new shows a part listed here, add the place to its line.
   their anchor remains until dismissal even if analysis ends. Probe speed uses
   the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
-  Status text crossfades without blurReplace in every card layout.
+  The status title below the progress bar occupies a fixed 150 pt slot.
+  Text keeps its intrinsic horizontal size on one line and may overflow the
+  slot without truncation or clipping (owner's choice).
+  Its Text updates immediately without a changing .id or content transition;
+  only badge-width changes animate the slot's position. The trailing metrics
+  remain right-aligned in the flexible remaining space.
+  Keep the leading group at its intrinsic horizontal size so the fixed title
+  cannot squeeze out the percentage. Do not clear the Text's animation
+  transaction: contentTransition(.identity) keeps the letters immediate while
+  preserving the animated movement following the badge.
   Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
   avoiding symbol replacement between these presentations. Waiting keeps an outline;
-  analysis uses the active fill. Both show the queued title with the same text
-  identity and animation key: starting/ending a probe must not replace the text
-  or trigger its status transition. A new card first
+  analysis uses the active fill. Both show the queued title; starting/ending
+  a probe must not replace the text or trigger a status transition. A new card first
   appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,

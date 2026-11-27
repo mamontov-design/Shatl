@@ -10,6 +10,7 @@ nonisolated enum TorrentCardLayout {
     /// rounded by 8 pt and the selection mark is 16 pt, so both follow the
     /// card's corner.
     static let contentInset: CGFloat = 10
+    static let statusTitleWidth: CGFloat = 150
     /// Layout slot shared with the 16 pt title and selection mark.
     static let expandButtonSize: CGFloat = 16
     /// The visual/hit box overflows the slot without clipping the symbol.
@@ -798,19 +799,19 @@ struct TorrentCardView: View, Equatable {
         )
     }
 
-    private var statusBadge: some View {
+    var statusBadge: some View {
         HStack(spacing: 8) {
             progressGroup
 
-            // A box that stays as the status changes, empty beside an error:
-            // it slides with the plate's edge, and the status inside comes,
-            // goes and is replaced in place.
+            // Keep the slot stable while its text changes immediately.
+            // The outer geometry group still moves it with the badge's edge.
             ZStack(alignment: .leading) {
                 if statusKind != .error || row.isAutomaticRemovalPending {
                     statusTitle
-                        .transition(Self.statusTitleReplace)
+                        .transition(.identity)
                 }
             }
+            .frame(width: TorrentCardLayout.statusTitleWidth, alignment: .leading)
 
             if row.isSavedForLater, presentationMode == .normal {
                 savedInfoButton
@@ -818,15 +819,16 @@ struct TorrentCardView: View, Equatable {
                     .transition(ShatlMotion.appearFromTop)
             }
         }
-        // The status follows the plate's edge at the plate's pace, as the
-        // plate widens or narrows with its value and with a new status. It
-        // jumped there at once, while the plate was still on its way.
+        // The fixed title slot must not consume the percentage's space when
+        // the outer HStack proposes a narrow share of the row to this group.
+        .fixedSize(horizontal: true, vertical: false)
+        // Animate the slot's position only when the badge changes width;
+        // changing the status title must not animate the group's geometry.
         .geometryGroup()
         .animation(ShatlMotion.progressGroupResize, value: progressGroupResizeAnimationKey)
-        .animation(ShatlMotion.progressGroupResize, value: statusPresentationKey)
     }
 
-    /// The status crossfades while its box slides.
+    /// Used by the name row when it switches to a selection-refusal message.
     private static var statusTitleReplace: AnyTransition {
         AnyTransition.opacity.animation(ShatlMotion.progressStatusReplace)
     }
@@ -835,7 +837,9 @@ struct TorrentCardView: View, Equatable {
         Text(row.statusTitle)
             .shatlTypography(ShatlTypography.metricSemibold)
             .foregroundStyle(ShatlColor.typographyPrimary)
-            .id(statusPresentationKey)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .contentTransition(.identity)
     }
 
     /// Days later "Сохранена" may puzzle: the "i" says why the download is
