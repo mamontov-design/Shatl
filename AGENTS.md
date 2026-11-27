@@ -68,6 +68,14 @@ something new shows a part listed here, add the place to its line.
   demo card (`TorrentCardPreviewView`) in Settings → Display and in the
   onboarding's expanded-card step; Figma `components / torrent-card`. Its
   corner radius also shapes the demo cards' shadow.
+  Regular name rows use TorrentNameHeaderLayout: reserve the maximum controls
+  budget when proposing the title width, but place an absent behavior badge
+  nowhere. Its arrival moves the unchanged-width title right; unused space
+  stays after the title. At 404 pt inner width the normal title gets 332 pt;
+  resizing the actual card grows/shrinks it, independently of window width.
+  Finished rows retain their adaptive HStack. Demos omit budgets for controls
+  unavailable there. Measure actual text height/alignment for each typography
+  profile; do not add a geometry-to-State feedback loop for title sizing.
 - Metric formats (`MetricsDisplayRules`, `Metrics`): the card's speed set,
   expanded groups and speed chips; the Dock's compact speed badges
   (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,

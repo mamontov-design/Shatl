@@ -10,6 +10,63 @@ import XCTest
 /// the title, without the progress bar or the status under it.
 @MainActor
 final class TorrentCardFinishedLayoutTests: XCTestCase {
+    func testNameWidthStaysStableWhenControlsAppearAndFollowsAvailableWidth() {
+        for width: CGFloat in [344, 404, 554] {
+            for behavior in [false, true] {
+                for selected in [false, true] {
+                    for profile in [ShatlTypographyProfile.standard, .cjk] {
+                        var titleFrame = CGRect.zero
+                        var selectionFrame = CGRect.zero
+                        let view = TorrentNameHeaderLayout() {
+                            if behavior {
+                                Color.clear.frame(width: 16, height: 16)
+                                    .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .behavior)
+                            }
+                            Text(String(repeating: "Long torrent name 名称 ", count: 10))
+                                .shatlTypography(ShatlTypography.bodySemibold)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("header")) } action: { titleFrame = $0 }
+                                .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .title)
+                            Color.clear.frame(width: 16, height: 16)
+                                .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .expansion)
+                            if selected {
+                                Color.clear.frame(width: 16, height: 16)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("header")) } action: { selectionFrame = $0 }
+                                    .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .selection)
+                            }
+                        }
+                        .frame(width: width)
+                        .coordinateSpace(name: "header")
+                        .environment(\.shatlTypographyProfile, profile)
+                        let host = NSHostingView(rootView: view)
+                        host.frame = CGRect(x: 0, y: 0, width: width, height: 30)
+                        host.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                        XCTAssertEqual(titleFrame.width, width - 72, accuracy: 0.5)
+                        XCTAssertEqual(titleFrame.minX, behavior ? 24 : 0, accuracy: 0.5)
+                        if selected { XCTAssertEqual(selectionFrame.maxX, width, accuracy: 0.5) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testDemoNameUsesItsOwnWidthWithoutReservingUnavailableControls() {
+        var titleWidth: CGFloat = 0
+        let host = NSHostingView(rootView: TorrentNameHeaderLayout(
+            reservesBehaviorAndSelection: false, reservesExpansion: false
+        ) {
+            Text("Demo torrent")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+        }.frame(width: 344))
+        host.frame = CGRect(x: 0, y: 0, width: 344, height: 30)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        XCTAssertEqual(titleWidth, 344, accuracy: 0.5)
+    }
+
     func testProbeKeepsWaitingTextIdentityAcrossRuntimeStatusChanges() throws {
         var record = makeTestRecord(status: .stopped)
         record.downloadQueueOrder = 1
