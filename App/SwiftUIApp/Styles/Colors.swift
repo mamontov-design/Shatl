@@ -127,20 +127,20 @@ enum ShatlColor {
     static let speedBadgeTortoise = Color(light: ShatlPalette.slate3, dark: ShatlPalette.slateDark4)
     static let speedBadgeWalk = Color(light: ShatlPalette.grass3, dark: ShatlPalette.grassDark4)
     static let speedBadgeRun = Color(light: ShatlPalette.lime3, dark: ShatlPalette.limeDark4)
-    static let speedBadgeHare = Color(light: ShatlPalette.yellow3, dark: ShatlPalette.yellowDark4)
-    static let speedBadgeBolt = Color(light: ShatlPalette.orange3, dark: ShatlPalette.orangeDark4)
+    static let speedBadgeHare = Color(light: ShatlPalette.orange3, dark: ShatlPalette.orangeDark4)
+    static let speedBadgeBolt = Color(light: ShatlPalette.crimson3, dark: ShatlPalette.crimsonDark4)
     /// The monochrome appearance leaves the speed without a plate.
     static let speedBadgeMonochromatic = Color(light: ShatlPalette.clear, dark: ShatlPalette.clear)
     static let speedIconTortoise = Color(light: ShatlPalette.slate9, dark: ShatlPalette.slateDark9)
     static let speedIconWalk = Color(light: ShatlPalette.grass9, dark: ShatlPalette.grassDark9)
-    static let speedIconRun = Color(light: ShatlPalette.lime11.opacity(0.8), dark: ShatlPalette.limeDark11.opacity(0.8))
-    static let speedIconHare = Color(light: ShatlPalette.yellow11.opacity(0.7), dark: ShatlPalette.yellowDark11.opacity(0.8))
-    static let speedIconBolt = Color(light: ShatlPalette.orange9, dark: ShatlPalette.orangeDark9)
+    static let speedIconRun = Color(light: ShatlPalette.lime8, dark: ShatlPalette.limeDark8)
+    static let speedIconHare = Color(light: ShatlPalette.orange9, dark: ShatlPalette.orangeDark9)
+    static let speedIconBolt = Color(light: ShatlPalette.crimson9, dark: ShatlPalette.crimsonDark9)
     static let speedLabelTortoise = Color(light: ShatlPalette.slate11, dark: ShatlPalette.slateDark12)
     static let speedLabelWalk = Color(light: ShatlPalette.grass11, dark: ShatlPalette.grassDark12)
     static let speedLabelRun = Color(light: ShatlPalette.lime11, dark: ShatlPalette.limeDark12)
-    static let speedLabelHare = Color(light: ShatlPalette.yellow11, dark: ShatlPalette.yellowDark12)
-    static let speedLabelBolt = Color(light: ShatlPalette.orange11, dark: ShatlPalette.orangeDark12)
+    static let speedLabelHare = Color(light: ShatlPalette.orange11, dark: ShatlPalette.orangeDark12)
+    static let speedLabelBolt = Color(light: ShatlPalette.crimson11, dark: ShatlPalette.crimsonDark12)
 
     /// A filled badge says the download is doing something; an outlined one
     /// says it stands: idle, paused, being added or saved. "Скачана" and

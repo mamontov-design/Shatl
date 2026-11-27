@@ -926,6 +926,8 @@ enum ShatlPalette {
 // Palette steps used by the updated speed metrics in Figma.
 extension ShatlPalette {
     static let lime3 = Color(rgb: 0xEEF6D6)
+    static let lime8 = Color(rgb: 0x8DB654)
+    static let limeDark8 = Color(rgb: 0x577538)
     static let limeDark4 = Color(rgb: 0x29371D)
     static let lime11 = Color(rgb: 0x5C7C2F)
     static let limeDark11 = Color(rgb: 0xBDE56C)
