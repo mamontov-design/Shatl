@@ -124,6 +124,9 @@ enum ShatlColor {
     /// Figma `card/background/progress-bar/track`: gray/2 and gray-dark/2.
     static let progressBarTrack = Color(light: ShatlPalette.gray2.opacity(0.85), dark: ShatlPalette.grayDark2)
 
+    /// Figma error/solid-background, used by the transfer limit notice.
+    static let transferLimitBackground = Color(light: ShatlPalette.red9, dark: ShatlPalette.redDark9)
+
     static let speedBadgeTortoise = Color(light: ShatlPalette.slate3, dark: ShatlPalette.slateDark4)
     static let speedBadgeWalk = Color(light: ShatlPalette.grass3, dark: ShatlPalette.grassDark4)
     static let speedBadgeRun = Color(light: ShatlPalette.lime3, dark: ShatlPalette.limeDark4)

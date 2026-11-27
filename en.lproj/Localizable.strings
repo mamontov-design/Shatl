@@ -694,3 +694,10 @@
 
 "settings.downloads.rate_limits.download" = "Download speed";
 "settings.downloads.rate_limits.upload" = "Upload speed";
+
+"rate_limit.title" = "Speed limit";
+"rate_limit.configure" = "Change Limits…";
+"rate_limit.message.download" = "Download speed is limited to %@. The limit applies to all downloads combined.";
+"rate_limit.message.upload" = "Upload speed is limited to %@. The limit applies to all downloads combined.";
+"rate_limit.message.both" = "Download speed is limited to %1$@ and upload speed to %2$@. The limits apply to all downloads combined.";
+"rate_limit.message.equal" = "Download and upload speeds are limited to %@. The limits apply to all downloads combined.";

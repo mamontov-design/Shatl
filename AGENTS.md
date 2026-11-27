@@ -313,6 +313,22 @@ something new shows a part listed here, add the place to its line.
   AppStore serializes/coalesces rate changes and applies saved settings before
   restoring transfers. Session limits include LAN peers and taster probes;
   profiles preserve them. Both taster models receive the selected ceiling.
+- Transfer limit notice (`TransferRateLimitNoticeModel`, `TransferRateLimitBadge`):
+  a 32 × 27 pt button centered over the bottom of the main download list,
+  independently of side speed chips. Uses their 6 pt/macOS 27 and 12 pt/macOS 26
+  bottom insets and reserves scrolling room for the last card. Shares their
+  ShatlBottomChipSurface glass, 6 pt content padding and OS-specific corners;
+  red tint, exclamationmark.brakesignal, monochrome accent in monochrome.
+  It appears during any transfer activity when either direction has a limit,
+  including one transfer or upload-only activity. Do not require activity in
+  the limited direction: a downloading torrent can upload intermittently. The existing totals feed it without another list scan;
+  five seconds of zero speed are tolerated, stopped directions clear immediately
+  on the next aggregate update. Empty/search-empty/message/drop screens hide it.
+  It publishes only limits/visibility changes, not individual speed ticks.
+  shatlPopover shows one paragraph for download-only, upload-only, equal or
+  differing limits; unlimited directions are omitted. Limits apply to all downloads
+  together. Configure routes to Settings → Downloads even if Settings is open.
+  There is no separate visibility preference and it does not change engine limits.
 - Performance profiles (`LTMakePerformanceSettingsPack`): the speedometers;
   README. Halo retains resource tuning but has no private transfer-rate caps,
   speed warning or speed-limit caption. Orbit (500 connections,
@@ -374,8 +390,11 @@ something new shows a part listed here, add the place to its line.
   (`ShatlColor.InputCardActivationPulse`).
 - Link button (`ShatlLinkButton`): the About footer and the "Лицензии"
   button (name alone, no symbol); on a popover, `onPopover()`, Figma's
-  "Contrast on Transparent" variants: the licences popover, the monochrome
-  popover.
+  "Contrast on Transparent" variants: the licences, monochrome and transfer-limit
+  popovers. Popovers with buttons share ShatlInfoPopoverLayout from Styles/Popover.swift:
+  340 pt width, 16 pt vertical padding, 8 pt side padding and another 8 pt inset
+  for text only. The button's own 8 pt label inset aligns its text with the heading
+  and paragraphs.
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
   `ShatlThirdPartyComponent` (`ThirdPartyLicensesTests`).
 - The add window separates path/sequential/original-file removal/alias from

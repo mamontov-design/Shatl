@@ -694,3 +694,10 @@
 
 "settings.downloads.rate_limits.download" = "Velocidad de descarga";
 "settings.downloads.rate_limits.upload" = "Velocidad de subida";
+
+"rate_limit.title" = "Límite de velocidad";
+"rate_limit.configure" = "Cambiar límites…";
+"rate_limit.message.download" = "La velocidad de descarga está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
+"rate_limit.message.upload" = "La velocidad de subida está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
+"rate_limit.message.both" = "La velocidad de descarga está limitada a %1$@ y la de subida a %2$@. Los límites se aplican al conjunto de todas las descargas.";
+"rate_limit.message.equal" = "Las velocidades de descarga y subida están limitadas a %@. Los límites se aplican al conjunto de todas las descargas.";

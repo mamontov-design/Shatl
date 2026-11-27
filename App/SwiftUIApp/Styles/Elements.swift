@@ -48,11 +48,16 @@ nonisolated enum ShatlSelectionMark {
 }
 
 enum ShatlBottomChipLayout {
+    static let contentPadding: CGFloat = 6
     static let legacyEdgePadding: CGFloat = 12
     static let modernEdgePadding: CGFloat = 6
     static let modernCornerRadius: CGFloat = 10
     /// macOS 26 rounds window corners more: the chip is a capsule there.
     static let legacyCornerRadius: CGFloat = 13.5
+    static var cornerRadius: CGFloat {
+        if #available(macOS 27.0, *) { return modernCornerRadius }
+        return legacyCornerRadius
+    }
     static let cardGap: CGFloat = 6
     static let standardListBottomPadding: CGFloat = 8
     static let modernListBottomPadding = modernEdgePadding
@@ -2504,6 +2509,21 @@ private func formatMetricSetNumber(_ value: CGFloat) -> String {
 }
 #endif
 
+/// Shared glass surface and insets for the bottom speed chips and limit button.
+struct ShatlBottomChipSurface: ViewModifier {
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(ShatlBottomChipLayout.contentPadding)
+            .glassEffect(
+                .regular.tint(tint).interactive(false),
+                in: RoundedRectangle(cornerRadius: ShatlBottomChipLayout.cornerRadius, style: .continuous)
+            )
+            .fixedSize()
+    }
+}
+
 struct ShatlInfoBottomSpeedChip: View {
     let item: MetricItemPresentation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2533,22 +2553,7 @@ struct ShatlInfoBottomSpeedChip: View {
 
     private var glassChip: some View {
         ShatlInfoBottomMetricItem(item: item)
-            .padding(6)
-            .glassEffect(
-                .regular
-                    .tint(.accent.opacity(ShatlGlassTint.subtleOpacity))
-                    .interactive(false),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .fixedSize()
-    }
-
-    private var cornerRadius: CGFloat {
-        if #available(macOS 27.0, *) {
-            ShatlBottomChipLayout.modernCornerRadius
-        } else {
-            ShatlBottomChipLayout.legacyCornerRadius
-        }
+            .modifier(ShatlBottomChipSurface(tint: .accent.opacity(ShatlGlassTint.subtleOpacity)))
     }
 
     private var usesScaledHoverTransition: Bool {

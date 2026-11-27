@@ -9,6 +9,7 @@ import SwiftUI
 final class ShatlSettingsNavigation: ObservableObject {
     static let shared = ShatlSettingsNavigation()
     @Published var requestsBehavior = false
+    @Published var requestsDownloads = false
 }
 
 struct ShatlSettingsView: View {
@@ -70,6 +71,11 @@ struct ShatlSettingsView: View {
                 selectedTab = .downloads
             }
             .frame(width: 0, height: 0)
+        }
+        .onReceive(navigation.$requestsDownloads) { requested in
+            guard requested else { return }
+            selectedTab = .downloads
+            Task { @MainActor in navigation.requestsDownloads = false }
         }
         .onReceive(navigation.$requestsBehavior) { requested in
             guard requested else { return }
@@ -1720,17 +1726,6 @@ private struct SpeedColorsInfoPopover: View {
             )
             .accessibilityHidden(true)
     }
-}
-
-/// The layout of a popover with link buttons in it: the popover keeps 8 pt
-/// to its sides and the texts 8 pt more, so a text and a button's label
-/// begin on one line. Without buttons, 16 pt all round, as the other
-/// popovers in Settings have.
-private enum ShatlInfoPopoverLayout {
-    static let width: CGFloat = 340
-    static let verticalPadding: CGFloat = 16
-    static let sidePadding: CGFloat = 8
-    static let textInset: CGFloat = 8
 }
 
 /// What the monochrome appearance changes, what it does to the speed

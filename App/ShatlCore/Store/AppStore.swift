@@ -271,6 +271,7 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
     @Published private(set) var selectedTorrentNavigationAvailability = TorrentNavigationAvailability()
 
     let torrentTransferSummary = TorrentTransferSummaryModel()
+    let transferRateLimitNotice = TransferRateLimitNoticeModel()
     let dockSpeedBadges = DockSpeedBadgeModel()
     /// When each card shows its new numbers; the list tells it how fast it
     /// moves. See the type.
@@ -1129,6 +1130,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
             return
         }
         let totals = TorrentTransferTotals(records: torrents)
+        transferRateLimitNotice.update(totals: totals, download: preferences.downloadRateLimit,
+                                       upload: preferences.uploadRateLimit)
         torrentTransferSummary.update(chips: TorrentPresentation.bottomTransferChips(
             for: totals, mode: preferences.metricsMode, localeOverride: preferences.localeOverride
         ))

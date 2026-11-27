@@ -694,3 +694,10 @@
 
 "settings.downloads.rate_limits.download" = "Downloadgeschwindigkeit";
 "settings.downloads.rate_limits.upload" = "Uploadgeschwindigkeit";
+
+"rate_limit.title" = "Geschwindigkeitsbegrenzung";
+"rate_limit.configure" = "Begrenzungen ändern…";
+"rate_limit.message.download" = "Die Downloadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
+"rate_limit.message.upload" = "Die Uploadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
+"rate_limit.message.both" = "Die Downloadgeschwindigkeit ist auf %1$@ und die Uploadgeschwindigkeit auf %2$@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
+"rate_limit.message.equal" = "Die Download- und Uploadgeschwindigkeit sind auf %@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";

@@ -221,6 +221,10 @@ struct MainWindowView: View {
                 )
                 .opacity(displayedDropOffer == nil ? 1 : 0)
                 .animation(ShatlMotion.mainContentMode, value: displayedDropOffer)
+
+            TransferRateLimitOverlay(model: store.transferRateLimitNotice,
+                automaticQuit: store.automaticQuit, isListVisible: allowsRateLimitBadge,
+                locale: store.preferences.localeOverride)
         }
         // In light the list stands on a grey ground under the white cards;
         // the other stages, and every stage in dark, keep the system's
@@ -390,6 +394,12 @@ struct MainWindowView: View {
         .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
     }
 
+    private var allowsRateLimitBadge: Bool {
+        stage == .list && currentStage == .list && displayedDropOffer == nil
+            && !store.showsUpdateMessage && !store.isRestoringSession
+            && !store.torrentRowIDs(matching: searchText).isEmpty
+    }
+
     @ViewBuilder
     private var contentView: some View {
         ZStack(alignment: .topLeading) {
@@ -426,6 +436,8 @@ struct MainWindowView: View {
             case .list:
                 TorrentListViewport(
                     summaryVisibility: store.torrentTransferSummary.visibility,
+                    rateLimitNotice: store.transferRateLimitNotice,
+                    allowsRateLimitBadge: allowsRateLimitBadge,
                     searchText: searchText,
                     onRemoveSelected: presentToolbarRemovalDialog
                 )
@@ -815,6 +827,8 @@ struct MainWindowView: View {
 
 private struct TorrentListViewport: View {
     @ObservedObject var summaryVisibility: TorrentTransferSummaryVisibilityModel
+    @ObservedObject var rateLimitNotice: TransferRateLimitNoticeModel
+    let allowsRateLimitBadge: Bool
     let searchText: String
     let onRemoveSelected: () -> Void
 
@@ -831,11 +845,14 @@ private struct TorrentListViewport: View {
     }
 
     private var bottomListPadding: CGFloat {
+        var padding = ShatlBottomChipLayout.standardListBottomPadding
         if #available(macOS 27.0, *), summaryVisibility.hasChips {
-            return ShatlBottomChipLayout.modernListBottomPadding
+            padding = ShatlBottomChipLayout.modernListBottomPadding
         }
-
-        return ShatlBottomChipLayout.standardListBottomPadding
+        if allowsRateLimitBadge && rateLimitNotice.notice.isVisible {
+            padding = max(padding, TransferRateLimitBadgeLayout.listBottomPadding)
+        }
+        return padding
     }
 }
 

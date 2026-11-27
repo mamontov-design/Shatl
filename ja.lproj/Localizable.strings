@@ -686,3 +686,10 @@
 
 "settings.downloads.rate_limits.download" = "ダウンロード速度";
 "settings.downloads.rate_limits.upload" = "アップロード速度";
+
+"rate_limit.title" = "速度制限";
+"rate_limit.configure" = "制限を変更…";
+"rate_limit.message.download" = "ダウンロード速度は%@に制限されています。この制限はすべてのダウンロードの合計速度に適用されます。";
+"rate_limit.message.upload" = "アップロード速度は%@に制限されています。この制限はすべてのダウンロードの合計速度に適用されます。";
+"rate_limit.message.both" = "ダウンロード速度は%1$@、アップロード速度は%2$@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";
+"rate_limit.message.equal" = "ダウンロード速度とアップロード速度は%@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";

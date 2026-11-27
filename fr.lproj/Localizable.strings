@@ -694,3 +694,10 @@
 
 "settings.downloads.rate_limits.download" = "Vitesse de téléchargement";
 "settings.downloads.rate_limits.upload" = "Vitesse d’envoi";
+
+"rate_limit.title" = "Limitation de vitesse";
+"rate_limit.configure" = "Modifier les limites…";
+"rate_limit.message.download" = "La vitesse de téléchargement est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
+"rate_limit.message.upload" = "La vitesse d’envoi est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
+"rate_limit.message.both" = "La vitesse de téléchargement est limitée à %1$@ et la vitesse d’envoi à %2$@. Ces limites s’appliquent à l’ensemble des téléchargements.";
+"rate_limit.message.equal" = "Les vitesses de téléchargement et d’envoi sont limitées à %@. Ces limites s’appliquent à l’ensemble des téléchargements.";
