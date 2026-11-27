@@ -7,10 +7,10 @@ import XCTest
 @testable import Shatl
 
 @MainActor
-final class ExperimentalTransferSlidersTests: XCTestCase {
+final class TransferRateSlidersTests: XCTestCase {
     func testLimitsRemainIndependentAndKeepTheBlockHeight() throws {
         let host = NSHostingView(rootView:
-            ExperimentalTransferSliders(localeOverride: .russian)
+            TransferRateSliders(localeOverride: .russian)
                 .environment(\.locale, Locale(identifier: "ru"))
                 .frame(width: 408)
         )
@@ -28,6 +28,32 @@ final class ExperimentalTransferSlidersTests: XCTestCase {
         let controls = sliders(in: host)
         XCTAssertEqual(controls.count, 2)
         guard controls.count == 2 else { return }
+        for slider in controls {
+            let wrapper = try XCTUnwrap(slider.superview)
+            let labels = wrapper.subviews.compactMap { $0 as? NSTextField }
+            XCTAssertEqual(labels.map(\.stringValue), ["2", "5", "10", "15", "∞"])
+            let originalWidth = wrapper.frame.width
+            for width in [originalWidth, originalWidth + 60] {
+                wrapper.setFrameSize(NSSize(width: width, height: wrapper.frame.height))
+                wrapper.needsLayout = true
+                wrapper.layoutSubtreeIfNeeded()
+                for (index, label) in labels.enumerated() {
+                    // A fresh control gives the settled position; the live slider
+                    // animates doubleValue writes and can still be between stops.
+                    let reference = NSSlider(value: Double(index + 1), minValue: 1, maxValue: 5,
+                                             target: nil, action: nil)
+                    reference.numberOfTickMarks = 5
+                    reference.frame = slider.frame
+                    let cell = try XCTUnwrap(reference.cell as? NSSliderCell)
+                    let thumb = wrapper.convert(cell.knobRect(flipped: reference.isFlipped), from: slider)
+                    let opticalOffset: CGFloat = label.stringValue == "5" ? 0.5 : 0
+                    XCTAssertEqual(label.frame.midX, thumb.midX + opticalOffset, accuracy: 0.5)
+                }
+            }
+            wrapper.setFrameSize(NSSize(width: originalWidth, height: wrapper.frame.height))
+            wrapper.needsLayout = true
+            wrapper.layoutSubtreeIfNeeded()
+        }
         let height = host.fittingSize.height
         for (name, position) in [("unlimited", 5.0), ("limited", 4.0)] {
             controls[0].doubleValue = position

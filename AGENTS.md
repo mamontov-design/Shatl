@@ -252,6 +252,8 @@ something new shows a part listed here, add the place to its line.
   old records must not claim an origin. Consuming a stop rule clears its provenance.
   Figma behavior badge: 16 pt slot, 20 pt circle overflowing 2 pt, symbol 10 pt Bold;
   local hover and native `shatlPopover`, 4 pt between explanation paragraphs.
+  Its effective palette (monochrome or system accent versus brand) animates
+  with cardState independently of hover.
   The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
   box, so it does not raise the title row or offset the behavior badge downward.
   The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
@@ -288,7 +290,7 @@ something new shows a part listed here, add the place to its line.
   descriptions.
 - Selection mark (`ShatlSelectionMark`): the download card and the option
   cards (`ShatlSettingsInputCard`: performance modes, themes).
-- Transfer rate sliders (`ExperimentalTransferSliders`, Settings → Downloads):
+- Transfer rate sliders (`TransferRateSliders`, Settings → Downloads):
   two independent saved choices 2/5/10/15 MiB/s or unlimited, default unlimited.
   Keep each native slider bound to its own local `@State`; initialize it from
   saved preferences and save through `onChange` callbacks. Do not replace those
@@ -296,8 +298,13 @@ something new shows a part listed here, add the place to its line.
   thumb movement after persistence, engine integration and visual changes,
   separately (2026-11-26). Keep the plain NSSlider and its existing coordinator;
   do not add mouse/focus/hover subclassing for number colors. Number color stays
-  primary; horizontal padding 19 pt, number 24 pt Regular with monospaced digits,
-  unit 13 pt Medium. numericText and the unit's metricResize transition are
+  primary; horizontal padding 12 pt, number 20 pt Regular with monospaced digits,
+  unit 11 pt Medium. Passive 10 pt labels 2/5/10/15/∞ sit below the ticks;
+  their centers follow the native thumb travel, inset by half knobThickness,
+  in a wrapper view (modern AppKit's tick rect API omits that inset).
+  The “5” label has a 0.5 pt optical offset to the right.
+  Keep the slider itself a plain NSSlider with its local State/coordinator path.
+  numericText and the unit's metricResize transition are
   separate from the native thumb animation. Automated value/layout tests do not
   prove thumb smoothness: manually click separated tick marks, including quickly
   and in both directions, before declaring an animation fix. A previous attempt
@@ -350,8 +357,12 @@ something new shows a part listed here, add the place to its line.
   Below weight 300 and above width 120, the thin star extends towards the
   38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star follows the wordmark’s hue cycle at a fixed palette step 9 under
   the app accent, including the hue drift under Reduce Motion. A system accent
-  gives the star a solid system colour, and monochrome uses a 1 pt inner outline. In About, “Shatl” appears beside Licences
-  under the logomark, after the choice has held for one second. The
+  gives the star a solid system colour, and monochrome uses a 1 pt inner outline.
+  The star keeps fill and outline on the same live contour and crossfades
+  their opacity with cardState; scope that animation to opacity so the
+  TimelineView-driven morph is not retimed or restarted.
+  In About, “Shatl” appears beside Licences under the logomark, after the choice
+  has held for one second. The
   wordmark's colours (`ShatlColor.Wordmark`: four hues, grey in monochrome, the macOS accent
   mixed by weight) and timings (`ShatlMotion.wordmark*`,
   `brandMarkChangeDuration`); under Reduce Motion both marks stand still,

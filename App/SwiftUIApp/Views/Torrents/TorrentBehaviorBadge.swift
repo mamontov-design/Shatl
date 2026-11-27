@@ -51,6 +51,7 @@ struct TorrentBehaviorBadge: View {
             #endif
         }
         .animation(reduceMotion ? nil : ShatlMotion.cardState, value: isHovered)
+        .animation(ShatlMotion.cardState, value: usesNeutralPalette)
         // The visible/hit circle overflows the 16 pt layout slot by 2 pt on each side.
         .frame(width: 16, height: 16)
         .accessibilityLabel(Text(L10n.string(presentation.titleKey, localeOverride: locale)))
@@ -83,14 +84,16 @@ struct TorrentBehaviorBadge: View {
         }
     }
 
+    private var usesNeutralPalette: Bool { monochrome || usesSystemAccent }
+
     private var background: Color {
-        if monochrome || usesSystemAccent {
+        if usesNeutralPalette {
             return isHovered ? ShatlColor.statusBadgeBehaviorHoverMonochrome : ShatlColor.statusBadgeBehaviorDefaultMonochrome
         }
         return isHovered ? ShatlColor.statusBadgeBehaviorHover : ShatlColor.statusBadgeBehaviorDefault
     }
     private var foreground: Color {
-        if monochrome || usesSystemAccent {
+        if usesNeutralPalette {
             return isHovered ? ShatlColor.statusTextBehaviorHoverMonochrome : ShatlColor.statusTextBehaviorDefaultMonochrome
         }
         return isHovered ? ShatlColor.statusTextBehaviorHover : ShatlColor.statusTextBehaviorDefault

@@ -119,7 +119,7 @@ struct ShatlSettingsView: View {
                     }
                 }
 
-                ExperimentalTransferSliders(localeOverride: store.preferences.localeOverride,
+                TransferRateSliders(localeOverride: store.preferences.localeOverride,
                     downloadLimit: store.preferences.downloadRateLimit,
                     uploadLimit: store.preferences.uploadRateLimit,
                     saveDownload: { store.preferences.downloadRateLimit = $0 },

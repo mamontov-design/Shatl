@@ -692,7 +692,5 @@
 
 "menu.debug.preview_behavior_introduction" = "Mostrar la introducción al comportamiento";
 
-"settings.downloads.slider_experiment.download" = "Velocidad de descarga";
-"settings.downloads.slider_experiment.upload" = "Velocidad de subida";
-
-"settings.downloads.slider_experiment.indicator" = "Mostrar el límite de velocidad en la lista de descargas";
+"settings.downloads.rate_limits.download" = "Velocidad de descarga";
+"settings.downloads.rate_limits.upload" = "Velocidad de subida";

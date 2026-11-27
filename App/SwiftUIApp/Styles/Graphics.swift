@@ -264,10 +264,17 @@ struct ShatlLogomarkStar: View {
 
     var body: some View {
         let shape = ShatlLogomarkStarMorphShape(progress: progress)
-        if usesMonochrome {
-            ShatlMonochromeStar(shape: shape)
-        } else {
+        // Keep both presentations on the same live contour. Scope the
+        // animation to opacity so it cannot retime the TimelineView morph.
+        ZStack {
             shape.fill(fill)
+                .animation(ShatlMotion.cardState) { content in
+                    content.opacity(usesMonochrome ? 0 : 1)
+                }
+            ShatlMonochromeStar(shape: shape)
+                .animation(ShatlMotion.cardState) { content in
+                    content.opacity(usesMonochrome ? 1 : 0)
+                }
         }
     }
 }
