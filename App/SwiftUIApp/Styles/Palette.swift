@@ -480,6 +480,34 @@ enum ShatlPalette {
     static let rubyDarkA11 = Color(rgb: 0xFF949D)
     static let rubyDarkA12 = Color(rgba: 0xFFD3E2FE)
 
+    // crimson
+    static let crimson1 = Color(rgb: 0xFFFCFD)
+    static let crimson2 = Color(rgb: 0xFEF7F9)
+    static let crimson3 = Color(rgb: 0xFFE9F0)
+    static let crimson4 = Color(rgb: 0xFEDCE7)
+    static let crimson5 = Color(rgb: 0xFACEDD)
+    static let crimson6 = Color(rgb: 0xF3BED1)
+    static let crimson7 = Color(rgb: 0xEAACC3)
+    static let crimson8 = Color(rgb: 0xE093B2)
+    static let crimson9 = Color(rgb: 0xE93D82)
+    static let crimson10 = Color(rgb: 0xDF3478)
+    static let crimson11 = Color(rgb: 0xCB1D63)
+    static let crimson12 = Color(rgb: 0x621639)
+
+    // crimson-dark
+    static let crimsonDark1 = Color(rgb: 0x191114)
+    static let crimsonDark2 = Color(rgb: 0x201318)
+    static let crimsonDark3 = Color(rgb: 0x381525)
+    static let crimsonDark4 = Color(rgb: 0x4D122F)
+    static let crimsonDark5 = Color(rgb: 0x5C1839)
+    static let crimsonDark6 = Color(rgb: 0x6D2545)
+    static let crimsonDark7 = Color(rgb: 0x873356)
+    static let crimsonDark8 = Color(rgb: 0xB0436E)
+    static let crimsonDark9 = Color(rgb: 0xE93D82)
+    static let crimsonDark10 = Color(rgb: 0xEE518A)
+    static let crimsonDark11 = Color(rgb: 0xFF92AD)
+    static let crimsonDark12 = Color(rgb: 0xFDD3E8)
+
     // amber
     static let amber1 = Color(rgb: 0xFEFDFB)
     static let amber2 = Color(rgb: 0xFEFBE9)
