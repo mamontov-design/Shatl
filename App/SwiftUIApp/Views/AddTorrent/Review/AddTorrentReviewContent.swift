@@ -1281,46 +1281,12 @@ struct AddTorrentReviewContent: View {
     }
 
     private var torrentSummary: some View {
-        let metrics = AddTorrentSummaryMetrics(groups: summaryGroups)
-            .padding(AddTorrentReviewLayout.summaryContentInset + AddTorrentReviewLayout.summaryMetricsPadding)
-            .frame(maxWidth: .infinity)
-
-        // The numbers are what the summary is laid out by, and they never
-        // move. The card behind them grows upward for a message
-        // the way a card grows for its expanded metrics: the height changes
-        // smoothly while the message scales up and fades in, cut by the
-        // card's shape. Stacked above the numbers, the message made the
-        // card jump to its new height while the labels slid after it.
-        return metrics
-            .background {
-                summaryCard
-                    .padding(.top, -summaryExtraHeight)
-                    .animation(ShatlMotion.cardLayout, value: summaryMessage != nil)
-                    .animation(ShatlMotion.cardLayout, value: summaryExtraHeight)
-            }
-            .overlay(alignment: .bottom) {
-                summaryMessageLayer
-            }
-            // The card and its message stop growing here; the files' side
-            // keeps the card in its middle.
-            .frame(maxWidth: AddTorrentReviewLayout.summaryMaximumWidth)
-    }
-
-    /// A download card's outline and corner, with a shadow of its own seen
-    /// only around it. Its fill is solid in both themes: the files scroll
-    /// under it, and through a card's nearly clear dark fill they showed
-    /// (the owner's check, November 2026).
-    private var summaryCard: some View {
-        summaryShape
-            .fill(ShatlColor.cardBackgroundSolid)
-            .overlay {
-                summaryShape
-                    .strokeBorder(
-                        ShatlColor.cardOutlineHover,
-                        lineWidth: AddTorrentReviewLayout.summaryOutlineWidth
-                    )
-            }
-            .shatlOutsideShadow(ShatlShadow.summary, in: summaryShape)
+        AddTorrentReviewSummaryCard(
+            groups: summaryGroups,
+            message: summaryMessage,
+            extraHeight: summaryExtraHeight,
+            messageHeight: $summaryMessageHeight
+        )
     }
 
     /// The numbers held for the download on screen (`followSummary`), and
@@ -1358,54 +1324,6 @@ struct AddTorrentReviewContent: View {
         case .unavailable:
             shownFreeSpace = .unavailable
         }
-    }
-
-    /// The message in a box as tall as the card at its fullest, standing on
-    /// the summary's bottom edge. The box keeps its size as the message comes
-    /// and goes, so a message on its way out stays where it was; inside the
-    /// card itself it rode the card's falling top edge down over the
-    /// numbers. A mask the shape of the card cuts the message as the card
-    /// grows and shrinks.
-    private var summaryMessageLayer: some View {
-        let rowHeight = AddTorrentReviewLayout.summaryRowHeight(for: typographyProfile)
-
-        return Color.clear
-            .frame(
-                height: rowHeight
-                    + summaryMessageHeight
-                    + AddTorrentReviewLayout.summaryMessageGap
-            )
-            .overlay(alignment: .bottom) {
-                if let summaryMessage {
-                    ShatlMessageBlockPrimary(
-                        title: summaryMessage.title,
-                        paragraphs: summaryMessage.paragraphs,
-                        tone: .error,
-                        width: nil
-                    )
-                    .onGeometryChange(for: CGFloat.self) { geometry in
-                        geometry.size.height
-                    } action: { height in
-                        summaryMessageHeight = height
-                    }
-                    .padding(.horizontal, AddTorrentReviewLayout.summaryMessageInset)
-                    // Above the numbers' row, a gap apart.
-                    .padding(
-                        .bottom,
-                        rowHeight
-                            - AddTorrentReviewLayout.summaryContentInset
-                            + AddTorrentReviewLayout.summaryMessageGap
-                    )
-                    .transition(ShatlMotion.appearFromTop)
-                }
-            }
-            .mask(alignment: .bottom) {
-                summaryShape
-                    .frame(height: rowHeight + summaryExtraHeight)
-            }
-            .allowsHitTesting(false)
-            .animation(ShatlMotion.cardLayout, value: summaryMessage != nil)
-            .animation(ShatlMotion.cardLayout, value: summaryExtraHeight)
     }
 
     /// How far the card reaches above the numbers: the message and the gap
@@ -1522,21 +1440,6 @@ struct AddTorrentReviewContent: View {
                 fix,
                 L10n.string("add_torrent.review.low_space.save_for_later", localeOverride: localeOverride),
             ]
-        )
-    }
-
-    /// Rounded as a download card is; with a message, its top corners
-    /// follow the message's, the card's room around it apart.
-    private var summaryShape: UnevenRoundedRectangle {
-        let top = summaryMessage == nil
-            ? AddTorrentReviewLayout.summaryCornerRadius
-            : AddTorrentReviewLayout.summaryCornerRadiusAboveMessage
-        return UnevenRoundedRectangle(
-            topLeadingRadius: top,
-            bottomLeadingRadius: AddTorrentReviewLayout.summaryCornerRadius,
-            bottomTrailingRadius: AddTorrentReviewLayout.summaryCornerRadius,
-            topTrailingRadius: top,
-            style: .continuous
         )
     }
 
