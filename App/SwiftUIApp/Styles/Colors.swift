@@ -136,7 +136,7 @@ enum ShatlColor {
     static let speedBadgeMonochromatic = Color(light: ShatlPalette.clear, dark: ShatlPalette.clear)
     static let speedIconTortoise = Color(light: ShatlPalette.slate9, dark: ShatlPalette.slateDark9)
     static let speedIconWalk = Color(light: ShatlPalette.grass9, dark: ShatlPalette.grassDark9)
-    static let speedIconRun = Color(light: ShatlPalette.lime8, dark: ShatlPalette.limeDark8)
+    static let speedIconRun = Color(light: ShatlPalette.lime11.opacity(0.75), dark: ShatlPalette.limeDark11.opacity(0.75))
     static let speedIconHare = Color(light: ShatlPalette.orange9, dark: ShatlPalette.orangeDark9)
     static let speedIconBolt = Color(light: ShatlPalette.crimson9, dark: ShatlPalette.crimsonDark9)
     static let speedLabelTortoise = Color(light: ShatlPalette.slate11, dark: ShatlPalette.slateDark12)

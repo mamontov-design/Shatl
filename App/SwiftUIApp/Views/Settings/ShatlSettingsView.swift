@@ -1008,6 +1008,7 @@ private struct AboutSettingsTab: View {
         VStack(spacing: 8) {
             aboutWordmarkContainer
 
+
             ShatlSettingsParameter {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1119,6 +1120,7 @@ private struct AboutSettingsTab: View {
                     LicensesInfoPopover(localeOverride: store.preferences.localeOverride)
                 }
             }
+            .padding(.top, 8)
             .geometryGroup()
             .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: showsAppName)
             .task(id: tabIsShown ? wantsAppName : nil) {
