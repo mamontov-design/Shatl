@@ -1,0 +1,4606 @@
+{
+  "schema_version": 1,
+  "verified_date": "2026-11-28",
+  "base_commit": "88c9e6158e814c4cb1e6daef4c1b56f22d6ff139",
+  "source_root": "App/SwiftUIApp/Styles",
+  "scope": "map_only",
+  "verification": {
+    "source_files": 12,
+    "source_lines": 7297,
+    "top_level_blocks": 155,
+    "split_extensions": 2,
+    "mapped_units": 164,
+    "destination_files": 47,
+    "unmapped_units": 0,
+    "duplicate_assignments": 0,
+    "private_named_declarations_checked": 44,
+    "private_named_cross_file_conflicts": 0,
+    "planned_access_level_changes": 0,
+    "dependency_method": "SwiftSyntax identifier tokens and qualified member names; overload resolution and runtime behavior require the later Xcode checks",
+    "candidate_parse_files": 47,
+    "candidate_parse_diagnostics": 0,
+    "unchanged_token_sequences": 164,
+    "unchanged_top_level_conditions": 164,
+    "app_build_run": false,
+    "app_tests_run": false,
+    "external_consumer_files": 52,
+    "private_extension_blocks_checked": 5
+  },
+  "source_files": [
+    {
+      "file": "AccentState.swift",
+      "imports": [
+        "import AppKit",
+        "import Combine",
+        "import SwiftUI"
+      ],
+      "lines": 138,
+      "sha256": "427d9337646cdf085b467bd88c631129116df0fb37c92a2221c24392d75e66b3",
+      "declaration_blocks": 5
+    },
+    {
+      "file": "Colors.swift",
+      "imports": [
+        "import AppKit",
+        "import SwiftUI"
+      ],
+      "lines": 865,
+      "sha256": "b1b42fa4f49d010d2bc9d54fe16854b5022025665cb5a1ccaa1c838bc7d4c550",
+      "declaration_blocks": 24
+    },
+    {
+      "file": "Elements.swift",
+      "imports": [
+        "import Foundation",
+        "import SwiftUI"
+      ],
+      "lines": 2829,
+      "sha256": "469d44186cbd71f2463f3541c79d006f02bd018fc77c0a2c9d8f850eeab9013b",
+      "declaration_blocks": 55
+    },
+    {
+      "file": "EndlessMotion.swift",
+      "imports": [
+        "import AppKit",
+        "import SwiftUI"
+      ],
+      "lines": 134,
+      "sha256": "9320438d2e3544dd5c0d2b60071bbf772c50a777f4a82fddabfaa199afa45522",
+      "declaration_blocks": 5
+    },
+    {
+      "file": "Graphics.swift",
+      "imports": [
+        "import AppKit",
+        "import SwiftUI"
+      ],
+      "lines": 765,
+      "sha256": "f4c80b708d338dbbbba72ca013d672993667117daccee89f39a3d05d79aea9af",
+      "declaration_blocks": 19
+    },
+    {
+      "file": "Motion.swift",
+      "imports": [
+        "import SwiftUI"
+      ],
+      "lines": 405,
+      "sha256": "5f93615644ada54dc284e2daea17f57337c530468500b02aa6046b49518296d1",
+      "declaration_blocks": 15
+    },
+    {
+      "file": "Palette.swift",
+      "imports": [
+        "import SwiftUI"
+      ],
+      "lines": 951,
+      "sha256": "60cd85fa165ffd53c723721fd50023f98b03d61b36d224fb7780b4b2fef03bba",
+      "declaration_blocks": 3
+    },
+    {
+      "file": "Popover.swift",
+      "imports": [
+        "import SwiftUI"
+      ],
+      "lines": 41,
+      "sha256": "67c5bb9b2bf5d262ff58809449d23997c7e452a55dc3469f43d6836a707d2bd6",
+      "declaration_blocks": 3
+    },
+    {
+      "file": "SettingsRowSurface.swift",
+      "imports": [
+        "import SwiftUI"
+      ],
+      "lines": 98,
+      "sha256": "ca54f672030e76220b13a96a81605f13f0d8704e203f506a0aeb5eeaff779aeb",
+      "declaration_blocks": 5
+    },
+    {
+      "file": "TypeWordmark.swift",
+      "imports": [
+        "import Combine",
+        "import CoreText",
+        "import Foundation",
+        "import SwiftUI"
+      ],
+      "lines": 810,
+      "sha256": "7d983af433bcc5c6036eb4b3a4c6f7debb550262ee3e6fc4564fa179911e2144",
+      "declaration_blocks": 7
+    },
+    {
+      "file": "Typography.swift",
+      "imports": [
+        "import AppKit",
+        "import SwiftUI"
+      ],
+      "lines": 233,
+      "sha256": "81da36f827ca71fb4e38ed7bea0a6be50abec3e4217d840db8c2516094917866",
+      "declaration_blocks": 13
+    },
+    {
+      "file": "WindowActivityStyle.swift",
+      "imports": [
+        "import SwiftUI"
+      ],
+      "lines": 28,
+      "sha256": "9e8dee5863d194614dc484fdae2b9234dcaff92679a57aa34723043954df264a",
+      "declaration_blocks": 1
+    }
+  ],
+  "split_extensions": [
+    {
+      "source": "Motion.swift:263-306",
+      "name": "extension EnvironmentValues",
+      "members": [
+        {
+          "name": "shatlMetricSetOutlinePulseEnabled",
+          "start": 264,
+          "end": 267
+        },
+        {
+          "name": "shatlMetricSetOutlineFlashTrigger",
+          "start": 269,
+          "end": 272
+        },
+        {
+          "name": "shatlDownloadSpeedOutlineFlashTrigger",
+          "start": 274,
+          "end": 277
+        },
+        {
+          "name": "shatlRollsMetricDigits",
+          "start": 281,
+          "end": 284
+        },
+        {
+          "name": "shatlMetricSetOutlinePulseColor",
+          "start": 286,
+          "end": 289
+        },
+        {
+          "name": "shatlMetricSetOutlineFlashColor",
+          "start": 291,
+          "end": 294
+        },
+        {
+          "name": "shatlIsCardPreview",
+          "start": 297,
+          "end": 300
+        },
+        {
+          "name": "shatlCardPreviewFocus",
+          "start": 302,
+          "end": 305
+        }
+      ]
+    },
+    {
+      "source": "Motion.swift:387-405",
+      "name": "extension View",
+      "members": [
+        {
+          "name": "shatlCardPreviewBlur",
+          "start": 390,
+          "end": 392
+        },
+        {
+          "name": "shatlFocusBlur",
+          "start": 395,
+          "end": 398
+        },
+        {
+          "name": "shatlSelectionRefusalShake",
+          "start": 402,
+          "end": 404
+        }
+      ]
+    }
+  ],
+  "moves": [
+    {
+      "id": "AccentState.swift:8",
+      "source_file": "AccentState.swift",
+      "start_line": 8,
+      "end_line": 98,
+      "declaration": "ShatlAccentState",
+      "kind": "classDecl",
+      "conditions": [],
+      "destination": "Accent/AccentState.swift",
+      "wrapper": null,
+      "syntax_sha256": "c8a7908cd691c99b816047dd942ebf8013c81c9e0b64a3420da4037ef5f816ed",
+      "token_sha256": "ad4236fdb0e7fd08a40382f528a8ce1e7966723329aafc6f17656dbe29eb162e",
+      "source_span_sha256": "fe0bfac2b71e0c7918b0f436d1d7affd65d47cbe51523cfc0e2449de95af1f4a"
+    },
+    {
+      "id": "AccentState.swift:100",
+      "source_file": "AccentState.swift",
+      "start_line": 100,
+      "end_line": 102,
+      "declaration": "ShatlMonochromeAppearanceKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Accent/AccentState.swift",
+      "wrapper": null,
+      "syntax_sha256": "3863fa8a8c0e394f6de022fa23589b1614eff4fb1b82f89075007b6424c58384",
+      "token_sha256": "c2ae3cbe651351f13891cddd48751f3e72506316162cac856c0aae7611c1182e",
+      "source_span_sha256": "0c322ef7232ec7956e8a7037a8ff4675f934b3a746d5e3560892744c85f33765"
+    },
+    {
+      "id": "AccentState.swift:104",
+      "source_file": "AccentState.swift",
+      "start_line": 104,
+      "end_line": 106,
+      "declaration": "ShatlSystemAccentKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Accent/AccentState.swift",
+      "wrapper": null,
+      "syntax_sha256": "4296d187ffa5d9a7d2f5902a8cc9c021f13611cfe304dc9e474e739d57d5eb17",
+      "token_sha256": "3b4f396ab35e11b2159c8f934c9178c459f7bb5d2683e8c24767191de7799760",
+      "source_span_sha256": "feb63b4cbad9b2562fa9639816d6cb2230f34d754e7b8fe805d893c1c6cdfa37"
+    },
+    {
+      "id": "AccentState.swift:108",
+      "source_file": "AccentState.swift",
+      "start_line": 108,
+      "end_line": 129,
+      "declaration": "extension EnvironmentValues",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Accent/AccentState.swift",
+      "wrapper": null,
+      "syntax_sha256": "a7bd72a9f8abaa137fcdf41670208967989b7d0a37462a020ef36177c8050da2",
+      "token_sha256": "5e9fbd61012b378648e3f253ed993587fc0b06b6d8d1c6469dfd3e1d64287f32",
+      "source_span_sha256": "3c2cc3971f14c92df815c92dcef6c646d632715b1077b91eb681359611c4b194"
+    },
+    {
+      "id": "AccentState.swift:131",
+      "source_file": "AccentState.swift",
+      "start_line": 131,
+      "end_line": 138,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Accent/AccentState.swift",
+      "wrapper": null,
+      "syntax_sha256": "9a718ddcd8a6429d7902f7fc49fe0acc41e8c21b5f7c9d92e728402370631c05",
+      "token_sha256": "ff5394c68503ce819591f9973061d9d2cfa42476d52c5434151497dcda544671",
+      "source_span_sha256": "d95e913120bb4cd402b79426a6091d9eaa9b0861c5e0aa0bb6a56a0c45535ce2"
+    },
+    {
+      "id": "Colors.swift:9",
+      "source_file": "Colors.swift",
+      "start_line": 9,
+      "end_line": 31,
+      "declaration": "extension Color",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "3e7fba68aaa21583348013759617b6f999da2af69b602e85af14f6c433ebbaaf",
+      "token_sha256": "8328a3f75d577e1f0f4271d20c3ce73f17025bb5fd7b2446826e155e06a0d948",
+      "source_span_sha256": "27298ae7c3bb2503c9c7d66d7086b44f70897a72876901afae1389055f99264d"
+    },
+    {
+      "id": "Colors.swift:33",
+      "source_file": "Colors.swift",
+      "start_line": 33,
+      "end_line": 42,
+      "declaration": "extension NSColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "20d1c08a680d2fc6b138909331bc1f7fe44ac954f3186e88dcb494c19afc59f9",
+      "token_sha256": "3514d6916a4628692318d8eee7eb91dd5fb14b5d5f5cfa3536c0121d3a73d505",
+      "source_span_sha256": "189c2c9241bdf5e160b92313809170f0115853d24fbe886878d3e7369d92ce55"
+    },
+    {
+      "id": "Colors.swift:48",
+      "source_file": "Colors.swift",
+      "start_line": 48,
+      "end_line": 230,
+      "declaration": "ShatlColor",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "a5074a130cab79951002d763af4bbec6a4a66b0f8115f72c91e3e78268f94ca3",
+      "token_sha256": "a20cbaf6a8edaa97f2e056bccdc8ff6c13ff3808b75372865860b21adc5110f1",
+      "source_span_sha256": "15f16fc4f156720e0c2a283a158d67ba688db3b967252f75f82a90065fd4b741"
+    },
+    {
+      "id": "Colors.swift:232",
+      "source_file": "Colors.swift",
+      "start_line": 232,
+      "end_line": 281,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "89e2413598c310ea5f1174f398661f1acb991d099ac6942826f499cc3c0721b3",
+      "token_sha256": "abd822f4d0ff6565c0fd75a13c66f7058b5f485ec6c27162145c2e0d722dbafb",
+      "source_span_sha256": "549d052a66335bedd08892f129b94d13a3b0abd23d35ab34a09c2a53dbd592ea"
+    },
+    {
+      "id": "Colors.swift:283",
+      "source_file": "Colors.swift",
+      "start_line": 283,
+      "end_line": 387,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "fb870b79ef1771619f252936361c4853b9ecca344d50f259b389c6335001fd74",
+      "token_sha256": "e010f4f89a22f34cd3412ef03837d3833c09ecd12eb9162e6fcbed04c1290298",
+      "source_span_sha256": "5b73311dfe6e0f771b8baa60ec564fa3451981722ed093649be9e15aa031f224"
+    },
+    {
+      "id": "Colors.swift:389",
+      "source_file": "Colors.swift",
+      "start_line": 389,
+      "end_line": 413,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "a51f53acd7116bf3812b66a52e850ecdcc86cd15a528417eda6b88905dacd822",
+      "token_sha256": "22cab4164b0db91fa816c1159dad976af570649bccec30fa8f9bda187e83884b",
+      "source_span_sha256": "0b1ae08d3bab8bf0f11c0a28a03de4c35fb1d44e9645f89dec50585506adabb6"
+    },
+    {
+      "id": "Colors.swift:417",
+      "source_file": "Colors.swift",
+      "start_line": 417,
+      "end_line": 427,
+      "declaration": "ShatlOklab",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "dd8a9ecd0422ac85cd6e2e232b359371addc8e19daa863d36d3b9d0656983807",
+      "token_sha256": "008dd442fea2f0258a9b4c73b338b50a2a0ce2fb65ccf87ab057190ca4fb1da3",
+      "source_span_sha256": "dc8ec62a53c55a6853bca21ccdb838f540399701c8c406ce8064e32df1920318"
+    },
+    {
+      "id": "Colors.swift:430",
+      "source_file": "Colors.swift",
+      "start_line": 430,
+      "end_line": 464,
+      "declaration": "ShatlWordmarkHue",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "d195f0ada09b7beb1ff360c442d3b75bab29774e19e493026da00266a0a13bea",
+      "token_sha256": "74f19d6f8fbe0f73792b3770f3715a849caae19c1e9c25e6e9391b99814cb431",
+      "source_span_sha256": "740813fc1ed762dfcc0822af42d2b03514139473104f17890f884283afecd440"
+    },
+    {
+      "id": "Colors.swift:466",
+      "source_file": "Colors.swift",
+      "start_line": 466,
+      "end_line": 485,
+      "declaration": "ShatlCornerRadius",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Tokens.swift",
+      "wrapper": null,
+      "syntax_sha256": "55dd77d395747121e825ba28d8d174c195768ed46d73c895b28d68a08439f0e1",
+      "token_sha256": "3818f0cb90737f272fa4a7045a8af23dc35d05c9e5b2f606acc2ad361ccfe3f0",
+      "source_span_sha256": "437e55d725d4b9b3d2c938a740d8419f634730551a52fd0c1dff70646c1dd1b9"
+    },
+    {
+      "id": "Colors.swift:487",
+      "source_file": "Colors.swift",
+      "start_line": 487,
+      "end_line": 495,
+      "declaration": "ShatlGlassTint",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Tokens.swift",
+      "wrapper": null,
+      "syntax_sha256": "aff641f579ba6bc16a8f2623bd62af1100f39551aac31ebaae2206ffa5554f8d",
+      "token_sha256": "055fb16279d48339847902ca6b8d20bd3329dd24dced174d908fc3dab3194cc8",
+      "source_span_sha256": "92777fdc56f7c42ef9a875a3661b5fe1a5b938434b83545a8d775da92ce04418"
+    },
+    {
+      "id": "Colors.swift:499",
+      "source_file": "Colors.swift",
+      "start_line": 499,
+      "end_line": 575,
+      "declaration": "ShatlStatusBadgePalette",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "315d7dd6d73d316009938b98d441d35ad4acc453960ca3d12c40618d9e3466be",
+      "token_sha256": "ff95c46ba28a9981e3b187d8cfb3b7c1f4f3e9376fc8be9d2f006e1ac83f811e",
+      "source_span_sha256": "f81a3e7cf5d28ab01f70cbb6206899dd4df8e119b13dbc25e05c00ce09bf9ffc"
+    },
+    {
+      "id": "Colors.swift:577",
+      "source_file": "Colors.swift",
+      "start_line": 577,
+      "end_line": 598,
+      "declaration": "ShatlSpeedMetricPalette",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "72b27c7cb3998b7706291280851327e3cd67f77fb6a5b1614169b776689e0766",
+      "token_sha256": "3f04c011e08fea5eb3ea9c7174ddf8928a4a1ab379fe34477935b0c135abba10",
+      "source_span_sha256": "16a93817edae20eb1e466985553153c71eecd4b07203928985cf2b67ff4eddfb"
+    },
+    {
+      "id": "Colors.swift:600",
+      "source_file": "Colors.swift",
+      "start_line": 600,
+      "end_line": 617,
+      "declaration": "ShatlShadowLayer",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Shadows.swift",
+      "wrapper": null,
+      "syntax_sha256": "6bf5c6a0f42d9669bb5d7ecaad398d66d16f1986474af1ceaacced0a218611c3",
+      "token_sha256": "894d156d68e96fe0d6fffba2dc5f0df3addf1b99e535f90831bf97647a90685a",
+      "source_span_sha256": "2ae27741048d950b58d957459ccec8385f0c9869f7cc713bb35297ab55648790"
+    },
+    {
+      "id": "Colors.swift:619",
+      "source_file": "Colors.swift",
+      "start_line": 619,
+      "end_line": 630,
+      "declaration": "ShatlShadowAppearance",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Shadows.swift",
+      "wrapper": null,
+      "syntax_sha256": "4ea56de63e9c54e8492fe868ae71e2fc720798457c906b8b9925fa294c78f1fc",
+      "token_sha256": "3f17e893b86b4478eff792824110dcf7c26c1d75c6677d2e8c74b21a14dff2c1",
+      "source_span_sha256": "64e903069d5819a007be55fcd0b718b9409a13a1f6dc349d82c917dde0346537"
+    },
+    {
+      "id": "Colors.swift:632",
+      "source_file": "Colors.swift",
+      "start_line": 632,
+      "end_line": 644,
+      "declaration": "ShatlShadowToken",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Shadows.swift",
+      "wrapper": null,
+      "syntax_sha256": "0763668659ac615d43863d36657288d6eab2bcf15a3ead3af6314fa4c3421fbe",
+      "token_sha256": "415a622e1426cf0de248604c21dd884cb7f39f2fcb3e7daafc7b9bacace0486c",
+      "source_span_sha256": "6628d6b12f9ac8f4b5c018181e7065525c46cfb2958715e76dd33e856ee78105"
+    },
+    {
+      "id": "Colors.swift:646",
+      "source_file": "Colors.swift",
+      "start_line": 646,
+      "end_line": 738,
+      "declaration": "ShatlShadow",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Shadows.swift",
+      "wrapper": null,
+      "syntax_sha256": "6714dc0231df06fd88b4a05afa46e56715ab2d670643914aebc6c78517c63726",
+      "token_sha256": "c282b044a8a38f90656b7be80809120d1b728566cd0c50a63f47252dcc55c425",
+      "source_span_sha256": "5a85e9b272e4461316111178a54b6241749a3786377ab91f125dec4ed1adafa6"
+    },
+    {
+      "id": "Colors.swift:740",
+      "source_file": "Colors.swift",
+      "start_line": 740,
+      "end_line": 743,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "c972cc18f32aac721bc91caaabdb32b0546d04d6dfd295613145656157e59ac8",
+      "token_sha256": "722906cea6f1d3819c6acfba195e5e6aa0a2f2bfaccb7591cd746795fd6c25d5",
+      "source_span_sha256": "6585202fcc65b2e7dbc4d7b5527e238908f960643ac0af70f34bae53ac3a92ed"
+    },
+    {
+      "id": "Colors.swift:745",
+      "source_file": "Colors.swift",
+      "start_line": 745,
+      "end_line": 781,
+      "declaration": "ShatlShadowModifier",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Surface/ShatlShadow.swift",
+      "wrapper": null,
+      "syntax_sha256": "5c9237fe3542862c15089262de509096a614301a0be233b9d87aca7ee3be980e",
+      "token_sha256": "8f0aaebd0c1def9b9ca3cdc927eac4299f642513626a43854f3bca68d99f3ea5",
+      "source_span_sha256": "7a53f7ebdbda11f8241cebae48abdb7c4c83669e8efdc5a2755ef3a6dd8c9670"
+    },
+    {
+      "id": "Colors.swift:787",
+      "source_file": "Colors.swift",
+      "start_line": 787,
+      "end_line": 810,
+      "declaration": "ShatlOutsideShadowModifier",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Surface/ShatlShadow.swift",
+      "wrapper": null,
+      "syntax_sha256": "8b6a559e21ec7ea496b448d7fdb37c3597ed0d3c20d91ff87a0f30aadfb66248",
+      "token_sha256": "f92b262f46068d4327ed90a00d4df334118ae38461d7fc2f2b84b97b0f31af36",
+      "source_span_sha256": "c1360d4be2490a66e51d3f2d05980b9b14c80b60c16c68c08b9473c349323fae"
+    },
+    {
+      "id": "Colors.swift:812",
+      "source_file": "Colors.swift",
+      "start_line": 812,
+      "end_line": 827,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Surface/ShatlShadow.swift",
+      "wrapper": null,
+      "syntax_sha256": "25a3e34aa7fe91cdb7159c9e98c24b160608d856c24304b38a506227941de0bd",
+      "token_sha256": "bcf2b5310e16107ed47b4f59ef92139762c8aedcabec2e0ec2775fd981057c89",
+      "source_span_sha256": "c2e87d6670082cf21c29a86d1b77070d1a2b359f2e57f732f2c7d9168251b15e"
+    },
+    {
+      "id": "Colors.swift:830",
+      "source_file": "Colors.swift",
+      "start_line": 830,
+      "end_line": 841,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "9c942c0971fe24ddec95a27f3876de2788bcf2a86ada1ba97991d364d878f5c7",
+      "token_sha256": "2ad046654fc87b13b159f715117afe4e1aab4ca6bd1ae003a976872eab1c74c1",
+      "source_span_sha256": "99f2571d72b98cc39eaa024998734518c95707846f841132bed31205c5eae2c0"
+    },
+    {
+      "id": "Colors.swift:844",
+      "source_file": "Colors.swift",
+      "start_line": 844,
+      "end_line": 846,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "48e7b3a8fc7fc698e86e6cbb16766c0490d2d149819d866c81f6bac7917f8f72",
+      "token_sha256": "f4dbb6021aea1667abb04d7d21b0b3901e543b579feab5bcaaf8e47f4102646e",
+      "source_span_sha256": "6cb187f277eced39b6d9467d3cf0feb9a71fe215df32c7423615e5bf84f3fd52"
+    },
+    {
+      "id": "Colors.swift:848",
+      "source_file": "Colors.swift",
+      "start_line": 848,
+      "end_line": 857,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "33a4a94b5bf7a27025c5e3871670513a58bce61fde36ecdab9cfb3b2af1f04f4",
+      "token_sha256": "a63f556dd4b852832ea872cbc693410dc0e1beaf14a4082883289fe310348a26",
+      "source_span_sha256": "da5e6e979cb11face62de8babaf9e45e53b3f0271355a0a94ac87557d69639fd"
+    },
+    {
+      "id": "Colors.swift:859",
+      "source_file": "Colors.swift",
+      "start_line": 859,
+      "end_line": 865,
+      "declaration": "extension ShatlColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Colors.swift",
+      "wrapper": null,
+      "syntax_sha256": "b5dc6c8d3622dcc8e21ec6c828937be2216d4b789d18f7829c2d4f19e5d9b8cf",
+      "token_sha256": "48cfce649fb66bce09cff3ee1f5678b510d2f570415af63638bbebd5df3b9fa6",
+      "source_span_sha256": "c459d04d9a03d944ddb1ea8f1355ae269b7c4bad8cecb9d7e29f69739eaac720"
+    },
+    {
+      "id": "Elements.swift:7",
+      "source_file": "Elements.swift",
+      "start_line": 7,
+      "end_line": 9,
+      "declaration": "ShatlInputCardPulseColorKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "ea6916d143c643c84cbe13ec935c4e65931a698491076cbb34e2cfd93f04d638",
+      "token_sha256": "318badfe6535af650d8bc6b6f77a421696e1f756875a12c9eee61d938c402491",
+      "source_span_sha256": "1a45235b5b3c84dab2e3ee5c5459dcd3df847dee799c27f9d0d05ef2ebe4a428"
+    },
+    {
+      "id": "Elements.swift:11",
+      "source_file": "Elements.swift",
+      "start_line": 11,
+      "end_line": 16,
+      "declaration": "extension EnvironmentValues",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "e76ffb7bb6577881e953ba9e67196919442b15274cbcd49645873199501ae243",
+      "token_sha256": "bf5a78bcf5168f1f80211ade8a592941cc3b20609967564daa48563e99eb0fd9",
+      "source_span_sha256": "21fe364b6632880a2efc7151e31f19fab9071ecbc889c536ed0152f38d471bfe"
+    },
+    {
+      "id": "Elements.swift:18",
+      "source_file": "Elements.swift",
+      "start_line": 18,
+      "end_line": 22,
+      "declaration": "ShatlButtonRole",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Button/ShatlButton.swift",
+      "wrapper": null,
+      "syntax_sha256": "2e711ca3823853300d419e0f4fd2884d00d6e07491b7f4f358dafad98def6331",
+      "token_sha256": "f5f64eda13d50fbf2856c1b6fc52e8672efe67b562e40a565cf28569dd5a38bf",
+      "source_span_sha256": "c9c714cf2826e3ce3e82d9b0cd44b0fb55c52c5274286a731d8634946f87eadc"
+    },
+    {
+      "id": "Elements.swift:24",
+      "source_file": "Elements.swift",
+      "start_line": 24,
+      "end_line": 26,
+      "declaration": "ShatlIconSize",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Tokens.swift",
+      "wrapper": null,
+      "syntax_sha256": "50c761d54a090677dc0e9fa79191089c5278ebc534c64d04f15fc5697abc7605",
+      "token_sha256": "1d90b74e58de0611d6eabdb9e7043ef56c56f5940037f9839ca958cadcbe2f2b",
+      "source_span_sha256": "c674e70504e8d8767e32fe4c126094756aca0fe6d28abe02822057b46e966369"
+    },
+    {
+      "id": "Elements.swift:28",
+      "source_file": "Elements.swift",
+      "start_line": 28,
+      "end_line": 35,
+      "declaration": "ShatlMetricLayout",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricLayout.swift",
+      "wrapper": null,
+      "syntax_sha256": "d7707d0167901fbd5677cf85c2d19a473e6b541937e404724e498e333daf2208",
+      "token_sha256": "d91d9b3a52e721139b41b345ec36ffa9accb71309cee8ef9025c0274ae17bfc6",
+      "source_span_sha256": "e22c998ab60bb90b80346c13f2901f65cf20fd1ea003e559d2ae2ccbb613a68d"
+    },
+    {
+      "id": "Elements.swift:41",
+      "source_file": "Elements.swift",
+      "start_line": 41,
+      "end_line": 48,
+      "declaration": "ShatlSelectionMark",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Tokens.swift",
+      "wrapper": null,
+      "syntax_sha256": "ad9518314334358c0159649c6ae7d624f433790664fbf3bccf2ee5b95724db01",
+      "token_sha256": "5891c85803d6359137a133fd18ab7c09f61104911d5aee414e8e45b6064c8365",
+      "source_span_sha256": "a9235f59d6b3d98d109702479a211c8fbd2f41c725c0c19fa12e1eb8efb86a81"
+    },
+    {
+      "id": "Elements.swift:50",
+      "source_file": "Elements.swift",
+      "start_line": 50,
+      "end_line": 66,
+      "declaration": "ShatlBottomChipLayout",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/BottomChip/ShatlBottomChipSurface.swift",
+      "wrapper": null,
+      "syntax_sha256": "3d10bc7e0fb5340b3f36f5165f4e2b873a84d598649b438044a1330b48877d92",
+      "token_sha256": "19ee4e596478ed5b23426781c87d5ac88c72cae4e66140d5d9f2b75f9e12bf8a",
+      "source_span_sha256": "b41810c7939c5a8e758be7b7a3dd1727cd68ce60aca95cff4664513d61288a11"
+    },
+    {
+      "id": "Elements.swift:69",
+      "source_file": "Elements.swift",
+      "start_line": 69,
+      "end_line": 83,
+      "declaration": "MetricSetDiagnosticsContext",
+      "kind": "structDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "wrapper": null,
+      "syntax_sha256": "ff7543f21110aa2939349330af361869660a28cefca5f75a54bd9935492489e1",
+      "token_sha256": "58a4477be59a0e0df4581a8f3e6294189950dcbc57062b9b619ce66b46e07c87",
+      "source_span_sha256": "27c350c154918daf08095b44fe0c83362e1f1c654f955733930ce1754923fc8e"
+    },
+    {
+      "id": "Elements.swift:85",
+      "source_file": "Elements.swift",
+      "start_line": 85,
+      "end_line": 87,
+      "declaration": "ShatlMetricSetDiagnosticsContextKey",
+      "kind": "structDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "wrapper": null,
+      "syntax_sha256": "d59821d3d24e35bd9d24c55004cfa92576c35fe201fb72fcf54af23f9b8257d1",
+      "token_sha256": "9de4a93b555ff9233e1c41cbcbd6276ee2e3ba8ecf3a42f64b3f10160c9107cc",
+      "source_span_sha256": "873b2a4ef5825457126768cfd0ee3bf1a15eae7cec1179e3e947c5b5d6c51a6b"
+    },
+    {
+      "id": "Elements.swift:89",
+      "source_file": "Elements.swift",
+      "start_line": 89,
+      "end_line": 95,
+      "declaration": "extension EnvironmentValues",
+      "kind": "extensionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "wrapper": null,
+      "syntax_sha256": "565407031b9536a7665afd31dbef76e604d8cb544f087797df69ee7ab8a2aa72",
+      "token_sha256": "3194bfdeed2a6a63ccfa3e99110f69fea30006f82c834fa5f3894ffe021fb7d9",
+      "source_span_sha256": "0d98cd865f6176d7f481266a3aa2f498da03e35b7def65454819a4f24ad30305"
+    },
+    {
+      "id": "Elements.swift:98",
+      "source_file": "Elements.swift",
+      "start_line": 98,
+      "end_line": 110,
+      "declaration": "ShatlTextContent",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Text/ShatlTextContent.swift",
+      "wrapper": null,
+      "syntax_sha256": "9c35ecd1872d9565c34ac368b020ac36bca3a2b9cbeaa352fec06595d46047da",
+      "token_sha256": "91e0c89e98cc01b2c490be132ff4ce5bfa7843b214000efc21e8455d9f149af6",
+      "source_span_sha256": "92b44500d17b91cf5476ab2e87fd33228313571e609db15f5980ec25d9efbf84"
+    },
+    {
+      "id": "Elements.swift:116",
+      "source_file": "Elements.swift",
+      "start_line": 116,
+      "end_line": 272,
+      "declaration": "ShatlButton",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Button/ShatlButton.swift",
+      "wrapper": null,
+      "syntax_sha256": "74277d82c6aa7a3896c18b008cc20b324b3ed7e72270645e2b6ad87655b3b8fa",
+      "token_sha256": "d59f4ccd42a8abd19cca864acdfd948a4a63fd0ddc49abbde10680aa16dd82a7",
+      "source_span_sha256": "572e80147014a972ab3d039b039b0f3d4a61081a693f1ec1f228eb4f27f60f8e"
+    },
+    {
+      "id": "Elements.swift:283",
+      "source_file": "Elements.swift",
+      "start_line": 283,
+      "end_line": 394,
+      "declaration": "ShatlLinkButton",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Button/ShatlLinkButton.swift",
+      "wrapper": null,
+      "syntax_sha256": "2487a3b85c016dfd961cc1c70f7ce044b61cee599b29202af9f1acbeca32084c",
+      "token_sha256": "9004c3d6e3ab6e70cdd418da07102940e8ed2a669c9021310e17e6e94d63a503",
+      "source_span_sha256": "f9f5d2aadcbd616759c9726105a22462bf925434319cb25789270dc3a60eb381"
+    },
+    {
+      "id": "Elements.swift:396",
+      "source_file": "Elements.swift",
+      "start_line": 396,
+      "end_line": 479,
+      "declaration": "ShatlMessageBlock",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "wrapper": null,
+      "syntax_sha256": "a55811493d818aea844568cd54b84e9c82ab3269d7525597835b22545937f05d",
+      "token_sha256": "a9c93237e0d9e3cc482f9982c44cb325c3007ee50e10c101a413549304482dac",
+      "source_span_sha256": "67af9b14e76645218a30b8d9e9d18847492f4af87b9511ad5d4002c8876403e4"
+    },
+    {
+      "id": "Elements.swift:483",
+      "source_file": "Elements.swift",
+      "start_line": 483,
+      "end_line": 504,
+      "declaration": "ShatlMessageBlockPrimaryButton",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "wrapper": null,
+      "syntax_sha256": "af874e179093872f58e12dc2943ca7f18a479828d59bd6cb4d343051c04914ee",
+      "token_sha256": "5d3ebdccba3090f39c37f1bc1945b38479178c94ab33677a38ede45d5a1f1f82",
+      "source_span_sha256": "5738a045701a7407446713f1d099a48647aa19d1416430dd88094bcb93f3b2f2"
+    },
+    {
+      "id": "Elements.swift:513",
+      "source_file": "Elements.swift",
+      "start_line": 513,
+      "end_line": 783,
+      "declaration": "ShatlMessageBlockPrimary",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "wrapper": null,
+      "syntax_sha256": "9d6831a766d6bc5d242f0ec456d225196db11d844379df8aa04853b47f13c8ef",
+      "token_sha256": "4aa6694d80b5dc062574f4e1726c50e36e1111940b6eafb44b8a04b7cce77518",
+      "source_span_sha256": "da4167cccb4c77b474ff0bf57345e6ed5602c7397f50250275ad3428262b8620"
+    },
+    {
+      "id": "Elements.swift:787",
+      "source_file": "Elements.swift",
+      "start_line": 787,
+      "end_line": 840,
+      "declaration": "ShatlMessagePartsSequence",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/MessageBlock/ShatlMessagePartsSequence.swift",
+      "wrapper": null,
+      "syntax_sha256": "98d69c71238d5735b3352c6c43eddc1f3e09c1568498387f895e7098d4a3db62",
+      "token_sha256": "e2514c2d63ef4e0f26af945a53f882595657ebb3b6e6ac5e0a7b88361eb52f81",
+      "source_span_sha256": "dbedc3dd45d68275abf2c4ab9debe1c289b073c98b0f7ead18a1352c5130851e"
+    },
+    {
+      "id": "Elements.swift:844",
+      "source_file": "Elements.swift",
+      "start_line": 844,
+      "end_line": 874,
+      "declaration": "ShatlMessageParts",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "wrapper": null,
+      "syntax_sha256": "dde7bef717b7e24bac65d5d6a7a28658c318089f442012b4f8cb3e4356bb2495",
+      "token_sha256": "df54d0acea823f431ef4bba3b529a631821fa5a5ee9b8998fb240ec40e9e7021",
+      "source_span_sha256": "c49c4a7dbf41e50c693cd7251dbf192ba4901f20dd12fc2f3d81ceba5aebd0bb"
+    },
+    {
+      "id": "Elements.swift:876",
+      "source_file": "Elements.swift",
+      "start_line": 876,
+      "end_line": 888,
+      "declaration": "ShatlSettingsParameter",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsParameter.swift",
+      "wrapper": null,
+      "syntax_sha256": "fa67b1e53a4d847d48e7c09f9aac58e5cd881a59ed6f88e1078b29b10ced77e9",
+      "token_sha256": "b82ef884fd923dc41c6a8cc6f9583e2c16f53c3056d3db3c38a883a3bdf53006",
+      "source_span_sha256": "ea06a609c3b9a11f53487b2a04c58a2bf99d7d8f3194f50f4538048ab84875b4"
+    },
+    {
+      "id": "Elements.swift:890",
+      "source_file": "Elements.swift",
+      "start_line": 890,
+      "end_line": 911,
+      "declaration": "ShatlSettingsParameterHeader",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsParameter.swift",
+      "wrapper": null,
+      "syntax_sha256": "62c3ef06d2123d3b08547265076847048a60fa79e31bd25abeed4d8704f4c91c",
+      "token_sha256": "4e3309fb7e083c5dab4374aa86ccb9d3cbd95d41eacba823d154c43b98c9dcf6",
+      "source_span_sha256": "6118a14ad4ec0a152550888caf089f096672d0fcded23a0713591fb80cf43884"
+    },
+    {
+      "id": "Elements.swift:913",
+      "source_file": "Elements.swift",
+      "start_line": 913,
+      "end_line": 971,
+      "declaration": "ShatlSettingsParameterCaption",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsParameter.swift",
+      "wrapper": null,
+      "syntax_sha256": "323031478182cbe808b7630a34b79df493b672f3e29fa0f0fefb7629ab77bc5c",
+      "token_sha256": "eac3f97b0dae1de3935a121b43cca34c1d8343c60c4024af5dc3d0f23fae7a97",
+      "source_span_sha256": "d82ad5c70ce14af2ee0d40ed34304af27501b8d6810d181c18572b5e6bc8ba56"
+    },
+    {
+      "id": "Elements.swift:973",
+      "source_file": "Elements.swift",
+      "start_line": 973,
+      "end_line": 981,
+      "declaration": "ShatlSettingsParameterDivider",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsParameter.swift",
+      "wrapper": null,
+      "syntax_sha256": "a4dcc4bcba2a9ff2f1818c589e0b4699b94bc3b290aeb986d2ce27b781419869",
+      "token_sha256": "09f299f7522d400fddaaa6945bcc2d86ca901ba6df9f98d7911634091af19e88",
+      "source_span_sha256": "16cd73511cd7bf0619e7b84585ceb36832c4373bb37601790ddc142a59d9493b"
+    },
+    {
+      "id": "Elements.swift:985",
+      "source_file": "Elements.swift",
+      "start_line": 985,
+      "end_line": 993,
+      "declaration": "ShatlSettingsStatusDot",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "wrapper": null,
+      "syntax_sha256": "38db8efff884f85ae2d68e667a6044a51fe994bf044cb31de4380c841916c4c4",
+      "token_sha256": "dc48bd36f03cd86d06d4972437efdea9454386e6a66a69bf42d42db8b2f7c2f8",
+      "source_span_sha256": "03927686c7ff730fc201ca7f1685ee909b20e2c132edbe172b2247b0bba88dc6"
+    },
+    {
+      "id": "Elements.swift:995",
+      "source_file": "Elements.swift",
+      "start_line": 995,
+      "end_line": 1082,
+      "declaration": "ShatlSettingsToggleRow",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "wrapper": null,
+      "syntax_sha256": "4765ffaa9ebb2f52fead6a39cd628bb71179f8d492c771a40db7a854b037720b",
+      "token_sha256": "a5148807b725ceb595abc436e28e04fefba3557a12d6b6285e188fb201b8a2f6",
+      "source_span_sha256": "0295fd29711e29f75cfdf12ef99fea56e54d5a25afce9ca9c55f2d65a7bcbec8"
+    },
+    {
+      "id": "Elements.swift:1084",
+      "source_file": "Elements.swift",
+      "start_line": 1084,
+      "end_line": 1381,
+      "declaration": "ShatlSettingsInputCard",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "eec3cf20cc3f757e3e95b81e1168ae85117cd40dd1e06fb9020dd428cc5e04ba",
+      "token_sha256": "c01d6d358061c1842af233e41a4b39704b95eafa479424231b174bb8ee7b8b40",
+      "source_span_sha256": "bd72a753cbd772b78c17f8bc30fd0b1f367a62f3de532e7bef7de22e14631d96"
+    },
+    {
+      "id": "Elements.swift:1383",
+      "source_file": "Elements.swift",
+      "start_line": 1383,
+      "end_line": 1403,
+      "declaration": "extension ShatlSettingsInputCard",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "707f368c029f99b5cf5b5079566b48ab17d07d8e530159882c9f4a51d1f395e7",
+      "token_sha256": "cc36004f3a7daece7d20a8ce4f13d93bdcc469490812aa0995915a4cef8e5fba",
+      "source_span_sha256": "8b674fcceef6eebca0a93143f3ea0e2262335078f641cc815d93c2d288e81dd4"
+    },
+    {
+      "id": "Elements.swift:1407",
+      "source_file": "Elements.swift",
+      "start_line": 1407,
+      "end_line": 1422,
+      "declaration": "ShatlInputCardPulseHue",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "da4e00b58171d56c11730398d099c2eca102effa818ee035ca54ddcc982d5e47",
+      "token_sha256": "76ff99b41208c116325f5c0680a2fd2b42aa629df07e6633ba60bdfdaa75bfea",
+      "source_span_sha256": "b05413bfd26ed80ef93476bf384d6dacf88238404c5699281f16c817e7239024"
+    },
+    {
+      "id": "Elements.swift:1424",
+      "source_file": "Elements.swift",
+      "start_line": 1424,
+      "end_line": 1428,
+      "declaration": "ShatlSettingsInputCardButtonStyle",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "2223b78d5d67b9698e2d9c5b45d4af2eb1db8dd76a4bcf4e38dc55a2d314e0a8",
+      "token_sha256": "ccf4bc99eda89ebab2c55e6ed845f6c068559c6df3ce8a46bd096502d1752a8d",
+      "source_span_sha256": "43d63a3efcad71fb1a2cefb80b1d227cfba4e1af48f3590f2f0c6b630fb1f931"
+    },
+    {
+      "id": "Elements.swift:1430",
+      "source_file": "Elements.swift",
+      "start_line": 1430,
+      "end_line": 1433,
+      "declaration": "TorrentCardPreviewShadowStyle",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "af66673bdd5153064ca05acbd23bbb4d2e1fe5afad7e3ed573d55cf6657eb622",
+      "token_sha256": "c6f549591680717ed77d164e4721695fbf992587344e0a827b8969045d839f21",
+      "source_span_sha256": "8061f8fb01ae83f280492dcfe68ece872c22f8f2f9699438023a1a5a2789b711"
+    },
+    {
+      "id": "Elements.swift:1437",
+      "source_file": "Elements.swift",
+      "start_line": 1437,
+      "end_line": 1453,
+      "declaration": "TorrentCardPreviewShadowModifier",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "608056f45b9428f35cccff990700c7d68c62a9b6e53791eac27be89880551b22",
+      "token_sha256": "5f17fa83944f397df026b3ed85930d13e2f36ca3a20b64b576bd5cf9e82fbd89",
+      "source_span_sha256": "9c07b656c9623c6126268092c2c5dc356d22c2ba4ed32d2b82eed78413fca934"
+    },
+    {
+      "id": "Elements.swift:1455",
+      "source_file": "Elements.swift",
+      "start_line": 1455,
+      "end_line": 1700,
+      "declaration": "TorrentCardPreviewView",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "86221936369ba3ef2eacd861e844c3461d2effc1731741f68925f844c67170a7",
+      "token_sha256": "90f40e48abc747ceeccd8c0fa28336495ebe4ebb01d3fe6b73a9b8d44033a04c",
+      "source_span_sha256": "cb724f003e43e9e360ea666b487b8b15ff2557cd09426e41ff3541a9db50fc3c"
+    },
+    {
+      "id": "Elements.swift:1702",
+      "source_file": "Elements.swift",
+      "start_line": 1702,
+      "end_line": 1756,
+      "declaration": "extension TorrentRowState",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "aad3f891800ce7892053716961fa4082703567f2630b7567d42a4c2a7b83967f",
+      "token_sha256": "29c955c5976c5fde00e60bd7986ede87f37e95d905f88603b3b61544678cd2ad",
+      "source_span_sha256": "0ddbac3b9e3699dd27bdc463d3e77a3450f5e89e39995c31ce5baa11e3cd6293"
+    },
+    {
+      "id": "Elements.swift:1758",
+      "source_file": "Elements.swift",
+      "start_line": 1758,
+      "end_line": 1799,
+      "declaration": "extension TorrentRecord",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "2c9290a4d8a3857da30b0daff01a10791e0d057989cf8a0184b3594622d48ad7",
+      "token_sha256": "b295b10f0f0074f2914be983e15906d71614119065354753fe2b15f5c08957af",
+      "source_span_sha256": "d7ebd3eec296d37b3a4e962d0e6771bee2ed8ad59d9397557145708d0ddcd9e8"
+    },
+    {
+      "id": "Elements.swift:1801",
+      "source_file": "Elements.swift",
+      "start_line": 1801,
+      "end_line": 1807,
+      "declaration": "TorrentCardPreviewHeightPreferenceKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "wrapper": null,
+      "syntax_sha256": "4373100f60105fb42798de9abe8aaed2cd30581a482b6da0498877e669c22220",
+      "token_sha256": "023f50c0fbb254cd6f6aff99246b28f8b84faede3adeb714284b7c78a0cf48a9",
+      "source_span_sha256": "834eda01d807a59f8da03e910fb55800db576f97ddfc18ecccfdc2d0032d6972"
+    },
+    {
+      "id": "Elements.swift:1811",
+      "source_file": "Elements.swift",
+      "start_line": 1811,
+      "end_line": 1832,
+      "declaration": "FoldedSpeedAccessibility",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricItem.swift",
+      "wrapper": null,
+      "syntax_sha256": "d7a8436460336db36468ee0ba56984584de1f25a2de53b2b12160d47a95f2c20",
+      "token_sha256": "af5bf8d0c5c8b4f24c0949030580b54a7da8dce1e744710171242a026879f3ec",
+      "source_span_sha256": "3c676a392ce6a536fa5eb165747c15c7631c21419278819be6b3f6eefd193f62"
+    },
+    {
+      "id": "Elements.swift:1834",
+      "source_file": "Elements.swift",
+      "start_line": 1834,
+      "end_line": 2028,
+      "declaration": "ShatlMetricItem",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricItem.swift",
+      "wrapper": null,
+      "syntax_sha256": "cfbba31da17e5c61c3d6201d970aac3007b7a765290dfa0854cfd229c7eeb122",
+      "token_sha256": "bc909f5134704f31a24f973f267142eaccb8310113fc883e2fed49e21102457b",
+      "source_span_sha256": "f8793c02724594f1264614ff4e778914701f193ef478bebf19a55ccdfa0169bb"
+    },
+    {
+      "id": "Elements.swift:2030",
+      "source_file": "Elements.swift",
+      "start_line": 2030,
+      "end_line": 2042,
+      "declaration": "extension ShatlTypography",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricItem.swift",
+      "wrapper": null,
+      "syntax_sha256": "8207ad3cd6393aaa238651fd5df25350d8eab887d4a928456631d0c18669c0e4",
+      "token_sha256": "ec8fb64967ed171d6b9f88036fc23a5de58fcc7a936d65e6f0162b0bbe32f766",
+      "source_span_sha256": "14f576ee95702a100192545657da03289f617303bd97fc4d7226eb7aded02286"
+    },
+    {
+      "id": "Elements.swift:2046",
+      "source_file": "Elements.swift",
+      "start_line": 2046,
+      "end_line": 2055,
+      "declaration": "MetricItemClip",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricItem.swift",
+      "wrapper": null,
+      "syntax_sha256": "381ceb54c0d916355c613a96bfcf58a89e118fbdfab1dc5302ba903e5235c17a",
+      "token_sha256": "ce2522bf3b7ff437aa621b98ef48c13628ddb61c7fd146d3f3fab11142951c87",
+      "source_span_sha256": "54bcbec6b1a1e365c62fca89e89c9a2dd13b4b0e047a9081c19d7dc48a2f96ba"
+    },
+    {
+      "id": "Elements.swift:2057",
+      "source_file": "Elements.swift",
+      "start_line": 2057,
+      "end_line": 2090,
+      "declaration": "MetricSetOutlineView",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "01b8b8c782879fc7af6fc25ca070bba057a03868d5e439f7d7dc017d7c3ed42e",
+      "token_sha256": "57b67a04a29922fee586cca6ade8cfd5e36d20f1a2ab04367c35bdf9b1429c54",
+      "source_span_sha256": "a91ac553a8fcdbe34b39764b7a9bd7602cdddb45592050e3b3d1db24ee88d72d"
+    },
+    {
+      "id": "Elements.swift:2092",
+      "source_file": "Elements.swift",
+      "start_line": 2092,
+      "end_line": 2286,
+      "declaration": "ShatlMetricSet",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "011e15a81e988e7887e1865fdf01bd8132b8731b09a404b22cb5fe0c269905cc",
+      "token_sha256": "13992dcc0b52668f711e8f880c085f86abbb109d17b5f7c76ed84be8a303cf9e",
+      "source_span_sha256": "c360be75c691a92bd892f8ad1948e9a74e2795328b8dfea8cdc6a2187920feb9"
+    },
+    {
+      "id": "Elements.swift:2289",
+      "source_file": "Elements.swift",
+      "start_line": 2289,
+      "end_line": 2301,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "e57b62a5ad86a255b5270cc6ed7a2aa6cce146b9678eedb22ef5610163b74c72",
+      "token_sha256": "09fceda382473d245f51e3ebdbcb9978aecddb66ea6080afc25dbfa4a72042ce",
+      "source_span_sha256": "73e3e814dbeb3ae1e9daf06a124ac33a221d16b26ffd8e70b46d191833754c41"
+    },
+    {
+      "id": "Elements.swift:2303",
+      "source_file": "Elements.swift",
+      "start_line": 2303,
+      "end_line": 2464,
+      "declaration": "MetricSetDiagnosticsModifier",
+      "kind": "structDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "6b9684e91f65c01b9f68713c64661a164ce2aafd3ab880bc5317ddeb82898392",
+      "token_sha256": "bcb104566ec7e6fc234e02a4e208a59b7a28cb38a71e1c2fbb858413ce3cddda",
+      "source_span_sha256": "e914ec0cfae24ed32f063401baf7cc4ccd006632fa732afc547f79ecd1e734af"
+    },
+    {
+      "id": "Elements.swift:2468",
+      "source_file": "Elements.swift",
+      "start_line": 2468,
+      "end_line": 2473,
+      "declaration": "func hasMetricSetIconReplacement",
+      "kind": "functionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "95b5807b0420cd1dafd306edf516c2adde7c04fa291a9309bec5f0f5c36f2fa0",
+      "token_sha256": "c7fb45e0d7d2ca981a5c8902c4ec8e977311f6e411131c249f0e5b1a619578a7",
+      "source_span_sha256": "69a310a6e408b9df82caa110a7d6123f572c68440713f4f6850ff6a50329b7b9"
+    },
+    {
+      "id": "Elements.swift:2476",
+      "source_file": "Elements.swift",
+      "start_line": 2476,
+      "end_line": 2495,
+      "declaration": "func metricSetDiagnosticsFields",
+      "kind": "functionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "fd1a9e2e16487238e91a780818422b10c3e22c3151a5b858a3102d13ef508b97",
+      "token_sha256": "3649dec8ee29a9598afed5e297891a32a84f8110cceda8176cd67836c5765c37",
+      "source_span_sha256": "c67f788a14ea0989c16c7618f54b41fdc8cab18eeb5db2c976259301e2c601d6"
+    },
+    {
+      "id": "Elements.swift:2497",
+      "source_file": "Elements.swift",
+      "start_line": 2497,
+      "end_line": 2501,
+      "declaration": "func metricSetElapsedMilliseconds",
+      "kind": "functionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "31b662f2212f89e3a1d7fe8b6758c76c13e63ea927cb59c63fc01bc338db2987",
+      "token_sha256": "a2ec04c5085ee1a9b200f1d4f0ff82570d7150c9dc2a4087b4f0ea7accb6187b",
+      "source_span_sha256": "bddfb6d90e0cef66dc6888c2a2c86999145ab1fa2bd4bcb87fbf262be7b3fa9a"
+    },
+    {
+      "id": "Elements.swift:2503",
+      "source_file": "Elements.swift",
+      "start_line": 2503,
+      "end_line": 2505,
+      "declaration": "func formatMetricSetNumber",
+      "kind": "functionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "8811dc287df87aba7f89a43d31ca2ade572d36c71008e95ff746ef06b3397b7e",
+      "token_sha256": "26644ab13ec9e24fa85fb35e288cd7a1df0b9bcd80ff947f4b830e32cb7425be",
+      "source_span_sha256": "6fd20a85865aeaa19c2004f034d4ba594d22e4ecc61cd06e22a00eeeebc84023"
+    },
+    {
+      "id": "Elements.swift:2507",
+      "source_file": "Elements.swift",
+      "start_line": 2507,
+      "end_line": 2509,
+      "declaration": "func formatMetricSetNumber",
+      "kind": "functionDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "b58981859d03b4000da6874cac425ed8fce14f6d53c1ce17dcc78acff29c398a",
+      "token_sha256": "9ea2d2f5f1ace92c5e3ec2283f2c47c27b2e4ca730a0dd84a160aa22d9b8ab37",
+      "source_span_sha256": "2d1f1b89a290b468d7a9d467578434fc07136ba8fe313bd4af0cb12c1c60f5a8"
+    },
+    {
+      "id": "Elements.swift:2513",
+      "source_file": "Elements.swift",
+      "start_line": 2513,
+      "end_line": 2525,
+      "declaration": "ShatlBottomChipSurface",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/BottomChip/ShatlBottomChipSurface.swift",
+      "wrapper": null,
+      "syntax_sha256": "1a02b1ce8620dc249e998ea8560858823d4fb996caa95f15445dd9a3f1f20385",
+      "token_sha256": "0aa9f37afe8bc60773272ecc05232de06e6bd1aa2589675c62f27d7e983c83e0",
+      "source_span_sha256": "550f89630e7d432511861e211f26dc47fd996c0b42f8c9c8581c053b9716db5a"
+    },
+    {
+      "id": "Elements.swift:2527",
+      "source_file": "Elements.swift",
+      "start_line": 2527,
+      "end_line": 2562,
+      "declaration": "ShatlInfoBottomSpeedChip",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "wrapper": null,
+      "syntax_sha256": "16b7a41922e6dbf2fb93a94c54ca73732713fb176a6c7c1336c9713d5232fb7c",
+      "token_sha256": "b36460f89d6809844c36bf8e42ff1c95c9b12821fff5aeec00c72d370468b085",
+      "source_span_sha256": "8d610a7c4d88c61415d553520f8d9703054886c2930a6b78fee649f3bf0f3e58"
+    },
+    {
+      "id": "Elements.swift:2564",
+      "source_file": "Elements.swift",
+      "start_line": 2564,
+      "end_line": 2615,
+      "declaration": "ShatlInfoBottomMetricItem",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "wrapper": null,
+      "syntax_sha256": "8e63f3937b231ca3c275cc6ac5045ab9d5d72c5c81813c76dd809c9e7020b29d",
+      "token_sha256": "f3eb8618e278627389e7d903d995e9f81514c448a91846c4866bfde44b69d0d7",
+      "source_span_sha256": "dc09b8fbfc141da709f0e98f74f7dedc3f2131fa04fdb1c4af5a71ee79b4019e"
+    },
+    {
+      "id": "Elements.swift:2617",
+      "source_file": "Elements.swift",
+      "start_line": 2617,
+      "end_line": 2710,
+      "declaration": "ShatlMetricGroup",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricGroup.swift",
+      "wrapper": null,
+      "syntax_sha256": "03f80446fed59846b8b8a849a19ff2fc67faa6578f674037093b3e604dee512a",
+      "token_sha256": "59b3eb884f0b33f06fa7dff4a378a9760f1f83b030dbc62828113ced6d0cb4bf",
+      "source_span_sha256": "ab64bab2b7b39960fc9bb895892369e95f4be4073e1e35c3c740cfa6b02684f1"
+    },
+    {
+      "id": "Elements.swift:2712",
+      "source_file": "Elements.swift",
+      "start_line": 2712,
+      "end_line": 2737,
+      "declaration": "ShatlMetricGroupSet",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricGroupSet.swift",
+      "wrapper": null,
+      "syntax_sha256": "43ba5b34baedd28660b57c2e5f16031f8847afe2d79d1de7c912c301648a0872",
+      "token_sha256": "fee90ed3be405e38fa7e894bb1418ad89794e36fffbf9f7b56e8a8cab4168093",
+      "source_span_sha256": "87eda91abfcd16c7d6992d28c73d2dfdef9bb9d6a74db14ed03d0c8ad16917e9"
+    },
+    {
+      "id": "Elements.swift:2739",
+      "source_file": "Elements.swift",
+      "start_line": 2739,
+      "end_line": 2744,
+      "declaration": "ShatlPressedButtonStyle",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Button/ShatlButton.swift",
+      "wrapper": null,
+      "syntax_sha256": "6f34789d581a6c6e05f7cbd2591e728731aa975434fb984321b4e614575df9f7",
+      "token_sha256": "8c9949c19788539c8ca722833c915d2503fe8c456fb034d938e3544337b408fc",
+      "source_span_sha256": "b9a162bf5c3ab4ed398add14c62a0ec4115aa2917b258d616b2fbb0bed484da1"
+    },
+    {
+      "id": "Elements.swift:2747",
+      "source_file": "Elements.swift",
+      "start_line": 2747,
+      "end_line": 2810,
+      "declaration": "ShatlMessageBlockDebugView",
+      "kind": "structDecl",
+      "conditions": [
+        "#if DEBUG"
+      ],
+      "destination": "Components/MessageBlock/ShatlMessageBlockDebugView.swift",
+      "wrapper": null,
+      "syntax_sha256": "0dbbbac38c6caf9bcf3788c4c15b2485818ed98ae4e682fc5a7bd7e582a9595d",
+      "token_sha256": "11e97ba484390df64b0aeef57bd0dd9beeb4d8ab323b4d8f5ef6eabad4489cd5",
+      "source_span_sha256": "79cdb7f0a65aa75eec20e4cd2c4b12ffd22516572c69a7665257b95cae81c7fc"
+    },
+    {
+      "id": "Elements.swift:2815",
+      "source_file": "Elements.swift",
+      "start_line": 2815,
+      "end_line": 2829,
+      "declaration": "ShatlBetaBadge",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Badge/ShatlBetaBadge.swift",
+      "wrapper": null,
+      "syntax_sha256": "9121e236f0a89898592a139a87fee6b9d3a96cdb7b49d4cbd48e45498b885f96",
+      "token_sha256": "5af454bf1bf292f6b1c7e768b1b720ef338d89a5cb5bcc525ff65b00171ff340",
+      "source_span_sha256": "28a588f6eeccf623ab371577f3ace42b75c9dfbe0b9921a6ded7b757c4dff45e"
+    },
+    {
+      "id": "EndlessMotion.swift:21",
+      "source_file": "EndlessMotion.swift",
+      "start_line": 21,
+      "end_line": 40,
+      "declaration": "ShatlEndlessSwing",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlEndlessSwing.swift",
+      "wrapper": null,
+      "syntax_sha256": "78c2e036ed47d8fde8b9b96f4346df8b2cfed9a2ad1902dc9d7518c4b259ca75",
+      "token_sha256": "3171e805a9df260df01aa2b3734ed4fd40e6e69f27d6d106e4afb525577b735b",
+      "source_span_sha256": "815aa5b1f6983adb3ba99109f98c82da3a1b01ba11a7175c92db7da1176625dd"
+    },
+    {
+      "id": "EndlessMotion.swift:42",
+      "source_file": "EndlessMotion.swift",
+      "start_line": 42,
+      "end_line": 44,
+      "declaration": "ShatlTabIsShownKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "wrapper": null,
+      "syntax_sha256": "078e29d30cb6a8fd510c9cefc8099845b6cb03cef2e77ab57714d8488271b457",
+      "token_sha256": "5045c8aa8557ecc86a8332faa05f67f752c91e7d073d6bcac9aa9395a039b4d1",
+      "source_span_sha256": "d0d807b8dc459f6b331076b636e755c9cedcdbc0065d2a958db3956063c75c19"
+    },
+    {
+      "id": "EndlessMotion.swift:46",
+      "source_file": "EndlessMotion.swift",
+      "start_line": 46,
+      "end_line": 53,
+      "declaration": "extension EnvironmentValues",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "wrapper": null,
+      "syntax_sha256": "6bff1110efd1b2c48607e5fed2cef246fd49a0c56d768e126ca5938e0e84e3ea",
+      "token_sha256": "7a7e65312e39ccbbf69ae15a4f7ceab2f0e83c58f6bbade2292b538b4cb9764f",
+      "source_span_sha256": "0151d7a90aeeaa5199ef6269c35ca9af7e448488939712a708d9706fbf133ca6"
+    },
+    {
+      "id": "EndlessMotion.swift:58",
+      "source_file": "EndlessMotion.swift",
+      "start_line": 58,
+      "end_line": 70,
+      "declaration": "ShatlWindowVisibilityReader",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "wrapper": null,
+      "syntax_sha256": "217ccfe037f51ab06bc99d68409959704d2c95d271699396f39bc84dbe4f193d",
+      "token_sha256": "ab52769c03f1f5699fc4a406aafe1b3a06d7964d822db944e9b21e4942843661",
+      "source_span_sha256": "4e72fd8b3d7b5b1c5c86260a6929dd25f4546838ad08e54513a68232c50ade28"
+    },
+    {
+      "id": "EndlessMotion.swift:72",
+      "source_file": "EndlessMotion.swift",
+      "start_line": 72,
+      "end_line": 134,
+      "declaration": "ShatlWindowVisibilityView",
+      "kind": "classDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "wrapper": null,
+      "syntax_sha256": "258b8fd16b09efe9982bb4d4b745943c9cfa0552a440eb5e95e2487517110751",
+      "token_sha256": "73ea6dd68d162ddd6da35d5378a7e6566902593e0b0703cccd9e782f994f0a59",
+      "source_span_sha256": "b079d87e937a2767fdad3acb75774c487c3ac64c3cdd403cae360362e5c935c6"
+    },
+    {
+      "id": "Graphics.swift:7",
+      "source_file": "Graphics.swift",
+      "start_line": 7,
+      "end_line": 10,
+      "declaration": "ShatlBrandRenderingMode",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlBrandRenderingMode.swift",
+      "wrapper": null,
+      "syntax_sha256": "a993acc46396834355f5c05cf6111ac9fca28919a545059fca84ab8d6c550dfe",
+      "token_sha256": "53fd82ef1225e1e41434c7c99424289419ea1914866e0debbc7efdd7e825ee75",
+      "source_span_sha256": "1f29b4d79374ad5e9ec960b6c7577836e6c0fb6a405a41072b20ff6b1e2aeff9"
+    },
+    {
+      "id": "Graphics.swift:12",
+      "source_file": "Graphics.swift",
+      "start_line": 12,
+      "end_line": 210,
+      "declaration": "ShatlWordmark",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlWordmark.swift",
+      "wrapper": null,
+      "syntax_sha256": "36436c3c674e610d5673c12861accc52f75bd88d083fe2d5084a78df9e2f5e1b",
+      "token_sha256": "55b6a75711427fed950b4b71ba02b9491fbe52911e6500f2135c8676d48d30ec",
+      "source_span_sha256": "126249d723eb032c94af1d78789211a259cae1ef8c492d42be252f937e61ccb9"
+    },
+    {
+      "id": "Graphics.swift:216",
+      "source_file": "Graphics.swift",
+      "start_line": 216,
+      "end_line": 224,
+      "declaration": "ShatlMonochromeStar",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "wrapper": null,
+      "syntax_sha256": "f3869a5dd099713bd97b89afff304992ee4083f10631f46a74c311da53a0fd76",
+      "token_sha256": "c2dca9517bc9939352d767635a459773487b34bff490b24ffa76f5a366bb7f57",
+      "source_span_sha256": "fd85786174e5b1175e62666df46d35ca0a6f9539350b762ac080808b4a84ebeb"
+    },
+    {
+      "id": "Graphics.swift:226",
+      "source_file": "Graphics.swift",
+      "start_line": 226,
+      "end_line": 229,
+      "declaration": "ShatlBrandTransition",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlWordmark.swift",
+      "wrapper": null,
+      "syntax_sha256": "942e6093544036f7ea3f97d21928f5bf9689464dd752b015c532193246d61481",
+      "token_sha256": "74cd57e4626eefd44b822ed864a8b69a111e402180d6c2918bc3a39adf6261df",
+      "source_span_sha256": "095d43aa7968618a756487383178a0b4dcffb1836f1d4a82d12f36e7ae0a3b5a"
+    },
+    {
+      "id": "Graphics.swift:231",
+      "source_file": "Graphics.swift",
+      "start_line": 231,
+      "end_line": 235,
+      "declaration": "ShatlMorphCubicSegment",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "wrapper": null,
+      "syntax_sha256": "e5c36418fc3c67606c00d886beb7b00d8602d373521571aa87e5648a2a171e27",
+      "token_sha256": "0654435646b45f3a9da0e47f3c2567990797d05e20ad1fa00c015f31911daf42",
+      "source_span_sha256": "46dd63689f1fcdbfe683f8d64ac2becad783cd469992aaebfac0dcaa1d178bd8"
+    },
+    {
+      "id": "Graphics.swift:237",
+      "source_file": "Graphics.swift",
+      "start_line": 237,
+      "end_line": 257,
+      "declaration": "ShatlLogomarkBackground",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkBackground.swift",
+      "wrapper": null,
+      "syntax_sha256": "d958fe7fd98df17acc4146936399fb38b061890e713ca1ae52be9b5c57ceabdc",
+      "token_sha256": "6532539255b702f3bb32df3ea5ebfd05818d10ae52e4d4590c53cd600017946f",
+      "source_span_sha256": "334020eb889f049a035e3135bbd99f623015a6c1560a66fbdbb4a2b8e16d7dd1"
+    },
+    {
+      "id": "Graphics.swift:259",
+      "source_file": "Graphics.swift",
+      "start_line": 259,
+      "end_line": 280,
+      "declaration": "ShatlLogomarkStar",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "wrapper": null,
+      "syntax_sha256": "0c335ddbdd316e2e6e03ff6837db9eb1d7e270e9a35bc241d1eef05efffcf881",
+      "token_sha256": "e784c3c5141de3da5d68d6609a785f74abecf7f5587cd22e6b3cf66714a1b0f5",
+      "source_span_sha256": "86998e2bcad3463ec005c99f89ccf010c9f87afaacd9042f21370f9f4b5c6153"
+    },
+    {
+      "id": "Graphics.swift:282",
+      "source_file": "Graphics.swift",
+      "start_line": 282,
+      "end_line": 286,
+      "declaration": "ShatlPerformanceSpeedometerLevel",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "039a725dbac1d79e3a099cde16c13683c23cd1d9c1f56c2673197f20d91cdf84",
+      "token_sha256": "fd55b1ec2188da1bbdb1005f0d119dad45178594272643a965dfa66cfe05188f",
+      "source_span_sha256": "e58f36737aa3eebf16fbc315eaf2c9af5dc26848a08b9520ae228460359c19dc"
+    },
+    {
+      "id": "Graphics.swift:288",
+      "source_file": "Graphics.swift",
+      "start_line": 288,
+      "end_line": 323,
+      "declaration": "ShatlPerformanceSpeedometerTrackShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "4554beefdf01148b096f2a8962e50337d5b76f9a90ffba390ca015850fb15368",
+      "token_sha256": "1529459fb0aafbcf18700270922dbf9589bc714ebb880ce20075203ce9ddef98",
+      "source_span_sha256": "177c67068bbae24dd1bc3356199af635669fbdef0e9fdf4dc538800e9c7fa5df"
+    },
+    {
+      "id": "Graphics.swift:325",
+      "source_file": "Graphics.swift",
+      "start_line": 325,
+      "end_line": 389,
+      "declaration": "ShatlPerformanceSpeedometerProgressShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "2da1ef52834158902b9da5387c23ae8fb7d459a10d7151c11152dfa06950b4b7",
+      "token_sha256": "1996d1aa742cc033af312a1ca57e7e28e5dc76792587566bf2f1a26f866257e2",
+      "source_span_sha256": "ba7cb0f7480c4f62bca0080caf130a605e6b1c559391c16d57a536b6a322f7b7"
+    },
+    {
+      "id": "Graphics.swift:391",
+      "source_file": "Graphics.swift",
+      "start_line": 391,
+      "end_line": 491,
+      "declaration": "ShatlPerformanceSpeedometerArrowShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "5fb5a36969d694f63f421a11c737ee3b18f3585f74011f2be856f1a8526030ed",
+      "token_sha256": "7f9eadfbaa90e5b3da45095d34fd1de52a7d9393b0912ca385c4e2f7cd6b8a59",
+      "source_span_sha256": "fa95dca416cc32ad02bc570492b8d890554b3a1241946cdb07b275334ed516b3"
+    },
+    {
+      "id": "Graphics.swift:496",
+      "source_file": "Graphics.swift",
+      "start_line": 496,
+      "end_line": 590,
+      "declaration": "ShatlPerformanceSpeedometerCompactArrowShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "8bb81a5d68be3f20d1b761dd3d5b189420ad6f7038c9070d0af159d1a292dd25",
+      "token_sha256": "15e0066f627d238a7d8817d804332985f5d529a930c18db6e3c1126127686189",
+      "source_span_sha256": "64782dc018b01752c67829a15c7f6a4222890b41e8d9595e706bbf8230054e50"
+    },
+    {
+      "id": "Graphics.swift:592",
+      "source_file": "Graphics.swift",
+      "start_line": 592,
+      "end_line": 599,
+      "declaration": "ShatlWindowButtonCloseShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Window/ShatlWindowButtonShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "505d93a5f850764141f75613aff346cdd138b8e78e07c967e26caf25a1582535",
+      "token_sha256": "f40a9339a505c07982c797201393ea5c99876832460fe7ebd5a2e4d8f4010741",
+      "source_span_sha256": "0dc3bb2ea5a724cb88b23ea1d30048ff650a15c2c75ffdf65f8e77c47b617f24"
+    },
+    {
+      "id": "Graphics.swift:601",
+      "source_file": "Graphics.swift",
+      "start_line": 601,
+      "end_line": 608,
+      "declaration": "ShatlWindowButtonMinimizeShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Window/ShatlWindowButtonShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "1592d17a2e0403f37286e7dbd7b9ef7ab6d9a3fd64203e0583b34a4932e1af5b",
+      "token_sha256": "69280069d61a8780d48a235d43255af78986481faf2109a5f3110d036f1b6fbf",
+      "source_span_sha256": "df1b56ff82988f6cf485edfb3b20059370cd54e6ff64111e7d1b0e8854c77b68"
+    },
+    {
+      "id": "Graphics.swift:610",
+      "source_file": "Graphics.swift",
+      "start_line": 610,
+      "end_line": 617,
+      "declaration": "ShatlWindowButtonExpandShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Window/ShatlWindowButtonShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "a8c34d8508b6ab2489f6a8e6362c2b19f82a88250f0978702e69177c94d06287",
+      "token_sha256": "60f9777e5606b2f5eec99d25693850d4660e097461e096e59f3856b918cd8529",
+      "source_span_sha256": "8a26ca789473c236866154ac64eb617099dd8f82ada3171dfbb8356b3b4f27b1"
+    },
+    {
+      "id": "Graphics.swift:619",
+      "source_file": "Graphics.swift",
+      "start_line": 619,
+      "end_line": 649,
+      "declaration": "ShatlLogomarkAppShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkBackground.swift",
+      "wrapper": null,
+      "syntax_sha256": "7ece7db49d62414551fdbd95ccd3d311b38691a29ffc25f57cf780f3f4b87596",
+      "token_sha256": "46c1bafe560efb792b719969ec8f234d3882afc71c091854b17d3bad53dbb81d",
+      "source_span_sha256": "82ce6d267a63ab24dce03079a62c58f1fae913f9e898095baf8b4e34c6317b4c"
+    },
+    {
+      "id": "Graphics.swift:651",
+      "source_file": "Graphics.swift",
+      "start_line": 651,
+      "end_line": 741,
+      "declaration": "ShatlLogomarkStarMorphShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "wrapper": null,
+      "syntax_sha256": "d022e4b96fa297ab9062cf4879970d3233ff982ba7fe716ab67dfb32e776495c",
+      "token_sha256": "d309ff2b73933935161d01ba3813bf6b874886585e42f2dcf0065f6896539155",
+      "source_span_sha256": "c37b68c8c0d3aa52e609a9c1587f050bb3e9f705b0350b4a810e28c91cae08bd"
+    },
+    {
+      "id": "Graphics.swift:743",
+      "source_file": "Graphics.swift",
+      "start_line": 743,
+      "end_line": 752,
+      "declaration": "PerformanceSpeedometerPointMapper",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "5eb3b4944f060455ea70f760d455ee30f96914736186b0ce8ca601211bba0bec",
+      "token_sha256": "f2d5dfe38182132894220ae26ce560d012112afc7f632af1675319c1bd3fb130",
+      "source_span_sha256": "b2e0028b28876f96da3fe71c0b1ddc9cdee3ef0267f0c9566bbc74a4bb48ee65"
+    },
+    {
+      "id": "Graphics.swift:754",
+      "source_file": "Graphics.swift",
+      "start_line": 754,
+      "end_line": 765,
+      "declaration": "WindowButtonPointMapper",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Window/ShatlWindowButtonShapes.swift",
+      "wrapper": null,
+      "syntax_sha256": "f086d30032862a70d5ea017529e0a09015ad33c83fdab43038abb20d1810b016",
+      "token_sha256": "0d7018fc5005ba923266a0b1f6310f199c8972a4aac064edeae7d8cfa0504b6e",
+      "source_span_sha256": "f682b83741aa176b450edec27d8c11455346767e13002951a46f6400160a3da8"
+    },
+    {
+      "id": "Motion.swift:6",
+      "source_file": "Motion.swift",
+      "start_line": 6,
+      "end_line": 227,
+      "declaration": "ShatlMotion",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Motion.swift",
+      "wrapper": null,
+      "syntax_sha256": "82b2ce58c385e9f37b28f0a3ed7e34005beaa949addbd090095fe29c5d6bbc37",
+      "token_sha256": "44af9ca2b7720e6c25f15e62d476ff0be9a4f877c6a12d2f60ac4d6a3c12eeea",
+      "source_span_sha256": "b08af1ec12ab23884aa1f353364ad518af074d099df6517a13043ea6e673044e"
+    },
+    {
+      "id": "Motion.swift:231",
+      "source_file": "Motion.swift",
+      "start_line": 231,
+      "end_line": 233,
+      "declaration": "ShatlMetricSetOutlinePulseEnabledKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "a508fbf67d2850e355dd390b2ff368262252da59e3612d3e7c04879ea4c87dbe",
+      "token_sha256": "354cf87a8e698ae5f7143233709ab79bb890cea304a85efb6b949f52105b59c2",
+      "source_span_sha256": "7ab22e408448b257ae5950c8002a98fe56f7e695db3944559a9babc71a57b36a"
+    },
+    {
+      "id": "Motion.swift:235",
+      "source_file": "Motion.swift",
+      "start_line": 235,
+      "end_line": 237,
+      "declaration": "ShatlMetricSetOutlineFlashTriggerKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "d26fd696b7d4ed28e7fd386bac7a73ede414762a52f2b5f569ccb8316de460be",
+      "token_sha256": "0aedf1e34f639f2c3ccf801e3bc0627f1319a921d03eb3b129739989e86f8aa2",
+      "source_span_sha256": "c03a3147a3dc396407758aacb034922b9d833eb1fbdffe865bb69057c4a51b93"
+    },
+    {
+      "id": "Motion.swift:239",
+      "source_file": "Motion.swift",
+      "start_line": 239,
+      "end_line": 241,
+      "declaration": "ShatlDownloadSpeedOutlineFlashTriggerKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "76f4ec91268339329f094e7f30f57eff516cc81233fe210d1128213d878dfc78",
+      "token_sha256": "bfecf4d61ba0339f8f680006ef9e2e05a6a5d98bb1f57a79bb952bb16a6e090e",
+      "source_span_sha256": "52280e0518c87e9aefce98d7f617204ab45610b05cb6a57b7796944d2a0650bc"
+    },
+    {
+      "id": "Motion.swift:243",
+      "source_file": "Motion.swift",
+      "start_line": 243,
+      "end_line": 245,
+      "declaration": "ShatlRollsMetricDigitsKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "027d71f7a568d17e1572de6cae8952a917a5d259fed200fd7bae1d0b1fbba189",
+      "token_sha256": "7ee5df7d7628550acd4934062dbe26656a83751bb8871411988389f3f580984a",
+      "source_span_sha256": "78dc79159f2ff8bb0a58c6a6817ba084d23e24dc8693a76b3ac5a3b627485a19"
+    },
+    {
+      "id": "Motion.swift:247",
+      "source_file": "Motion.swift",
+      "start_line": 247,
+      "end_line": 249,
+      "declaration": "ShatlMetricSetOutlinePulseColorKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "163966dcdf049bf3719b31dba0158ff67adcf6514e8a4afa1d481dcb061432a9",
+      "token_sha256": "ef26bca0de3fde2fbd424d1a03f68dad0e064fa356f8648c6e151d11ab4d9e42",
+      "source_span_sha256": "cf2ed1fa45af4578d05642a2d139cd5d2f04f1314a6295838e2d5ba4ca3bfab2"
+    },
+    {
+      "id": "Motion.swift:251",
+      "source_file": "Motion.swift",
+      "start_line": 251,
+      "end_line": 253,
+      "declaration": "ShatlMetricSetOutlineFlashColorKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": null,
+      "syntax_sha256": "c059152ebd4871241d077256ff968357dfb648c25f9b4bc468a8d7c00310c268",
+      "token_sha256": "f502c9bf63a6739b76c854793693cfb3e95f0bf18a1e33ea106e21fd80bff0e5",
+      "source_span_sha256": "030daccc61eafa6da5a6d3c992fb2edb26d35dca6c83c2065c7d2659bcf1ac8f"
+    },
+    {
+      "id": "Motion.swift:255",
+      "source_file": "Motion.swift",
+      "start_line": 255,
+      "end_line": 257,
+      "declaration": "ShatlIsCardPreviewKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": null,
+      "syntax_sha256": "d71944dafaa52ebb9b7e73375a1fcd34b0cb6b4e3eb65a458c81fd32e7c6be7b",
+      "token_sha256": "7a76f4a6038107e18b76af7e9b2a842486e4add0b0f1959a558688a09ad46a7d",
+      "source_span_sha256": "161e871cbb7d0cb1a1228e5000f3d45a1744d0ad197b586b885faaa55f716424"
+    },
+    {
+      "id": "Motion.swift:259",
+      "source_file": "Motion.swift",
+      "start_line": 259,
+      "end_line": 261,
+      "declaration": "ShatlCardPreviewFocusKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": null,
+      "syntax_sha256": "83ea0ad82a0e297fecc2f9ef2e44dae40a6382b5c4a4b1230bc9c56e6849b47f",
+      "token_sha256": "19f13b716b98c0e05c99ad044aa675f296b8b6af583d7c7928a96331d7dc0fca",
+      "source_span_sha256": "ab183c077230d4b2aa841df8cbc70aad23ff49c24323436fab8dc2251c1a01c8"
+    },
+    {
+      "id": "Motion.swift:264",
+      "source_file": "Motion.swift",
+      "start_line": 264,
+      "end_line": 267,
+      "declaration": "extension EnvironmentValues.shatlMetricSetOutlinePulseEnabled",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "dcf4837ad7657ce58f4bc55af11c0540036fbcc054a3487c3f1bd3e7ba07f1e5",
+      "token_sha256": "81c3b83c85529423755a702e4dc32bab39e751af2cd46018a6c1db3be81a9aa9",
+      "source_span_sha256": "04d457ae715ef206a9d8a9dcfc7da8d44edbbda4974bef66c9687fc76ded78d9"
+    },
+    {
+      "id": "Motion.swift:269",
+      "source_file": "Motion.swift",
+      "start_line": 269,
+      "end_line": 272,
+      "declaration": "extension EnvironmentValues.shatlMetricSetOutlineFlashTrigger",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "290edd5b1e02a629a98b4169c164f25ae1542c85d450efd27236c803ca3f1f7d",
+      "token_sha256": "dca59c65c88c7333bce4925e32955ba18be5c25f367bd35ef568f661b3ff843a",
+      "source_span_sha256": "f0b90254676fc9e2ea71c48bcb511e1191835910526ceaad41e5697914344795"
+    },
+    {
+      "id": "Motion.swift:274",
+      "source_file": "Motion.swift",
+      "start_line": 274,
+      "end_line": 277,
+      "declaration": "extension EnvironmentValues.shatlDownloadSpeedOutlineFlashTrigger",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "f48a79924d935b1763e4b122ccead117e7162cc2eadc5d27cbe569d966fdccdf",
+      "token_sha256": "841b285753eabdab5329191f14339c4d0f54362d86e14954b702f2dc99b5abf7",
+      "source_span_sha256": "4691103d8eb83b8039b87d51ba6b2004ef2aa7462ea20fb301ca7c729b745627"
+    },
+    {
+      "id": "Motion.swift:281",
+      "source_file": "Motion.swift",
+      "start_line": 281,
+      "end_line": 284,
+      "declaration": "extension EnvironmentValues.shatlRollsMetricDigits",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "5071730125d5b169c7b8d8325ee54986e67f06391c7bf478aa4e5b3de9a2bc75",
+      "token_sha256": "7c1390f585e7eb70a9aebf9ee25768edf5bc795b555bcdc86180c55776ccaccb",
+      "source_span_sha256": "07ffecea41468625be4bbe07b37fe90a766dec1d271df656e0b8dd4e155dd253"
+    },
+    {
+      "id": "Motion.swift:286",
+      "source_file": "Motion.swift",
+      "start_line": 286,
+      "end_line": 289,
+      "declaration": "extension EnvironmentValues.shatlMetricSetOutlinePulseColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "5e68d1cc9d88972e053988db10bc455a404185d314cd8871ba765bac8a51ea2d",
+      "token_sha256": "5b76744a52ac287a9e13ff147bc4ca6b1115322236d97d5c6814e8342d5273ec",
+      "source_span_sha256": "39e74275261156efcb9a5fdd06483e2eb15e0a5bdcec80cf6733f076e8bb25cb"
+    },
+    {
+      "id": "Motion.swift:291",
+      "source_file": "Motion.swift",
+      "start_line": 291,
+      "end_line": 294,
+      "declaration": "extension EnvironmentValues.shatlMetricSetOutlineFlashColor",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "31152ae0320775abee139af51c17e06eaaa8215aad6e69116f68fe2c181e613d",
+      "token_sha256": "29462059c185b0ce4bbb46c11da49bd09ce2b67367a4f226b6c060758d6332e4",
+      "source_span_sha256": "2bfdae5a21aa1103a5ab4d6868ff8944aa155378347f44282e1f73ee470895b1"
+    },
+    {
+      "id": "Motion.swift:297",
+      "source_file": "Motion.swift",
+      "start_line": 297,
+      "end_line": 300,
+      "declaration": "extension EnvironmentValues.shatlIsCardPreview",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "5544d46f837e18734a96cb4f1dc9373c63debd330955226c618661b65276c590",
+      "token_sha256": "d03e66c21044a79e77c239e6381aac04e62af38a7a894bccea78f4e505e7b60b",
+      "source_span_sha256": "afd4bec3ed2058a9ddc5dcdae60ce7924cb1f071c457e016d006bb46d19cac6e"
+    },
+    {
+      "id": "Motion.swift:302",
+      "source_file": "Motion.swift",
+      "start_line": 302,
+      "end_line": 305,
+      "declaration": "extension EnvironmentValues.shatlCardPreviewFocus",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": "extension EnvironmentValues",
+      "syntax_sha256": "ede98b6e2b746076ceff9da6fad1934ce318a54ddde8f303c56b67e5a07edea6",
+      "token_sha256": "e35c434609cc8773c51d4b72f55e64732879df0bb587717b6fef4b011553b315",
+      "source_span_sha256": "8aa602c3918fb7c0ced33f03ddd05c860d511e9e342ba7f6d666c1d8a901468d"
+    },
+    {
+      "id": "Motion.swift:310",
+      "source_file": "Motion.swift",
+      "start_line": 310,
+      "end_line": 329,
+      "declaration": "TorrentCardPreviewFocus",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": null,
+      "syntax_sha256": "f2c3182c184733b481f41bb609443ee31f7687eaf4fd02fc39d45387b5c75248",
+      "token_sha256": "6d4e20577bd983b9b5152f74985162fa01fb7a2e427df9db81cdd3129e2aad97",
+      "source_span_sha256": "6455d7361315e99578b40f895db68c81672abd6ab5daac276c2fd19e2f073022"
+    },
+    {
+      "id": "Motion.swift:332",
+      "source_file": "Motion.swift",
+      "start_line": 332,
+      "end_line": 344,
+      "declaration": "TorrentCardPreviewElement",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": null,
+      "syntax_sha256": "bcb4353bd6d7a48ed6d2694fc48150ad0d6ddf7387fc1c6ce639668dc16c8c72",
+      "token_sha256": "ccf003db63d4addc5f068a22ae9f5818971cb1be0b6931821a1be10fe43576be",
+      "source_span_sha256": "9c37bb82d090669e9e03e502d066e5886d88ebb3b828aa50fb729813b2945378"
+    },
+    {
+      "id": "Motion.swift:346",
+      "source_file": "Motion.swift",
+      "start_line": 346,
+      "end_line": 362,
+      "declaration": "TorrentCardPreviewBlur",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": null,
+      "syntax_sha256": "ec99cf421f9c2f670e31233b0025a898e192028bb1e740e2e727e04bd3ec859b",
+      "token_sha256": "b896eb1ea147014b7f775d3e9c0200359d4efba6c151a16de252d6c296222e82",
+      "source_span_sha256": "e29971511641b8cf23cd40197b78cad0db25500aee3cfb0a81c7d30e34afb8e3"
+    },
+    {
+      "id": "Motion.swift:364",
+      "source_file": "Motion.swift",
+      "start_line": 364,
+      "end_line": 385,
+      "declaration": "SelectionRefusalShake",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlSelectionRefusalShake.swift",
+      "wrapper": null,
+      "syntax_sha256": "c224cd92d374601a268a43be0af6f93d26b5d01626905d3b07969bbcc5f4310c",
+      "token_sha256": "c80ee08b4a15e544045211a4637fa2531669893ee8ac8cd374d475ae255c3ea0",
+      "source_span_sha256": "f300296522eab3d8cabf2053b0ecf80cadba7aa325cacc9dbf5965af6de1cecf"
+    },
+    {
+      "id": "Motion.swift:390",
+      "source_file": "Motion.swift",
+      "start_line": 390,
+      "end_line": 392,
+      "declaration": "extension View.shatlCardPreviewBlur",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": "extension View",
+      "syntax_sha256": "4fbf30d58cc40e1197f2b246e3e5f1f889ea3446e1e2d40e042ce04b4d82c97a",
+      "token_sha256": "2eca71fe74f786cc7e3284dc4f1ba3cde94af465389cc55a919aa9492a56dfd2",
+      "source_span_sha256": "f38217ebc0f5fe0a97681a9d98eb0a2b27d227e3ddb26212eb8146bb5618d02d"
+    },
+    {
+      "id": "Motion.swift:395",
+      "source_file": "Motion.swift",
+      "start_line": 395,
+      "end_line": 398,
+      "declaration": "extension View.shatlFocusBlur",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "wrapper": "extension View",
+      "syntax_sha256": "472aa4129d8b690408d2972d6014ee0c1182b91b4a011ff0eda396e1032f51c0",
+      "token_sha256": "20040008c924cc0c3a7d2c7ffe0bae7d5fac2dad0389f83a634ac0a09f6f92d4",
+      "source_span_sha256": "62f7821eb3144ede3e75a08dc4f507e0f2710eee43edf478ad15a3d01c0d8034"
+    },
+    {
+      "id": "Motion.swift:402",
+      "source_file": "Motion.swift",
+      "start_line": 402,
+      "end_line": 404,
+      "declaration": "extension View.shatlSelectionRefusalShake",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlSelectionRefusalShake.swift",
+      "wrapper": "extension View",
+      "syntax_sha256": "fc74f58f172e135b0fb3da67c9d15bca35d33c8fd9f3a4f9d481ff7df9dafba7",
+      "token_sha256": "9bd26f58f4291a441cfacfad73532593c35cf85afd8095fc21c75def9dceec23",
+      "source_span_sha256": "c1725f91f4a801740c3f0f28336d2c97a290180259a037fca0af4baa01a4cec4"
+    },
+    {
+      "id": "Palette.swift:15",
+      "source_file": "Palette.swift",
+      "start_line": 15,
+      "end_line": 924,
+      "declaration": "ShatlPalette",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Palette.swift",
+      "wrapper": null,
+      "syntax_sha256": "77607a807cba460ee494a181bc6d18aba42af5c8f0c9ea55c13e53e6d11e9b53",
+      "token_sha256": "5280a807db1687c8486cdd765c1c0a713fd40a34306fcc20f8d1d0a84c5d7fe6",
+      "source_span_sha256": "a85c34bce81916784c4fb42fa29dd195c39987eaceb5e2340c7225371cf17dfa"
+    },
+    {
+      "id": "Palette.swift:927",
+      "source_file": "Palette.swift",
+      "start_line": 927,
+      "end_line": 940,
+      "declaration": "extension ShatlPalette",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Palette.swift",
+      "wrapper": null,
+      "syntax_sha256": "210c82c0bb5269898216d72e223fa97be594899efd87cea0479a611804890e26",
+      "token_sha256": "048f2c67e15bf1c721d50880084266e3c284eab22507f25762f8db7868377257",
+      "source_span_sha256": "0d9de17dd52e8ba89a5c289e0985977546da09ec763386d22bee28aeb7ab3330"
+    },
+    {
+      "id": "Palette.swift:942",
+      "source_file": "Palette.swift",
+      "start_line": 942,
+      "end_line": 951,
+      "declaration": "extension ShatlPalette",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Palette.swift",
+      "wrapper": null,
+      "syntax_sha256": "cd09ecc204fba3efd63d748fca30bf5e0d1e3b847567b5d774e3f129b48b7508",
+      "token_sha256": "672341ec9057376e0c4673c8931b38adf20c3d2660097941362f1fa713ded9f5",
+      "source_span_sha256": "d7a0b645c9b5d7e4c8b9fa0cee492323c4ba555db89121a168a92ad99dacbb35"
+    },
+    {
+      "id": "Popover.swift:10",
+      "source_file": "Popover.swift",
+      "start_line": 10,
+      "end_line": 15,
+      "declaration": "ShatlInfoPopoverLayout",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Popover/ShatlPopover.swift",
+      "wrapper": null,
+      "syntax_sha256": "e1646171340e03792b34ecd55ae76714664eddf62fa756ff63dfc3fa5106d3dd",
+      "token_sha256": "9262a4fb91d6cf897c99dd296cc0872a5b7c276aaace328c4e9850e379f3200a",
+      "source_span_sha256": "973141b69c512fba628b150401efa7b5520d2e634c6bf7ceac2118e17272d35b"
+    },
+    {
+      "id": "Popover.swift:17",
+      "source_file": "Popover.swift",
+      "start_line": 17,
+      "end_line": 28,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Popover/ShatlPopover.swift",
+      "wrapper": null,
+      "syntax_sha256": "ccfb63634346161027308290d0a3ad951fd0792c364265a97c251c6b19fadfc2",
+      "token_sha256": "7c14b7537dfc4f64b0be8f70f12bf1c242e13e1d48c7bc5723ad528aa1f148e0",
+      "source_span_sha256": "ca74f43bc007074e03a73f7f5ada5673239dd0f9837e4eccd01340bbb030bc2d"
+    },
+    {
+      "id": "Popover.swift:30",
+      "source_file": "Popover.swift",
+      "start_line": 30,
+      "end_line": 41,
+      "declaration": "ShatlLocalePopover",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Popover/ShatlPopover.swift",
+      "wrapper": null,
+      "syntax_sha256": "3c3a0e7c7fbf3d712f079a6001c20ef70a5c96876597aa809a2f9b3119d67a2f",
+      "token_sha256": "cf1bd826b55d946ef497b5f97952e45a5afc49f693cf89bb9140472029c23025",
+      "source_span_sha256": "19feadc2812db35205b34107b053b00d0591dabcb0fba431d932a913dc02caeb"
+    },
+    {
+      "id": "SettingsRowSurface.swift:6",
+      "source_file": "SettingsRowSurface.swift",
+      "start_line": 6,
+      "end_line": 12,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "wrapper": null,
+      "syntax_sha256": "54599a70b33b7156935910c134dcbf4be224bd4b51b89016985fd73ec035b06b",
+      "token_sha256": "98a076227c2a46296464f91accc330fe017328aba22572539186a8aff402f5ac",
+      "source_span_sha256": "4cc173d40ddfabb8dd3943611afc870bc3387e6c29c43a737b5eefd04280a48a"
+    },
+    {
+      "id": "SettingsRowSurface.swift:14",
+      "source_file": "SettingsRowSurface.swift",
+      "start_line": 14,
+      "end_line": 58,
+      "declaration": "ShatlSettingsRowSurface",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "wrapper": null,
+      "syntax_sha256": "c35a5cc47b89f6f66982ce32f761b787d2f1ba350d329b1b8e7c9f0eab8e259e",
+      "token_sha256": "487730253f56cadaf5246277e7fba194645c4816b590506fa683bdd36f92c06c",
+      "source_span_sha256": "6b5c31712fff6b2bb5023e15ed6f0491cfc1110182bbfbd9d1bf201944247806"
+    },
+    {
+      "id": "SettingsRowSurface.swift:62",
+      "source_file": "SettingsRowSurface.swift",
+      "start_line": 62,
+      "end_line": 72,
+      "declaration": "ShatlSettingsInputCardPlacement",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "wrapper": null,
+      "syntax_sha256": "4934d1f9e5b469905724319e5f39a63a6b338c54fd25293e5d7d76955710b6e1",
+      "token_sha256": "5d35edc7acd4293c682bcafe09f12ed2303705b313d81c657e649a9d9a0abbb4",
+      "source_span_sha256": "9e04d7e9bc1301ad8fbf1f1f63713223c8aa456522db81ac62aa2bf0597a41d7"
+    },
+    {
+      "id": "SettingsRowSurface.swift:74",
+      "source_file": "SettingsRowSurface.swift",
+      "start_line": 74,
+      "end_line": 81,
+      "declaration": "ShatlSettingsInputCardGroup",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCardGroup.swift",
+      "wrapper": null,
+      "syntax_sha256": "2a684d575affab3d1103b1d38e63fa657fa429091a5eeb58ecd27defe6b68679",
+      "token_sha256": "9af729d4883548ccdd5d40d1fe5f80a5eabd2f05314d489cae9c950427271b98",
+      "source_span_sha256": "da5e9c45401f9ddd2b50a9d747d121558fd9de3e160bbf105867e8dab383b538"
+    },
+    {
+      "id": "SettingsRowSurface.swift:83",
+      "source_file": "SettingsRowSurface.swift",
+      "start_line": 83,
+      "end_line": 98,
+      "declaration": "ShatlSettingsGroupCaption",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Settings/ShatlSettingsInputCardGroup.swift",
+      "wrapper": null,
+      "syntax_sha256": "f65437b4f487e365b987348c2a7858cafeaadaf47350bdf4c389d28dec0b1442",
+      "token_sha256": "ec5cc81ddd11dc91b08304948e5e3ab4e21a2d6c9c3a845e4c4fd3ce64d12de0",
+      "source_span_sha256": "4999e66bf9c82d65dd356791b8e3cea6690b9876ddc260d1325dbe0116b798b6"
+    },
+    {
+      "id": "TypeWordmark.swift:14",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 14,
+      "end_line": 122,
+      "declaration": "ShatlTypeWordmark",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmark.swift",
+      "wrapper": null,
+      "syntax_sha256": "259bb425ff7d6b2f40e0dad4a765523f4886637506d937e3bf2e17c95a678016",
+      "token_sha256": "6c0cb318e67cb982899f87617eb6c70a361ab50e6e4da672613a6ea6cd2ac297",
+      "source_span_sha256": "2269b71e95f4b0bcd85ebed00a1fdc8446191ae83ad84db079d3181f7452503a"
+    },
+    {
+      "id": "TypeWordmark.swift:128",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 128,
+      "end_line": 139,
+      "declaration": "ShatlTypeWordmarkShape",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmark.swift",
+      "wrapper": null,
+      "syntax_sha256": "fff9f103835464f19a8efdf82da169368ef70434ba3dc3d72fc03077623640b1",
+      "token_sha256": "57a06a4040076ad1fcf8ab4c6415bcf89179d8b966dbeaa37586c296fe471ed2",
+      "source_span_sha256": "d6d87e20668b1ff657c9352e1bf8dd68d35bb649bf7239168300006bc0f84a77"
+    },
+    {
+      "id": "TypeWordmark.swift:142",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 142,
+      "end_line": 171,
+      "declaration": "ShatlLogomarkFrame",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "wrapper": null,
+      "syntax_sha256": "1117d67841cf1b2550539ae4acf44f6acc298bdfde3af3b1179171de125629c8",
+      "token_sha256": "0216f37bb7ec47b9386f8e2dae55c77b85a02358dbc792fcf902a5e64f410f9c",
+      "source_span_sha256": "8b38cd6a9231083070592dbee8b7a75cbf023f8427ac054bcc1fc766619a903b"
+    },
+    {
+      "id": "TypeWordmark.swift:180",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 180,
+      "end_line": 579,
+      "declaration": "ShatlTypeWordmarkMotion",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmarkMotion.swift",
+      "wrapper": null,
+      "syntax_sha256": "eef4116a62b0bb13a2698762e9c6840a9c857daa2866f58beddc5bc0a88d47e4",
+      "token_sha256": "c211ebae92f3bf736d51c275d11077ce64948b36b1ba96532fc51fe05d07f705",
+      "source_span_sha256": "212ce4092acc3cf1a46875fc6dc96ef8bbe0654d5b018c4d4e44c91e22a473cb"
+    },
+    {
+      "id": "TypeWordmark.swift:583",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 583,
+      "end_line": 719,
+      "declaration": "ShatlTypeWordmarkPlayer",
+      "kind": "classDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "wrapper": null,
+      "syntax_sha256": "8d262b128c8d799315c84bb8ecabe2d16d080f1eaaaea3e278b21b7a49e65d3f",
+      "token_sha256": "f8a1728f4e0ba873b2bdb9bf97810e87f7bd04270313465e1d57d2cc7d5af900",
+      "source_span_sha256": "170dcf3022749c6c2a0052b9fa6285a76cd572347108bd02c1b89394f57b8f48"
+    },
+    {
+      "id": "TypeWordmark.swift:721",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 721,
+      "end_line": 727,
+      "declaration": "ShatlAnyRandom",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "wrapper": null,
+      "syntax_sha256": "f2b80063f947add11c3576bfd04f590f6379cdaef30a93ec0fcb828ddcdc6799",
+      "token_sha256": "71b388b8aac43265ab633b159e2b025d0980ff7dc197c4ca94309fa73da8970d",
+      "source_span_sha256": "f7646642982bbd92f672f64b671b453588dbb853d0c1846a3532f08aca444dbc"
+    },
+    {
+      "id": "TypeWordmark.swift:736",
+      "source_file": "TypeWordmark.swift",
+      "start_line": 736,
+      "end_line": 810,
+      "declaration": "ShatlTypeWordmarkArtwork",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "wrapper": null,
+      "syntax_sha256": "01398026e7d4086c1d7e756e1d0a81748ec8cb26fb18074fcc21a07e92e8e3cb",
+      "token_sha256": "33a7f7c5d0dd4b7de77a8c5fd5240bf43877452cf92820da1f008ae3ab598cb3",
+      "source_span_sha256": "27a362ac72a884265f5faebf8d2218a49093088325776ba4b42fc0e511975799"
+    },
+    {
+      "id": "Typography.swift:7",
+      "source_file": "Typography.swift",
+      "start_line": 7,
+      "end_line": 10,
+      "declaration": "ShatlTypographyProfile",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "3d9889c322d73f7adcf0631219bbdebb382cf907a52d96a510044a5595b82b50",
+      "token_sha256": "5e3cc578fa5ff811a25ba961c0417aba00be0352bff3038617c9cbdab2cc5c5d",
+      "source_span_sha256": "f73453307f5deb04f0205379c42133718fa8e97ebe940696500a7d548a421107"
+    },
+    {
+      "id": "Typography.swift:12",
+      "source_file": "Typography.swift",
+      "start_line": 12,
+      "end_line": 20,
+      "declaration": "ShatlTextStyleVariant",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "53d275c35dbef2d567d4076146c9d526a2bd77fe364a150db948fb253afa0299",
+      "token_sha256": "fdb8f2c5f4a774513d2365d93631461e9edac1df3db6c0bb9f52aaa6e7eb1ebb",
+      "source_span_sha256": "bf1564d2db81f169c82d2ca683d30e6ca308dc052600523d4fef2043dd1792bf"
+    },
+    {
+      "id": "Typography.swift:22",
+      "source_file": "Typography.swift",
+      "start_line": 22,
+      "end_line": 34,
+      "declaration": "ShatlTextStyle",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "84a31a56dc07d99f5a1b21fcdd6d3db2da17fe4c6a478d3f14d3ad89ad6efbc2",
+      "token_sha256": "f6a0eed93292db9c9add8dc0db1feffb45529695c1748315c801b45e758ccd90",
+      "source_span_sha256": "98b62526d554afec61217a0d2d5874c58ac55aad7e4a8afce0ac5c145b22c7d9"
+    },
+    {
+      "id": "Typography.swift:36",
+      "source_file": "Typography.swift",
+      "start_line": 36,
+      "end_line": 69,
+      "declaration": "ShatlTypography",
+      "kind": "enumDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "5c3d763377f2ee152958a9e5a22b9f4076b5129c85c6b738643b714d5b115ac1",
+      "token_sha256": "44cd9a9ac008f4d39c97386c01c007af058fd33d0e0fa7fe07732d2ccc8e7a1b",
+      "source_span_sha256": "8c9440a8c213912add44d9ea7b1e45a7459d131d17887ebfc2ae32f2d259dc08"
+    },
+    {
+      "id": "Typography.swift:71",
+      "source_file": "Typography.swift",
+      "start_line": 71,
+      "end_line": 79,
+      "declaration": "extension AppLocaleOverride",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "12dbe02f78b8ba6adc394fd152712391a898704d15eb84e9843e3b29af44fd7f",
+      "token_sha256": "fce09d17b904c6c9c64e869ce6f8b64a1e4601de92d4660d8931adf69c059af0",
+      "source_span_sha256": "6ca133bafdb522dba81d91352581c91d98523de94086d48a49a297e41f47c06d"
+    },
+    {
+      "id": "Typography.swift:81",
+      "source_file": "Typography.swift",
+      "start_line": 81,
+      "end_line": 101,
+      "declaration": "extension AppLocaleOverride",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "0c032ccc35a24b1e66802d159ca6cbb49d3028f8491100ba70a4d5865b024e19",
+      "token_sha256": "90b8d4760084e1949356e04dea7b8b88cd966bb6be7fb833d9a09ac464e89ed9",
+      "source_span_sha256": "e266940a9db7f10f4232c765fffbfb3034d4dead0c5e3d76dd290fa7550a180b"
+    },
+    {
+      "id": "Typography.swift:103",
+      "source_file": "Typography.swift",
+      "start_line": 103,
+      "end_line": 105,
+      "declaration": "ShatlTypographyProfileEnvironmentKey",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "7a09afaa1ff8562059e431a77a77fddec332bf0218c1242e0c3357d3e54ce709",
+      "token_sha256": "cf0634d8e991ec2b98818997d24c724d43b7d139e86f634795b995e6bea6b172",
+      "source_span_sha256": "498943950d42da7aa1bd6ec565c352a6d76283788fbda1610aa3cc5e266bd854"
+    },
+    {
+      "id": "Typography.swift:107",
+      "source_file": "Typography.swift",
+      "start_line": 107,
+      "end_line": 112,
+      "declaration": "extension EnvironmentValues",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "5213be06de4cb47e5bd8a9d9f26dbaceb56b6f63fa2de04d9089ddb17ac0f175",
+      "token_sha256": "1795f1969317318239e62133b83498f739691334580831274f3bbff4da9f3be0",
+      "source_span_sha256": "089ebf837a4960e160a266d04c88d85514abc045dd5d8ec3c3d51b500b3b2180"
+    },
+    {
+      "id": "Typography.swift:114",
+      "source_file": "Typography.swift",
+      "start_line": 114,
+      "end_line": 123,
+      "declaration": "ShatlTextStyleModifier",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "623fb1560eabd107a022d3bc5fc464377d2d56d730c16bcf95c0fc0e92c9e65d",
+      "token_sha256": "663d8617dc06fe34a55401bf62502197a0d504b3e5f0338621e3112845476ede",
+      "source_span_sha256": "b8b2fb3c50aada73b95986f31cdf8d954104ea7136e15da4bba9b255c4224c82"
+    },
+    {
+      "id": "Typography.swift:125",
+      "source_file": "Typography.swift",
+      "start_line": 125,
+      "end_line": 133,
+      "declaration": "extension View",
+      "kind": "extensionDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "4b88f0bfc01f4e16c033eab5279fe98a7d26700598c82ca2c12ed9bb3aff3c0c",
+      "token_sha256": "66b0b302378179937d3cb865f02d7c765e5b64e9640a3d3080160e06338abcd4",
+      "source_span_sha256": "3f6d5bdf7b29afa1474730fecf325401183b484b7a2075f99ccad8489a3dfeec"
+    },
+    {
+      "id": "Typography.swift:135",
+      "source_file": "Typography.swift",
+      "start_line": 135,
+      "end_line": 151,
+      "declaration": "ShatlTypographyProfileModifier",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "7bc3825884a600ddcab2d07bd2a7780e66f6932f3fa2cab35eacbe3c137bbcf0",
+      "token_sha256": "0eae25c3661d2f0039385c79e5ebe2eb510ab8e0c73d2de001ad56ddc62407a4",
+      "source_span_sha256": "0a3f13ecff9c51b3f8b66c82c1776a47488cbb2916e01c1e6cc082818eac1fbb"
+    },
+    {
+      "id": "Typography.swift:153",
+      "source_file": "Typography.swift",
+      "start_line": 153,
+      "end_line": 165,
+      "declaration": "ShatlWindowBackingScaleReader",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "163d714309bcb395940e153d8891ad4309807e4e7ade4e8189d1d2b0e3c23811",
+      "token_sha256": "797870c62679b35d60df9c98cb45ad729d9f2a473800716cd2dbf615bc9b7418",
+      "source_span_sha256": "491725016398a621ad10bfc5d6510420253976b178c82719b1f072ba0b9d4739"
+    },
+    {
+      "id": "Typography.swift:167",
+      "source_file": "Typography.swift",
+      "start_line": 167,
+      "end_line": 233,
+      "declaration": "ShatlWindowBackingScaleView",
+      "kind": "classDecl",
+      "conditions": [],
+      "destination": "DesignTokens/Typography.swift",
+      "wrapper": null,
+      "syntax_sha256": "f8383830db3df0e761405d092afcd7f757b2d6f8d9833a98c99e4504120369aa",
+      "token_sha256": "87626c294d6826ae985ec25e3d3b56c16f8c404c543367038a52063effdb3198",
+      "source_span_sha256": "56941d4cf5bee68bb234f8a8f0b0b9f22b3c6ee901abde52c0c7177b59fbee67"
+    },
+    {
+      "id": "WindowActivityStyle.swift:11",
+      "source_file": "WindowActivityStyle.swift",
+      "start_line": 11,
+      "end_line": 28,
+      "declaration": "ShatlWindowActivityStyle",
+      "kind": "structDecl",
+      "conditions": [],
+      "destination": "Components/Motion/ShatlWindowActivityStyle.swift",
+      "wrapper": null,
+      "syntax_sha256": "8b4d7f136275388fff2773d86d311ad71a2fb9a0e17fd6444549ef349df7f562",
+      "token_sha256": "e69452903130717ff30e73c9237cf69ac5d7497575c69dd1fb7a1180808fd869",
+      "source_span_sha256": "cf730a3bef65ae15f9297fff80187dfa347dbc44e2c4112c354cde5bba0690d4"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "Accent/AccentState.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkBackground.swift",
+      "to": "Brand/ShatlBrandRenderingMode.swift",
+      "symbols": [
+        "ShatlBrandRenderingMode"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkBackground.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkBackground.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkBackground.swift",
+      "to": "DesignTokens/Tokens.swift",
+      "symbols": [
+        "ShatlGlassTint"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkStar.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlUsesMonochromeAppearance"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkStar.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Brand/ShatlLogomarkStar.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmark.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor.Wordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "ShatlAccentState",
+        "shatlUsesMonochromeAppearance"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Brand/ShatlBrandRenderingMode.swift",
+      "symbols": [
+        "ShatlBrandRenderingMode"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Brand/ShatlLogomarkBackground.swift",
+      "symbols": [
+        "ShatlLogomarkBackground"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Brand/ShatlLogomarkStar.swift",
+      "symbols": [
+        "ShatlLogomarkStar"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark",
+        "ShatlTypeWordmarkShape"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "symbols": [
+        "ShatlTypeWordmarkPlayer"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.Wordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkMotion.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkMotion.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "to": "Brand/ShatlTypeWordmarkMotion.swift",
+      "symbols": [
+        "ShatlTypeWordmarkMotion"
+      ]
+    },
+    {
+      "from": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Brand/ShatlWordmark.swift",
+      "to": "Brand/ShatlBrandRenderingMode.swift",
+      "symbols": [
+        "ShatlBrandRenderingMode"
+      ]
+    },
+    {
+      "from": "Brand/ShatlWordmark.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark"
+      ]
+    },
+    {
+      "from": "Brand/ShatlWordmark.swift",
+      "to": "Brand/ShatlTypeWordmarkArtwork.swift",
+      "symbols": [
+        "ShatlTypeWordmarkArtwork"
+      ]
+    },
+    {
+      "from": "Brand/ShatlWordmark.swift",
+      "to": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "symbols": [
+        "ShatlWindowVisibilityReader",
+        "shatlTabIsShown"
+      ]
+    },
+    {
+      "from": "Brand/ShatlWordmark.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Badge/ShatlBetaBadge.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlUsesMonochromeAppearance",
+        "shatlUsesSystemAccent"
+      ]
+    },
+    {
+      "from": "Components/Badge/ShatlBetaBadge.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.betaBadge",
+        "ShatlColor.betaBadgeMonochrome",
+        "ShatlColor.betaText",
+        "ShatlColor.betaTextMonochrome"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlBottomChipSurface.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "Components/BottomChip/ShatlBottomChipSurface.swift",
+      "symbols": [
+        "ShatlBottomChipSurface"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "Components/Metric/ShatlMetricEnvironment.swift",
+      "symbols": [
+        "shatlRollsMetricDigits"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "Components/Metric/ShatlMetricItem.swift",
+      "symbols": [
+        "ShatlTypography.metricIcon"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "DesignTokens/Tokens.swift",
+      "symbols": [
+        "ShatlGlassTint"
+      ]
+    },
+    {
+      "from": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlAccent"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "DesignTokens/Tokens.swift",
+      "symbols": [
+        "ShatlCornerRadius",
+        "ShatlIconSize"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlButton.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlUsesMonochromeAppearance",
+        "shatlUsesSystemAccent"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "Components/Button/ShatlButton.swift",
+      "symbols": [
+        "ShatlPressedButtonStyle"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Button/ShatlLinkButton.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography",
+        "shatlTypographyProfile"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewFocus.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "Components/Card/TorrentCardPreviewFocus.swift",
+      "symbols": [
+        "TorrentCardPreviewFocus",
+        "shatlCardPreviewFocus",
+        "shatlIsCardPreview"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "Components/Metric/ShatlMetricEnvironment.swift",
+      "symbols": [
+        "shatlDownloadSpeedOutlineFlashTrigger",
+        "shatlMetricSetOutlineFlashColor",
+        "shatlMetricSetOutlineFlashTrigger",
+        "shatlMetricSetOutlinePulseColor",
+        "shatlMetricSetOutlinePulseEnabled"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "Components/Motion/ShatlEndlessSwing.swift",
+      "symbols": [
+        "ShatlEndlessSwing"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "symbols": [
+        "ShatlWindowVisibilityReader",
+        "shatlTabIsShown"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "Components/Surface/ShatlShadow.swift",
+      "symbols": [
+        "shatlOutsideShadow"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Card/TorrentCardPreviewView.swift",
+      "to": "DesignTokens/Shadows.swift",
+      "symbols": [
+        "ShatlShadow",
+        "ShatlShadowToken"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlAccent"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "Components/Button/ShatlButton.swift",
+      "symbols": [
+        "ShatlButton"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "Components/Surface/ShatlShadow.swift",
+      "symbols": [
+        "shatlShadow"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "DesignTokens/Shadows.swift",
+      "symbols": [
+        "ShatlShadow"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlock.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockDebugView.swift",
+      "to": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "symbols": [
+        "ShatlMessageBlockPrimary"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockDebugView.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "to": "Components/Button/ShatlButton.swift",
+      "symbols": [
+        "ShatlButton",
+        "ShatlButtonRole"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "to": "Components/MessageBlock/ShatlMessagePartsSequence.swift",
+      "symbols": [
+        "ShatlMessagePartsSequence"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.messageHeroBackground"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricEnvironment.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "Components/Card/TorrentCardPreviewFocus.swift",
+      "symbols": [
+        "shatlCardPreviewBlur"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "symbols": [
+        "shatlMetricSetDiagnosticsContext"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "Components/Metric/ShatlMetricSet.swift",
+      "symbols": [
+        "ShatlMetricSet"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroup.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroupSet.swift",
+      "to": "Components/Metric/ShatlMetricGroup.swift",
+      "symbols": [
+        "ShatlMetricGroup"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroupSet.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricGroupSet.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlAccent"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "Components/Metric/ShatlMetricEnvironment.swift",
+      "symbols": [
+        "shatlRollsMetricDigits"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlSpeedMetricPalette"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricItem.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTextStyle",
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "symbols": [
+        "MetricSetDiagnosticsContext",
+        "shatlMetricSetDiagnosticsContext"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "Components/Metric/ShatlMetricEnvironment.swift",
+      "symbols": [
+        "shatlDownloadSpeedOutlineFlashTrigger",
+        "shatlMetricSetOutlineFlashColor",
+        "shatlMetricSetOutlineFlashTrigger",
+        "shatlMetricSetOutlinePulseColor",
+        "shatlMetricSetOutlinePulseEnabled"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "Components/Metric/ShatlMetricItem.swift",
+      "symbols": [
+        "ShatlMetricItem"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "Components/Metric/ShatlMetricLayout.swift",
+      "symbols": [
+        "ShatlMetricLayout"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.shadowKeyColor",
+        "ShatlSpeedMetricPalette"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Metric/ShatlMetricSet.swift",
+      "to": "DesignTokens/Shadows.swift",
+      "symbols": [
+        "ShatlShadow",
+        "ShatlShadowLayer"
+      ]
+    },
+    {
+      "from": "Components/Motion/ShatlSelectionRefusalShake.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCard.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlAccent",
+        "shatlUsesMonochromeAppearance",
+        "shatlUsesSystemAccent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCard.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCard.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.InputCardActivationPulse"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCard.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCard.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTextStyle",
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCardGroup.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCardGroup.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsInputCardGroup.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsParameter.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsParameter.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsParameter.swift",
+      "to": "DesignTokens/Tokens.swift",
+      "symbols": [
+        "ShatlCornerRadius"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsParameter.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "to": "Accent/AccentState.swift",
+      "symbols": [
+        "shatlUsesMonochromeAppearance",
+        "shatlUsesSystemAccent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "to": "Components/Settings/ShatlSettingsInputCard.swift",
+      "symbols": [
+        "ShatlInputCardPulseHue"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.InputCardActivationPulse"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "Components/Badge/ShatlBetaBadge.swift",
+      "symbols": [
+        "ShatlBetaBadge"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "symbols": [
+        "shatlSettingsRow"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "Components/Text/ShatlTextContent.swift",
+      "symbols": [
+        "ShatlTextContent"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "DesignTokens/Motion.swift",
+      "symbols": [
+        "ShatlMotion"
+      ]
+    },
+    {
+      "from": "Components/Settings/ShatlSettingsToggleRow.swift",
+      "to": "DesignTokens/Typography.swift",
+      "symbols": [
+        "ShatlTypography",
+        "shatlTypography"
+      ]
+    },
+    {
+      "from": "Components/Surface/ShatlShadow.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "ShatlColor",
+        "ShatlColor.shadowKeyColor"
+      ]
+    },
+    {
+      "from": "Components/Surface/ShatlShadow.swift",
+      "to": "DesignTokens/Shadows.swift",
+      "symbols": [
+        "ShatlShadowToken"
+      ]
+    },
+    {
+      "from": "DesignTokens/Colors.swift",
+      "to": "Brand/ShatlTypeWordmark.swift",
+      "symbols": [
+        "ShatlTypeWordmark"
+      ]
+    },
+    {
+      "from": "DesignTokens/Colors.swift",
+      "to": "DesignTokens/Palette.swift",
+      "symbols": [
+        "ShatlPalette",
+        "ShatlPalette.lime11",
+        "ShatlPalette.lime3",
+        "ShatlPalette.limeDark11",
+        "ShatlPalette.limeDark12",
+        "ShatlPalette.limeDark4",
+        "ShatlPalette.mint1",
+        "ShatlPalette.mint2",
+        "ShatlPalette.mint8",
+        "ShatlPalette.mintDark1",
+        "ShatlPalette.mintDark10",
+        "ShatlPalette.mintDark2",
+        "ShatlPalette.mintDark9"
+      ]
+    },
+    {
+      "from": "DesignTokens/Palette.swift",
+      "to": "DesignTokens/Colors.swift",
+      "symbols": [
+        "Color.init(rgb:)",
+        "Color.init(rgba:)"
+      ],
+      "evidence": "Reviewed Palette.swift constructors and the Color/NSColor extensions in Colors.swift; extension initializers are not identified by type-name tokens alone"
+    }
+  ],
+  "private_groups": [
+    {
+      "symbol": "ShatlMonochromeAppearanceKey",
+      "destination": "Accent/AccentState.swift",
+      "referencing_units": [
+        "AccentState.swift:100",
+        "AccentState.swift:108"
+      ]
+    },
+    {
+      "symbol": "ShatlSystemAccentKey",
+      "destination": "Accent/AccentState.swift",
+      "referencing_units": [
+        "AccentState.swift:104",
+        "AccentState.swift:108"
+      ]
+    },
+    {
+      "symbol": "ShatlShadowModifier",
+      "destination": "Components/Surface/ShatlShadow.swift",
+      "referencing_units": [
+        "Colors.swift:745",
+        "Colors.swift:812"
+      ]
+    },
+    {
+      "symbol": "ShatlOutsideShadowModifier",
+      "destination": "Components/Surface/ShatlShadow.swift",
+      "referencing_units": [
+        "Colors.swift:787",
+        "Colors.swift:812"
+      ]
+    },
+    {
+      "symbol": "ShatlInputCardPulseColorKey",
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "referencing_units": [
+        "Elements.swift:7",
+        "Elements.swift:11"
+      ]
+    },
+    {
+      "symbol": "ShatlMetricSetDiagnosticsContextKey",
+      "destination": "Components/Metric/ShatlMetricDiagnosticsContext.swift",
+      "referencing_units": [
+        "Elements.swift:85",
+        "Elements.swift:89"
+      ]
+    },
+    {
+      "symbol": "ShatlMessageParts",
+      "destination": "Components/MessageBlock/ShatlMessageBlockPrimary.swift",
+      "referencing_units": [
+        "Elements.swift:513",
+        "Elements.swift:844"
+      ]
+    },
+    {
+      "symbol": "ShatlSettingsInputCardButtonStyle",
+      "destination": "Components/Settings/ShatlSettingsInputCard.swift",
+      "referencing_units": [
+        "Elements.swift:1084",
+        "Elements.swift:1424"
+      ]
+    },
+    {
+      "symbol": "TorrentCardPreviewShadowModifier",
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "referencing_units": [
+        "Elements.swift:1437",
+        "Elements.swift:1455"
+      ]
+    },
+    {
+      "symbol": "TorrentCardPreviewHeightPreferenceKey",
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "referencing_units": [
+        "Elements.swift:1455",
+        "Elements.swift:1801"
+      ]
+    },
+    {
+      "symbol": "MetricItemClip",
+      "destination": "Components/Metric/ShatlMetricItem.swift",
+      "referencing_units": [
+        "Elements.swift:1834",
+        "Elements.swift:2046"
+      ]
+    },
+    {
+      "symbol": "MetricSetOutlineView",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2057",
+        "Elements.swift:2092"
+      ]
+    },
+    {
+      "symbol": "MetricSetDiagnosticsModifier",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2289",
+        "Elements.swift:2303"
+      ]
+    },
+    {
+      "symbol": "hasMetricSetIconReplacement",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2303",
+        "Elements.swift:2468"
+      ]
+    },
+    {
+      "symbol": "metricSetDiagnosticsFields",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2303",
+        "Elements.swift:2476"
+      ]
+    },
+    {
+      "symbol": "metricSetElapsedMilliseconds",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2497"
+      ]
+    },
+    {
+      "symbol": "formatMetricSetNumber",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2303",
+        "Elements.swift:2497",
+        "Elements.swift:2503",
+        "Elements.swift:2507"
+      ]
+    },
+    {
+      "symbol": "formatMetricSetNumber",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2303",
+        "Elements.swift:2497",
+        "Elements.swift:2503",
+        "Elements.swift:2507"
+      ]
+    },
+    {
+      "symbol": "ShatlInfoBottomMetricItem",
+      "destination": "Components/BottomChip/ShatlInfoBottomSpeedChip.swift",
+      "referencing_units": [
+        "Elements.swift:2527",
+        "Elements.swift:2564"
+      ]
+    },
+    {
+      "symbol": "ShatlTabIsShownKey",
+      "destination": "Components/Motion/ShatlWindowVisibilityReader.swift",
+      "referencing_units": [
+        "EndlessMotion.swift:42",
+        "EndlessMotion.swift:46"
+      ]
+    },
+    {
+      "symbol": "ShatlMonochromeStar",
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "referencing_units": [
+        "Graphics.swift:216",
+        "Graphics.swift:259"
+      ]
+    },
+    {
+      "symbol": "ShatlBrandTransition",
+      "destination": "Brand/ShatlWordmark.swift",
+      "referencing_units": [
+        "Graphics.swift:12",
+        "Graphics.swift:226"
+      ]
+    },
+    {
+      "symbol": "ShatlMorphCubicSegment",
+      "destination": "Brand/ShatlLogomarkStar.swift",
+      "referencing_units": [
+        "Graphics.swift:231",
+        "Graphics.swift:651"
+      ]
+    },
+    {
+      "symbol": "ShatlLogomarkAppShape",
+      "destination": "Brand/ShatlLogomarkBackground.swift",
+      "referencing_units": [
+        "Graphics.swift:237",
+        "Graphics.swift:619"
+      ]
+    },
+    {
+      "symbol": "PerformanceSpeedometerPointMapper",
+      "destination": "Components/Performance/ShatlPerformanceSpeedometerShapes.swift",
+      "referencing_units": [
+        "Graphics.swift:288",
+        "Graphics.swift:325",
+        "Graphics.swift:391",
+        "Graphics.swift:496",
+        "Graphics.swift:743"
+      ]
+    },
+    {
+      "symbol": "WindowButtonPointMapper",
+      "destination": "Components/Window/ShatlWindowButtonShapes.swift",
+      "referencing_units": [
+        "Graphics.swift:592",
+        "Graphics.swift:601",
+        "Graphics.swift:610",
+        "Graphics.swift:754"
+      ]
+    },
+    {
+      "symbol": "ShatlMetricSetOutlinePulseEnabledKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:231",
+        "Motion.swift:264"
+      ]
+    },
+    {
+      "symbol": "ShatlMetricSetOutlineFlashTriggerKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:235",
+        "Motion.swift:269"
+      ]
+    },
+    {
+      "symbol": "ShatlDownloadSpeedOutlineFlashTriggerKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:239",
+        "Motion.swift:274"
+      ]
+    },
+    {
+      "symbol": "ShatlRollsMetricDigitsKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:243",
+        "Motion.swift:281"
+      ]
+    },
+    {
+      "symbol": "ShatlMetricSetOutlinePulseColorKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:247",
+        "Motion.swift:286"
+      ]
+    },
+    {
+      "symbol": "ShatlMetricSetOutlineFlashColorKey",
+      "destination": "Components/Metric/ShatlMetricEnvironment.swift",
+      "referencing_units": [
+        "Motion.swift:251",
+        "Motion.swift:291"
+      ]
+    },
+    {
+      "symbol": "ShatlIsCardPreviewKey",
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "referencing_units": [
+        "Motion.swift:255",
+        "Motion.swift:297"
+      ]
+    },
+    {
+      "symbol": "ShatlCardPreviewFocusKey",
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "referencing_units": [
+        "Motion.swift:259",
+        "Motion.swift:302"
+      ]
+    },
+    {
+      "symbol": "TorrentCardPreviewBlur",
+      "destination": "Components/Card/TorrentCardPreviewFocus.swift",
+      "referencing_units": [
+        "Motion.swift:346",
+        "Motion.swift:390"
+      ]
+    },
+    {
+      "symbol": "SelectionRefusalShake",
+      "destination": "Components/Motion/ShatlSelectionRefusalShake.swift",
+      "referencing_units": [
+        "Motion.swift:364",
+        "Motion.swift:402"
+      ]
+    },
+    {
+      "symbol": "ShatlLocalePopover",
+      "destination": "Components/Popover/ShatlPopover.swift",
+      "referencing_units": [
+        "Popover.swift:17",
+        "Popover.swift:30"
+      ]
+    },
+    {
+      "symbol": "ShatlSettingsRowSurface",
+      "destination": "Components/Settings/ShatlSettingsRowSurface.swift",
+      "referencing_units": [
+        "SettingsRowSurface.swift:6",
+        "SettingsRowSurface.swift:14"
+      ]
+    },
+    {
+      "symbol": "ShatlAnyRandom",
+      "destination": "Brand/ShatlTypeWordmarkPlayer.swift",
+      "referencing_units": [
+        "TypeWordmark.swift:583",
+        "TypeWordmark.swift:721"
+      ]
+    },
+    {
+      "symbol": "ShatlTypographyProfileEnvironmentKey",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:103",
+        "Typography.swift:107"
+      ]
+    },
+    {
+      "symbol": "ShatlTextStyleModifier",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:114",
+        "Typography.swift:125"
+      ]
+    },
+    {
+      "symbol": "ShatlTypographyProfileModifier",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:125",
+        "Typography.swift:135"
+      ]
+    },
+    {
+      "symbol": "ShatlWindowBackingScaleReader",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:135",
+        "Typography.swift:153"
+      ]
+    },
+    {
+      "symbol": "ShatlWindowBackingScaleView",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:153",
+        "Typography.swift:167"
+      ]
+    }
+  ],
+  "target_imports": {
+    "Accent/AccentState.swift": [
+      "import AppKit",
+      "import Combine",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlBrandRenderingMode.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlLogomarkBackground.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlLogomarkStar.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlTypeWordmark.swift": [
+      "import Combine",
+      "import CoreText",
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlTypeWordmarkArtwork.swift": [
+      "import Combine",
+      "import CoreText",
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlTypeWordmarkMotion.swift": [
+      "import Combine",
+      "import CoreText",
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlTypeWordmarkPlayer.swift": [
+      "import Combine",
+      "import CoreText",
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Brand/ShatlWordmark.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Components/Badge/ShatlBetaBadge.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/BottomChip/ShatlBottomChipSurface.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/BottomChip/ShatlInfoBottomSpeedChip.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Button/ShatlButton.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Button/ShatlLinkButton.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Card/TorrentCardPreviewFocus.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Card/TorrentCardPreviewView.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/MessageBlock/ShatlMessageBlock.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/MessageBlock/ShatlMessageBlockDebugView.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/MessageBlock/ShatlMessageBlockPrimary.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/MessageBlock/ShatlMessagePartsSequence.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricDiagnosticsContext.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricEnvironment.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricGroup.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricGroupSet.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricItem.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricLayout.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Metric/ShatlMetricSet.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Motion/ShatlEndlessSwing.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Components/Motion/ShatlSelectionRefusalShake.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Motion/ShatlWindowActivityStyle.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Motion/ShatlWindowVisibilityReader.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Components/Performance/ShatlPerformanceSpeedometerShapes.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Components/Popover/ShatlPopover.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Settings/ShatlSettingsInputCard.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Settings/ShatlSettingsInputCardGroup.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Settings/ShatlSettingsParameter.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Settings/ShatlSettingsRowSurface.swift": [
+      "import SwiftUI"
+    ],
+    "Components/Settings/ShatlSettingsToggleRow.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Surface/ShatlShadow.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "Components/Text/ShatlTextContent.swift": [
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "Components/Window/ShatlWindowButtonShapes.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "DesignTokens/Colors.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "DesignTokens/Motion.swift": [
+      "import SwiftUI"
+    ],
+    "DesignTokens/Palette.swift": [
+      "import SwiftUI"
+    ],
+    "DesignTokens/Shadows.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ],
+    "DesignTokens/Tokens.swift": [
+      "import AppKit",
+      "import Foundation",
+      "import SwiftUI"
+    ],
+    "DesignTokens/Typography.swift": [
+      "import AppKit",
+      "import SwiftUI"
+    ]
+  },
+  "external_consumers": [
+    {
+      "file": "App/SwiftUIApp/Bootstrap/ShatlApp.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 11,
+        "ShatlColor": 224,
+        "ShatlMessageBlockDebugView": 105,
+        "shatlMonochromeAppearance": 85,
+        "shatlTypographyProfile": 83,
+        "shatlUsesSystemAccent": 86
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Components/DockSpeedBadgeView.swift",
+      "first_reference_lines": {
+        "ShatlColor": 64
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Components/MenuBarSpeedNumbersView.swift",
+      "first_reference_lines": {
+        "ShatlMotion": 44
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/AddTorrent/AddTorrentAliasLabel.swift",
+      "first_reference_lines": {
+        "ShatlColor": 13,
+        "shatlPopover": 27,
+        "shatlTypography": 12,
+        "ShatlTypography": 12
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/AddTorrent/AddTorrentEntryView.swift",
+      "first_reference_lines": {
+        "ShatlButton": 342,
+        "ShatlColor": 289,
+        "ShatlGlassTint": 153,
+        "ShatlMessageBlock": 491,
+        "ShatlMotion": 58,
+        "shatlShadow": 173,
+        "ShatlShadow": 173,
+        "shatlTypography": 299,
+        "ShatlTypography": 299,
+        "ShatlWordmark": 551
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/AddTorrent/AddTorrentOriginalRemovalRow.swift",
+      "first_reference_lines": {
+        "ShatlMotion": 32,
+        "ShatlSettingsParameterDivider": 16,
+        "ShatlSettingsToggleRow": 17
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/AddTorrent/AddTorrentReviewView.swift",
+      "first_reference_lines": {
+        "ShatlButton": 2985,
+        "ShatlColor": 691,
+        "ShatlMessageBlockPrimary": 508,
+        "ShatlMessageBlockPrimaryButton": 1794,
+        "ShatlMotion": 820,
+        "shatlOutsideShadow": 2301,
+        "ShatlSettingsParameter": 2939,
+        "ShatlSettingsParameterDivider": 2948,
+        "ShatlSettingsParameterHeader": 2915,
+        "shatlSettingsRow": 3011,
+        "ShatlSettingsToggleRow": 2940,
+        "ShatlShadow": 2301,
+        "shatlTypography": 734,
+        "ShatlTypography": 735,
+        "shatlTypographyProfile": 607,
+        "ShatlTypographyProfile": 516,
+        "ShatlWindowVisibilityReader": 1296
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/AddTorrent/AddTorrentSummary.swift",
+      "first_reference_lines": {
+        "ShatlMetricGroup": 258,
+        "ShatlMetricGroupSet": 252,
+        "ShatlMetricLayout": 255,
+        "ShatlMotion": 262
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Main/AutomaticQuitPresentation.swift",
+      "first_reference_lines": {
+        "ShatlColor": 23,
+        "ShatlMessageBlockPrimary": 63,
+        "ShatlMessageBlockPrimaryButton": 68,
+        "ShatlMotion": 26,
+        "shatlTypography": 148,
+        "ShatlTypography": 148
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Main/MainWindowDropScreen.swift",
+      "first_reference_lines": {
+        "shatlAccent": 27,
+        "ShatlCornerRadius": 15,
+        "ShatlMessageBlockPrimary": 32
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Main/MainWindowStage.swift",
+      "first_reference_lines": {
+        "ShatlMotion": 119
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Main/MainWindowView.swift",
+      "first_reference_lines": {
+        "ShatlBottomChipLayout": 848,
+        "ShatlButton": 1000,
+        "ShatlColor": 235,
+        "ShatlInfoBottomSpeedChip": 865,
+        "ShatlMessageBlockPrimary": 1033,
+        "ShatlMessageBlockPrimaryButton": 1038,
+        "ShatlMotion": 211,
+        "shatlRollsMetricDigits": 219,
+        "shatlTypography": 917,
+        "ShatlTypography": 917,
+        "shatlTypographyProfile": 394
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Main/TransferRateLimitBadge.swift",
+      "first_reference_lines": {
+        "ShatlBottomChipLayout": 8,
+        "ShatlBottomChipSurface": 66,
+        "ShatlColor": 65,
+        "ShatlInfoPopoverLayout": 87,
+        "ShatlLinkButton": 88,
+        "ShatlMetricLayout": 9,
+        "ShatlMotion": 34,
+        "shatlPopover": 76,
+        "shatlTypography": 63,
+        "ShatlTypography": 63,
+        "shatlUsesMonochromeAppearance": 51
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Onboarding/OnboardingExpandedCardStepView.swift",
+      "first_reference_lines": {
+        "ShatlColor": 48,
+        "shatlTypographyProfile": 49,
+        "TorrentCardPreviewView": 31
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Onboarding/OnboardingFlowView.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 622,
+        "ShatlButton": 139,
+        "ShatlColor": 193,
+        "ShatlMetricSet": 545,
+        "ShatlMotion": 27,
+        "shatlTypography": 192,
+        "ShatlTypography": 192,
+        "shatlTypographyProfile": 623,
+        "ShatlWordmark": 433
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Settings/OriginalTorrentRemovalOptions.swift",
+      "first_reference_lines": {
+        "ShatlSettingsInputCard": 89,
+        "ShatlSettingsParameter": 129,
+        "ShatlSettingsToggleRow": 82
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Settings/ShatlSettingsView.swift",
+      "first_reference_lines": {
+        "shatlAccent": 1354,
+        "ShatlAccentState": 846,
+        "ShatlButton": 152,
+        "ShatlColor": 141,
+        "ShatlEndlessSwing": 1299,
+        "ShatlInfoPopoverLayout": 1752,
+        "shatlInputCardPulseColor": 1272,
+        "ShatlLinkButton": 1114,
+        "ShatlMessageBlockPrimary": 2031,
+        "ShatlMessageBlockPrimaryButton": 2036,
+        "ShatlMotion": 198,
+        "ShatlPerformanceSpeedometerArrowShape": 1323,
+        "ShatlPerformanceSpeedometerCompactArrowShape": 1320,
+        "ShatlPerformanceSpeedometerLevel": 1250,
+        "ShatlPerformanceSpeedometerProgressShape": 1338,
+        "ShatlPerformanceSpeedometerTrackShape": 1278,
+        "shatlPopover": 1119,
+        "ShatlSettingsInputCard": 97,
+        "ShatlSettingsInputCardGroup": 540,
+        "ShatlSettingsParameter": 136,
+        "ShatlSettingsParameterCaption": 112,
+        "ShatlSettingsParameterDivider": 248,
+        "ShatlSettingsParameterHeader": 92,
+        "shatlSettingsRow": 156,
+        "ShatlSettingsStatusDot": 313,
+        "ShatlSettingsToggleRow": 162,
+        "shatlShadow": 1931,
+        "ShatlShadow": 1931,
+        "ShatlSpeedMetricPalette": 1720,
+        "shatlTabIsShown": 27,
+        "ShatlTextContent": 1569,
+        "shatlTypography": 140,
+        "ShatlTypography": 140,
+        "shatlTypographyProfile": 1635,
+        "shatlUsesMonochromeAppearance": 16,
+        "shatlUsesSystemAccent": 488,
+        "ShatlWindowButtonCloseShape": 1908,
+        "ShatlWindowButtonExpandShape": 1914,
+        "ShatlWindowButtonMinimizeShape": 1911,
+        "ShatlWindowVisibilityReader": 1288,
+        "ShatlWordmark": 1094,
+        "TorrentCardPreviewFocus": 1360,
+        "TorrentCardPreviewView": 1393
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Settings/TrackerProbeSettingsSection.swift",
+      "first_reference_lines": {
+        "ShatlButton": 39,
+        "ShatlColor": 35,
+        "ShatlSettingsParameter": 31,
+        "ShatlSettingsParameterDivider": 47,
+        "ShatlSettingsParameterHeader": 29,
+        "shatlSettingsRow": 44,
+        "shatlTypography": 34,
+        "ShatlTypography": 34
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Settings/TransferRateSliders.swift",
+      "first_reference_lines": {
+        "ShatlColor": 39,
+        "ShatlCornerRadius": 40,
+        "ShatlMotion": 60,
+        "ShatlSettingsParameterHeader": 31
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Shared/AutomaticRemovalCaption.swift",
+      "first_reference_lines": {
+        "ShatlColor": 15,
+        "ShatlMotion": 19,
+        "shatlTypography": 21,
+        "ShatlTypography": 21
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Torrents/SavedDownloadInfoPopover.swift",
+      "first_reference_lines": {
+        "ShatlColor": 52,
+        "ShatlMotion": 37,
+        "shatlTypography": 51,
+        "ShatlTypography": 51
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Torrents/TorrentBehaviorBadge.swift",
+      "first_reference_lines": {
+        "ShatlColor": 68,
+        "ShatlMotion": 53,
+        "shatlPopover": 58,
+        "shatlTypography": 61,
+        "ShatlTypography": 61,
+        "shatlUsesSystemAccent": 12
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Torrents/TorrentCardView.swift",
+      "first_reference_lines": {
+        "MetricSetDiagnosticsContext": 1051,
+        "ShatlButton": 1485,
+        "shatlCardPreviewBlur": 330,
+        "ShatlColor": 737,
+        "shatlFocusBlur": 336,
+        "ShatlMetricGroup": 1023,
+        "ShatlMetricGroupSet": 1006,
+        "ShatlMetricLayout": 223,
+        "ShatlMetricSet": 967,
+        "shatlMetricSetDiagnosticsContext": 978,
+        "ShatlMotion": 342,
+        "shatlPopover": 946,
+        "shatlRollsMetricDigits": 424,
+        "ShatlSelectionMark": 752,
+        "shatlSelectionRefusalShake": 391,
+        "ShatlStatusBadgePalette": 190,
+        "shatlTypography": 221,
+        "ShatlTypography": 221,
+        "shatlTypographyProfile": 216
+      }
+    },
+    {
+      "file": "App/SwiftUIApp/Views/Torrents/TorrentListView.swift",
+      "first_reference_lines": {
+        "ShatlColor": 550,
+        "ShatlMessageBlockPrimary": 259,
+        "ShatlMotion": 65,
+        "shatlTypography": 548,
+        "ShatlTypography": 548
+      }
+    },
+    {
+      "file": "Tests/AboutLinksTests.swift",
+      "first_reference_lines": {
+        "ShatlLinkButton": 69,
+        "shatlTypography": 86,
+        "ShatlTypography": 86,
+        "shatlTypographyProfile": 76
+      }
+    },
+    {
+      "file": "Tests/AccentStateTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 31
+      }
+    },
+    {
+      "file": "Tests/AddTorrentReviewLayoutTests.swift",
+      "first_reference_lines": {
+        "ShatlCornerRadius": 205,
+        "ShatlMessageBlockPrimary": 200
+      }
+    },
+    {
+      "file": "Tests/AddTorrentSummaryTests.swift",
+      "first_reference_lines": {
+        "ShatlColor": 216,
+        "ShatlMetricItem": 265,
+        "ShatlMetricLayout": 247,
+        "ShatlMetricSet": 269
+      }
+    },
+    {
+      "file": "Tests/BadgeSlotScrollBenchTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 260,
+        "ShatlColor": 259,
+        "shatlTypographyProfile": 261
+      }
+    },
+    {
+      "file": "Tests/CardMotionBenchTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 730,
+        "ShatlColor": 728,
+        "ShatlMotion": 237,
+        "shatlTypographyProfile": 729
+      }
+    },
+    {
+      "file": "Tests/CardPreviewFocusTests.swift",
+      "first_reference_lines": {
+        "ShatlMotion": 34,
+        "TorrentCardPreviewElement": 14,
+        "TorrentCardPreviewFocus": 18
+      }
+    },
+    {
+      "file": "Tests/ColorTokenTests.swift",
+      "first_reference_lines": {
+        "ShatlColor": 24
+      }
+    },
+    {
+      "file": "Tests/HaloSpeedNoticeTests.swift",
+      "first_reference_lines": {
+        "ShatlButton": 66,
+        "shatlTypographyProfile": 70
+      }
+    },
+    {
+      "file": "Tests/InputCardActivationPulseTests.swift",
+      "first_reference_lines": {
+        "ShatlColor": 14,
+        "ShatlInputCardPulseHue": 21,
+        "ShatlPalette": 32,
+        "ShatlSettingsInputCard": 92
+      }
+    },
+    {
+      "file": "Tests/MessageBlockLayoutTests.swift",
+      "first_reference_lines": {
+        "ShatlMessageBlockPrimary": 29
+      }
+    },
+    {
+      "file": "Tests/MessagePartsSequenceTests.swift",
+      "first_reference_lines": {
+        "ShatlMessagePartsSequence": 13
+      }
+    },
+    {
+      "file": "Tests/PopoverLocaleTests.swift",
+      "first_reference_lines": {
+        "shatlPopover": 44,
+        "shatlUsesMonochromeAppearance": 28
+      }
+    },
+    {
+      "file": "Tests/SelectionMarkTests.swift",
+      "first_reference_lines": {
+        "ShatlCornerRadius": 19,
+        "ShatlSelectionMark": 17,
+        "ShatlSettingsInputCard": 100
+      }
+    },
+    {
+      "file": "Tests/SessionCopyTests.swift",
+      "first_reference_lines": {
+        "shatlTypography": 124,
+        "ShatlTypography": 124,
+        "shatlTypographyProfile": 126
+      }
+    },
+    {
+      "file": "Tests/SettingsBuiltInCardTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 25,
+        "ShatlBetaBadge": 97,
+        "ShatlColor": 20,
+        "shatlInputCardPulseColor": 19,
+        "shatlMonochromeAppearance": 42,
+        "ShatlSettingsInputCard": 233,
+        "ShatlSettingsParameter": 177,
+        "shatlUsesMonochromeAppearance": 97,
+        "shatlUsesSystemAccent": 85
+      }
+    },
+    {
+      "file": "Tests/SettingsMotionVisibilityTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 26,
+        "ShatlMotion": 130,
+        "shatlTabIsShown": 44,
+        "ShatlWordmark": 80,
+        "TorrentCardPreviewView": 59
+      }
+    },
+    {
+      "file": "Tests/ShatlTypeWordmarkTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 464,
+        "ShatlColor": 59,
+        "ShatlLogomarkFrame": 361,
+        "ShatlLogomarkStar": 436,
+        "ShatlLogomarkStarMorphShape": 395,
+        "ShatlMotion": 230,
+        "ShatlOklab": 635,
+        "ShatlPalette": 296,
+        "ShatlTypeWordmark": 16,
+        "ShatlTypeWordmarkMotion": 15,
+        "ShatlTypeWordmarkPlayer": 20,
+        "ShatlTypeWordmarkShape": 350,
+        "shatlUsesMonochromeAppearance": 437,
+        "ShatlWordmark": 463
+      }
+    },
+    {
+      "file": "Tests/SpeedDisplayLocationTests.swift",
+      "first_reference_lines": {
+        "shatlTypographyProfile": 120
+      }
+    },
+    {
+      "file": "Tests/SpeedMetricLayoutTests.swift",
+      "first_reference_lines": {
+        "ShatlMetricItem": 34,
+        "ShatlMetricSet": 42
+      }
+    },
+    {
+      "file": "Tests/StatusBadgePaletteTests.swift",
+      "first_reference_lines": {
+        "ShatlColor": 36,
+        "ShatlStatusBadgePalette": 15
+      }
+    },
+    {
+      "file": "Tests/TorrentCardFinishedLayoutTests.swift",
+      "first_reference_lines": {
+        "ShatlMetricLayout": 213,
+        "shatlTypography": 26,
+        "ShatlTypography": 26,
+        "shatlTypographyProfile": 41,
+        "ShatlTypographyProfile": 17
+      }
+    },
+    {
+      "file": "Tests/TorrentListScrollTests.swift",
+      "first_reference_lines": {
+        "ShatlAccentState": 629,
+        "ShatlBottomChipLayout": 154,
+        "ShatlMotion": 224
+      }
+    },
+    {
+      "file": "Tests/TorrentMultiSelectionStoreTests.swift",
+      "first_reference_lines": {
+        "shatlTypographyProfile": 334
+      }
+    },
+    {
+      "file": "Tests/TorrentPresentationTests.swift",
+      "first_reference_lines": {
+        "ShatlBottomChipLayout": 11,
+        "ShatlMetricLayout": 10
+      }
+    },
+    {
+      "file": "Tests/TorrentRowCacheTests.swift",
+      "first_reference_lines": {
+        "FoldedSpeedAccessibility": 230
+      }
+    },
+    {
+      "file": "Tests/TransferRateLimitNoticeTests.swift",
+      "first_reference_lines": {
+        "ShatlMetricLayout": 116,
+        "shatlUsesMonochromeAppearance": 114
+      }
+    },
+    {
+      "file": "Tests/WindowActivityStyleTests.swift",
+      "first_reference_lines": {
+        "ShatlWindowActivityStyle": 17
+      }
+    }
+  ],
+  "private_extension_groups": [
+    {
+      "source": "Colors.swift:33",
+      "extension": "extension NSColor",
+      "destination": "DesignTokens/Colors.swift",
+      "referencing_units": [
+        "Colors.swift:9",
+        "Colors.swift:33"
+      ]
+    },
+    {
+      "source": "Elements.swift:1702",
+      "extension": "extension TorrentRowState",
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "referencing_units": [
+        "Elements.swift:1455",
+        "Elements.swift:1702",
+        "Elements.swift:1758"
+      ]
+    },
+    {
+      "source": "Elements.swift:1758",
+      "extension": "extension TorrentRecord",
+      "destination": "Components/Card/TorrentCardPreviewView.swift",
+      "referencing_units": [
+        "Elements.swift:1455",
+        "Elements.swift:1702",
+        "Elements.swift:1758"
+      ]
+    },
+    {
+      "source": "Elements.swift:2289",
+      "extension": "extension View",
+      "destination": "Components/Metric/ShatlMetricSet.swift",
+      "referencing_units": [
+        "Elements.swift:2092",
+        "Elements.swift:2289"
+      ]
+    },
+    {
+      "source": "Typography.swift:81",
+      "extension": "extension AppLocaleOverride",
+      "destination": "DesignTokens/Typography.swift",
+      "referencing_units": [
+        "Typography.swift:71",
+        "Typography.swift:81"
+      ]
+    }
+  ]
+}

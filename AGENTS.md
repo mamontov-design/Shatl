@@ -12,6 +12,9 @@
 ## Project map
 
 - `App/SwiftUIApp`: SwiftUI/AppKit presentation and user flows.
+  `Styles` groups design tokens in `DesignTokens`, accent state in `Accent`,
+  shared wordmark/logomark rendering in `Brand`, and UI families in
+  `Components`. Keep private helpers and environment keys with their owner.
 - `App/ShatlCore`: models, `AppStore`, persistence, services, and presentation
   rules. Views must not talk to libtorrent directly.
 - `App/LibtorrentShim`: the only libtorrent/C++ boundary.
@@ -340,7 +343,8 @@ something new shows a part listed here, add the place to its line.
   Settings → Data and in the onboarding's statistics step, the inspectable
   payload, README "Privacy", the privacy policy on the site, the Privacy
   Manifest. Any change to what is sent goes into all of them.
-- Message block (`ShatlMessageBlockPrimary` in `Elements.swift`): session
+- Message block (`ShatlMessageBlockPrimary` in
+  `Styles/Components/MessageBlock/ShatlMessageBlockPrimary.swift`): session
   loading and recovery, both empty searches, the drop screen, the 1.0.6
   update message, the add window's messages and its summary. Callers supply
   content, actions, tone and width. The block owns the layout and motion:
@@ -391,7 +395,8 @@ something new shows a part listed here, add the place to its line.
 - Link button (`ShatlLinkButton`): the About footer and the "Лицензии"
   button (name alone, no symbol); on a popover, `onPopover()`, Figma's
   "Contrast on Transparent" variants: the licences, monochrome and transfer-limit
-  popovers. Popovers with buttons share ShatlInfoPopoverLayout from Styles/Popover.swift:
+  popovers. Popovers with buttons share ShatlInfoPopoverLayout from
+  `Styles/Components/Popover/ShatlPopover.swift`:
   340 pt width, 16 pt vertical padding, 8 pt side padding and another 8 pt inset
   for text only. The button's own 8 pt label inset aligns its text with the heading
   and paragraphs.
@@ -635,8 +640,9 @@ something new shows a part listed here, add the place to its line.
   transition it otherwise swallows early mouse clicks on Download and Cancel,
   while Return already works. Readiness stays guarded on the review itself;
   keep the cover animation. AddTorrentReviewAppearanceTests covers an early click.
-- Colours follow Figma. `ShatlPalette` (`Palette.swift`) holds the Radix
-  values of Figma's Palette collection, `ShatlColor` (`Colors.swift`) the
+- Colours follow Figma. `ShatlPalette` (`Styles/DesignTokens/Palette.swift`)
+  holds the Radix values of Figma's Palette collection,
+  `ShatlColor` (`Styles/DesignTokens/Colors.swift`) the
   tokens of its UI collection under their iOS code syntax names, each a
   light and dark pair. Figma's macOS, Graphics and System collections paint
   what Shatl does not draw itself (system chrome, artwork, the file) and have
