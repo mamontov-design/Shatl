@@ -113,6 +113,48 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         XCTAssertFalse(window.firstResponder is NSText)
     }
 
+    func testAliasEditingKeepsItsFieldAndFocusWhenParametersChange() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        bundle.store.currentAddTorrentDraft = makeDraft(isReady: true)
+
+        let window = makeWindow(store: bundle.store)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(600))
+
+        let content = try XCTUnwrap(window.contentView)
+        let aliasField = try XCTUnwrap(
+            allViews(in: content).compactMap { $0 as? NSTextField }.first(where: \.isEditable)
+        )
+        XCTAssertTrue(window.makeFirstResponder(aliasField))
+        let editor = try XCTUnwrap(aliasField.currentEditor() as? NSTextView)
+        editor.insertText("Northstar Season 1", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.alias, "Northstar Season 1")
+
+        // The completion toggle updates the same draft through another binding.
+        let seeding = try XCTUnwrap(
+            allViews(in: content).compactMap { $0 as? NSSwitch }.first { $0.isEnabled && $0.state == .on }
+        )
+        seeding.performClick(nil)
+        bundle.store.updateDraftSequentialDownload(true)
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, true)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.sequentialDownload, true)
+        XCTAssertTrue(allViews(in: content).contains { $0 === aliasField })
+        XCTAssertTrue(aliasField.currentEditor() === editor)
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, "Northstar Season 1")
+
+        editor.insertText(" updated", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.alias, "Northstar Season 1 updated")
+    }
+
     func testFilesArrivingInAnOpenWindowDoNotFocusTheAliasField() async throws {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
         addTeardownBlock {

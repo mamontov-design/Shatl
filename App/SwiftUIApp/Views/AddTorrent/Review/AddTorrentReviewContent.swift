@@ -1794,18 +1794,43 @@ struct AddTorrentReviewContent: View {
     }
 
     private var settingsTabContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            parametersGroup
-
-            ShatlSettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
-            completionParametersGroup
-            AutomaticRemovalCaption(
-                isEnabled: draft?.removesAfterDownload ?? false,
-                showsGeneralDescription: false
-            )
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .animation(reduceMotion ? nil : ShatlMotion.metricResize, value: showsOriginalRemovalOption)
+        AddTorrentReviewParametersView(
+            localeOverride: store.preferences.localeOverride,
+            displayedFolderName: displayedFolderName,
+            displayedFolderPath: displayedFolderPath,
+            areSettingsControlsEnabled: areSettingsControlsEnabled,
+            isSuggestedSavePathDefault: isSuggestedSavePathDefault,
+            showsOriginalRemovalOption: showsOriginalRemovalOption,
+            sequentialDownload: Binding(
+                get: { draft?.sequentialDownload ?? false },
+                set: { store.updateDraftSequentialDownload($0) }
+            ),
+            removesOriginalTorrent: Binding(
+                get: { draft?.removesOriginalTorrent ?? true },
+                set: { store.updateDraftRemovesOriginalTorrent($0) }
+            ),
+            alias: Binding(
+                get: { draft?.alias ?? "" },
+                set: { store.updateDraftAlias($0) }
+            ),
+            seedsAfterDownload: Binding(
+                get: { !(draft?.effectiveStopAfterDownload ?? false) },
+                set: { store.updateDraftStopAfterDownload(!$0) }
+            ),
+            removesAfterDownload: Binding(
+                get: { draft?.removesAfterDownload ?? false },
+                set: { store.updateDraftRemovesAfterDownload($0) }
+            ),
+            aliasFocus: $isAliasFocused,
+            onChooseSavePath: presentSavePathPicker,
+            onSetSavePathAsDefault: setSuggestedSavePathAsDefault,
+            onAliasEscape: {
+                guard isAliasFocused else { return .ignored }
+                isAliasFocused = false
+                if !review.isBatch { closeWindow() }
+                return .handled
+            }
+        )
     }
 
     private var showsOriginalRemovalOption: Bool {
@@ -1818,128 +1843,6 @@ struct AddTorrentReviewContent: View {
 
     private var isSuggestedSavePathDefault: Bool {
         (draft?.suggestedSavePath ?? "") == store.preferences.defaultDownloadPath
-    }
-
-    private var completionParametersGroup: some View {
-        ShatlSettingsParameter {
-            ShatlSettingsToggleRow(
-                localizedTitle: "settings.behavior.share",
-                isOn: Binding(
-                    get: { !(draft?.effectiveStopAfterDownload ?? false) },
-                    set: { store.updateDraftStopAfterDownload(!$0) }
-                ),
-                isEnabled: !(draft?.removesAfterDownload ?? false)
-            )
-            ShatlSettingsParameterDivider()
-            ShatlSettingsToggleRow(
-                localizedTitle: "add_torrent.review.remove_after_download",
-                isOn: Binding(get: { draft?.removesAfterDownload ?? false },
-                              set: { store.updateDraftRemovesAfterDownload($0) })
-            )
-        }
-        .disabled(!areSettingsControlsEnabled)
-    }
-
-    private var parametersGroup: some View {
-        ShatlSettingsParameter {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(
-                        L10n.format(
-                            "add_torrent.review.download_to_folder",
-                            localeOverride: store.preferences.localeOverride,
-                            defaultValue: "Скачать в «%@»",
-                            displayedFolderName
-                        )
-                    )
-                        .shatlTypography(ShatlTypography.bodyRegular)
-                        .foregroundStyle(ShatlColor.typographyPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Text(displayedFolderPath)
-                        .shatlTypography(ShatlTypography.bodyRegular)
-                        .foregroundStyle(ShatlColor.typographySecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.disabled)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 8) {
-                    ShatlButton(
-                        title: L10n.string(
-                            "common.change",
-                            localeOverride: store.preferences.localeOverride,
-                            defaultValue: "Сменить"
-                        ),
-                        role: .borderedNeutral,
-                        isDisabled: !areSettingsControlsEnabled,
-                        fillsWidth: true
-                    ) {
-                        presentSavePathPicker()
-                    }
-
-                    ShatlButton(
-                        title: L10n.string(
-                            "add_torrent.review.set_as_default_folder",
-                            localeOverride: store.preferences.localeOverride,
-                            defaultValue: "Сделать по умолчанию"
-                        ),
-                        role: .borderedNeutral,
-                        isDisabled: !areSettingsControlsEnabled || isSuggestedSavePathDefault
-                    ) {
-                        setSuggestedSavePathAsDefault()
-                    }
-                }
-            }
-            .shatlSettingsRow()
-
-            ShatlSettingsParameterDivider()
-
-            ShatlSettingsToggleRow(
-                localizedTitle: "settings.behavior.sequential_download",
-                isOn: Binding(
-                    get: { draft?.sequentialDownload ?? false },
-                    set: { store.updateDraftSequentialDownload($0) }
-                )
-            )
-
-            AddTorrentOriginalRemovalRow(
-                isVisible: showsOriginalRemovalOption,
-                isOn: Binding(
-                    get: { draft?.removesOriginalTorrent ?? true },
-                    set: { store.updateDraftRemovesOriginalTorrent($0) }
-                )
-            )
-
-            ShatlSettingsParameterDivider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                AddTorrentAliasLabel()
-
-                TextField(
-                    L10n.string(
-                        "add_torrent.review.alias_placeholder",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Назовите загрузку…"
-                    ),
-                    text: Binding(
-                        get: { draft?.alias ?? "" },
-                        set: { store.updateDraftAlias($0) }
-                    )
-                )
-                .textFieldStyle(.roundedBorder)
-                .focused($isAliasFocused)
-                .onKeyPress(.escape) {
-                    guard isAliasFocused else { return .ignored }
-                    isAliasFocused = false
-                    if !review.isBatch { closeWindow() }
-                    return .handled
-                }
-            }
-            .shatlSettingsRow()
-        }
     }
 
     /// Closes the window and stops preparing the download, as the window's
