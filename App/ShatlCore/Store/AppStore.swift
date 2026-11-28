@@ -1981,36 +1981,33 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         return info
     }
 
-    /// The folders of the downloads that write to their disks by themselves
-    /// (`PromisedDiskSpace.isWriting`), with those being added to start.
-    /// Read from memory: the add window asks on every redraw.
-    var writingDownloadFolders: Set<String> {
+    /// In-memory folders for the same scope used to sum remaining bytes.
+    func promisedDownloadFolders(for scope: PromisedDiskSpaceScope) -> Set<String> {
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
         var folders = Set(
             torrents
-                .filter { !pendingIDs.contains($0.id) && PromisedDiskSpace.isWriting($0) }
+                .filter { !pendingIDs.contains($0.id) && scope.includes($0) }
                 .map { PromisedDiskSpace.folderKey($0.canonicalSavePath) }
         )
-        for addition in pendingTorrentAdditions where !addition.savesToList && addition.queueOrder == nil {
+        for addition in pendingTorrentAdditions where scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder) {
             folders.insert(PromisedDiskSpace.folderKey(addition.draft.suggestedSavePath))
         }
         return folders
     }
 
-    /// What those downloads will still write into `folders`. A download
-    /// stopped in the main window leaves the sum at once, and the add
-    /// window's "Скачать" comes back with it.
-    func promisedBytes(inFolders folders: Set<String>, excluding excludedID: UUID? = nil) -> Int64 {
+    /// Remaining bytes in `folders`. A manual stop clears queue intent and
+    /// releases its estimate; temporary queue parking retains it for review.
+    func promisedBytes(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding excludedID: UUID? = nil) -> Int64 {
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
         var bytes: Int64 = 0
         for record in torrents
         where record.id != excludedID && !pendingIDs.contains(record.id)
-            && PromisedDiskSpace.isWriting(record)
+            && scope.includes(record)
             && folders.contains(PromisedDiskSpace.folderKey(record.canonicalSavePath)) {
             bytes += PromisedDiskSpace.remainingBytes(of: record) + debugExtraPromisedBytes
         }
         for addition in pendingTorrentAdditions
-        where !addition.savesToList && addition.queueOrder == nil
+        where scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
             && folders.contains(PromisedDiskSpace.folderKey(addition.draft.suggestedSavePath)) {
             bytes += addition.draft.selectedBytes + debugExtraPromisedBytes
         }
@@ -2026,14 +2023,14 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         #endif
     }
 
-    /// Which folders of writing downloads are on the disk of `path`, the
+    /// Which folders included by `scope` are on the disk of `path`, the
     /// folder itself always among them. Asks the system once for each other
     /// folder, off the main thread.
-    func writingFolders(onDiskOf path: String, volumeURL: URL?) async -> Set<String> {
+    func promisedFolders(onDiskOf path: String, volumeURL: URL?, for scope: PromisedDiskSpaceScope) async -> Set<String> {
         let target = PromisedDiskSpace.folderKey(path)
         var folders: Set<String> = [target]
         guard let volumeURL else { return folders }
-        for folder in writingDownloadFolders where folder != target {
+        for folder in promisedDownloadFolders(for: scope) where folder != target {
             if await diskSpaceReader.diskSpace(atPath: folder)?.volumeURL == volumeURL {
                 folders.insert(folder)
             }
@@ -2046,8 +2043,8 @@ final class AppStore: ObservableObject, ShatlTerminationPreparing, ShatlUserAtte
         guard let info = await diskSpace(atPath: savePath) else { return nil }
         var promised: Int64?
         if let queuedID {
-            let folders = await writingFolders(onDiskOf: savePath, volumeURL: info.volumeURL)
-            let otherBytes = promisedBytes(inFolders: folders, excluding: queuedID)
+            let folders = await promisedFolders(onDiskOf: savePath, volumeURL: info.volumeURL, for: .activeTransfers)
+            let otherBytes = promisedBytes(inFolders: folders, for: .activeTransfers, excluding: queuedID)
             if otherBytes > 0 { promised = otherBytes }
         }
         return DiskSpaceCheck(

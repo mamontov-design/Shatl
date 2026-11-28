@@ -403,6 +403,18 @@ something new shows a part listed here, add the place to its line.
   «Раздавать после завершения загрузки» with a separate localization key.
   The automatic-removal explanation uses the colored app accent or selected
   system accent while enabled, and secondary text while disabled; not error red.
+- Add-window disk estimate (`PromisedDiskSpaceScope`): additionReview counts
+  remaining selected bytes of downloading/checking records and stopped records
+  with automatic queue intent, plus confirmed pending additions including queued
+  ones. Saved-for-later, manual stops, finished/seeding and failed waiting records
+  do not reserve space. Queue admission explicitly uses activeTransfers, excluding
+  other waiting records; manual start keeps its existing rule. Do not merge the
+  scopes: an overcommitted queue must not reject its first fitting download just
+  because other downloads are waiting. Folder discovery and summation use the
+  same scope, matching volumes across different folders. Pending IDs count once.
+  Review observes queued folders as well as active ones. Probe start/return must
+  not add/drop the candidate's whole estimate. The visible free-space number stays
+  the system value; this estimate affects the shortfall message and Download button.
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
   (default for new downloads), and unfinished cards’ context menus. Group menus
   show a native on/off/mixed Toggle only when all selected downloads are unfinished;

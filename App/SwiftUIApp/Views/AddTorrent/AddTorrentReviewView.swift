@@ -1357,8 +1357,8 @@ private struct AddTorrentReviewContent: View {
         .onChange(of: availableCapacity, initial: true) { _, capacity in
             followFreeSpace(capacity)
         }
-        .task(id: visibleSavePath == nil ? nil : store.writingDownloadFolders) {
-            // A download started in another folder of the same disk counts
+        .task(id: visibleSavePath == nil ? nil : store.promisedDownloadFolders(for: .additionReview)) {
+            // A download started or queued in another folder of the same disk counts
             // at once, not at the next read of the free space.
             guard let path = visibleSavePath, case let .available(info) = availableCapacity else { return }
             await refreshSameDiskFolders(at: path, volumeURL: info.volumeURL)
@@ -2413,12 +2413,11 @@ private struct AddTorrentReviewContent: View {
         return DiskSpaceCheck.shortfall(neededBytes: neededBytes, promisedBytes: promisedBytes, on: info)
     }
 
-    /// What downloads already writing to this disk will still write. Read
-    /// from the list on every redraw, so a download stopped in the main
-    /// window gives its room back at once.
+    /// Remaining bytes of active and automatically queued downloads on this disk.
+    /// Read on every redraw; a manual stop releases its estimate at once.
     private var promisedBytes: Int64 {
         guard let path = visibleSavePath else { return 0 }
-        return store.promisedBytes(inFolders: sameDiskFolders.union([PromisedDiskSpace.folderKey(path)]))
+        return store.promisedBytes(inFolders: sameDiskFolders.union([PromisedDiskSpace.folderKey(path)]), for: .additionReview)
     }
 
     /// What stands in the way of "Скачать", said in the summary.
@@ -3186,7 +3185,7 @@ private struct AddTorrentReviewContent: View {
 
         let info = await store.diskSpace(atPath: path)
         guard !Task.isCancelled else { return }
-        let folders = await store.writingFolders(onDiskOf: path, volumeURL: info?.volumeURL)
+        let folders = await store.promisedFolders(onDiskOf: path, volumeURL: info?.volumeURL, for: .additionReview)
 
         guard !Task.isCancelled else { return }
         availableCapacity = info.map(AddTorrentAvailableCapacity.available) ?? .unavailable
@@ -3194,7 +3193,7 @@ private struct AddTorrentReviewContent: View {
     }
 
     private func refreshSameDiskFolders(at path: String, volumeURL: URL?) async {
-        let folders = await store.writingFolders(onDiskOf: path, volumeURL: volumeURL)
+        let folders = await store.promisedFolders(onDiskOf: path, volumeURL: volumeURL, for: .additionReview)
         guard !Task.isCancelled, visibleSavePath == path else { return }
         sameDiskFolders = folders
     }

@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class DownloadQueueStoreTests: XCTestCase {
     private func fixture(active: Int, waiting: Int, writer: ControllableSessionDataWriter? = nil,
-                         journal: DownloadQueueJournal? = nil) async throws
+                         journal: DownloadQueueJournal? = nil, disk: FakeDiskSpaceReader? = nil) async throws
         -> (TestStoreBundle, FakeTorrentEngine, [TorrentRecord]) {
         let engine = FakeTorrentEngine()
         var preferences = AppPreferences.defaultValue
@@ -21,7 +21,7 @@ final class DownloadQueueStoreTests: XCTestCase {
             if index >= active { record.downloadQueueOrder = Int64(index - active + 1) }
             return record
         }
-        let bundle = makeTestStoreBundle(engine: engine, torrents: records, preferences: preferences, queueJournal: journal,
+        let bundle = makeTestStoreBundle(engine: engine, torrents: records, preferences: preferences, queueJournal: journal, diskSpaceReader: disk,
             sessionWriteData: { data, url in
                 if let writer { try writer.write(data, to: url) } else { try data.write(to: url, options: .atomic) }
             })
@@ -53,6 +53,25 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(restored.map(\.torrentID), [records[6].id])
         XCTAssertNil(bundle.store.torrentRecord(for: records[5].id)?.downloadQueueOrder)
         XCTAssertTrue(bundle.store.torrentRecord(for: records[7].id)?.isWaitingInDownloadQueue == true)
+    }
+
+    func testAutomaticAdmissionDoesNotReserveSpaceForTheRestOfTheQueue() async throws {
+        let gigabyte: Int64 = 1_000_000_000
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 2,
+            disk: FakeDiskSpaceReader(availableBytes: 80 * gigabyte))
+        let store = bundle.store
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        for index in 1...2 { store.torrents[index].metrics.selectedBytes = 60 * gigabyte }
+        store.stopTorrent(id: records[0].id)
+        let admitted = await waitForCondition {
+            store.torrentRecord(for: records[1].id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(admitted)
+        XCTAssertNil(store.torrentRecord(for: records[1].id)?.errorState)
+        XCTAssertTrue(store.torrentRecord(for: records[2].id)?.isWaitingInDownloadQueue == true)
+        let restored = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(restored.map(\.torrentID), [records[1].id])
     }
 
     func testOnePlaceSelectedInSettingsUsesTheDefaultTaster() async throws {
@@ -217,7 +236,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertGreaterThan(publications, duringAdmission)
     }
 
-    func testOpenReviewReceivesChangesToSpacePromisedByAProbe() async throws {
+    func testOpenReviewKeepsWaitingSpaceThroughProbeAndReceivesUpdates() async throws {
         let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
         let store = bundle.store
         let candidate = records[1]
@@ -234,8 +253,8 @@ final class DownloadQueueStoreTests: XCTestCase {
         let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
         XCTAssertTrue(ready)
         XCTAssertTrue(store.isAddTorrentReviewWindowActive)
-        XCTAssertTrue(store.writingDownloadFolders.isDisjoint(with: folders))
-        XCTAssertEqual(store.promisedBytes(inFolders: folders), 0)
+        XCTAssertTrue(folders.isSubset(of: store.promisedDownloadFolders(for: .additionReview)))
+        XCTAssertEqual(store.promisedBytes(inFolders: folders, for: .additionReview), candidate.metrics.selectedBytes)
 
         var publications = 0
         let observation = store.objectWillChange.sink { _ in publications += 1 }
@@ -243,16 +262,25 @@ final class DownloadQueueStoreTests: XCTestCase {
         var duringProbe: Int?
         await drivePeerlessProbe(store, records: records) {
             if store.torrentRecord(for: candidate.id)?.downloadTasterOrder != nil {
-                XCTAssertTrue(folders.isSubset(of: store.writingDownloadFolders))
-                XCTAssertEqual(store.promisedBytes(inFolders: folders), candidate.metrics.selectedBytes)
+                XCTAssertTrue(folders.isSubset(of: store.promisedDownloadFolders(for: .additionReview)))
+                XCTAssertEqual(store.promisedBytes(inFolders: folders, for: .additionReview), candidate.metrics.selectedBytes)
                 if duringProbe == nil { duringProbe = publications }
             }
         }
         let afterAdmission = try XCTUnwrap(duringProbe)
         XCTAssertGreaterThan(afterAdmission, 0)
         XCTAssertGreaterThan(publications, afterAdmission)
-        XCTAssertTrue(store.writingDownloadFolders.isDisjoint(with: folders))
-        XCTAssertEqual(store.promisedBytes(inFolders: folders), 0)
+        XCTAssertTrue(folders.isSubset(of: store.promisedDownloadFolders(for: .additionReview)))
+        XCTAssertEqual(store.promisedBytes(inFolders: folders, for: .additionReview), candidate.metrics.selectedBytes)
+        store.stopTorrent(id: candidate.id)
+        let stopped = await waitForCondition {
+            store.torrentRecord(for: candidate.id)?.isWaitingInDownloadQueue == false
+                && !store.transitioningTorrentIDs.contains(candidate.id)
+        }
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(store.promisedBytes(inFolders: folders, for: .additionReview), 0)
+        XCTAssertTrue(store.promisedDownloadFolders(for: .additionReview).isDisjoint(with: folders))
+        XCTAssertFalse(store.torrentRecord(for: candidate.id)?.isWaitingInDownloadQueue == true)
     }
     #endif
 

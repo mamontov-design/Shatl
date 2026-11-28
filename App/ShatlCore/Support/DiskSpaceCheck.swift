@@ -9,11 +9,10 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
     var availableBytes: Int64
     /// The disk as macOS names it: "Macintosh HD".
     var volumeName: String
-    /// What downloads already writing to the same disk will still write
-    /// (`PromisedDiskSpace`). Only the add window counts it; a saved
-    /// download's "i" and its "Пуск" do not, so starting it by hand stays
-    /// the person's choice. `nil` when nothing is promised, and in checks
-    /// saved before it was counted.
+    /// Remaining bytes of other downloads on the same disk. The add window
+    /// includes the automatic queue; admission only includes active transfers.
+    /// A saved download's "i" and manual start do not count other downloads.
+    /// `nil` when nothing is promised, including checks saved before this field.
     var promisedBytes: Int64? = nil
 
     var fits: Bool {
@@ -109,13 +108,29 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
     }
 }
 
-/// Space the downloads in the list will still take by themselves: what the
-/// add window counts beside the free space Finder shows.
+/// Which existing downloads share the disk estimate. Admission deliberately
+/// ignores other waiting downloads so they cannot prevent each other from starting.
+nonisolated enum PromisedDiskSpaceScope {
+    case activeTransfers
+    case additionReview
+
+    func includes(_ record: TorrentRecord) -> Bool {
+        if PromisedDiskSpace.isWriting(record) { return true }
+        return self == .additionReview && record.status == .stopped
+            && record.isWaitingInDownloadQueue && !record.isSavedForLater
+            && !record.isAutomaticRemovalPending && record.errorState == nil
+    }
+
+    func includesPending(savesToList: Bool, queueOrder: Int64?) -> Bool {
+        !savesToList && (self == .additionReview || queueOrder == nil)
+    }
+}
+
+/// Remaining selected bytes, beside the actual free space reported by macOS.
 nonisolated enum PromisedDiskSpace {
-    /// Whether a download writes to its disk without anyone starting it:
-    /// it is downloading or checking. A stopped one waits for "Пуск", and a
-    /// saved one waits for room itself; counting it would keep every next
-    /// download out too.
+    /// Existing active-transfer rule for admission: downloading or checking.
+    /// Waiting queue entries are included separately by the review scope;
+    /// saved-for-later downloads never promise space.
     static func isWriting(_ record: TorrentRecord) -> Bool {
         guard !record.isSavedForLater else { return false }
         switch record.status {

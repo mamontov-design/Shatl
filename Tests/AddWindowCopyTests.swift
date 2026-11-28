@@ -38,7 +38,7 @@ final class AddWindowCopyTests: XCTestCase {
     /// The low-space message is a title and two paragraphs, each its own
     /// text: what happened, how to fix it, the way to wait. The way to fix
     /// it promises the button back by the name it wears, in every language;
-    /// the title about downloads in progress names what they take, and its
+    /// the title includes active and queued downloads without claiming all are downloading; its
     /// fixes offer to stop some of them. Numbers are in the title alone.
     func testLowSpaceMessagesPromiseTheDownloadButtonBack() {
         let fixes = [
@@ -64,7 +64,8 @@ final class AddWindowCopyTests: XCTestCase {
         }
 
         let promised = plain(L10n.string("add_torrent.review.low_space.title.promised", localeOverride: .russian))
-        XCTAssertTrue(promised.contains("займут загрузки, которые сейчас скачиваются"), promised)
+        XCTAssertTrue(promised.contains("другим загрузкам потребуется ещё"), promised)
+        XCTAssertFalse(promised.contains("сейчас скачиваются"), promised)
         let fix = plain(L10n.string("add_torrent.review.low_space.fix.one_file.promised", localeOverride: .russian))
         XCTAssertTrue(fix.contains("остановите часть из них"), fix)
         XCTAssertTrue(fix.contains("кнопка «Скачать» вернётся в этом же окне"), fix)

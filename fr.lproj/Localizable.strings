@@ -248,7 +248,7 @@
 "add_torrent.review.folder_unavailable.fix" = "Son disque est peut-être déconnecté, ou le dossier a été déplacé. Connectez le disque ou choisissez un autre dossier : le bouton « Télécharger » reviendra dans cette même fenêtre.";
 "add_torrent.review.folder_unavailable.save_for_later" = "Vous pouvez aussi enregistrer le téléchargement dans la liste maintenant et le démarrer manuellement une fois le dossier de nouveau disponible.";
 "add_torrent.review.low_space.title" = "Il manque %2$@ sur le disque « %1$@ ».";
-"add_torrent.review.low_space.title.promised" = "Il manque %2$@ sur le disque « %1$@ » : les téléchargements en cours occuperont encore %3$@.";
+"add_torrent.review.low_space.title.promised" = "Il manque %2$@ sur le disque « %1$@ » : les autres téléchargements ont encore besoin de %3$@.";
 "add_torrent.review.low_space.fix.one_file" = "Libérez de l’espace ou choisissez un dossier sur un autre disque : le bouton « Télécharger » reviendra dans cette même fenêtre.";
 "add_torrent.review.low_space.fix.many_files" = "Libérez de l’espace, décochez certains fichiers ou choisissez un dossier sur un autre disque : le bouton « Télécharger » reviendra dans cette même fenêtre.";
 "add_torrent.review.low_space.fix.one_file.promised" = "Libérez de l’espace, arrêtez-en quelques-uns ou choisissez un dossier sur un autre disque : le bouton « Télécharger » reviendra dans cette même fenêtre.";
