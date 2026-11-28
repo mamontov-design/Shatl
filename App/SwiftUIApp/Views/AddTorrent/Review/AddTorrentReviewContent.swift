@@ -991,70 +991,23 @@ struct AddTorrentReviewContent: View {
 
     private func filesContainer() -> some View {
         let rows = filePresentation.rows
+        let pinnedRow: AddTorrentFileTreeRow?
+        if let pinnedFolderID,
+           let pinnedRowIndex = filePresentation.rowIndexByID[pinnedFolderID],
+           rows.indices.contains(pinnedRowIndex) {
+            pinnedRow = rows[pinnedRowIndex]
+        } else {
+            pinnedRow = nil
+        }
 
-        return ScrollViewReader { scrollProxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(rows) { row in
-                        fileListItem(row)
-                            .id(row.id)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.vertical, AddTorrentReviewLayout.filesVerticalPadding)
-                .padding(
-                    .bottom,
-                    AddTorrentReviewLayout.summaryOverlayHeight(for: typographyProfile)
-                        + summaryExtraHeight
-                )
-                // Keep the pinned row inside the scroll content, below AppKit's
-                // scroller. Its visual offset cancels scrolling without changing
-                // the tree's layout or publishing a state update for every pixel.
-                .overlay(alignment: .top) {
-                    Group {
-                        if let pinnedFolderID,
-                           let pinnedRowIndex = filePresentation.rowIndexByID[pinnedFolderID],
-                           rows.indices.contains(pinnedRowIndex) {
-                            let pinnedRow = rows[pinnedRowIndex]
-                            fileListItem(pinnedRow, isPinned: true)
-                                .transition(.identity)
-                        }
-                    }
-                    .visualEffect { content, geometry in
-                        content.offset(y: max(0, -geometry.frame(in: .scrollView(axis: .vertical)).minY))
-                    }
-                }
-            }
-            .scrollIndicators(.automatic)
-            // Nothing found: a tree with no rows looked like a torrent with
-            // no files. The message stands on the tree's ground, above the
-            // summary, not over the whole window.
-            .overlay {
-                if filePresentation.searchProjection != nil, rows.isEmpty {
-                    fileSearchEmptyState
-                }
-            }
-            .id(filesScrollGeneration)
-            .task(id: filesScrollGeneration) {
-                guard let targetID = pendingCollapsedFolderID else { return }
-                await Task.yield()
-                scrollProxy.scrollTo(targetID, anchor: .top)
-                #if DEBUG
-                logScrollRecreation(targetID: targetID)
-                #endif
-                pendingCollapsedFolderID = nil
-            }
-            .onScrollGeometryChange(for: AddTorrentReviewScrollGeometry.self) { geometry in
-                AddTorrentReviewScrollGeometry(
-                    offsetY: geometry.contentOffset.y + geometry.contentInsets.top,
-                    contentHeight: geometry.contentSize.height,
-                    containerHeight: geometry.containerSize.height,
-                    visibleMinY: geometry.visibleRect.minY,
-                    visibleMaxY: geometry.visibleRect.maxY,
-                    insetTop: geometry.contentInsets.top,
-                    insetBottom: geometry.contentInsets.bottom
-                )
-            } action: { oldSnapshot, newSnapshot in
+        return AddTorrentReviewFilesView(
+            rows: rows,
+            pinnedRow: pinnedRow,
+            isSearchActive: filePresentation.searchProjection != nil,
+            bottomInset: AddTorrentReviewLayout.summaryOverlayHeight(for: typographyProfile) + summaryExtraHeight,
+            scrollGeneration: filesScrollGeneration,
+            pendingScrollTargetID: $pendingCollapsedFolderID,
+            onScrollGeometryChanged: { oldSnapshot, newSnapshot in
                 #if DEBUG
                 if ShatlAddTorrentReviewDiagnosticsLog.isEnabled {
                     addTorrentDiagnosticsState.scrollGeometry = newSnapshot
@@ -1066,20 +1019,24 @@ struct AddTorrentReviewContent: View {
                 }
                 #endif
                 updatePinnedFolder(scrollOffset: newSnapshot.offsetY, rows: rows)
+            },
+            onScrollRestored: { targetID in
+                #if DEBUG
+                logScrollRecreation(targetID: targetID)
+                #endif
+                pendingCollapsedFolderID = nil
+            },
+            onLifecycleEvent: { event in
+                #if DEBUG
+                logFilesContainerLifecycleEvent(event, rows: rows)
+                #endif
+            },
+            rowContent: { row, isPinned in
+                fileListItem(row, isPinned: isPinned)
+            },
+            emptySearchContent: {
+                fileSearchEmptyState
             }
-            #if DEBUG
-            .onAppear {
-                logFilesContainerLifecycleEvent("files.container.appeared", rows: rows)
-            }
-            .onDisappear {
-                logFilesContainerLifecycleEvent("files.container.disappeared", rows: rows)
-            }
-            #endif
-        }
-        .frame(
-            maxWidth: .infinity,
-            maxHeight: .infinity,
-            alignment: .topLeading
         )
     }
 
