@@ -5,13 +5,6 @@ import AppKit
 import Combine
 import SwiftUI
 
-@MainActor
-final class ShatlSettingsNavigation: ObservableObject {
-    static let shared = ShatlSettingsNavigation()
-    @Published var requestsBehavior = false
-    @Published var requestsDownloads = false
-}
-
 struct ShatlSettingsView: View {
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @EnvironmentObject private var store: AppStore
@@ -422,9 +415,7 @@ private struct EngineResourceBudgetCaption: View {
         )
     }
 }
-#endif
 
-#if DEBUG
 /// Debug builds only: whether the router opened a port, refreshed every 2 s
 /// while the Downloads tab is shown.
 private struct PortMappingStatusCaption: View {
@@ -834,168 +825,6 @@ private struct DataSettingsTab: View {
     }
 }
 
-enum DataCollectionInfoStyle {
-    case settings
-    case onboarding
-}
-
-struct DataCollectionInfo: View {
-    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
-    let style: DataCollectionInfoStyle
-
-    @EnvironmentObject private var accentState: ShatlAccentState
-
-    init(style: DataCollectionInfoStyle = .settings) {
-        self.style = style
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: style == .onboarding ? 16 : 10) {
-            DataCollectionCard(
-                group: .collects,
-                iconColor: collectsIconColor
-            )
-
-            DataCollectionCard(
-                group: .doesNotCollect,
-                iconColor: doesNotCollectIconColor
-            )
-        }
-        .frame(maxWidth: style == .onboarding ? .infinity : nil)
-    }
-
-    /// Monochrome: both lists in its accent, whatever accent macOS has.
-    private var collectsIconColor: Color {
-        if usesMonochrome { return ShatlColor.accentMonochrome }
-        return accentState.isUsingAppAccent
-            ? ShatlColor.accentColored
-            : accentState.systemAccentColor
-    }
-
-    private var doesNotCollectIconColor: Color {
-        if usesMonochrome { return ShatlColor.accentMonochrome }
-        return accentState.isUsingAppAccent
-            ? ShatlColor.accentColored
-            : ShatlColor.Extra.dataCollectionCross
-    }
-}
-
-private struct DataCollectionCard: View {
-    let group: DataCollectionGroup
-    let iconColor: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(group.titleKey))
-                .shatlTypography(ShatlTypography.bodySemibold)
-                .foregroundStyle(ShatlColor.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(group.items) { item in
-                    DataCollectionChecklistItem(
-                        item: item,
-                        iconColor: iconColor
-                    )
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct DataCollectionChecklistItem: View {
-    let item: DataCollectionItem
-    let iconColor: Color
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Image(systemName: item.group.symbolName)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(iconColor)
-                .frame(width: 16, alignment: .center)
-
-            Text(LocalizedStringKey(item.titleKey))
-                .shatlTypography(ShatlTypography.bodyRegular)
-                .foregroundStyle(ShatlColor.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-enum DataCollectionGroup: CaseIterable {
-    case collects
-    case doesNotCollect
-
-    var titleKey: String {
-        switch self {
-        case .collects:
-            "settings.data.collects.title"
-        case .doesNotCollect:
-            "settings.data.does_not_collect.title"
-        }
-    }
-
-    var items: [DataCollectionItem] {
-        switch self {
-        case .collects:
-            [.launchCount, .appVersion, .interfaceLanguage]
-        case .doesNotCollect:
-            [.torrentsAndLinks, .fileNamesAndPaths, .fileContents]
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .collects:
-            "checkmark.circle.fill"
-        case .doesNotCollect:
-            "xmark.circle"
-        }
-    }
-
-}
-
-/// Each fits one line of its column in Settings, 169 pt in every language:
-/// `StatisticsCopyTests`.
-enum DataCollectionItem: CaseIterable, Identifiable {
-    case launchCount
-    case appVersion
-    case interfaceLanguage
-    case torrentsAndLinks
-    case fileNamesAndPaths
-    case fileContents
-
-    var id: Self { self }
-
-    var group: DataCollectionGroup {
-        switch self {
-        case .launchCount, .appVersion, .interfaceLanguage:
-            .collects
-        case .torrentsAndLinks, .fileNamesAndPaths, .fileContents:
-            .doesNotCollect
-        }
-    }
-
-    var titleKey: String {
-        switch self {
-        case .launchCount:
-            "settings.data.collects.launch_count"
-        case .appVersion:
-            "settings.data.collects.app_version"
-        case .interfaceLanguage:
-            "settings.data.collects.interface_language"
-        case .torrentsAndLinks:
-            "settings.data.does_not_collect.torrents_and_links"
-        case .fileNamesAndPaths:
-            "settings.data.does_not_collect.file_names_and_paths"
-        case .fileContents:
-            "settings.data.does_not_collect.file_contents"
-        }
-    }
-}
-
 private struct AboutSettingsTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlTabIsShown) private var tabIsShown
@@ -1168,73 +997,6 @@ private struct AboutSettingsTab: View {
     }
 }
 
-/// The pages the footer of "О программе" opens in the browser.
-enum AboutLink: CaseIterable, Identifiable {
-    case website
-    case privacy
-    case terms
-
-    var id: Self { self }
-
-    var titleKey: String {
-        switch self {
-        case .website:
-            "settings.about.links.website"
-        case .privacy:
-            "settings.about.links.privacy"
-        case .terms:
-            "settings.about.links.terms"
-        }
-    }
-
-    func url(localeOverride: AppLocaleOverride) -> URL {
-        switch self {
-        case .website:
-            ShatlLinks.website
-        case .privacy:
-            ShatlLinks.privacy(localeOverride: localeOverride)
-        case .terms:
-            ShatlLinks.terms(localeOverride: localeOverride)
-        }
-    }
-}
-
-/// The foot of "О программе": a line, the links and the signature.
-struct AboutSettingsFooter: View {
-    /// Between the links.
-    static let linkSpacing: CGFloat = 6
-
-    let localeOverride: AppLocaleOverride
-
-    var body: some View {
-        // Spaced as the tab's groups are.
-        VStack(spacing: 8) {
-            // The line is as wide as a group's rows; without it the links
-            // read as part of the group above.
-            ShatlSettingsParameterDivider()
-                .padding(.horizontal, 4)
-                .padding(.vertical, 8)
-
-            HStack(spacing: Self.linkSpacing) {
-                ForEach(AboutLink.allCases) { link in
-                    ShatlLinkButton(
-                        title: L10n.string(link.titleKey, localeOverride: localeOverride),
-                        url: link.url(localeOverride: localeOverride)
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            Text(L10n.string("settings.about.footer", localeOverride: localeOverride))
-                .shatlTypography(ShatlTypography.captionRegular)
-                .foregroundStyle(ShatlColor.typographySecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }
-    }
-}
-
 private extension AppPerformanceProfile {
     var settingsTitleKey: String {
         switch self {
@@ -1245,108 +1007,6 @@ private extension AppPerformanceProfile {
         case .maximum:
             "settings.downloads.performance.profile.maximum"
         }
-    }
-
-    var speedometerLevel: ShatlPerformanceSpeedometerLevel {
-        switch self {
-        case .economical:
-            .oneOfThree
-        case .balanced:
-            .twoOfThree
-        case .maximum:
-            .threeOfThree
-        }
-    }
-}
-
-struct ShatlPerformanceProfileSpeedometer: View {
-    private enum Layout {
-        static let speedometerSize: CGFloat = 48
-    }
-
-    let profile: AppPerformanceProfile
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
-    @Environment(\.shatlTabIsShown) private var tabIsShown
-    @Environment(\.shatlInputCardPulseColor) private var pulseColor
-    @EnvironmentObject private var accentState: ShatlAccentState
-    @State private var windowShowsArrow = false
-
-    var body: some View {
-        ZStack {
-            ShatlPerformanceSpeedometerTrackShape()
-                .fill(trackColor)
-                .frame(width: Layout.speedometerSize, height: Layout.speedometerSize)
-
-            progressLayer
-
-            swingingArrow
-        }
-        .frame(width: Layout.speedometerSize, height: Layout.speedometerSize)
-        .background {
-            ShatlWindowVisibilityReader(isVisible: $windowShowsArrow)
-                .frame(width: 0, height: 0)
-        }
-    }
-
-    /// The arrow swings only while it can be seen. Out of sight it stands
-    /// where a swing starts, so it goes on from there when it comes back;
-    /// under Reduce Motion it stands upright.
-    @ViewBuilder
-    private var swingingArrow: some View {
-        if !reduceMotion, windowShowsArrow, tabIsShown {
-            ShatlEndlessSwing(animation: .easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { isSwung in
-                placedArrow
-                    .rotationEffect(.degrees(isSwung ? 6 : -6), anchor: .center)
-            }
-        } else {
-            placedArrow
-                .rotationEffect(.degrees(reduceMotion ? 0 : -6), anchor: .center)
-        }
-    }
-
-    private var placedArrow: some View {
-        arrow
-            .frame(width: Layout.speedometerSize, height: Layout.speedometerSize)
-    }
-
-    /// In the monochrome appearance the arrow is a short one with no
-    /// shadow, which stops short of the black scale; the long one lay on it
-    /// black on black.
-    @ViewBuilder
-    private var arrow: some View {
-        if usesMonochrome {
-            ShatlPerformanceSpeedometerCompactArrowShape(level: profile.speedometerLevel)
-                .fill(ShatlColor.accentMonochrome, style: FillStyle(eoFill: true))
-        } else {
-            ShatlPerformanceSpeedometerArrowShape(level: profile.speedometerLevel)
-                .fill(ShatlColor.typographyPrimary, style: FillStyle(eoFill: true))
-        }
-    }
-
-    private var trackColor: Color {
-        usesMonochrome ? ShatlColor.Extra.speedometerMonochromeTrack
-            : (accentState.isUsingAppAccent ? ShatlColor.Extra.speedometerTrack : ShatlColor.Extra.speedometerSystemTrack)
-    }
-
-    private var progressLayer: some View {
-        Rectangle()
-            .fill(progressFillStyle)
-            .frame(width: Layout.speedometerSize, height: Layout.speedometerSize)
-            .mask {
-                ShatlPerformanceSpeedometerProgressShape(level: profile.speedometerLevel)
-                    .fill(Color.white)
-                    .frame(width: Layout.speedometerSize, height: Layout.speedometerSize)
-            }
-    }
-
-    private var progressFillStyle: Color {
-        if let pulseColor { return pulseColor }
-        if usesMonochrome { return ShatlColor.accentMonochrome }
-        return accentState.isUsingAppAccent
-            ? ShatlColor.Extra.speedometerProgress
-            : accentState.systemAccentColor
     }
 }
 
@@ -2020,22 +1680,4 @@ private struct SleepInfoPopover: View {
         .padding(16)
         .frame(width: 340, alignment: .leading)
     }
-}
-
-struct BehaviorIntroductionMessage: View {
-    let monochrome: Bool
-    let locale: AppLocaleOverride
-    let dismiss: () -> Void
-
-    var body: some View {
-        ShatlMessageBlockPrimary(
-            heroImageName: monochrome ? "behaviorOnboardingMonochrome" : "behaviorOnboardingBrandAccent",
-            title: text("behavior_intro.title"),
-            message: text("behavior_intro.settings"),
-            paragraphs: [text("behavior_intro.badge"), text("behavior_intro.analysis")],
-            primaryButton: ShatlMessageBlockPrimaryButton(title: text("behavior_intro.got_it"), action: dismiss),
-            width: nil)
-    }
-
-    private func text(_ key: String) -> String { L10n.string(key, localeOverride: locale) }
 }

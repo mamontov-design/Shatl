@@ -14,7 +14,7 @@ final class ShatlTerminationRequestDispatcherTests: XCTestCase {
         let source = root.appendingPathComponent("Probe.swift")
         let binary = root.appendingPathComponent("QuitProbe")
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let dispatcher = repo.appendingPathComponent("App/SwiftUIApp/Bootstrap/ShatlTerminationRequestDispatcher.swift")
+        let dispatcher = repo.appendingPathComponent("App/SwiftUIApp/Bootstrap/Lifecycle/ShatlTerminationRequestDispatcher.swift")
         try Self.probe.write(to: source, atomically: true, encoding: .utf8)
         let compile = try run("/usr/bin/xcrun", arguments: ["swiftc", "-parse-as-library", dispatcher.path, source.path, "-o", binary.path])
         XCTAssertEqual(compile.status, 0, compile.output)

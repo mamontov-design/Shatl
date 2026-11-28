@@ -3,92 +3,6 @@
 
 import SwiftUI
 
-nonisolated enum TorrentCardLayout {
-    /// The card's corners, which its shape and the demo cards' shadow follow.
-    static let cornerRadius: CGFloat = 18
-    /// Between the card's edge and what it shows. The metric plates are
-    /// rounded by 8 pt and the selection mark is 16 pt, so both follow the
-    /// card's corner.
-    static let contentInset: CGFloat = 10
-    static let statusTitleWidth: CGFloat = 150
-    /// Layout slot shared with the 16 pt title and selection mark.
-    static let expandButtonSize: CGFloat = 16
-    /// The visual/hit box overflows the slot without clipping the symbol.
-    static let expandButtonVisualSize: CGFloat = 18
-    /// The font sets the expand symbol half a point low in its box; lifted
-    /// by as much, it is drawn in the middle of the title row, nearer the
-    /// selection mark at the top of the row. The box and the button stay;
-    /// the symbol moves by layout, so a screen without Retina rounds it to
-    /// a whole pixel rather than blur it.
-    static let expandSymbolLift: CGFloat = 0.5
-    static let compactExpandedMetricsWidth: CGFloat = 480
-    static let compactExpandedMetricsHiddenIconGroupIDs: Set<String> = ["upload-speed", "uploaded", "size"]
-}
-
-/// Reserves a width budget, not empty leading space. The title keeps the same
-/// proposal as badges come and go; only its placement changes.
-struct TorrentNameHeaderLayout: Layout {
-    var reservesBehaviorAndSelection = true
-    var reservesExpansion = true
-    static let spacing: CGFloat = 8
-
-    enum Role { case behavior, title, expansion, selection }
-    struct RoleKey: LayoutValueKey { static let defaultValue: Role = .title }
-
-    private var reservedWidth: CGFloat {
-        (reservesBehaviorAndSelection ? 2 * (16 + Self.spacing) : 0)
-            + (reservesExpansion ? TorrentCardLayout.expandButtonSize + Self.spacing : 0)
-    }
-
-    private func width(_ proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat {
-        if let width = proposal.width, width.isFinite { return max(0, width) }
-        return (subviews.first { $0[RoleKey.self] == .title }?.sizeThatFits(.unspecified).width ?? 0)
-            + reservedWidth
-    }
-
-    private func dimensions(_ subviews: Subviews, width: CGFloat) -> [ViewDimensions] {
-        subviews.map { view in
-            view.dimensions(in: view[RoleKey.self] == .title
-                ? ProposedViewSize(width: max(0, width - reservedWidth), height: nil)
-                : .unspecified)
-        }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = width(proposal, subviews)
-        let sizes = dimensions(subviews, width: width)
-        let above = sizes.map { $0[VerticalAlignment.center] }.max() ?? 0
-        let below = sizes.map { $0.height - $0[VerticalAlignment.center] }.max() ?? 0
-        return CGSize(width: width, height: above + below)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = dimensions(subviews, width: bounds.width)
-        let center = sizes.map { $0[VerticalAlignment.center] }.max() ?? 0
-        var leading = bounds.minX
-        var trailing = bounds.maxX
-        // Trailing controls consume spare space without changing the title proposal.
-        for index in subviews.indices.reversed() {
-            let role = subviews[index][RoleKey.self]
-            guard role == .expansion || role == .selection else { continue }
-            trailing -= sizes[index].width
-            subviews[index].place(at: CGPoint(x: trailing, y: bounds.minY + center - sizes[index][VerticalAlignment.center]),
-                                  anchor: .topLeading, proposal: .unspecified)
-            trailing -= Self.spacing
-        }
-        for index in subviews.indices {
-            let role = subviews[index][RoleKey.self]
-            guard role == .behavior || role == .title else { continue }
-            let offered = role == .title
-                ? ProposedViewSize(width: max(0, bounds.width - reservedWidth), height: nil)
-                : .unspecified
-            subviews[index].place(at: CGPoint(x: leading, y: bounds.minY + center - sizes[index][VerticalAlignment.center]),
-                                  anchor: .topLeading, proposal: offered)
-            leading += sizes[index].width + Self.spacing
-        }
-    }
-}
-
 /// What the speed set animates on: its width, and every switch that brings
 /// or takes away its coloured plate and its divider.
 private struct CompactTransferMetricAnimationKey: Equatable {
@@ -106,32 +20,6 @@ private struct ExpandedMetricAnimationKey: Equatable {
 private struct ProgressGroupResizeAnimationKey: Equatable {
     var iconName: String
     var textWidthPattern: String?
-}
-
-private nonisolated struct TorrentProgressFillShape: Shape {
-    var progress: CGFloat
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let horizontalInset: CGFloat = 4
-        let fillHeight: CGFloat = 4
-        let innerWidth = max(0, rect.width - horizontalInset * 2)
-        let clampedProgress = min(max(progress, 0), 1)
-        let fillWidth = min(innerWidth, max(4, innerWidth * clampedProgress))
-        let fillRect = CGRect(
-            x: rect.minX + horizontalInset,
-            y: rect.midY - fillHeight / 2,
-            width: fillWidth,
-            height: fillHeight
-        )
-
-        return RoundedRectangle(cornerRadius: 2, style: .continuous)
-            .path(in: fillRect)
-    }
 }
 
 /// The steps a card takes into the one-line layout of a finished download.
@@ -206,34 +94,6 @@ private enum TorrentStatusBadgeLook: Equatable {
         case .completed: .completed
         case .error: .error
         }
-    }
-}
-
-struct TorrentStatusBadgeContent: View {
-    let symbolName: String
-    let text: String?
-
-    @Environment(\.shatlTypographyProfile) private var typographyProfile
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbolName)
-                .shatlTypography(ShatlTypography.metricSemibold)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: symbolWidth, height: ShatlMetricLayout.contentHeight)
-
-            if let text {
-                Text(text)
-                    .shatlTypography(ShatlTypography.metricSemibold)
-                    .monospacedDigit()
-                    .frame(height: ShatlMetricLayout.contentHeight)
-            }
-        }
-    }
-
-    /// Fit the widest status symbol at each typography size.
-    private var symbolWidth: CGFloat {
-        typographyProfile == .cjk ? 18 : 15
     }
 }
 
@@ -1607,35 +1467,6 @@ struct TorrentCardView: View, Equatable {
 }
 
 #if DEBUG
-struct BehaviorBadgeExperimentSlot<Content: View>: View {
-    let retainsBadge: Bool
-    let showsBadge: Bool
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        ZStack {
-            Color.clear
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            if retainsBadge || showsBadge {
-                content()
-                    .opacity(showsBadge ? 1 : 0)
-                    .disabled(!showsBadge)
-                    .allowsHitTesting(showsBadge)
-                    .accessibilityHidden(!showsBadge)
-                    .transition(.identity)
-            }
-        }
-        .frame(width: 16, height: 16)
-        .transaction(value: showsBadge) { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
-    }
-}
-#endif
-
-#if DEBUG
 private struct TorrentCardLayoutDiagnosticsProbe: View {
     let torrentID: UUID
     let title: String
@@ -1750,56 +1581,3 @@ private func escapedLayoutValue(_ value: String) -> String {
         .replacingOccurrences(of: "\"", with: "\\\"")
 }
 #endif
-
-struct ShatlDownloadProgressBar: View {
-    let progress: Double
-    let isComplete: Bool
-    var isRemoving = false
-    var fillAnimation: Animation = ShatlMotion.progressBarFill
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(ShatlColor.progressBarTrack)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(ShatlColor.outlinePrimary, lineWidth: 0.5)
-                }
-
-            TorrentProgressFillShape(progress: CGFloat(progress))
-                .fill(progressBarFillColor)
-                .animation(fillAnimation, value: progress)
-                .animation(ShatlMotion.progressBarFill, value: isComplete)
-                .animation(ShatlMotion.progressBarFill, value: isRemoving)
-        }
-        .frame(height: 12)
-    }
-
-    private var progressBarFillColor: Color {
-        isRemoving ? ShatlColor.cardOutlineDefault : (isComplete ? ShatlColor.outlinePrimary : ShatlColor.typographyPrimary)
-    }
-
-}
-
-/// Collection Toggle gives AppKit its native on/off/mixed menu state.
-struct ShatlGroupSeedingMenuToggle: View {
-    let selection: TorrentSeedingSelection
-    let onChange: ([UUID], Bool) -> Void
-
-    var body: some View {
-        Toggle("add_torrent.review.seed_after_download", sources: bindings, isOn: \.self)
-            .disabled(!selection.isEnabled)
-    }
-
-    private var bindings: [Binding<Bool>] {
-        let ids = selection.entries.map(\.id)
-        return selection.entries.map { entry in
-            Binding(
-                get: { entry.seedsAfterDownload },
-                // SwiftUI writes each source. The store locks the entire group
-                // before its first await, so repeated requests are harmless.
-                set: { onChange(ids, $0) }
-            )
-        }
-    }
-}

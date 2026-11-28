@@ -12,11 +12,22 @@
 ## Project map
 
 - `App/SwiftUIApp`: SwiftUI/AppKit presentation and user flows.
+  `Bootstrap` owns launch, commands, lifecycle and single-instance handoff;
+  `Integrations` groups Dock, menu bar, notifications and updates;
+  `Localization` owns localized text utilities. `Views` groups screens and
+  their components by feature, with reused product UI in `Views/Shared`.
   `Styles` groups design tokens in `DesignTokens`, accent state in `Accent`,
   shared wordmark/logomark rendering in `Brand`, and UI families in
   `Components`. Keep private helpers and environment keys with their owner.
 - `App/ShatlCore`: models, `AppStore`, persistence, services, and presentation
   rules. Views must not talk to libtorrent directly.
+  `State` owns the application store; `Addition`, `Preferences`, `Torrents`,
+  `Transfers` and `Queue` group their models and behavior. Durable state lives
+  in `Persistence`, payload and disk operations in `Filesystem`. `Lifecycle`,
+  `Networking`, `Notifications`, `Telemetry`, `Errors` and `Diagnostics` own
+  their respective services. `Engine` holds the engine protocol and snapshots.
+  Keep private helpers with their owners; do not split stateful classes or
+  widen access merely to meet a file-size limit.
 - `App/LibtorrentShim`: the only libtorrent/C++ boundary.
 - `Tests`: XCTest regression suite for both product behavior and safety rules.
 - The landing page is developed outside this repository. Do not add a landing
