@@ -610,54 +610,28 @@ struct AddTorrentReviewContent: View {
                 result.bytes += file.sizeBytes
             }
         }
-        let searchProjection = AddTorrentFileSearchProjection.make(
-            from: tree,
-            query: appliedSearchText
-        )
-        let rows = flattenedFileRows(
-            tree,
-            level: 0,
-            ancestorFolderIDs: [],
-            searchProjection: searchProjection,
-            includesUnmatchedNodes: false
-        )
-
-        var rowIndexByID: [String: Int] = [:]
-        rowIndexByID.reserveCapacity(rows.count)
-
-        var rowBottomOffsets: [CGFloat] = []
-        rowBottomOffsets.reserveCapacity(rows.count)
-        var rowBottom = AddTorrentReviewLayout.filesVerticalPadding
-
-        for (index, row) in rows.enumerated() {
-            rowIndexByID[row.id] = index
-            rowBottom += AddTorrentReviewLayout.listItemHeight(
-                for: typographyProfile,
-                showsFolderSummary: row.node.isFolder && row.node.fileCount >= 3
-            )
-            rowBottomOffsets.append(rowBottom)
-        }
-
-        #if DEBUG
-        let oldRowCount = filePresentation.rows.count
-        #endif
-        filePresentation = AddTorrentReviewFilePresentation(
+        let presentation = AddTorrentReviewFilePresentationBuilder.make(
             tree: tree,
-            searchProjection: searchProjection,
-            rows: rows,
-            rowIndexByID: rowIndexByID,
-            rowBottomOffsets: rowBottomOffsets,
+            searchQuery: appliedSearchText,
+            expandedFolderIDs: expandedFolderIDs,
+            searchCollapsedFolderIDs: searchCollapsedFolderIDs,
+            searchExpandedFolderIDs: searchExpandedFolderIDs,
+            typographyProfile: typographyProfile,
             selectedFileCount: selectionMetrics?.count ?? filePresentation.selectedFileCount,
             selectedBytes: selectionMetrics?.bytes ?? filePresentation.selectedBytes,
             totalFileCount: newDraft?.files.count ?? filePresentation.totalFileCount
         )
+        #if DEBUG
+        let oldRowCount = filePresentation.rows.count
+        #endif
+        filePresentation = presentation
 
         #if DEBUG
         if ShatlAddTorrentReviewDiagnosticsLog.isEnabled {
             logRowsChange(
                 oldCount: oldRowCount,
-                newIDs: rows.map(\.id),
-                rows: rows
+                newIDs: presentation.rows.map(\.id),
+                rows: presentation.rows
             )
         }
         #endif
@@ -1151,53 +1125,6 @@ struct AddTorrentReviewContent: View {
         }
     }
     #endif
-
-    private func flattenedFileRows(
-        _ nodes: [AddTorrentFileTreeNode],
-        level: Int,
-        ancestorFolderIDs: [String],
-        searchProjection: AddTorrentFileSearchProjection?,
-        includesUnmatchedNodes: Bool
-    ) -> [AddTorrentFileTreeRow] {
-        nodes.flatMap { node -> [AddTorrentFileTreeRow] in
-            if let searchProjection,
-               !includesUnmatchedNodes,
-               !searchProjection.visibleNodeIDs.contains(node.id) {
-                return []
-            }
-
-            let isExpanded = node.isFolder && isFolderExpanded(
-                node,
-                searchProjection: searchProjection
-            )
-            var rows = [
-                AddTorrentFileTreeRow(
-                    node: node,
-                    level: level,
-                    ancestorFolderIDs: ancestorFolderIDs,
-                    isExpanded: isExpanded
-                ),
-            ]
-
-            if node.isFolder,
-               isExpanded,
-               let children = node.children {
-                let includesAllChildren = includesUnmatchedNodes
-                    || searchExpandedFolderIDs.contains(node.id)
-                rows.append(
-                    contentsOf: flattenedFileRows(
-                        children,
-                        level: level + 1,
-                        ancestorFolderIDs: ancestorFolderIDs + [node.id],
-                        searchProjection: searchProjection,
-                        includesUnmatchedNodes: includesAllChildren
-                    )
-                )
-            }
-
-            return rows
-        }
-    }
 
     private func fileListItem(_ row: AddTorrentFileTreeRow, isPinned: Bool = false) -> some View {
         let node = row.node
