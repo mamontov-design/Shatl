@@ -11,28 +11,17 @@
 
 ## Project map
 
-- `App/UI`: SwiftUI/AppKit screens in `Views`, reused product components in
-  `Views/Shared`, and appearance definitions/modifiers in `Styles`.
-  `ApplicationCommands.swift` owns the user-facing menu commands.
-- `App/Startup`: application entry point, dependency assembly, preview
-  environment and secondary-instance handoff.
+- `App/Core`: domain data, AppStore, persistence, services and presentation rules;
+  organize by responsibility. Views must not talk to libtorrent directly.
+- `App/UI`: feature screens in `Views`, shared components in `Views/Shared`,
+  appearance definitions/modifiers in `Styles`; `ApplicationCommands` owns menus.
+- `App/Startup`: entry point, dependency assembly, previews and second-instance handoff.
 - `App/Lifecycle`: application delegate, termination and relaunch handling.
-- `App/Integrations`: controllers connecting Dock, menu bar, notifications,
-  updates and hardware-specific platform information. Their renderers live in UI.
-- `App/Core`: models, `AppStore`, persistence, services, and presentation
-  rules. Views must not talk to libtorrent directly. `State` owns the store;
-  `Addition`, `Preferences`, `Torrents`, `Transfers` and `Queue` own their
-  respective data and behavior. Durable state lives in `Persistence`, file/disk
-  operations in `Filesystem`. `Lifecycle`, `Networking`, `Notifications`,
-  `Telemetry`, `Errors`, `Diagnostics` and `Localization` own their services.
-  `Engine` holds the engine protocol and snapshots.
-- `App/EngineShim`: the only libtorrent/C++ boundary. Keep the concrete
+- `App/Integrations`: Dock, menu-bar, notification, update and hardware controllers;
+  their renderers live in UI.
+- `App/EngineShim`: the only libtorrent/C++ boundary. Preserve concrete
   LibtorrentEngine/LibtorrentSessionBridge and Objective-C runtime names.
-- `App/ExternalLinks.swift` and `App/ThirdPartyComponent.swift`: shared product
-  links and third-party metadata.
-- Keep private helpers with their owner; do not split stateful classes or
-  widen access merely to meet a file-size limit. Mixed files remain whole on P2;
-  their agreed extractions/merges belong to P3–P6.
+- `App/ExternalLinks.swift` and `App/ThirdPartyComponent.swift`: shared product metadata.
 - `Tests`: XCTest regression suite for product behavior and safety rules.
 - The landing page is developed outside this repository. Do not add a landing
   or Pages workflow here unless the user explicitly puts it in scope.
@@ -40,9 +29,11 @@
 ## Source placement and naming
 
 - Before adding, moving, renaming or splitting source files, read
-  [NamingGuide.md](Docs/Development/NamingGuide.md).
-- That guide defines the current structure and naming rules. Earlier migration
-  plans do not define the placement or names of new files.
+  [NamingGuide.md](Docs/Development/NamingGuide.md). It defines current placement
+  and naming; earlier migration plans do not.
+- Agree the creation and names of new files/folders with the user before creating them.
+- Keep private helpers with their owner; do not split stateful classes or widen
+  access merely to meet a file-size limit.
 
 ## Build and verification
 
@@ -83,393 +74,7 @@ persistence, deletion, restore, or shared UI state.
   language chosen in Debug its texts stayed in the system's language
   (`PopoverLocaleTests`).
 
-## What shows what
-
-Before changing one of these, check every place it shows up; a text that
-promises behaviour is checked against the code in `CopyPromiseTests`. When
-something new shows a part listed here, add the place to its line.
-
-- Download card (`TorrentCardView`): the list (`TorrentListView`), and the
-  demo card (`TorrentCardPreviewView`) in Settings → Display and in the
-  onboarding's expanded-card step; Figma `components / torrent-card`. Its
-  corner radius also shapes the demo cards' shadow.
-  Regular name rows use TorrentNameHeaderLayout: reserve the maximum controls
-  budget when proposing the title width, but place an absent behavior badge
-  nowhere. Its arrival moves the unchanged-width title right; unused space
-  stays after the title. At 404 pt inner width the normal title gets 332 pt;
-  resizing the actual card grows/shrinks it, independently of window width.
-  Finished rows retain their adaptive HStack. Demos omit budgets for controls
-  unavailable there. Measure actual text height/alignment for each typography
-  profile; do not add a geometry-to-State feedback loop for title sizing.
-- Metric formats (`MetricsDisplayRules`, `MetricsFormatter`): the card's speed set,
-  expanded groups and speed chips; the Dock's compact speed badges
-  (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
-  colour tokens from `components / other / badge-speed`); the menu bar's
-  one-line speeds (`MenuBarSpeedState`, `MenuBarSpeedImage`,
-  `MenuBarSpeedNumbersView`);
-  the add window's file sizes, summary and
-  low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
-  "Точность значений" popover, whose examples must be what the formatter
-  shows; README ("simplified metrics").
-  Dock and menu bar always use simplified values, independently of the
-  window's setting; only the menu bar shows zero speeds and faint padding zeroes.
-  Their shared model observes every runtime tick but publishes numeric changes
-  every two seconds. Transfer starts/stops, badge presence and locale changes remain
-  immediate; Debug previews use the same two-second interval.
-- Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
-  independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
-  light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
-  Clear Light and Clear Dark both use light plates (the dark token variant),
-  including Clear Automatic. Their distinct icon styles still trigger a redraw.
-  The two preferences are read once a second only while badges are visible;
-  an unchanged icon appearance does not redraw the Dock.
-  The icon beneath them comes from `NSWorkspace.icon(forFile:)` for the app
-  bundle, refreshed on icon appearance changes. `NSApp.applicationIconImage`
-  is a snapshot: with a light system and dark icons it stayed light while
-  the normal Dock icon was dark (owner's check, 2026-11-15).
-- Settings → Behavior enables the download queue and adaptive taster v18 in live
-  Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
-  Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
-  for serialised engine commands, FIFO admission, manual priority and recovery.
-  A restored seed finishes verification outside the download limit. If the engine
-  finds missing pieces, its verified progress and ordinary queue rules apply.
-  Keep probes ephemeral and their original queue ranks durable. A search can use
-  up to four extra handles and one wide speed measurement. Start eligible probes
-  at least one second apart and choose each from the latest queue observation.
-  On disable, release the probe caps immediately. Analysis-only badges leave
-  in list order one second apart, with their analysis actions already inactive.
-  Every probe card shows its current status as soon as analysis ends.
-  A healthy full group
-  scouts one candidate after 30 seconds. Slow places can open urgent parallel probes.
-  Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
-  wait 2/4/6/8/10 minutes. Model changes and
-  manual evidence live in the internal Shatl Download Taster reference.
-- Menu bar speeds (`MenuBarSpeedController`): a fixed-width `NSStatusItem`.
-  A template image draws the two translucent halves, arrows and units;
-  `MenuBarSpeedNumbersView` supplies live 11 pt numbers in the same cells,
-  with native `numericText` and `Motion.metricResize`. Reduce Motion
-  and `rollsNumberChanges` control rolling. The hosting view passes clicks
-  through and does not apply extra vibrancy: primary text follows the
-  button appearance, multiplied by the template alpha (0.85 for real digits,
-  0.3 for one or two padding zeroes, 0.4 for all three zeroes). Only outer
-  corners are rounded, with a 1 pt gap between flat inner edges. Both fills
-  stay visible while the menu is open (owner's choice after trying a hidden
-  fill). Each half has 5 pt left and 6 pt right padding. At zero speed all
-  three zeroes are faint and the unit is an en dash; VoiceOver still speaks
-  the actual zero speed with full units. There is no hover tooltip repeating
-  the visible speeds (owner's choice, 2026-11-16).
-  AppKit supplies wallpaper contrast and pressed colours,
-  independently of Shatl's theme and the Dock icon style. The app owns the
-  controller so closing the window keeps updates alive; only a live launch
-  connects it. The simple native menu acts through AppStore without changing
-  the selection. Settings → Display → Total speeds stores one
-  `SpeedDisplayLocation`: window only (default, including older preferences),
-  menu bar, or Dock. It supplements the window's existing chips, whose threshold
-  of two moving transfers is counted per direction. Disabled Dock badges clear
-  their custom tile and appearance observer; the disabled menu bar removes its
-  status item and numbers host entirely. Debug previews temporarily override the
-  location without saving it; changing the location ends them. The precision
-  popover also says external speeds are enabled separately and always simplified.
-- Settings symbol selectors (`SelectionCard`): themes and speed location
-  use one centred outline SF Symbol in a 73 pt plate, 24 pt Regular, primary typography when selected
-  and secondary otherwise. Speed-location symbols render hierarchically;
-  theme symbols stay monochrome. Each click, including the selected card,
-  triggers the symbol's native downward bounce unless Reduce Motion is enabled.
-  The symbol shares the plate's pulse state and hue: step 9
-  over light step 2 / dark A3, or the macOS accent; monochrome keeps it grey.
-  Shape the symbol plate's background without clipping the glyph: AppKit's
-  snapshot path turns some clipped SF Symbols white (`InputCardActivationPulseTests`).
-  Performance selectors keep their speedometers. Their brand scale uses solid
-  violet8/violetDark8 over purpleA3/purpleDarkA4; arrows have no shadow.
-  Only the filled arc shares the selector's activation pulse; the track and arrow
-  retain their colors. Arrow swing and visibility guards remain unchanged.
-  The old theme artwork and its window-button shapes were removed with the
-  owner's approval; theme selectors use SF Symbols. `MacDeviceSymbol` reads the
-  hardware family once off the UI thread, retaining only the symbol and falling
-  back to desktopcomputer; tests do not launch its hardware probe. The Display
-  tab has a 485 pt scrolling viewport (owner's adjustment), reduced on smaller
-  screens. A caption under the themes explains that System follows macOS and
-  separates their labels from the Total speeds group.
-- Settings groups (including the add window’s right-hand panel, for single and
-  queued additions) share SettingsParameter and SettingsToggleRow.
-  Groups own 4 pt padding; each row owns 8 pt padding and a
-  continuous 16 pt highlight surface. Dividers use 8 pt horizontal / 4 pt
-  vertical padding. Toggle changes do not pulse their row (owner, 2026-11-23). Selector cards retain their activation pulse.
-  Standalone selectors stay outside groups and keep medium labels in both states.
-  Selected standalone labels use typographyPrimary regardless of the system accent.
-  Built-in selectors belong to a parent toggle: 16 pt corners, 14 pt check at
-  9 pt inset, primary background, semibold metric labels with 8 pt insets / 4 pt
-  gap. Disabled selectors keep the saved value but hide selection and use 50%
-  opacity on icons and labels only; their plate stays opaque. The removal
-  choices debounce parent-toggle changes by 500 ms, without delaying the saved
-  preference; leaving cancels pending updates and reopening uses current state.
-  Original-torrent removal defaults off, mode Trash, and snapshots the
-  chosen mode at Confirm. The add window uses "Удалить .torrent-файл" under its
-  own key for a per-draft opt-out, shown only for file sources while global removal is on.
-  Hiding it preserves that draft's choice; new drafts default to allowing removal.
-  Confirm combines global enablement with the draft choice, including Save to list.
-  AddTorrentOriginalRemovalRow uses the metrics' centre scale/fade and metricResize
-  timing for the row and its divider. Keep its full-width, full-height drawing
-  space while only the outer layout height collapses, without clipping. An empty
-  conditional VStack collapsed to zero width and shifted the effect diagonally.
-  This is a local exception
-  to the add-window compositing restriction; do not apply effects to the panel
-  or files stage. Reduce Motion uses opacity without scale.
-  OriginalTorrentSource captures identity, timestamps and
-  SHA-256 before metadata preparation and holds scoped access with the draft.
-  Cleanup runs only after archive + session commit and the last cancellation
-  guard, including Save to list. OriginalTorrentRemovalService coordinates one
-  regular file, rejects changed/unverifiable sources and hard links, skips app
-  storage and absent files, never changes permissions or falls back from Trash
-  to unlink. After content/identity checks, user immutable flags distinguish
-  protected files, containing folders, and both; changed sources take priority.
-  System immutable flags are access restrictions, not Finder checkbox advice.
-  Notices count files once per cause and give protection advice once per batch.
-  Notices aggregate remaining files by mode, retain the added download,
-  stay until Close and precede Halo. Finder is available for one remaining file.
-  Tests inject a temporary trash destination; they never clean the user's Trash.
-- Metric plates (`MetricSet`, `MetricItem`, `MetricGroup`):
-  the card's speed set and expanded groups, the demo cards, and the add
-  window's summary (`AddTorrentSummaryMetrics`), which also shows counts
-  ("1 из 2", `of` / `total`) and a spinner (`isPending`); Figma
-  `components / metric / metric-set` and `metric-item` (`Type=Value` /
-  `Count`).
-- Speed levels (`TransferSpeedLevel` thresholds): the card's speed icons and
-  colours, the speed-colour legend in Settings (derived from the code), and
-  the descriptions of Figma's `speed/badge/*` tokens, which name the
-  thresholds.
-- Automatic quit (`AutomaticQuitCoordinator`): Settings → Behavior and the main
-  window's existing message block. A new download completion arms one exit;
-  startup, an empty list, stopping and manual removal never do. Downloading
-  (including idle), checking, errors and pending cleanup block it; stopped/saved
-  downloads and seeding do not. Open windows get a cancellable ten-second countdown,
-  closed windows quit directly. Closing during countdown does not shorten it.
-  Entrance and cancellation reuse the main-window stage transition, retaining the
-  list underneath. The countdown starts on entrance completion, guarded by a
-  presentation ID; stale completion callbacks cannot resurrect a cancelled exit.
-  New additions, manual activity and disabling the preference cancel the pending exit.
-  Cancellation lasts until a new completion; the preference persists, the arm does not.
-  Automatic requests enter NSApp.terminate through TerminationRequestDispatcher
-  (RunLoop.main.perform), never directly from a Swift Task or main dispatch-queue
-  callback: terminateLater's nested AppKit loop otherwise blocks the async save/reply
-  job and leaves Cmd+Q disabled (live sample, 2026-11-20). Regression coverage uses
-  an independent AppKit process, never terminates the XCTest host.
-  Automatic termination uses the normal save/shutdown path, rechecks after saving,
-  and stays open on save failure. Unit-test hosts never connect the OS quit action.
-  Cancelling an idle countdown must keep its published values quiet. Queue
-  changes can cancel it repeatedly, and the main window observes this coordinator.
-- Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
-  the download card's title row, in expanded and compact layouts. Compare current
-  global defaults with explicitly overridden individual choices in either direction; show one
-  badge for all qualifying differences. Each draft switch remembers its value before
-  the first manual edit; returning to that value clears its override. Persist these
-  three flags as explicitBehaviorChoices. Inherited values and legacy addition
-  markers alone never qualify; a saved contextMenu seeding source still does.
-  Automatic seeding suppression by removal is not a manual seeding choice.
-  Global changes never rewrite drafts or saved choices.
-  Sequential ends at completion; seeding remains only while relevant (finished cards
-  must actually be seeding); removal lasts through pending deletion. Errors hide it.
-  Presentation enters through `TorrentRowInputs`, never a per-card scan of the list.
-  Persist provenance: addition vs context menu vs manual start of a finished download.
-  Successful manual Start of finished content suppresses the seeding badge durably;
-  unfinished Start, recovery and automatic session restore preserve its provenance.
-  A menu round trip stays menu, unknown
-  old records must not claim an origin. Consuming a stop rule clears its provenance.
-  Figma behavior badge: 16 pt slot, 20 pt circle overflowing 2 pt, symbol 10 pt Bold;
-  local hover and native `shatlPopover`, 4 pt between explanation paragraphs.
-  Its effective palette (monochrome or system accent versus brand) animates
-  with cardState independently of hover.
-  The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
-  box, so it does not raise the title row or offset the behavior badge downward.
-  The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
-  Taster analysis adds a transient explanation with the same normal badge appearance,
-  from admission preparation through the probe. Popover content is prepared in the anchor body before opening. Open popovers freeze their text;
-  their anchor remains until dismissal even if analysis ends. Probe speed uses
-  the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
-  8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
-  The status title below the progress bar occupies a fixed 150 pt slot.
-  Text keeps its intrinsic horizontal size on one line and may overflow the
-  slot without truncation or clipping (owner's choice).
-  Its Text updates immediately without a changing .id or content transition;
-  only badge-width changes animate the slot's position. The trailing metrics
-  remain right-aligned in the flexible remaining space.
-  Keep the leading group at its intrinsic horizontal size so the fixed title
-  cannot squeeze out the percentage. Do not clear the Text's animation
-  transaction: contentTransition(.identity) keeps the letters immediate while
-  preserving the animated movement following the badge.
-  Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
-  avoiding symbol replacement between these presentations. Waiting keeps an outline;
-  analysis uses the active fill. Both show the queued title; starting/ending
-  a probe must not replace the text or trigger a status transition. A new card first
-  appears with its actual status after the session commit.
-  Expansion, collapse and error layout changes use the row observer's own
-  cardLayout transaction, including snapshots outside the click transaction,
-  so sibling cards move with the changing height; the initial state is unanimated.
-  Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
-  The seeding-conflict caption highlights with typography-primary in every theme.
-- Status badges (`StatusBadgePalette`): the card's badge, on one line
-  too, the demo cards and the monochrome appearance. The symbol occupies
-  a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
-  to its percentage or status text. See Figma
-  `components / torrent-card / statusBadge` and the `status/*` token
-  descriptions.
-- Selection mark (`SelectionMark`): the download card and the option
-  cards (`SelectionCard`: performance modes, themes).
-- Transfer rate sliders (`TransferRateSliders`, Settings → Downloads):
-  two independent saved choices 2/5/10/15 MiB/s or unlimited, default unlimited.
-  Keep each native slider bound to its own local `@State`; initialize it from
-  saved preferences and save through `onChange` callbacks. Do not replace those
-  bindings with computed AppStore bindings. The owner confirmed smooth native
-  thumb movement after persistence, engine integration and visual changes,
-  separately (2026-11-26). Keep the plain NSSlider and its existing coordinator;
-  do not add mouse/focus/hover subclassing for number colors. Number color stays
-  primary; horizontal padding 12 pt, number 20 pt Regular with monospaced digits,
-  unit 11 pt Medium. Passive 10 pt labels 2/5/10/15/∞ sit below the ticks;
-  their centers follow the native thumb travel, inset by half knobThickness,
-  in a wrapper view (modern AppKit's tick rect API omits that inset).
-  The “5” label has a 0.5 pt optical offset to the right.
-  Keep the slider itself a plain NSSlider with its local State/coordinator path.
-  numericText and the unit's metricResize transition are
-  separate from the native thumb animation. Automated value/layout tests do not
-  prove thumb smoothness: manually click separated tick marks, including quickly
-  and in both directions, before declaring an animation fix. A previous attempt
-  to suppress doubleValue echo writes did not fix the reported regression;
-  do not document that hypothesis as an established cause.
-  AppStore serializes/coalesces rate changes and applies saved settings before
-  restoring transfers. Session limits include LAN peers and taster probes;
-  profiles preserve them. Both taster models receive the selected ceiling.
-- Transfer limit notice (`TransferRateLimitNoticeModel`, `TransferRateLimitBadge`):
-  a 32 × 27 pt button centered over the bottom of the main download list,
-  independently of side speed chips. Uses their 6 pt/macOS 27 and 12 pt/macOS 26
-  bottom insets and reserves scrolling room for the last card. Shares their
-  BottomChipSurface glass, 6 pt content padding and OS-specific corners;
-  red tint, exclamationmark.brakesignal, monochrome accent in monochrome.
-  It appears during any transfer activity when either direction has a limit,
-  including one transfer or upload-only activity. Do not require activity in
-  the limited direction: a downloading torrent can upload intermittently. The existing totals feed it without another list scan;
-  five seconds of zero speed are tolerated, stopped directions clear immediately
-  on the next aggregate update. Empty/search-empty/message/drop screens hide it.
-  It publishes only limits/visibility changes, not individual speed ticks.
-  shatlPopover shows one paragraph for download-only, upload-only, equal or
-  differing limits; unlimited directions are omitted. Limits apply to all downloads
-  together. Configure routes to Settings → Downloads even if Settings is open.
-  There is no separate visibility preference and it does not change engine limits.
-- Performance profiles (`LTMakePerformanceSettingsPack`): the speedometers;
-  README. Halo retains resource tuning but has no private transfer-rate caps,
-  speed warning or speed-limit caption. Orbit (500 connections,
-  50 new a second, TCP before uTP) also holds each torrent to 120
-  connections (`LTConnectionsPerTorrent`), which libtorrent takes per
-  torrent: as each is added or restored and on every switch of profile
-  (`OrbitConnectionsTests`).
-- Usage statistics (`UsageTelemetryPayload`): `DataCollectionInfo` in
-  Settings → Data and in the onboarding's statistics step, the inspectable
-  payload, README "Privacy", the privacy policy on the site, the Privacy
-  Manifest. Any change to what is sent goes into all of them.
-- Message block (`MessageBlockPrimary` in
-  `App/UI/Views/Shared/Messages/MessageBlockPrimary.swift`): session
-  loading and recovery, both empty searches, the drop screen, the 1.0.6
-  update message, the add window's messages and its summary. Callers supply
-  content, actions, tone and width. The block owns the layout and motion:
-  the native symbol replacement runs first in a fixed-height cell. A
-  departing progress bar fades before the text changes. On successful
-  magnet preparation it fills to 100% before fading. Each text row
-  finishes its native blur replacement or numeric transition before the
-  next row changes. Button changes run with the first changed text row.
-  A single button fits its title and multiple buttons fill the width.
-  The block uses `primaryMessageTransition` (350 ms per step).
-  Debug → Test Message Block exercises these changes individually and in
-  random combinations.
-  Screens own the transition that brings the whole block into their layout.
-  Optional hero images occupy a 132 pt edge-to-edge header; text and buttons retain
-  their own insets and independent blurReplace transitions. Behavior Settings uses
-  brand/monochrome hero assets (system accent also uses monochrome) until its own
-  persisted acknowledgement. The 1.0.7 update notice is for older preferences only;
-  Configure Behavior acknowledges that notice and routes to the Behavior tab without
-  acknowledging the introduction. New installs only see the Settings introduction.
-  Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
-  digits and a separately replaced plural suffix. Other message rows keep their defaults.
-- Brand marks (`Wordmark`: the type wordmark `TypeWordmark` and
-  the logomark): the empty list, where the box follows the mark shown
-  (`heightFollowsMark`) and the window's title fades with the wordmark
-  (`MainWindowTitle`); Settings → About, one box for both marks; the
-  onboarding, the logomark alone. Both use the single-storey SF Pro a (ss07).
-  The logomark centres the typographyPrimary 100 pt glyph by its ink bounds on the 84 pt
-  plate. Its weight ranges from 100 to 600. Above 460 the plate alone widens
-  smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star through three SVG contours.
-  Below weight 300 and above width 120, the thin star extends towards the
-  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star follows the wordmark’s hue cycle at a fixed palette step 9 under
-  the app accent, including the hue drift under Reduce Motion. A system accent
-  gives the star a solid system colour, and monochrome uses a 1 pt inner outline.
-  The star keeps fill and outline on the same live contour and crossfades
-  their opacity with cardState; scope that animation to opacity so the
-  TimelineView-driven morph is not retimed or restarted.
-  In About, “Shatl” appears beside Licences under the logomark, after the choice
-  has held for one second. The
-  wordmark's colours (`Colors.Wordmark`: four hues, grey in monochrome, the macOS accent
-  mixed by weight) and timings (`Motion.wordmark*`,
-  `brandMarkChangeDuration`); under Reduce Motion both marks stand still,
-  and both pause when unwatched. Each mark brakes for 600 ms if its
-  window stays visible after losing focus and freezes when hidden. It
-  resumes from the last rendered frame. Both marks keep separate cycle
-  positions per window while their selection is shared.
-  Its four hues also tint the Settings option cards' wink
-  (`Colors.InputCardActivationPulse`).
-- Link button (`LinkButton`): the About footer and the "Лицензии"
-  button (name alone, no symbol); on a popover, `onPopover()`, Figma's
-  "Contrast on Transparent" variants: the licences, monochrome and transfer-limit
-  popovers. Popovers with buttons share InfoPopoverLayout from
-  `App/UI/Views/Shared/LocalizedPopover.swift`:
-  340 pt width, 16 pt vertical padding, 8 pt side padding and another 8 pt inset
-  for text only. The button's own 8 pt label inset aligns its text with the heading
-  and paragraphs.
-- Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
-  `ThirdPartyComponent` (`ThirdPartyLicensesTests`).
-- The add window separates path/sequential/original-file removal/alias from
-  the completion group. Alias help uses shatlPopover, titled «Псевдоним».
-  Completion groups say «Делиться с участниками раздачи»; context menus keep
-  «Раздавать после завершения загрузки» with a separate localization key.
-  The automatic-removal explanation uses the colored app accent or selected
-  system accent while enabled, and secondary text while disabled; not error red.
-- Add-window disk estimate (`PromisedDiskSpaceScope`): additionReview counts
-  remaining selected bytes of downloading/checking records and stopped records
-  with automatic queue intent, plus confirmed pending additions including queued
-  ones. Saved-for-later, manual stops, finished/seeding and failed waiting records
-  do not reserve space. Queue admission explicitly uses activeTransfers, excluding
-  other waiting records; manual start keeps its existing rule. Do not merge the
-  scopes: an overcommitted queue must not reject its first fitting download just
-  because other downloads are waiting. Folder discovery and summation use the
-  same scope, matching volumes across different folders. Pending IDs count once.
-  Review observes queued folders as well as active ones. Probe start/return must
-  not add/drop the candidate's whole estimate. The visible free-space number stays
-  the system value; this estimate affects the shortfall message and Download button.
-- Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
-  (default for new downloads), and unfinished cards’ context menus. Group menus
-  show a native on/off/mixed Toggle only when all selected downloads are unfinished;
-  mixed clicks enable seeding for all. Targets are captured when the menu acts,
-  group changes save in one transaction before reaching the engine, and completion
-  consumes the rule so manual Start can seed again. The group presentation is
-  computed once per row refresh; row inputs carry it only for selected cards.
-- Sequential download: Settings → Behavior and the single/batch add panel use
-  the same “Скачивать последовательно” key. Off by default; copied when each
-  draft is created, including before magnet metadata preparation. Changes to
-  the global default never rewrite a draft or an existing download. The choice
-  participates in the unsaved-changes guard and is immutable after adding.
-  Session records without the optional field mean false. Save to list, Start,
-  redownload and launch restoration carry the saved choice to the shim, which
-  explicitly sets or clears libtorrent's sequential_download after reading
-  fastresume. File selection stays unchanged; no first/last-piece priority,
-  filename sorting, strict file queue, streaming deadlines or auto_managed.
-  Open also permits an incomplete sequential torrent with exactly one total
-  and selected file, only while its payload exists and is not a directory.
-  The locator remains the source of truth and is called again on the action.
-  Card navigation refreshes on the first positive progress, state changes and
-  menu appearance, not on every runtime tick. A single selected file from a
-  multi-file torrent does not qualify.
-- Setting names reused elsewhere: the onboarding's last step names Settings
-  sections by the same keys (`settings.appearance.metrics.section`,
-  `settings.downloads.performance.section`).
-- Any visible string: all seven languages, and §8 of the owner's Copy Guide
-  when the wording is approved.
+- Approved visible wording also follows §8 of the owner's Copy Guide.
 
 ## Invariants
 
@@ -484,251 +89,53 @@ something new shows a part listed here, add the place to its line.
   close-on-exec) in the data folder root before SwiftUI starts; a second copy
   builds no store, hands its torrents to the first copy and quits. Cleanup must
   never delete the lock file or the folder root.
-- Keep the 1 Hz runtime loop free of filesystem walks and heavy SwiftUI work.
-  A card is a pure function of `TorrentRowInputs` and is rebuilt only when
-  they change: anything new a card shows must enter through them, and the
-  tick must not scan the list per card (look records up through the ID index).
-- Endless motion runs only while it can be seen. A closed window is often
-  hidden, not taken apart (Settings, the main window with an empty list),
-  and motion in it went on at 60 Hz until Shatl quit: the speedometers took
-  about a tenth of a core, the wordmark more (measured in November 2026).
-  `WindowVisibilityReader` and, in Settings, `shatlTabIsShown` say
-  whether a view is seen. A `repeatForever` goes through `EndlessSwing`,
-  shown only then, since a change of state without an animation does not
-  end it; a `TimelineView` is paused and a loop task keyed by it
-  (`SettingsMotionVisibilityTests`).
 - Preserve manual Start/Stop semantics; do not enable libtorrent `auto_managed`
   or add fake cache controls.
 - Payload deletion belongs to `TorrentPayloadDeletionService` and
   `SecureTorrentPayloadFileSystem`, never libtorrent `delete_files` or recursive
   Foundation deletion. Unsafe or partial deletion must remain visible to the
   user.
-- The main torrent list intentionally uses stable IDs, lightweight row
-  presentation, and a plain `VStack`, not `List` or `LazyVStack`. Every card is
-  built once and scrolling moves finished layers; a `LazyVStack` builds and
-  lays out cards as they scroll in, and on a short list every scroll started
-  with a jerk (bisected in September 2026). Downloads are usually few, so the
-  plain stack stays even though it tires on dozens of cards. Card guards:
-  hover waits for a resting pointer (`TorrentCardHoverTiming`), the progress
-  bar moves in steps (`TorrentProgressBarSteps`), speed icons change level
-  with hysteresis (`TransferSpeedLevel`) and change it quietly, a badge
-  loses its fill for "Простаивает" only after a spell without speed and
-  takes it back on held speed (`TransferActivity`), never second by second,
-  the speed set comes and goes with that fill, keeping its last speed and
-  time left through the spell (`TransferSpeedLevels.shownDownload`: a
-  second of zero, common with many downloads, made it leave and come back
-  on several cards each second, about a third of a core with 26), and
-  metric shadows sit under the plate so changing digits leave the blur alone.
-  A status badge is filled only while the download works ("Скачивается",
-  "Проверяется", "Раздаётся"); one that stands, has finished ("Скачана") or
-  failed ("Ошибка") wears an outline without a fill, and the error's
-  outline stays red in the monochrome appearance (`StatusBadgePaletteTests`).
-  A card never shows a zero (the owner's product decision): a metric with
-  nothing to count is hidden, not shown as "0" seeds or peers or "0 КБ/с".
-  The cells follow the numbers at once; only the title over seeds and peers
-  waits for a change to hold before it names "Сиды" or "Пиры" alone
-  (`PeerGroupTitle`: 3 s to come, 5 s to go, as "Простаивает"). Over one
-  lone cell of 1 it says "Сид" or "Пир" once the 1 has held 3 s, and goes
-  back to the plural the moment the number changes; over 21 it stays plural,
-  whatever a language's plural rules say.
-  With many active downloads the cards leave out their costliest motion
-  (`CardSimplificationLevel`: from 10, no metric shadows, a
-  bar that steps 5 % and a download speed that shows its level icon alone,
-  its number under the pointer, `TorrentRowState.foldsDownloadSpeed`, except
-  on the expanded card, whose download is watched; from 25, digits also
-  stop rolling and the bar steps 10 %); the level enters each card through
-  its row inputs. Digits roll only while "Анимировать смену чисел" is on
-  (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
-  the speed chips and menu bar follow it too), and its "i" names the count of 25
-  (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
-  the code kept (`Preferences.showsNumberAnimationSetting`); while
-  hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody
-  is left with a switch they cannot see turned off. A finished
-  download's card is one line, the status badge beside the title naming the
-  status under the pointer (`TorrentRowState.usesFinishedLayout`). Cards
-  built for finished downloads, at launch too, start on one line without
-  animation; a card that finishes in view takes `TorrentCardFinishStage`
-  steps one after another, and goes back in one move. Its expand button and
-  selection mark stand in the middle of its row, and at the top once the
-  card is open, as on a card of several lines; they move only a second
-  after the click (`Motion.cardControlsSettleDelay`), once the expand
-  symbol has been replaced in place: a symbol replaced while it moves draws
-  artefacts. If a hang returns,
-  sample it first. The large add-review file tree may use its separate
-  cached/flattened `LazyVStack` path.
-- When one analysis badge left, AppKit remeasured the scrolling document to
-  update the main window's size constraints. Only one card changed, and the
-  window and list `body` counters stayed at zero (40 cards with Reduce Motion,
-  2026-11-27). Let the window size `TorrentListViewport` and place
-  `TorrentListView` in its overlay. In `AppStore`, refresh just the affected
-  row when its probe-preparation or departing-badge flag changes. When a
-  running probe becomes an ordinary download, clearing only its probe rank
-  and extra-slot flag also refreshes that row. During disable, locking or
-  unlocking its actions also updates its selected group, whose menus share
-  those actions. Clearing the disabled probe's in-memory state needs no row
-  refresh. When the only preference change disables the queue and Start Now
-  is hidden, Settings observes the saved value directly. Refresh the active,
-  starting and departing probe rows by ID and use their cached list positions
-  for badge order. A notification to the entire store made the list evaluate
-  every row observer. Re-enabling the queue, changing other preferences or
-  changing the active download count and transfer totals uses the full refresh.
-  During an ordinary admission after disable, the row and totals already
-  publish their changes. With an empty selection and the add window closed,
-  an admission that changes only status and FIFO rank can skip the separate
-  window notification. Compare the live record again after the admission save.
-  To check this, scroll a test queue through probe starts, then disable it
-  with several analysis-only badges in view. With Reduce Motion on, match
-  `Row Presentation` and `Behavior Badge` events to main-thread layout stacks
-  and frame delays in Instruments (Time Profiler and Animation Hitches).
-  Measure the first exit separately because disabling the queue also releases
-  every probe and admits waiting downloads. Each later timer hides one
-  analysis-only badge. In the 40-card replay, delaying each status label until
-  its badge left increased main-thread CPU time over the full scroll by 7%.
-  The initial 33 ms hitch occurred in two of four runs with either timing.
-  In the 40-card replay, `canStartNow` alone changed on all 26 waiting
-  cards while the Start Now command was hidden. Gate command
-  availability in row inputs with the same visibility switch as the menus.
-  The store still validates the action when it is invoked.
-- The list is moved with a card that expands, and to its new end after
-  cards leave, through `TorrentListScrollDriver`, which sets the scroll
-  view's clip origin in AppKit. An animated SwiftUI `scrollTo` (or
-  `ScrollPosition`) is lost when the next request or the 1 Hz redraw
-  interrupts it (measured in October 2026). After cards leave the driver is
-  given a goal, the end to stand at, never a place: it works the place out
-  anew with every frame of the display and moves by the system's spring,
-  keeping its speed when the goal changes. What is around the list changes
-  while it moves: the selection bar under the toolbar takes the list from
-  under the toolbar and back, cards leave one after another. A list the
-  system has moved for that is not a list scrolled by hand; the driver gives
-  way only when the list moves with nothing around it changed. Only the card
-  that expands reports its frame; the driver does nothing between requests.
-  A card that expands partly out of sight is brought into sight along the
-  curve it grows by, from the frame it begins to grow in, never in one step
-  before it. Content that shrinks under a list scrolled down pushes it there
-  in one frame, so room is kept under the content while cards leave or the
-  room under the speed chips goes with them, until the driver says the list
-  stands at its new end. When the chips come under a list at its end, the
-  driver takes it down to the new end, so the last card stays clear of them.
-- From 25 active downloads (`CardSimplificationLevel.lightest`, the
-  owner's decision of 2026-11-13; with fewer, every card takes its numbers
-  at once) cards take their new numbers through `TorrentRowUpdateConductor`
-  (in 1.0.6 as a first step, to be reworked in 1.0.7: see the type),
-  never all in one frame: on five beats a second, each card on its own beat, the
-  cards dealt to the beats evenly in an order that does not follow the
-  list (an order down it ran like a wave). Not one card at a time with
-  many cards: every separate update costs SwiftUI a pass over the whole
-  window, and 46 a second fought a scroll that had just begun (the owner's
-  check, 2026-11-13). Once the list rushes (`TorrentListScrollPace`: above
-  1 500 points a second, read from the clip view by
-  `TorrentListScrollSpeedometer`, which redraws nothing), no card starts a
-  new change until it has stood still for 1.5 s; moving slowly does not
-  calm it. Changes under way play to their end, and once the list is calm
-  each card rolls to its newest numbers on its beat of the next second.
-  Never stop a roll halfway or set held numbers at once without one: the
-  owner wants the pause unseen, as the brand marks go on from where they
-  stood (2026-11-13). Only numbers wait
-  (`differsOnlyInNumbers`: the speed set, expanded groups, progress);
-  anything else shows at once with the newest numbers. The speed chips do
-  not wait: they stand still and their pause would show. Store tests build
-  the conductor with `spreadsCardNumbers: false` so they read numbers right
-  after a snapshot. In Debug, "Показывать скорость прокрутки списка" shows
-  the speed and the waiting cards over the list.
-- Arrow keys do not select cards. Every step drew the whole list anew, and
-  with 15 active downloads a held arrow gave one frame of 60-70 ms per step
-  (measured in October 2026; the figures are in the owner's chronicle). ⌘A,
-  Esc, Space and Delete work on the list as before. Do not bring the arrows
-  back before the list stops being rebuilt on every change of the store.
-- From two to nine selected cards wear their numbers in place of the check
-  mark, in the order they were selected; from ten the bar under the toolbar
-  names the count and the cards wear check marks (`TorrentSelectionCount`).
-- Closing an edited single add draft asks through the same native window guard
-  for Cancel, Escape, the close button and Command-W. Never dismiss the modal
-  directly from Cancel: that skips ClosingLoss. Escape from the single draft's
-  alias field requests closing too; in a batch it still only releases field focus.
-  An unchanged draft (including changes restored to their original values) closes
-  without a question. The close sheet ignores repeated requests while open.
-- In the add window nothing is shown or hidden through an effect of its own
-  over the settings plate: no opacity, scale or blur on the files stage. For
-  as long as such an effect lasts, SwiftUI keeps the plate's labels in one
-  AppKit view with its text field and switch, and there they are at times
-  drawn upside down (the owner's recordings, September and October 2026).
-  The files come out from under a cover of the window's own colour and go
-  back under it, which is why the add window has a fixed background
-  (`Colors.backgroundWindow`) and not the system's, tinted by the
-  wallpaper. The files' half is a step darker (`backgroundAddWindow`) and
-  shows from under the same cover. `AddTorrentReviewAppearanceTests`
-  watches where the labels sit.
-  The decorative cover must use allowsHitTesting(false): during its removal
-  transition it otherwise swallows early mouse clicks on Download and Cancel,
-  while Return already works. Readiness stays guarded on the review itself;
-  keep the cover animation. AddTorrentReviewAppearanceTests covers an early click.
-- Colours follow Figma. `Palette` (`App/UI/Styles/Palette.swift`)
-  holds the Radix values of Figma's Palette collection,
-  `Colors` (`App/UI/Styles/Colors.swift`) the
-  tokens of its UI collection under their iOS code syntax names, each a
-  light and dark pair. Figma's macOS, Graphics and System collections paint
-  what Shatl does not draw itself (system chrome, artwork, the file) and have
-  no counterpart here. Views use only `Colors`; the one colour asset is
-  `AccentColor`, which the system needs. Change a colour in Figma first, then
-  point the token at the same step here; `ColorTokenTests` rejects colours
-  written into views.
-- Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
-  preferences. Only when off, downloading/checking records without errors or
-  saved-for-later status hold one `PreventUserIdleSystemSleep` assertion via
-  `IdleSleepController`. Zero speed does not release it; seeding does not hold.
-  Only the live environment injects the system controller; tests use fake leases
-  and previews have none. Hold only after runtime restoration; release at
-  termination preparation, restoring it if saving fails and the app stays open.
-  Window closure does not release it. Never prevent display or manual sleep.
-- Automatic completed-download removal is per draft/record; its global default
-  is off. It suppresses seeding while retaining the preferred seeding choice
-  in preferences/drafts, and never changes sequential downloading.
-  AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore
-  only adapts existing session/removal operations. Persist the pending bit before
-  waiting, resume after bootstrap, and never remove payload. Pending cards skip
-  compact completion layout, use the error badge palette with trash.fill and
-  the removing caption, and cannot start/stop or be removed manually. Group
-  commands skip them. Persistence failures keep the card and restore ordinary
-  actions through the existing persistence notice. Tests inject the waiting clock.
-- Original-file removal trace is opt-in per diagnostic Debug bundle via
-  ShatlOriginalRemovalDiagnostics in Info.plist, not a persisted user preference.
-  OriginalTorrentTrace writes to ~/Library/Logs/Shatl/Shatl Original Removal.log
-  (256 KiB rotation), never Downloads, so logging does not influence folder TCC.
-  It logs comparison booleans, flags and whitelisted error domains/codes only;
-  names, paths, content hashes and NSError userInfo are prohibited. Source tokens
-  use a random per-process HMAC key; XCTest and previews must never enable it.
 - Release builds must keep file diagnostics disabled. Debug settings and the
   Debug menu stay behind `#if DEBUG`.
 - Any source change makes existing ZIP, DMG, appcast signatures, and release
   metadata stale until they are rebuilt and verified.
 - Never publish the repository, landing, release assets, telemetry changes, or
   updater feed unless the user explicitly requests publication.
+- Automatic termination must go through TerminationRequestDispatcher on the
+  main run loop. Keep XCTest hosts disconnected from real OS quit actions.
 
+## Runtime and interface performance
 
-## Behavior settings facelift (2026-11-23)
+- Keep the 1 Hz runtime loop free of filesystem walks and heavy SwiftUI work.
+  A card is a pure function of `TorrentRowInputs` and is rebuilt only when
+  they change: anything new a card shows must enter through them, and the
+  tick must not scan the list per card (look records up through the ID index).
+- Keep the main list's plain VStack and its AppKit TorrentListScrollDriver;
+  do not substitute List/LazyVStack or SwiftUI scrollTo without a separately
+  agreed investigation. The add-window file tree has its own LazyVStack path.
+- Endless motion must pause while hidden; closing a window need not destroy it.
+- Preserve targeted row updates and event order. A structural refactor must not
+  add broad store notifications, per-row list scans or new owners of shared state.
 
-Settings uses adding / downloading / after-downloading groups (Figma 5586:15346).
-Removal selectors hide visible labels but retain help and accessibility names;
-only the row title changes with native blurReplace. Queue has a noninteractive
-beta badge (extra/beta-status-badge tokens), three 4 pt-spaced caption paragraphs,
-and SF Pro monospaced digits with numericText for the chosen count. Sleep,
-sequential, removal and quit details use shatlPopover; seeding-conflict and quit
-consequences remain outside. Start Now is temporarily hidden in both menus through
-QueueCommandPresentation; keep the command/model and old manual scenarios.
-Settings title blurReplace uses onboardingStepChange (0.48 s), not the short
-cardState transition. Queue-off caption says unlimited and preserves the saved
-limit. Numeric selector content opts into the existing icon/plate activation
-pulse through tintsContentOnActivation, including system accent and monochrome.
+## What shows what
 
-The add completion header shares settings.behavior.section.after with Settings.
-The original-removal row retains its own 8 pt padding; its outer gap to selector
-cards is 4 pt. The add review settings column uses 8 pt vertical stack spacing.
+Before changing a feature, read its linked section in
+[BehaviorGuide.md](Docs/Development/BehaviorGuide.md). Follow related links when
+the change affects those mechanisms, including AppStore, shared UI and services.
+These are required behavior constraints, not optional background reading.
+Update the consumer lists when a component gains a new use. Preserve the
+recorded guards unless a behavior change has been agreed with the user.
 
-Queue selector availability uses the same 500 ms debounce as original-torrent
-removal. Selector clicks and preferences update immediately; removal-mode and
-queue-count captions follow the latest choice after 300 ms. Cancel delayed
-updates on disappearance and reset from saved preferences on appearance.
-
-Behavior badge rest colors follow Figma teal tokens (2026-11-24); Short Activity
-is not selected in the UI. Behavior and beta badges use their monochrome palette
-when shatlUsesSystemAccent is true, as well as in monochrome appearance.
+| Area to change | Required section |
+| --- | --- |
+| Download cards, behavior/status badges, selection, arrow keys and scrolling | [Download cards and selection](Docs/Development/BehaviorGuide.md#download-cards-and-selection) |
+| Metric formats/plates, rate sliders, transfer-limit notice and engine profiles | [Metrics and transfer limits](Docs/Development/BehaviorGuide.md#metrics-and-transfer-limits) |
+| Dock icon appearance and menu-bar speeds | [Dock and menu bar](Docs/Development/BehaviorGuide.md#dock-and-menu-bar) |
+| Settings selectors/groups, captions and activation timing | [Settings and shared controls](Docs/Development/BehaviorGuide.md#settings-and-shared-controls) |
+| Queue admission, adaptive taster, probe rows and performance evidence | [Queue and adaptive taster](Docs/Development/BehaviorGuide.md#queue-and-adaptive-taster) |
+| Add window, disk estimates, closing guard, seeding and sequential choices | [Add window and download choices](Docs/Development/BehaviorGuide.md#add-window-and-download-choices) |
+| Original .torrent cleanup, payload deletion and private removal tracing | [Original files and payload deletion](Docs/Development/BehaviorGuide.md#original-files-and-payload-deletion) |
+| Automatic quit, completed-card removal and sleep prevention | [Automatic actions and lifecycle](Docs/Development/BehaviorGuide.md#automatic-actions-and-lifecycle) |
+| Shared message block, brand marks and link-button popovers | [Messages and brand marks](Docs/Development/BehaviorGuide.md#messages-and-brand-marks) |
+| Figma colors, tokens, visibility and endless motion | [Colors and motion](Docs/Development/BehaviorGuide.md#colors-and-motion) |
+| Telemetry consumers, privacy copy and third-party notices | [Telemetry and diagnostics](Docs/Development/BehaviorGuide.md#telemetry-and-diagnostics) |
