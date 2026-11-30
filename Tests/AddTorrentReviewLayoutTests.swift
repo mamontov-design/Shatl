@@ -197,16 +197,16 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
         // Above a message the card's top corners follow the message's.
         XCTAssertEqual(
             AddTorrentReviewLayout.summaryCornerRadiusAboveMessage,
-            ShatlMessageBlockPrimary.cornerRadius + AddTorrentReviewLayout.summaryMessageInset
+            MessageBlockPrimary.cornerRadius + AddTorrentReviewLayout.summaryMessageInset
         )
         if #unavailable(macOS 27.0) {
             XCTAssertEqual(
                 AddTorrentReviewLayout.summaryCornerRadius + AddTorrentReviewLayout.summaryInset,
-                ShatlCornerRadius.window
+                CornerRadius.window
             )
         }
-        XCTAssertEqual(ShatlCornerRadius.nested(in: 26, inset: 8), 18)
-        XCTAssertEqual(ShatlCornerRadius.nested(in: 4, inset: 8), 0)
+        XCTAssertEqual(CornerRadius.nested(in: 26, inset: 8), 18)
+        XCTAssertEqual(CornerRadius.nested(in: 4, inset: 8), 0)
     }
 
     func testWindowAndSplitLayoutMetricsMatchReviewDesign() {
@@ -216,13 +216,13 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
         // macOS 26 rounds window corners more: the column keeps more room
         // there, and the summary card comes closer to the edges.
         if #available(macOS 27.0, *) {
-            XCTAssertEqual(ShatlCornerRadius.window, 16)
+            XCTAssertEqual(CornerRadius.window, 16)
             XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 12)
             XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 16)
             XCTAssertEqual(AddTorrentReviewLayout.summaryLeadingInset, 16)
             XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 388)
         } else {
-            XCTAssertEqual(ShatlCornerRadius.window, 26)
+            XCTAssertEqual(CornerRadius.window, 26)
             XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 18)
             XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 8)
             XCTAssertEqual(AddTorrentReviewLayout.summaryLeadingInset, 8)
@@ -414,7 +414,7 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
                 rounding: .nearest,
                 localeOverride: .russian
             ),
-            Metrics.formatBytes(bytes, mode: .detailed, localeOverride: .russian)
+            MetricsFormatter.formatBytes(bytes, mode: .detailed, localeOverride: .russian)
         )
     }
 

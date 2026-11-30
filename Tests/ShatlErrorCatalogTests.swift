@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class ShatlErrorCatalogTests: XCTestCase {
     func testTorrentActionErrorOffersRetryAndRemoveFromListForGenericFailure() {
-        let state = ShatlErrorCatalog.torrentActionError(
+        let state = ErrorCatalog.torrentActionError(
             for: TorrentEngineError(kind: .engineFailure, debugReason: "synthetic")
         )
 
@@ -18,7 +18,7 @@ final class ShatlErrorCatalogTests: XCTestCase {
     /// A handle the engine lost is restored from the saved torrent by
     /// "Повторить"; only a lost saved torrent is a dead end.
     func testTorrentActionErrorOffersRetryForAHandleTheEngineLost() {
-        let state = ShatlErrorCatalog.torrentActionError(
+        let state = ErrorCatalog.torrentActionError(
             for: TorrentEngineError(kind: .torrentNotFound, debugReason: "missing handle")
         )
 
@@ -27,14 +27,14 @@ final class ShatlErrorCatalogTests: XCTestCase {
     }
 
     func testMissingSavedTorrentOffersOnlyRemoveFromList() {
-        let state = ShatlErrorCatalog.missingTorrentError()
+        let state = ErrorCatalog.missingTorrentError()
 
         XCTAssertEqual(state.kind, .torrentNotFound)
         XCTAssertEqual(state.recoveryOptions, [.removeFromList])
     }
 
     func testRuntimeSnapshotErrorOffersRetryAndRemoveFromList() {
-        let state = ShatlErrorCatalog.runtimeSnapshotError(debugReason: "snapshot failed")
+        let state = ErrorCatalog.runtimeSnapshotError(debugReason: "snapshot failed")
 
         XCTAssertEqual(state.kind, .engineFailure)
         XCTAssertEqual(state.recoveryOptions, [.retry, .removeFromList])

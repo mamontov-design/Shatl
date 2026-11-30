@@ -9,8 +9,8 @@ import XCTest
 /// Legacy preferences must never resurrect the retired Halo warning.
 @MainActor
 final class HaloSpeedNoticeTests: XCTestCase {
-    private func makeStore(_ configure: (inout AppPreferences) -> Void = { _ in }) -> AppStore {
-        var preferences = AppPreferences.defaultValue
+    private func makeStore(_ configure: (inout Preferences) -> Void = { _ in }) -> AppStore {
+        var preferences = Preferences.defaultValue
         configure(&preferences)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -37,20 +37,20 @@ final class HaloSpeedNoticeTests: XCTestCase {
     /// Preferences saved before the bar existed read as before, with the bar
     /// on and never seen.
     func testPreferencesWithoutTheBarFieldsRead() throws {
-        let data = try JSONEncoder().encode(AppPreferences.defaultValue)
+        let data = try JSONEncoder().encode(Preferences.defaultValue)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         object.removeValue(forKey: "showsHaloSpeedNotice")
         object.removeValue(forKey: "hasSeenHaloSpeedNotice")
         let older = try JSONSerialization.data(withJSONObject: object)
 
-        let preferences = try JSONDecoder().decode(AppPreferences.self, from: older)
+        let preferences = try JSONDecoder().decode(Preferences.self, from: older)
         XCTAssertTrue(preferences.showsHaloSpeedNotice)
         XCTAssertFalse(preferences.hasSeenHaloSpeedNotice)
 
         var changed = preferences
         changed.showsHaloSpeedNotice = false
         changed.hasSeenHaloSpeedNotice = true
-        let reread = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(changed))
+        let reread = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(changed))
         XCTAssertFalse(reread.showsHaloSpeedNotice)
         XCTAssertTrue(reread.hasSeenHaloSpeedNotice)
     }
@@ -59,7 +59,7 @@ final class HaloSpeedNoticeTests: XCTestCase {
     /// less the bar's 12 pt sides, in every language.
     func testButtonsFitOneLineInEveryLanguage() {
         let availableWidth: CGFloat = 440 - 12 * 2
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             let buttons = MainWindowView.haloSpeedNoticeButtons(localeOverride: locale)
             let row = HStack(spacing: 8) {
                 ForEach(buttons) { button in

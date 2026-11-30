@@ -17,7 +17,7 @@ final class TorrentRowCacheTests: XCTestCase {
     func testShortQueueKeepsItsOrderOnCompletionAndSpeedOnlyPollsStayLocalToRows() {
         let finishing = makeTestRecord(status: .downloading, progress: 0.99)
         let other = makeTestRecord(status: .downloading)
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [finishing, other], preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -55,7 +55,7 @@ final class TorrentRowCacheTests: XCTestCase {
         manual.alias = "Match alias"
         let active = makeTestRecord(status: .downloading)
         let records = [newerWaiter, finished, idle, stopped, olderWaiter, checking, manual, active]
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -97,7 +97,7 @@ final class TorrentRowCacheTests: XCTestCase {
         var saved = makeTestRecord(status: .stopped)
         saved.isSavedForLater = true
 
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         preferences.localeOverride = .english
         let active = (0..<5).map { makeTestRecord(originalName: "Active \($0)", status: .downloading) }
@@ -111,7 +111,7 @@ final class TorrentRowCacheTests: XCTestCase {
         XCTAssertFalse(row.startsOnToggle)
         XCTAssertTrue(row.canToggleRunningState)
         XCTAssertTrue(store.canStartTorrentNow(id: waiting.id))
-        XCTAssertEqual(row.canStartNow, ShatlQueueCommandPresentation.showsStartNow)
+        XCTAssertEqual(row.canStartNow, QueueCommandPresentation.showsStartNow)
         XCTAssertEqual(row.progress, 0.42, accuracy: 0.001)
         XCTAssertNil(row.compactTransferMetricSet)
         XCTAssertTrue(row.canRemoveWithFiles)
@@ -171,7 +171,7 @@ final class TorrentRowCacheTests: XCTestCase {
         var waiting = makeTestRecord(status: .stopped)
         waiting.downloadQueueOrder = 1
         let active = makeTestRecord(status: .downloading)
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         preferences.downloadQueueLimit = 1
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [active, waiting], preferences: preferences)
@@ -194,7 +194,7 @@ final class TorrentRowCacheTests: XCTestCase {
         store.setDownloadQueueEnabled(true)
         XCTAssertTrue(store.canStartTorrentNow(id: waiting.id))
         XCTAssertEqual(model.state, initial)
-        let expectedUpdates = ShatlQueueCommandPresentation.showsStartNow ? 2 : 0
+        let expectedUpdates = QueueCommandPresentation.showsStartNow ? 2 : 0
         XCTAssertEqual(publications, expectedUpdates)
         XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, expectedUpdates)
     }
@@ -322,7 +322,7 @@ final class TorrentRowCacheTests: XCTestCase {
                 originalName: "Broken",
                 status: .error,
                 progress: 0.3,
-                runtimeErrorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "test")
+                runtimeErrorState: ErrorCatalog.runtimeSnapshotError(debugReason: "test")
             ),
         ]
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records)
@@ -379,7 +379,7 @@ final class TorrentRowCacheTests: XCTestCase {
 
     private func foldedSpeedFixture() throws -> (AppStore, TorrentRowPresentationModel, EngineTorrentSnapshot) {
         let records = (0..<10).map { _ in makeTestRecord(status: .downloading) }
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.localeOverride = .english
         preferences.metricsMode = .detailed
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)

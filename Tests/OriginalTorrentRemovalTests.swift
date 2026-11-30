@@ -66,7 +66,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
             OriginalTorrentRemovalFailure(url: URL(fileURLWithPath: "/tmp/\($0.offset).torrent"), mode: .trash, reason: $0.element)
         }
         let notice = OriginalTorrentRemovalNotice(mode: .trash, failures: failures)
-        for locale in AppLocaleOverride.allCases {
+        for locale in LocaleOverride.allCases {
             let message = notice.message(locale: locale)
             let advice = L10n.string("original_removal.advice.locked", localeOverride: locale)
             XCTAssertEqual(message.components(separatedBy: advice).count, 2)
@@ -334,16 +334,16 @@ final class OriginalTorrentRemovalTests: XCTestCase {
 
     func testOldPreferencesDefaultOffAndTrashAndNewValuesRoundTrip() throws {
         let encoder = JSONEncoder()
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(AppPreferences.defaultValue)) as? [String: Any])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(Preferences.defaultValue)) as? [String: Any])
         json.removeValue(forKey: "removesOriginalTorrent")
         json.removeValue(forKey: "originalTorrentRemovalMode")
-        let old = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: json))
+        let old = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertFalse(old.removesOriginalTorrent)
         XCTAssertEqual(old.originalTorrentRemovalMode, .trash)
         var changed = old
         changed.originalTorrentRemovalMode = .permanently
         changed.removesOriginalTorrent = true
-        let restored = try JSONDecoder().decode(AppPreferences.self, from: encoder.encode(changed))
+        let restored = try JSONDecoder().decode(Preferences.self, from: encoder.encode(changed))
         XCTAssertTrue(restored.removesOriginalTorrent)
         XCTAssertEqual(restored.originalTorrentRemovalMode, .permanently)
     }
@@ -424,7 +424,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
     }
 
     func testMessagesResolveInEveryLanguageAndAllReasonCounts() {
-        for locale in AppLocaleOverride.allCases {
+        for locale in LocaleOverride.allCases {
             for mode in OriginalTorrentRemovalMode.allCases {
                 for reason in OriginalTorrentRemovalReason.allCases {
                     for count in [1, 2, 5, 21] {

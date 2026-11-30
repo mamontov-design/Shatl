@@ -11,14 +11,14 @@ import XCTest
 @MainActor
 final class InputCardActivationPulseTests: XCTestCase {
     func testAWinkNeverTakesTheHueOfTheOneBefore() {
-        let count = ShatlColor.InputCardActivationPulse.hues.count
-        XCTAssertEqual(count, ShatlColor.Wordmark.hues.count)
+        let count = Colors.InputCardActivationPulse.hues.count
+        XCTAssertEqual(count, Colors.Wordmark.hues.count)
 
         var random = SystemRandomNumberGenerator()
         var last: Int?
         var seen = Set<Int>()
         for _ in 0..<2000 {
-            let hue = ShatlInputCardPulseHue.next(after: last, of: count, using: &random)
+            let hue = SelectionCardPulseHue.next(after: last, of: count, using: &random)
             XCTAssertNotEqual(hue, last)
             XCTAssertTrue((0..<count).contains(hue))
             seen.insert(hue)
@@ -29,12 +29,12 @@ final class InputCardActivationPulseTests: XCTestCase {
 
     func testTheWinkIsStepTwoInLightAndA3InDark() throws {
         let steps: [(light: Color, dark: Color)] = [
-            (ShatlPalette.iris2, ShatlPalette.irisDarkA3),
-            (ShatlPalette.violet2, ShatlPalette.violetDarkA3),
-            (ShatlPalette.purple2, ShatlPalette.purpleDarkA3),
-            (ShatlPalette.plum2, ShatlPalette.plumDarkA3),
+            (Palette.iris2, Palette.irisDarkA3),
+            (Palette.violet2, Palette.violetDarkA3),
+            (Palette.purple2, Palette.purpleDarkA3),
+            (Palette.plum2, Palette.plumDarkA3),
         ]
-        for (hue, step) in zip(ShatlColor.InputCardActivationPulse.hues, steps) {
+        for (hue, step) in zip(Colors.InputCardActivationPulse.hues, steps) {
             XCTAssertEqual(try components(hue, in: .light), try components(step.light, in: .light))
             XCTAssertEqual(try components(hue, in: .dark), try components(step.dark, in: .dark))
         }
@@ -51,12 +51,12 @@ final class InputCardActivationPulseTests: XCTestCase {
     }
 
     func testSymbolReturnsToSelectionColorAndSharesPlateHueDuringPulse() throws {
-        let pulse = ShatlColor.InputCardActivationPulse.self
+        let pulse = Colors.InputCardActivationPulse.self
         let steps: [(Color, Color)] = [
-            (ShatlPalette.iris9, ShatlPalette.irisDark9),
-            (ShatlPalette.violet9, ShatlPalette.violetDark9),
-            (ShatlPalette.purple9, ShatlPalette.purpleDark9),
-            (ShatlPalette.plum9, ShatlPalette.plumDark9),
+            (Palette.iris9, Palette.irisDark9),
+            (Palette.violet9, Palette.violetDark9),
+            (Palette.purple9, Palette.purpleDark9),
+            (Palette.plum9, Palette.plumDark9),
         ]
         XCTAssertEqual(pulse.iconHues.count, pulse.hues.count)
         for scheme: ColorScheme in [.light, .dark] {
@@ -64,20 +64,20 @@ final class InputCardActivationPulseTests: XCTestCase {
                 let resting = pulse.iconColor(selected: selected, active: false, hue: 0,
                                               systemAccent: false, monochrome: false, accent: .accentColor)
                 XCTAssertEqual(try components(resting, in: scheme), try components(
-                    selected ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary, in: scheme
+                    selected ? Colors.typographyPrimary : Colors.typographySecondary, in: scheme
                 ))
                 for (index, step) in steps.enumerated() {
                     let flashing = pulse.iconColor(selected: selected, active: true, hue: index,
                                                    systemAccent: false, monochrome: false, accent: .accentColor)
                     XCTAssertEqual(try components(flashing, in: scheme), try components(scheme == .light ? step.0 : step.1, in: scheme))
                 }
-                let accent = ShatlColor.typographySecondary
+                let accent = Colors.typographySecondary
                 let system = pulse.iconColor(selected: selected, active: true, hue: 0,
                                              systemAccent: true, monochrome: false, accent: accent)
                 XCTAssertEqual(try components(system, in: scheme), try components(accent, in: scheme))
                 let mono = pulse.iconColor(selected: selected, active: true, hue: 0,
                                            systemAccent: true, monochrome: true, accent: accent)
-                XCTAssertEqual(try components(mono, in: scheme), try components(ShatlColor.typographyPrimary, in: scheme))
+                XCTAssertEqual(try components(mono, in: scheme), try components(Colors.typographyPrimary, in: scheme))
             }
         }
     }
@@ -89,7 +89,7 @@ final class InputCardActivationPulseTests: XCTestCase {
         for scheme: ColorScheme in [.light, .dark] {
             for selected in [false, true] {
                 for name in symbols {
-                    let card = ShatlSettingsInputCard(localizedTitle: "settings.appearance.theme.light",
+                    let card = SelectionCard(localizedTitle: "settings.appearance.theme.light",
                                                      systemImage: name,
                                                      symbolRenderingMode: speedSymbols.contains(name) ? .hierarchical : .monochrome,
                                                      isSelected: selected, action: {})
@@ -107,7 +107,7 @@ final class InputCardActivationPulseTests: XCTestCase {
                     let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                     host.cacheDisplay(in: host.bounds, to: bitmap)
                     let scale = CGFloat(bitmap.pixelsWide) / 130
-                    let expected = try components(selected ? ShatlColor.typographyPrimary : ShatlColor.typographySecondary, in: scheme)
+                    let expected = try components(selected ? Colors.typographyPrimary : Colors.typographySecondary, in: scheme)
                     var matching = 0
                     // The centred glyph, away from the check mark, label and border.
                     for y in Int(22 * scale)..<Int(60 * scale) {

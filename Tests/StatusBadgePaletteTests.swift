@@ -12,8 +12,8 @@ import XCTest
 @MainActor
 final class StatusBadgePaletteTests: XCTestCase {
     func testOnlyWorkingStatusesAreFilled() {
-        let filled: [ShatlStatusBadgePalette] = [.downloading, .seeding, .monochromaticFilled]
-        let outlined: [ShatlStatusBadgePalette] = [
+        let filled: [StatusBadgePalette] = [.downloading, .seeding, .monochromaticFilled]
+        let outlined: [StatusBadgePalette] = [
             .downloadingStalled, .saved, .paused, .seedingStalled, .completed, .error,
             .monochromaticStalled, .monochromaticSaved, .monochromaticError,
         ]
@@ -31,10 +31,10 @@ final class StatusBadgePaletteTests: XCTestCase {
     }
 
     func testTheErrorKeepsItsRedOutlineInMonochrome() {
-        let outline = ShatlStatusBadgePalette.monochromaticError.outline
+        let outline = StatusBadgePalette.monochromaticError.outline
         for scheme in [ColorScheme.light, .dark] {
-            XCTAssertEqual(resolved(outline?.rest ?? .clear, scheme), resolved(ShatlColor.statusBadgeOutlineErrorDefault, scheme))
-            XCTAssertEqual(resolved(outline?.hover ?? .clear, scheme), resolved(ShatlColor.statusBadgeOutlineErrorHover, scheme))
+            XCTAssertEqual(resolved(outline?.rest ?? .clear, scheme), resolved(Colors.statusBadgeOutlineErrorDefault, scheme))
+            XCTAssertEqual(resolved(outline?.hover ?? .clear, scheme), resolved(Colors.statusBadgeOutlineErrorHover, scheme))
         }
     }
 

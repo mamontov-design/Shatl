@@ -408,7 +408,7 @@ final class SavedDownloadTests: XCTestCase {
     func testToolbarOffersNoRemovalForADownloadStoppedWithAnError() {
         let failed = makeTestRecord(
             status: .error,
-            runtimeErrorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "test")
+            runtimeErrorState: ErrorCatalog.runtimeSnapshotError(debugReason: "test")
         )
         let healthy = makeTestRecord(infoHash: "healthy", originalName: "Healthy")
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [failed, healthy])

@@ -12,17 +12,17 @@ final class SettingsBuiltInCardTests: XCTestCase {
             let view = VStack(spacing: 16) {
                 ForEach([false, true], id: \.self) { pulsing in
                     HStack(spacing: 16) {
-                        ForEach(AppPerformanceProfile.allCases) { profile in
-                            ShatlPerformanceProfileSpeedometer(profile: profile)
+                        ForEach(PerformanceProfile.allCases) { profile in
+                            PerformanceProfileSpeedometer(profile: profile)
                         }
                     }
                     .environment(\.shatlInputCardPulseColor,
-                                 pulsing ? ShatlColor.InputCardActivationPulse.iconHues[0] : nil)
+                                 pulsing ? Colors.InputCardActivationPulse.iconHues[0] : nil)
                 }
             }
             .padding(16)
-            .background(ShatlColor.backgroundWindow)
-            .environmentObject(ShatlAccentState())
+            .background(Colors.backgroundWindow)
+            .environmentObject(AccentState())
             .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 3
@@ -38,7 +38,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
             for mono in [false, true] {
                 let view = BehaviorIntroductionMessage(monochrome: mono, locale: .russian, dismiss: {})
                     .frame(width: 408)
-                    .background(ShatlColor.backgroundWindow)
+                    .background(Colors.backgroundWindow)
                     .shatlMonochromeAppearance(true)
                     .environment(\.colorScheme, scheme)
                 let renderer = ImageRenderer(content: view)
@@ -57,10 +57,10 @@ final class SettingsBuiltInCardTests: XCTestCase {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         for filled in [false, true] {
-            let view = ShatlUpdateMessageView(fillsWidth: filled)
+            let view = UpdateNoticeView(fillsWidth: filled)
                 .environmentObject(bundle.store)
                 .frame(width: filled ? 424 : 340)
-                .background(ShatlColor.backgroundWindow)
+                .background(Colors.backgroundWindow)
                 .shatlMonochromeAppearance(true)
                 .environment(\.colorScheme, .light)
             let renderer = ImageRenderer(content: view)
@@ -94,13 +94,13 @@ final class SettingsBuiltInCardTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
             try plain.write(to: URL(fileURLWithPath: "/tmp/shatl-behavior-badge-\(scheme).png"))
-            XCTAssertEqual(try render(ShatlBetaBadge().environment(\.shatlUsesMonochromeAppearance, true), scheme),
-                           try render(ShatlBetaBadge().environment(\.shatlUsesSystemAccent, true), scheme))
+            XCTAssertEqual(try render(BetaBadge().environment(\.shatlUsesMonochromeAppearance, true), scheme),
+                           try render(BetaBadge().environment(\.shatlUsesSystemAccent, true), scheme))
         }
     }
 
     func testCaptionDebouncesRapidChoicesAndCancelsOnReturnOrLeaving() async throws {
-        let caption = ShatlSettingsChoiceCaption(1)
+        let caption = SelectionChoiceCaption(1)
         caption.update(5)
         XCTAssertEqual(caption.value, 1)
         try await Task.sleep(for: .milliseconds(180))
@@ -122,7 +122,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
     }
 
     func testChoicesWaitForLastToggleAndCancelObsoleteChanges() async throws {
-        let choices = ShatlSettingsChoiceAvailability(isEnabled: false)
+        let choices = SelectionChoiceAvailability(isEnabled: false)
         choices.update(true)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertFalse(choices.isEnabled)
@@ -140,7 +140,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
     }
 
     func testLeavingChoicesCancelsPendingChangeAndReopeningUsesCurrentSetting() async throws {
-        let choices = ShatlSettingsChoiceAvailability(isEnabled: true)
+        let choices = SelectionChoiceAvailability(isEnabled: true)
         choices.update(false)
         choices.cancel()
         try await Task.sleep(for: .milliseconds(600))
@@ -174,8 +174,8 @@ final class SettingsBuiltInCardTests: XCTestCase {
     func testRemovalBlockRendersBothModesAndDisabledState() throws {
         for scheme in [ColorScheme.light, .dark] {
             for state in [(true, false), (true, true), (false, true)] {
-                let view = ShatlSettingsParameter {
-                    ShatlOriginalTorrentRemovalOptions(isOn: .constant(state.0), permanently: .constant(state.1))
+                let view = SettingsParameter {
+                    OriginalTorrentRemovalOptions(isOn: .constant(state.0), permanently: .constant(state.1))
                 }.padding(16)
                 let data = try render(view, scheme, size: NSSize(width: 440, height: 180))
                 let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
@@ -199,7 +199,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
                 .environment(\.locale, Locale(identifier: "ru"))
                 .environment(\.colorScheme, scheme)
                 .frame(width: 440)
-                .background(ShatlColor.backgroundWindow))
+                .background(Colors.backgroundWindow))
             host.frame = NSRect(x: 0, y: 0, width: 440, height: 485)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -230,7 +230,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
     }
 
     private func card(_ selected: Bool, _ enabled: Bool) -> some View {
-        ShatlSettingsInputCard(localizedTitle: "settings.behavior.remove_torrent.trash", systemImage: "trash",
+        SelectionCard(localizedTitle: "settings.behavior.remove_torrent.trash", systemImage: "trash",
             symbolRenderingMode: .hierarchical, isSelected: selected, isEnabled: enabled,
             placement: .builtIn, action: {})
     }
@@ -240,7 +240,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme)
             .environment(\.locale, Locale(identifier: "ru"))
             .frame(width: size.width, height: size.height)
-            .background(ShatlColor.backgroundWindow))
+            .background(Colors.backgroundWindow))
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

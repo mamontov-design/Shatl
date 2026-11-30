@@ -11,7 +11,7 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         engine: FakeTorrentEngine,
         startupMode: SessionStoreStartupMode = .alreadyInitialized
     ) throws -> TestStoreBundle {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, sessionStoreStartupMode: startupMode)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }

@@ -6,7 +6,7 @@ Shatl includes or links against the following third-party software:
 - libtorrent 2.0.14, licensed under the BSD 3-Clause License.
 - OpenSSL 3.6.1, licensed under the Apache License 2.0.
 - Radix Colors 3.0.0 (the colour values of the palette in
-  `App/SwiftUIApp/Styles/Palette.swift`), licensed under the MIT License.
+  `App/UI/Styles/Palette.swift`), licensed under the MIT License.
 - Sparkle 2.9.2, licensed under the MIT License and including components under
   the additional permissive licenses reproduced in its license file.
 

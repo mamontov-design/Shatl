@@ -17,7 +17,7 @@ final class AddTorrentSummaryTests: XCTestCase {
         total: Int,
         bytes: Int64? = nil,
         freeSpace: AddTorrentFreeSpace = .available(120_900_000_000),
-        locale: AppLocaleOverride = .russian
+        locale: LocaleOverride = .russian
     ) -> AddTorrentSummaryGroups {
         AddTorrentSummaryPresentation.groups(
             selectedFileCount: selected,
@@ -191,7 +191,7 @@ final class AddTorrentSummaryTests: XCTestCase {
     }
 
     func testEveryLanguageHasItsWordsForTheCount() {
-        let languages: [AppLocaleOverride] = [.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese]
+        let languages: [LocaleOverride] = [.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese]
         for language in languages {
             for key in [
                 "add_torrent.review.summary.of",
@@ -213,14 +213,14 @@ final class AddTorrentSummaryTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             var environment = EnvironmentValues()
             environment.colorScheme = scheme
-            XCTAssertEqual(ShatlColor.cardBackgroundSolid.resolve(in: environment).opacity, 1, "\(scheme)")
+            XCTAssertEqual(Colors.cardBackgroundSolid.resolve(in: environment).opacity, 1, "\(scheme)")
         }
 
         var dark = EnvironmentValues()
         dark.colorScheme = .dark
-        let solid = ShatlColor.cardBackgroundSolid.resolve(in: dark)
-        let ground = ShatlColor.backgroundAddWindow.resolve(in: dark)
-        let clear = ShatlColor.cardBackgroundDefault.resolve(in: dark)
+        let solid = Colors.cardBackgroundSolid.resolve(in: dark)
+        let ground = Colors.backgroundAddWindow.resolve(in: dark)
+        let clear = Colors.cardBackgroundDefault.resolve(in: dark)
         // The clear card over the ground, channel by channel.
         let seen = ground.red + (clear.red - ground.red) * clear.opacity
         XCTAssertEqual(Double(solid.red), Double(seen), accuracy: 0.02)
@@ -244,14 +244,14 @@ final class AddTorrentSummaryTests: XCTestCase {
         let one = try size(of: MetricItemPresentation(
             id: "selected-files", iconName: nil, number: "1", unit: nil, usesAccentIcon: false
         ))
-        XCTAssertEqual(one.width, ShatlMetricLayout.containerHeight, accuracy: 0.5)
-        XCTAssertEqual(one.height, ShatlMetricLayout.containerHeight, accuracy: 0.5)
+        XCTAssertEqual(one.width, MetricLayout.containerHeight, accuracy: 0.5)
+        XCTAssertEqual(one.height, MetricLayout.containerHeight, accuracy: 0.5)
 
         let spinner = try size(of: MetricItemPresentation(
             id: "free-space", iconName: nil, number: nil, unit: nil, usesAccentIcon: false, isPending: true
         ))
-        XCTAssertGreaterThanOrEqual(spinner.width, ShatlMetricLayout.containerHeight - 0.5)
-        XCTAssertEqual(spinner.height, ShatlMetricLayout.containerHeight, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(spinner.width, MetricLayout.containerHeight - 0.5)
+        XCTAssertEqual(spinner.height, MetricLayout.containerHeight, accuracy: 0.5)
     }
 
     /// The parts of a count stand 6 pt apart, a number and its unit 2 pt.
@@ -262,11 +262,11 @@ final class AddTorrentSummaryTests: XCTestCase {
         let count = try size(of: MetricItemPresentation(
             id: "a", iconName: nil, number: "1", unit: nil, usesAccentIcon: false, of: "из"
         ))
-        XCTAssertEqual(count.width - value.width, ShatlMetricItem.countSpacing - 2, accuracy: 0.5)
+        XCTAssertEqual(count.width - value.width, MetricItem.countSpacing - 2, accuracy: 0.5)
     }
 
     private func size(of item: MetricItemPresentation) throws -> CGSize {
-        let renderer = ImageRenderer(content: ShatlMetricSet(items: [item], isMuted: true).fixedSize())
+        let renderer = ImageRenderer(content: MetricSet(items: [item], isMuted: true).fixedSize())
         let image = try XCTUnwrap(renderer.cgImage)
         return CGSize(width: CGFloat(image.width) / renderer.scale, height: CGFloat(image.height) / renderer.scale)
     }

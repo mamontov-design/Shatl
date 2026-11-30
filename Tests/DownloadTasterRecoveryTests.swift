@@ -24,7 +24,7 @@ final class DownloadTasterRecoveryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let archive = try await bundle.archiveStore.destinationURL(for: record.id)
         try Data("archive".utf8).write(to: archive)
-        let error = ShatlErrorCatalog.runtimeSnapshotError(debugReason: "test: first write failed")
+        let error = ErrorCatalog.runtimeSnapshotError(debugReason: "test: first write failed")
         await engine.setRestoreSnapshot(.init(id: record.id, status: .error, progress: 0,
                                               metrics: record.metrics, errorState: error), for: record.id)
 
@@ -103,7 +103,7 @@ final class DownloadTasterRecoveryTests: XCTestCase {
 
     func testRelaunchParksBothInterruptedProbeRanksBeforeRestoringAnyHandle() async throws {
         let engine = FakeTorrentEngine()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         let bundle = makeTestStoreBundle(engine: engine, preferences: preferences)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }

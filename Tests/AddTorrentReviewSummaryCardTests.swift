@@ -35,7 +35,7 @@ final class AddTorrentReviewSummaryCardTests: XCTestCase {
             }
             .padding(20)
             .frame(width: 420, height: 520)
-            .background(ShatlColor.backgroundAddWindow)
+            .background(Colors.backgroundAddWindow)
             .coordinateSpace(name: "summary-canvas")
         }
     }
@@ -48,9 +48,9 @@ final class AddTorrentReviewSummaryCardTests: XCTestCase {
         try await checkMessageLayout(profile: .cjk, scheme: .dark)
     }
 
-    private func checkMessageLayout(profile: ShatlTypographyProfile, scheme: ColorScheme) async throws {
+    private func checkMessageLayout(profile: TypographyProfile, scheme: ColorScheme) async throws {
         let state = State()
-        let locale: AppLocaleOverride = profile == .standard ? .english : .japanese
+        let locale: LocaleOverride = profile == .standard ? .english : .japanese
         let groups = AddTorrentSummaryPresentation.groups(
             selectedFileCount: 1,
             totalFileCount: 2,

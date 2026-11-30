@@ -62,7 +62,7 @@ final class DockSpeedBadgeTests: XCTestCase {
     }
 
     func testCompactUnitsAndDecimalSeparatorsFollowAllSevenLanguages() {
-        for (locale, number, units): (AppLocaleOverride, String, [String]) in [
+        for (locale, number, units): (LocaleOverride, String, [String]) in [
             (.russian, "8,4", ["Б", "К", "М", "Г"]),
             (.english, "8.4", ["B", "K", "M", "G"]),
             (.german, "8,4", ["B", "K", "M", "G"]),
@@ -193,7 +193,7 @@ final class DockSpeedBadgeTests: XCTestCase {
     }
 
     func testSnapshotsReachDockWithoutAWindowOrPublishingTheWholeStore() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.speedDisplayLocation = .dock
         preferences.metricsMode = .detailed
         preferences.localeOverride = .russian
@@ -201,7 +201,7 @@ final class DockSpeedBadgeTests: XCTestCase {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [first], preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let display = BadgeDisplaySpy()
-        let controller = ShatlDockSpeedBadges(display: display)
+        let controller = DockSpeedBadgeController(display: display)
         XCTAssertTrue(display.states.isEmpty, "Constructing the test host must not write to the Dock")
         controller.connect(to: bundle.store)
         controller.connect(to: bundle.store)
@@ -223,14 +223,14 @@ final class DockSpeedBadgeTests: XCTestCase {
 
     #if DEBUG
     func testDebugPreviewCyclesWithoutChangingTransfersAndReturnsToNewestRealSpeed() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.speedDisplayLocation = .dock
         preferences.metricsMode = .detailed
         preferences.localeOverride = .russian
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [], preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let display = BadgeDisplaySpy()
-        let controller = ShatlDockSpeedBadges(display: display)
+        let controller = DockSpeedBadgeController(display: display)
         controller.connect(to: bundle.store)
         controller.setPreviewing(true)
         XCTAssertEqual(display.states.last?.download?.number, "116")

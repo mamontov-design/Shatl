@@ -201,7 +201,7 @@ final class CopyTypographyTests: XCTestCase {
             )
             XCTAssertTrue(message.contains("\(count)\(nbsp)\(word) "), message)
         }
-        for language in [AppLocaleOverride.english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
+        for language in [LocaleOverride.english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
             for count in [1, 2] {
                 let key = L10n.pluralKey(base, count: count, localeOverride: language)
                 XCTAssertNotEqual(L10n.string(key, localeOverride: language, defaultValue: ""), "", "\(language) \(key)")

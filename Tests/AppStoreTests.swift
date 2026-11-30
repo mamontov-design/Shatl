@@ -688,7 +688,7 @@ final class AppStoreTests: XCTestCase {
             debugReason: nil
         )
 
-        let errorState = ShatlErrorCatalog.persistentIssueState(for: issue, localeOverride: .russian)
+        let errorState = ErrorCatalog.persistentIssueState(for: issue, localeOverride: .russian)
 
         XCTAssertEqual(
             errorState.message,
@@ -1305,7 +1305,7 @@ final class AppStoreTests: XCTestCase {
         // nobody could turn it on again.
         XCTAssertEqual(
             try XCTUnwrap(bundle.store.rowState(for: record.id)).rollsDigits,
-            !AppPreferences.showsNumberAnimationSetting
+            !Preferences.showsNumberAnimationSetting
         )
         bundle.store.preferences.animatesNumberChanges = true
 
@@ -1420,7 +1420,7 @@ final class AppStoreTests: XCTestCase {
         await bundle.store.refreshPortForwardingIndicator()
         XCTAssertEqual(bundle.store.portForwardingIndicator, .closed)
 
-        var disabled = AppPreferences.defaultValue
+        var disabled = Preferences.defaultValue
         disabled.opensRouterPortAutomatically = false
         let disabledBundle = makeTestStoreBundle(engine: FakeTorrentEngine(), preferences: disabled)
         addTeardownBlock {
@@ -1752,7 +1752,7 @@ final class AppStoreTests: XCTestCase {
             totalFileCount: 1,
             status: .error,
             progress: 0.42,
-            runtimeErrorState: ShatlErrorCatalog.torrentActionError(
+            runtimeErrorState: ErrorCatalog.torrentActionError(
                 for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
             )
         )
@@ -2287,8 +2287,8 @@ final class AppStoreTests: XCTestCase {
         }
         defaults.removePersistentDomain(forName: suiteName)
 
-        let preferencesStore = AppPreferencesStore(userDefaults: defaults)
-        var savedPreferences = AppPreferences.defaultValue
+        let preferencesStore = PreferencesStore(userDefaults: defaults)
+        var savedPreferences = Preferences.defaultValue
         savedPreferences.isLoggingEnabled = true
         savedPreferences.alwaysStopAfterDownload = true
         preferencesStore.save(savedPreferences)
@@ -2297,7 +2297,7 @@ final class AppStoreTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: bundle.rootURL)
             defaults.removePersistentDomain(forName: suiteName)
-            ShatlFileLogger.shared.setEnabled(false)
+            FileLogger.shared.setEnabled(false)
         }
 
         let store = AppStore(
@@ -2322,7 +2322,7 @@ final class AppStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(store.preferences, savedPreferences)
-        XCTAssertTrue(ShatlFileLogger.shared.loggingEnabled)
+        XCTAssertTrue(FileLogger.shared.loggingEnabled)
     }
 
     func testCompletedStopAfterDownloadSnapshotDetachesHiddenHandle() async throws {
@@ -2616,7 +2616,7 @@ final class AppStoreTests: XCTestCase {
                 status: .error,
                 progress: 0.2,
                 metrics: record.metrics,
-                errorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "No such file or directory")
+                errorState: ErrorCatalog.runtimeSnapshotError(debugReason: "No such file or directory")
             ),
         ])
 
@@ -2665,7 +2665,7 @@ final class AppStoreTests: XCTestCase {
                 status: .error,
                 progress: 0.2,
                 metrics: record.metrics,
-                errorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "storage generic failure")
+                errorState: ErrorCatalog.runtimeSnapshotError(debugReason: "storage generic failure")
             ),
         ])
 
@@ -2827,7 +2827,7 @@ final class AppStoreTests: XCTestCase {
                 status: .error,
                 progress: 0.2,
                 metrics: record.metrics,
-                errorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "No such file or directory")
+                errorState: ErrorCatalog.runtimeSnapshotError(debugReason: "No such file or directory")
             ),
         ])
 
@@ -3455,7 +3455,7 @@ final class AppStoreTests: XCTestCase {
     }
 
     func testPreviouslyInitializedAppTreatsMissingApplicationSupportFolderAsSessionFailure() async throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.hasCompletedOnboarding = true
         let bundle = makeTestStoreBundle(
             engine: FakeTorrentEngine(),
@@ -3543,7 +3543,7 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), corruptSessionData)
     }
 
-    private func writeSafetyTestArtifacts(in directories: ShatlDirectories) throws -> [URL] {
+    private func writeSafetyTestArtifacts(in directories: DataDirectories) throws -> [URL] {
         let urls = [
             directories.archivedTorrentsDirectoryURL.appendingPathComponent("orphan.torrent"),
             directories.bookmarksDirectoryURL.appendingPathComponent("orphan.bookmark"),
@@ -3559,7 +3559,7 @@ final class AppStoreTests: XCTestCase {
     /// message asks to close the window. DuplicateRevealTests cover the rest.
     private func duplicateDraftReviewState(named name: String, showsInList: Bool = false) -> AddTorrentReviewState {
         .invalid(
-            message: ShatlErrorCatalog.duplicateDraftError(
+            message: ErrorCatalog.duplicateDraftError(
                 torrentName: name,
                 showsInList: showsInList,
                 localeOverride: .system

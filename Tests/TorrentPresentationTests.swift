@@ -7,14 +7,14 @@ import XCTest
 @MainActor
 final class TorrentPresentationTests: XCTestCase {
     func testModernBottomChipLayoutReservesChipHeightAndSixPointGaps() {
-        XCTAssertEqual(ShatlMetricLayout.containerHeight, 27)
-        XCTAssertEqual(ShatlBottomChipLayout.modernEdgePadding, 6)
-        XCTAssertEqual(ShatlBottomChipLayout.modernCornerRadius, 10)
-        XCTAssertEqual(ShatlBottomChipLayout.cardGap, 6)
-        XCTAssertEqual(ShatlBottomChipLayout.modernListBottomPadding, 39)
-        XCTAssertEqual(ShatlBottomChipLayout.legacyEdgePadding, 12)
-        XCTAssertEqual(ShatlBottomChipLayout.legacyCornerRadius, 13.5)
-        XCTAssertEqual(ShatlBottomChipLayout.standardListBottomPadding, 8)
+        XCTAssertEqual(MetricLayout.containerHeight, 27)
+        XCTAssertEqual(BottomChipLayout.modernEdgePadding, 6)
+        XCTAssertEqual(BottomChipLayout.modernCornerRadius, 10)
+        XCTAssertEqual(BottomChipLayout.cardGap, 6)
+        XCTAssertEqual(BottomChipLayout.modernListBottomPadding, 39)
+        XCTAssertEqual(BottomChipLayout.legacyEdgePadding, 12)
+        XCTAssertEqual(BottomChipLayout.legacyCornerRadius, 13.5)
+        XCTAssertEqual(BottomChipLayout.standardListBottomPadding, 8)
     }
 
     func testExpandedMetricGroupsHideConnectivityMetricsForSleepingStatuses() {
@@ -71,7 +71,7 @@ final class TorrentPresentationTests: XCTestCase {
         XCTAssertEqual(sizeItem?.iconName, "externaldrive")
         XCTAssertEqual(
             [sizeItem?.number, sizeItem?.unit].compactMap { $0 }.joined(separator: " "),
-            Metrics.formatBytes(3_000, mode: .detailed)
+            MetricsFormatter.formatBytes(3_000, mode: .detailed)
         )
     }
 
@@ -102,36 +102,36 @@ final class TorrentPresentationTests: XCTestCase {
     }
 
     func testPeerCountFormatterCapsOnlyFourDigitValues() {
-        XCTAssertEqual(Metrics.formatPeerCount(-1, mode: .detailed), "0")
-        XCTAssertEqual(Metrics.formatPeerCount(999, mode: .detailed), "999")
-        XCTAssertEqual(Metrics.formatPeerCount(1_000, mode: .detailed), ">999")
-        XCTAssertEqual(Metrics.formatPeerCount(15_000, mode: .detailed), ">999")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(-1, mode: .detailed), "0")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(999, mode: .detailed), "999")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(1_000, mode: .detailed), ">999")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(15_000, mode: .detailed), ">999")
     }
 
     /// Whole numbers under 10, fives under 100, twenty-fives above, to the
     /// nearest step; the ladder stops at 975 under the ">999" cap.
     func testSimplifiedPeerCountsUseTheRoundNumberLadder() {
-        XCTAssertEqual(Metrics.formatPeerCount(9, mode: .simplified), "9")
-        XCTAssertEqual(Metrics.formatPeerCount(12, mode: .simplified), "10")
-        XCTAssertEqual(Metrics.formatPeerCount(13, mode: .simplified), "15")
-        XCTAssertEqual(Metrics.formatPeerCount(99, mode: .simplified), "100")
-        XCTAssertEqual(Metrics.formatPeerCount(109, mode: .simplified), "100")
-        XCTAssertEqual(Metrics.formatPeerCount(123, mode: .simplified), "125")
-        XCTAssertEqual(Metrics.formatPeerCount(140, mode: .simplified), "150")
-        XCTAssertEqual(Metrics.formatPeerCount(988, mode: .simplified), "975")
-        XCTAssertEqual(Metrics.formatPeerCount(999, mode: .simplified), "975")
-        XCTAssertEqual(Metrics.formatPeerCount(1_000, mode: .simplified), ">999")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(9, mode: .simplified), "9")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(12, mode: .simplified), "10")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(13, mode: .simplified), "15")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(99, mode: .simplified), "100")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(109, mode: .simplified), "100")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(123, mode: .simplified), "125")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(140, mode: .simplified), "150")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(988, mode: .simplified), "975")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(999, mode: .simplified), "975")
+        XCTAssertEqual(MetricsFormatter.formatPeerCount(1_000, mode: .simplified), ">999")
     }
 
     func testDetailedETAUsesSingleUnitAndCapsLargeValues() {
-        XCTAssertEqual(Metrics.formatETA(59, mode: .detailed), "59 сек")
-        XCTAssertEqual(Metrics.formatETA(60, mode: .detailed), "1 мин")
-        XCTAssertEqual(Metrics.formatETA(119, mode: .detailed), "2 мин")
-        XCTAssertEqual(Metrics.formatETA(3_601, mode: .detailed), "2 ч")
-        XCTAssertEqual(Metrics.formatETA(86_400 * 6, mode: .detailed), "6 дн")
-        XCTAssertEqual(Metrics.formatETA(86_400 * 7, mode: .detailed), "1 нед")
-        XCTAssertEqual(Metrics.formatETA(86_400 * 11, mode: .detailed), ">1 нед")
-        XCTAssertEqual(Metrics.formatETA(0, mode: .detailed), "—")
+        XCTAssertEqual(MetricsFormatter.formatETA(59, mode: .detailed), "59 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(60, mode: .detailed), "1 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(119, mode: .detailed), "2 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(3_601, mode: .detailed), "2 ч")
+        XCTAssertEqual(MetricsFormatter.formatETA(86_400 * 6, mode: .detailed), "6 дн")
+        XCTAssertEqual(MetricsFormatter.formatETA(86_400 * 7, mode: .detailed), "1 нед")
+        XCTAssertEqual(MetricsFormatter.formatETA(86_400 * 11, mode: .detailed), ">1 нед")
+        XCTAssertEqual(MetricsFormatter.formatETA(0, mode: .detailed), "—")
     }
 
     func testSpeedLevelGoesUpAtOnceAndDownOnlyWellBelowTheThreshold() {
@@ -212,7 +212,7 @@ final class TorrentPresentationTests: XCTestCase {
     /// 1 024s, the level's own threshold, so the legend and the icons agree.
     func testSpeedLegendNamesEachLevelByItsThreshold() {
         let names = TransferSpeedLevel.allCases.reversed().map {
-            Metrics.formatSpeed($0.nominalBytesPerSecond, mode: .detailed)
+            MetricsFormatter.formatSpeed($0.nominalBytesPerSecond, mode: .detailed)
         }
         XCTAssertEqual(names, ["25 МБ/с", "8 МБ/с", "2 МБ/с", "250 КБ/с", "1 КБ/с"])
 
@@ -290,20 +290,20 @@ final class TorrentPresentationTests: XCTestCase {
     }
 
     func testDetailedSpeedKeepsSubKilobyteValuesVisible() {
-        XCTAssertEqual(Metrics.formatSpeed(67, mode: .detailed), "67 Б/с")
-        XCTAssertEqual(Metrics.formatSpeed(410, mode: .detailed), "410 Б/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(67, mode: .detailed), "67 Б/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(410, mode: .detailed), "410 Б/с")
     }
 
     /// A fraction of a kilobyte changed every second and rolled the digits of
     /// every card; a tenth of a megabyte still tells 1.4 from 1.
     func testDetailedSpeedShowsWholeKilobytesAndTenthsOfMegabytes() {
-        XCTAssertEqual(Metrics.formatSpeed(697_300, mode: .detailed), "697 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(768_600, mode: .detailed), "769 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(999_400, mode: .detailed), "999 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(999_700, mode: .detailed), "1 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(1_400_000, mode: .detailed), "1,4 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(12_400_000, mode: .detailed), "12,4 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(12_000_000, mode: .detailed), "12 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(697_300, mode: .detailed), "697 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(768_600, mode: .detailed), "769 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(999_400, mode: .detailed), "999 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(999_700, mode: .detailed), "1 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(1_400_000, mode: .detailed), "1,4 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(12_400_000, mode: .detailed), "12,4 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(12_000_000, mode: .detailed), "12 МБ/с")
     }
 
     func testCompactTransferMetricSetIsHiddenWhenDownloadSpeedIsZero() {
@@ -454,44 +454,44 @@ final class TorrentPresentationTests: XCTestCase {
     }
 
     func testSimplifiedETARoundsSecondsByProductBuckets() {
-        XCTAssertEqual(Metrics.formatETA(60, mode: .simplified), "1 мин")
-        XCTAssertEqual(Metrics.formatETA(59, mode: .simplified), "55 сек")
-        XCTAssertEqual(Metrics.formatETA(54, mode: .simplified), "50 сек")
-        XCTAssertEqual(Metrics.formatETA(11, mode: .simplified), "10 сек")
-        XCTAssertEqual(Metrics.formatETA(10, mode: .simplified), "10 сек")
-        XCTAssertEqual(Metrics.formatETA(9, mode: .simplified), "9 сек")
-        XCTAssertEqual(Metrics.formatETA(1, mode: .simplified), "1 сек")
-        XCTAssertEqual(Metrics.formatETA(0, mode: .simplified), "—")
+        XCTAssertEqual(MetricsFormatter.formatETA(60, mode: .simplified), "1 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(59, mode: .simplified), "55 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(54, mode: .simplified), "50 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(11, mode: .simplified), "10 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(10, mode: .simplified), "10 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(9, mode: .simplified), "9 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(1, mode: .simplified), "1 сек")
+        XCTAssertEqual(MetricsFormatter.formatETA(0, mode: .simplified), "—")
     }
 
     func testSimplifiedETARoundsMinutesByProductBuckets() {
-        XCTAssertEqual(Metrics.formatETA(60 * 9, mode: .simplified), "9 мин")
-        XCTAssertEqual(Metrics.formatETA(60 * 10, mode: .simplified), "10 мин")
-        XCTAssertEqual(Metrics.formatETA((60 * 27) + 30, mode: .simplified), "25 мин")
-        XCTAssertEqual(Metrics.formatETA(60 * 38, mode: .simplified), "35 мин")
-        XCTAssertEqual(Metrics.formatETA(60 * 59, mode: .simplified), "55 мин")
-        XCTAssertEqual(Metrics.formatETA(60 * 60, mode: .simplified), "1 ч")
+        XCTAssertEqual(MetricsFormatter.formatETA(60 * 9, mode: .simplified), "9 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(60 * 10, mode: .simplified), "10 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA((60 * 27) + 30, mode: .simplified), "25 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(60 * 38, mode: .simplified), "35 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(60 * 59, mode: .simplified), "55 мин")
+        XCTAssertEqual(MetricsFormatter.formatETA(60 * 60, mode: .simplified), "1 ч")
     }
 
     func testSimplifiedSpeedRoundsDownByProductBuckets() {
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 0.9), mode: .simplified), "<1 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 1.2), mode: .simplified), "10 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 94), mode: .simplified), "90 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 100), mode: .simplified), "120 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 499), mode: .simplified), "480 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 500), mode: .simplified), "550 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 999), mode: .simplified), "950 КБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forKilobytes: 1000), mode: .simplified), "1 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forMegabytes: 1.2), mode: .simplified), "1 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forMegabytes: 11.9), mode: .simplified), "10 МБ/с")
-        XCTAssertEqual(Metrics.formatSpeed(bytes(forMegabytes: 13.1), mode: .simplified), "12 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 0.9), mode: .simplified), "<1 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 1.2), mode: .simplified), "10 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 94), mode: .simplified), "90 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 100), mode: .simplified), "120 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 499), mode: .simplified), "480 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 500), mode: .simplified), "550 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 999), mode: .simplified), "950 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forKilobytes: 1000), mode: .simplified), "1 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forMegabytes: 1.2), mode: .simplified), "1 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forMegabytes: 11.9), mode: .simplified), "10 МБ/с")
+        XCTAssertEqual(MetricsFormatter.formatSpeed(bytes(forMegabytes: 13.1), mode: .simplified), "12 МБ/с")
     }
 
     /// Size and uploaded share the ladder of round numbers, to the nearest
     /// step: whole numbers under 10, fives under 100, twenty-fives above;
     /// never a fraction.
     func testSimplifiedSizeAndUploadedUseTheRoundNumberLadder() {
-        XCTAssertEqual(Metrics.formatBytes(512, purpose: .uploaded, mode: .simplified), "<1 КБ")
+        XCTAssertEqual(MetricsFormatter.formatBytes(512, purpose: .uploaded, mode: .simplified), "<1 КБ")
         let cases: [(Int64, String)] = [
             (1_234_567_890, "1 ГБ"),
             (1_400_000_000, "1 ГБ"),
@@ -506,10 +506,10 @@ final class TorrentPresentationTests: XCTestCase {
             (1_200_000_000_000, "1 ТБ"),
         ]
         for (bytes, text) in cases {
-            XCTAssertEqual(Metrics.formatBytes(bytes, purpose: .size, mode: .simplified), text, "size \(bytes)")
-            XCTAssertEqual(Metrics.formatBytes(bytes, purpose: .uploaded, mode: .simplified), text, "uploaded \(bytes)")
+            XCTAssertEqual(MetricsFormatter.formatBytes(bytes, purpose: .size, mode: .simplified), text, "size \(bytes)")
+            XCTAssertEqual(MetricsFormatter.formatBytes(bytes, purpose: .uploaded, mode: .simplified), text, "uploaded \(bytes)")
         }
-        XCTAssertEqual(Metrics.formatBytes(192_400_000, purpose: .size, mode: .detailed), "192,4 МБ")
+        XCTAssertEqual(MetricsFormatter.formatBytes(192_400_000, purpose: .size, mode: .detailed), "192,4 МБ")
     }
 
     private func bytes(forKilobytes kilobytes: Double) -> Int64 {

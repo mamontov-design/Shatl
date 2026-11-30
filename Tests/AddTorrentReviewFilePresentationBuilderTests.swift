@@ -55,7 +55,7 @@ final class AddTorrentReviewFilePresentationBuilderTests: XCTestCase {
         expanded: Set<String> = [],
         searchCollapsed: Set<String> = [],
         searchExpanded: Set<String> = [],
-        profile: ShatlTypographyProfile = .standard
+        profile: TypographyProfile = .standard
     ) -> AddTorrentReviewFilePresentation {
         AddTorrentReviewFilePresentationBuilder.make(
             tree: tree,
@@ -128,8 +128,8 @@ final class AddTorrentReviewFilePresentationBuilderTests: XCTestCase {
 
     func testOffsetsFollowTypographyAndFolderSummaryThreshold() {
         for (profile, offsets) in [
-            (ShatlTypographyProfile.standard, [36.0, 82, 114, 146, 178, 210]),
-            (ShatlTypographyProfile.cjk, [38.0, 90, 124, 158, 192, 226]),
+            (TypographyProfile.standard, [36.0, 82, 114, 146, 178, 210]),
+            (TypographyProfile.cjk, [38.0, 90, 124, 158, 192, 226]),
         ] {
             let presentation = make(tree: tree(), expanded: ["Root", "Root/Branch"], profile: profile)
             XCTAssertEqual(presentation.rowBottomOffsets, offsets.map { CGFloat($0) })

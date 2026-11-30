@@ -9,14 +9,14 @@ import XCTest
 @MainActor
 final class ShatlMessageTextTests: XCTestCase {
     func testShortNamesStayWhole() {
-        XCTAssertEqual(ShatlErrorCatalog.shortenedTorrentName("Northstar.S01"), "Northstar.S01")
+        XCTAssertEqual(ErrorCatalog.shortenedTorrentName("Northstar.S01"), "Northstar.S01")
         let forty = String(repeating: "a", count: 40)
-        XCTAssertEqual(ShatlErrorCatalog.shortenedTorrentName(forty), forty)
+        XCTAssertEqual(ErrorCatalog.shortenedTorrentName(forty), forty)
     }
 
     func testLongNamesKeepTheirStartAndEnd() {
         let name = "Northstar.S01.1080p.WEB-DL.DDP5.1.H.264-GROUP"
-        let shortened = ShatlErrorCatalog.shortenedTorrentName(name)
+        let shortened = ErrorCatalog.shortenedTorrentName(name)
 
         XCTAssertEqual(shortened, "Northstar.S01.1080p.WEB-DL…1.H.264-GROUP")
         XCTAssertEqual(shortened.count, 40)
@@ -30,16 +30,16 @@ final class ShatlMessageTextTests: XCTestCase {
             .notImplemented, .invalidMagnet, .invalidTorrentFile, .duplicateTorrent,
             .metadataTimeout, .draftPreparationLost, .torrentNotFound, .engineFailure,
         ]
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             for kind in kinds {
-                let title = ShatlErrorCatalog.reviewError(
+                let title = ErrorCatalog.reviewError(
                     for: TorrentEngineError(kind: kind),
                     source: source,
                     localeOverride: locale
                 ).title
                 XCTAssertTrue(title.hasSuffix(".") || title.hasSuffix("。"), "\(locale) \(kind): \(title)")
             }
-            let offline = ShatlErrorCatalog.offlineMetadataError(localeOverride: locale).title
+            let offline = ErrorCatalog.offlineMetadataError(localeOverride: locale).title
             XCTAssertTrue(offline.hasSuffix(".") || offline.hasSuffix("。"), "\(locale) offline: \(offline)")
         }
     }
@@ -48,14 +48,14 @@ final class ShatlMessageTextTests: XCTestCase {
     /// prepares it; the engine's error carries the name to the message.
     func testDuplicateFoundByTheEngineNamesTheTorrent() {
         let source = AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/test.torrent")
-        let named = ShatlErrorCatalog.reviewError(
+        let named = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .duplicateTorrent, torrentName: "Northstar.S01"),
             source: source,
             localeOverride: .russian
         )
         XCTAssertTrue(named.message.hasPrefix("Загрузка «Northstar.S01» уже есть в\u{00A0}списке."), named.message)
 
-        let unnamed = ShatlErrorCatalog.reviewError(
+        let unnamed = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .duplicateTorrent),
             source: source,
             localeOverride: .russian
@@ -64,7 +64,7 @@ final class ShatlMessageTextTests: XCTestCase {
     }
 
     func testDuplicateMessageNamesTheTorrent() {
-        let named = ShatlErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: .russian)
+        let named = ErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: .russian)
         XCTAssertEqual(
             named.message,
             "Загрузка «Northstar.S01» уже есть в\u{00A0}списке. Возможно, этот файл или\u{00A0}ссылку уже открывали "
@@ -73,7 +73,7 @@ final class ShatlMessageTextTests: XCTestCase {
         XCTAssertEqual(named.title, "Такая загрузка уже есть.")
 
         for name in [nil, "", "  "] as [String?] {
-            let unnamed = ShatlErrorCatalog.duplicateDraftError(torrentName: name, localeOverride: .russian)
+            let unnamed = ErrorCatalog.duplicateDraftError(torrentName: name, localeOverride: .russian)
             XCTAssertTrue(unnamed.message.hasPrefix("Эта загрузка уже есть в\u{00A0}списке."), "\(String(describing: name))")
         }
     }

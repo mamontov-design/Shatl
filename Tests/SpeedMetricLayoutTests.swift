@@ -31,7 +31,7 @@ final class SpeedMetricLayoutTests: XCTestCase {
     }
 
     func testRemovingETARetainsSpeedItemAndOuterPadding() throws {
-        let itemRenderer = ImageRenderer(content: ShatlMetricItem(item: speed).fixedSize())
+        let itemRenderer = ImageRenderer(content: MetricItem(item: speed).fixedSize())
         let item = try XCTUnwrap(itemRenderer.cgImage)
         let single = try size(items: [speed], colored: true)
         XCTAssertEqual(single.width, CGFloat(item.width) + 6, accuracy: 1)
@@ -39,7 +39,7 @@ final class SpeedMetricLayoutTests: XCTestCase {
     }
 
     private func size(items: [MetricItemPresentation], colored: Bool) throws -> CGSize {
-        let renderer = ImageRenderer(content: ShatlMetricSet(items: items, colorizesDownloadSpeed: colored).fixedSize())
+        let renderer = ImageRenderer(content: MetricSet(items: items, colorizesDownloadSpeed: colored).fixedSize())
         let image = try XCTUnwrap(renderer.cgImage)
         return CGSize(width: image.width, height: image.height)
     }

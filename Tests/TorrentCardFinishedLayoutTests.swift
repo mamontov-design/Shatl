@@ -14,7 +14,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         for width: CGFloat in [344, 404, 554] {
             for behavior in [false, true] {
                 for selected in [false, true] {
-                    for profile in [ShatlTypographyProfile.standard, .cjk] {
+                    for profile in [TypographyProfile.standard, .cjk] {
                         var titleFrame = CGRect.zero
                         var selectionFrame = CGRect.zero
                         let view = TorrentNameHeaderLayout() {
@@ -23,7 +23,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
                                     .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .behavior)
                             }
                             Text(String(repeating: "Long torrent name 名称 ", count: 10))
-                                .shatlTypography(ShatlTypography.bodySemibold)
+                                .shatlTypography(Typography.bodySemibold)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("header")) } action: { titleFrame = $0 }
@@ -126,7 +126,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
 
         var failed = finished
         failed.errorState = TorrentRowErrorState(
-            ShatlErrorCatalog.torrentActionError(
+            ErrorCatalog.torrentActionError(
                 for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
             )
         )
@@ -210,8 +210,8 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         }
 
         let cardPadding: CGFloat = 20
-        XCTAssertEqual(try height(of: finished), ShatlMetricLayout.containerHeight + cardPadding, accuracy: 0.5)
-        XCTAssertGreaterThan(try height(of: downloading), ShatlMetricLayout.containerHeight * 2 + cardPadding)
+        XCTAssertEqual(try height(of: finished), MetricLayout.containerHeight + cardPadding, accuracy: 0.5)
+        XCTAssertGreaterThan(try height(of: downloading), MetricLayout.containerHeight * 2 + cardPadding)
     }
 
     func testFixedStatusSlotDoesNotCompressPercentageBesideSpeedMetrics() throws {
@@ -250,7 +250,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         let stopped = "stop.fill"
         let checking = "text.magnifyingglass"
 
-        for profile in [ShatlTypographyProfile.standard, .cjk] {
+        for profile in [TypographyProfile.standard, .cjk] {
             func width(symbol: String, text: String?) -> CGFloat {
                 let badge = TorrentStatusBadgeContent(symbolName: symbol, text: text)
                     .environment(\.shatlTypographyProfile, profile)

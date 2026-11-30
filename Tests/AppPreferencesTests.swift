@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class AppPreferencesTests: XCTestCase {
     func testPulsarIntroductionMigrationAndIndependentDismissals() throws {
-        let fresh = AppPreferences.defaultValue
+        let fresh = Preferences.defaultValue
         XCTAssertFalse(fresh.showsUpdateMessage107(appVersion: "1.0.7"))
         XCTAssertFalse(fresh.hasDismissedBehaviorIntroduction)
         let encoder = JSONEncoder()
@@ -19,21 +19,21 @@ final class AppPreferencesTests: XCTestCase {
         old.removeValue(forKey: "hasDismissedBehaviorIntroduction")
         for dismissed106 in [false, true] {
             old["skipsUpdateMessage106"] = dismissed106
-            var upgraded = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: old))
+            var upgraded = try decoder.decode(Preferences.self, from: JSONSerialization.data(withJSONObject: old))
             XCTAssertTrue(upgraded.showsUpdateMessage107(appVersion: "1.0.7"))
             XCTAssertFalse(upgraded.showsUpdateMessage107(appVersion: "1.0.8"))
             upgraded.skipsUpdateMessage107 = true
-            var reopened = try decoder.decode(AppPreferences.self, from: encoder.encode(upgraded))
+            var reopened = try decoder.decode(Preferences.self, from: encoder.encode(upgraded))
             XCTAssertFalse(reopened.showsUpdateMessage107(appVersion: "1.0.7"))
             XCTAssertFalse(reopened.hasDismissedBehaviorIntroduction)
             reopened.hasDismissedBehaviorIntroduction = true
-            reopened = try decoder.decode(AppPreferences.self, from: encoder.encode(reopened))
+            reopened = try decoder.decode(Preferences.self, from: encoder.encode(reopened))
             XCTAssertTrue(reopened.hasDismissedBehaviorIntroduction)
         }
     }
 
     func testUpdateMessageIsForOlderPreferencesAndOnlyIn106() throws {
-        let fresh = AppPreferences.defaultValue
+        let fresh = Preferences.defaultValue
         XCTAssertFalse(fresh.showsUpdateMessage106(appVersion: "1.0.6"))
 
         let encoder = JSONEncoder()
@@ -42,7 +42,7 @@ final class AppPreferencesTests: XCTestCase {
         var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         old.removeValue(forKey: "skipsUpdateMessage106")
         var upgraded = try decoder.decode(
-            AppPreferences.self,
+            Preferences.self,
             from: JSONSerialization.data(withJSONObject: old)
         )
         XCTAssertFalse(upgraded.showsUpdateMessage106(appVersion: "1.0.5"))
@@ -50,33 +50,33 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertFalse(upgraded.showsUpdateMessage106(appVersion: "1.0.7"))
 
         upgraded.skipsUpdateMessage106 = true
-        let reopened = try decoder.decode(AppPreferences.self, from: encoder.encode(upgraded))
+        let reopened = try decoder.decode(Preferences.self, from: encoder.encode(upgraded))
         XCTAssertFalse(reopened.showsUpdateMessage106(appVersion: "1.0.6"))
     }
 
     func testDownloadQueueDefaultsAndSavedLimit() throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         XCTAssertFalse(preferences.downloadQueueEnabled)
         XCTAssertEqual(preferences.downloadQueueLimit, 5)
-        XCTAssertEqual(AppPreferences.downloadQueueLimits, [1, 5, 10, 15])
+        XCTAssertEqual(Preferences.downloadQueueLimits, [1, 5, 10, 15])
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(preferences)) as? [String: Any])
         legacy.removeValue(forKey: "downloadQueueEnabled")
         legacy.removeValue(forKey: "downloadQueueLimit")
-        let upgraded = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+        let upgraded = try decoder.decode(Preferences.self, from: JSONSerialization.data(withJSONObject: legacy))
         XCTAssertEqual(upgraded, preferences)
-        for limit in AppPreferences.downloadQueueLimits {
+        for limit in Preferences.downloadQueueLimits {
             preferences.downloadQueueLimit = limit
             for enabled in [true, false] {
                 preferences.downloadQueueEnabled = enabled
-                let restored = try decoder.decode(AppPreferences.self, from: encoder.encode(preferences))
+                let restored = try decoder.decode(Preferences.self, from: encoder.encode(preferences))
                 XCTAssertEqual(restored, preferences)
             }
         }
         legacy["downloadQueueLimit"] = 2
         legacy["downloadQueueEnabled"] = true
-        let unknown = try decoder.decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+        let unknown = try decoder.decode(Preferences.self, from: JSONSerialization.data(withJSONObject: legacy))
         XCTAssertEqual(unknown.downloadQueueLimit, 5)
         XCTAssertTrue(unknown.downloadQueueEnabled)
     }
@@ -84,21 +84,21 @@ final class AppPreferencesTests: XCTestCase {
     func testDefaultDownloadPathUsesSystemDownloadsDirectory() {
         let expectedPath = resolvedRealUserDownloadsPath()
 
-        XCTAssertEqual(AppPreferences.defaultValue.defaultDownloadPath, expectedPath)
-        XCTAssertFalse(AppPreferences.defaultValue.defaultDownloadPath.contains("/Library/Containers/"))
+        XCTAssertEqual(Preferences.defaultValue.defaultDownloadPath, expectedPath)
+        XCTAssertFalse(Preferences.defaultValue.defaultDownloadPath.contains("/Library/Containers/"))
     }
 
     /// Speed colours are on by default since 1.0.6, for new preferences and
     /// for those saved before that knew nothing of them. The once-only turn
     /// for preferences that had them off is in `AppPreferencesStoreTests`.
     func testSpeedColorsDefaultToOnForNewAndExistingPreferences() throws {
-        XCTAssertTrue(AppPreferences.defaultValue.colorizesDownloadSpeed)
-        let data = try JSONEncoder().encode(AppPreferences.defaultValue)
+        XCTAssertTrue(Preferences.defaultValue.colorizesDownloadSpeed)
+        let data = try JSONEncoder().encode(Preferences.defaultValue)
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         legacy.removeValue(forKey: "colorizesDownloadSpeed")
         legacy.removeValue(forKey: "hasAppliedSpeedColorsDefault")
         let decoded = try JSONDecoder().decode(
-            AppPreferences.self,
+            Preferences.self,
             from: JSONSerialization.data(withJSONObject: legacy)
         )
         XCTAssertEqual(decoded, .defaultValue)
@@ -107,35 +107,35 @@ final class AppPreferencesTests: XCTestCase {
     /// Existing users get the router port opened too, like new ones: other
     /// clients do it by default, and the switch in Settings turns it off.
     func testRouterPortOpensByDefaultForNewAndExistingPreferences() throws {
-        XCTAssertTrue(AppPreferences.defaultValue.opensRouterPortAutomatically)
-        XCTAssertTrue(AppPreferences.defaultValue.enginePerformanceSettings.opensRouterPort)
-        let data = try JSONEncoder().encode(AppPreferences.defaultValue)
+        XCTAssertTrue(Preferences.defaultValue.opensRouterPortAutomatically)
+        XCTAssertTrue(Preferences.defaultValue.enginePerformanceSettings.opensRouterPort)
+        let data = try JSONEncoder().encode(Preferences.defaultValue)
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         legacy.removeValue(forKey: "opensRouterPortAutomatically")
         let decoded = try JSONDecoder().decode(
-            AppPreferences.self,
+            Preferences.self,
             from: JSONSerialization.data(withJSONObject: legacy)
         )
         XCTAssertTrue(decoded.opensRouterPortAutomatically)
 
-        var disabled = AppPreferences.defaultValue
+        var disabled = Preferences.defaultValue
         disabled.opensRouterPortAutomatically = false
-        let roundTrip = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(disabled))
+        let roundTrip = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(disabled))
         XCTAssertFalse(roundTrip.opensRouterPortAutomatically)
         XCTAssertFalse(roundTrip.enginePerformanceSettings.opensRouterPort)
     }
 
     func testDefaultBrandMarkUsesWordmark() {
-        XCTAssertEqual(AppPreferences.defaultValue.preferredBrandMark, .wordmark)
+        XCTAssertEqual(Preferences.defaultValue.preferredBrandMark, .wordmark)
     }
 
     func testAllFileDiagnosticsAreDisabledByDefault() {
-        XCTAssertFalse(AppPreferences.defaultValue.isLoggingEnabled)
-        XCTAssertFalse(AppPreferences.defaultValue.isDiskDiagnosticsLoggingEnabled)
-        XCTAssertFalse(AppPreferences.defaultValue.isMetricAnimationDiagnosticsLoggingEnabled)
-        XCTAssertFalse(AppPreferences.defaultValue.isSnapshotDiagnosticsLoggingEnabled)
-        XCTAssertFalse(AppPreferences.defaultValue.isAddTorrentReviewDiagnosticsLoggingEnabled)
-        XCTAssertFalse(AppPreferences.defaultValue.isCardLayoutDiagnosticsLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isDiskDiagnosticsLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isMetricAnimationDiagnosticsLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isSnapshotDiagnosticsLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isAddTorrentReviewDiagnosticsLoggingEnabled)
+        XCTAssertFalse(Preferences.defaultValue.isCardLayoutDiagnosticsLoggingEnabled)
     }
 
     private func resolvedRealUserDownloadsPath() -> String? {

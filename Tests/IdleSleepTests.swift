@@ -17,13 +17,13 @@ final class IdleSleepTests: XCTestCase {
     }
 
     func testOldPreferencesAllowSleepAndDisabledChoiceRoundTrips() throws {
-        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(AppPreferences.defaultValue)) as? [String: Any])
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Preferences.defaultValue)) as? [String: Any])
         old.removeValue(forKey: "allowsSleepDuringDownloads")
         let legacy = try JSONSerialization.data(withJSONObject: old)
-        XCTAssertTrue(try JSONDecoder().decode(AppPreferences.self, from: legacy).allowsSleepDuringDownloads)
-        var preferences = AppPreferences.defaultValue
+        XCTAssertTrue(try JSONDecoder().decode(Preferences.self, from: legacy).allowsSleepDuringDownloads)
+        var preferences = Preferences.defaultValue
         preferences.allowsSleepDuringDownloads = false
-        let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(preferences))
+        let decoded = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences))
         XCTAssertFalse(decoded.allowsSleepDuringDownloads)
     }
 
@@ -91,7 +91,7 @@ final class IdleSleepTests: XCTestCase {
 
     func testEmptyListDoesNotAcquireWithSleepDisallowed() {
         let (controller, acquired, _) = probe()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.allowsSleepDuringDownloads = false
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), preferences: preferences, idleSleepController: controller)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }

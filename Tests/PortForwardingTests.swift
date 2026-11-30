@@ -97,7 +97,7 @@ final class PortForwardingTests: XCTestCase {
     func testNetworkMoveAsksTheRouterAgainWhilePortForwardingIsOn() async {
         let engine = FakeTorrentEngine()
         let monitor = FakePhysicalNetworkMonitor()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.opensRouterPortAutomatically = true
         let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, physicalNetworkMonitor: monitor)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -125,7 +125,7 @@ final class PortForwardingTests: XCTestCase {
     func testNetworkMoveDoesNothingWhilePortForwardingIsOff() async throws {
         let engine = FakeTorrentEngine()
         let monitor = FakePhysicalNetworkMonitor()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.opensRouterPortAutomatically = false
         let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, physicalNetworkMonitor: monitor)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }

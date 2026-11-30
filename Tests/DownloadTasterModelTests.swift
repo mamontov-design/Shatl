@@ -23,7 +23,7 @@ final class DownloadTasterModelTests: XCTestCase {
 
         mutating func tick(weak: Int64? = 0, other: Int64 = 1_048_576, trial: Int64? = 0,
                            weakRemaining: Int64? = 800_000_000_000, trialRemaining: Int64? = 800_000_000_000,
-                           canYield: Bool = true, profile: AppPerformanceProfile = .balanced,
+                           canYield: Bool = true, profile: PerformanceProfile = .balanced,
                            waiters: [Candidate]? = nil, step: Int = 5, limit: Int? = nil, downloadLimit: Int = 0) -> Decision? {
             time += step
             let probe = model.activeProbeCandidate
@@ -55,7 +55,7 @@ final class DownloadTasterModelTests: XCTestCase {
                                         limit: 2, profile: .balanced)
         }
 
-        mutating func reachIdleProbe(profile: AppPerformanceProfile = .balanced,
+        mutating func reachIdleProbe(profile: PerformanceProfile = .balanced,
                                      file: StaticString = #filePath, line: UInt = #line) {
             // Delay the first waiter until t=180 in tests of an ongoing trial.
             for _ in 0..<36 { XCTAssertNil(tick(profile: profile, waiters: []), file: file, line: line) }
@@ -105,7 +105,7 @@ final class DownloadTasterModelTests: XCTestCase {
     }
 
     func testIdleOrdinarySlotCanBeWonAtEveryManualTestLimitAndProfile() {
-        for profile in AppPerformanceProfile.allCases {
+        for profile in PerformanceProfile.allCases {
             for limit in [1, 5, 10, 15] {
                 var model = DownloadTasterModel()
                 let ordinaryIDs = (0..<limit).map { _ in UUID() }
@@ -163,7 +163,7 @@ final class DownloadTasterModelTests: XCTestCase {
     func testSingleMovingDownloadHasNoOtherOrdinaryRateToFallBehind() {
         let onlyID = UUID()
         let candidate = Candidate(id: UUID(), fifoOrder: 1, seeds: 100)
-        for profile in AppPerformanceProfile.allCases {
+        for profile in PerformanceProfile.allCases {
             var model = DownloadTasterModel()
             for time in stride(from: 0, through: 600, by: 5) {
                 let speed: Int64 = 32 * 1024
@@ -621,7 +621,7 @@ final class DownloadTasterModelTests: XCTestCase {
         XCTAssertEqual(vacancy.model.observationReason, .ordinarySlotAvailable)
         var protected = Fixture()
         while protected.time < 90 { XCTAssertNil(protected.tick(weakRemaining: 0)) }
-        for profile in [AppPerformanceProfile.economical, .maximum] {
+        for profile in [PerformanceProfile.economical, .maximum] {
             var other = Fixture()
             while other.time < 175 { XCTAssertNil(other.tick(profile: profile)) }
             XCTAssertEqual(other.tick(profile: profile), .begin(incumbent: other.incumbent, candidate: other.challenger))
@@ -906,7 +906,7 @@ final class DownloadTasterModelTests: XCTestCase {
             XCTAssertEqual(f.model.activeProbeDownloadLimit, expected)
             XCTAssertNil(f.model.probeAwaitingLimitRelease)
         }
-        for profile in [AppPerformanceProfile.economical, .maximum] {
+        for profile in [PerformanceProfile.economical, .maximum] {
             var f = Fixture()
             f.reachIdleProbe(profile: profile)
             var decision: Decision?

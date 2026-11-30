@@ -63,17 +63,17 @@ final class TransferRateLimitTests: XCTestCase {
     }
 
     func testPreferencesRoundTripAndLegacyDefaults() throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadRateLimit = .two
         preferences.uploadRateLimit = .fifteen
         let encoded = try JSONEncoder().encode(preferences)
-        let decoded = try JSONDecoder().decode(AppPreferences.self, from: encoded)
+        let decoded = try JSONDecoder().decode(Preferences.self, from: encoded)
         XCTAssertEqual(decoded.downloadRateLimit, .two)
         XCTAssertEqual(decoded.uploadRateLimit, .fifteen)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object.removeValue(forKey: "downloadRateLimit")
         object.removeValue(forKey: "uploadRateLimit")
-        let legacy = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: object))
+        let legacy = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertEqual(legacy.downloadRateLimit, .unlimited)
         XCTAssertEqual(legacy.uploadRateLimit, .unlimited)
     }

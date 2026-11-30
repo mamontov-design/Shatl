@@ -31,9 +31,9 @@ final class CardPreviewFocusTests: XCTestCase {
 
     func testFocusHoldsFourSecondsAfterTheFlash() {
         XCTAssertEqual(
-            ShatlMotion.previewFocusHold,
-            .seconds(ShatlMotion.metricSetOutlineFlashTotalDuration + 4)
+            Motion.previewFocusHold,
+            .seconds(Motion.metricSetOutlineFlashTotalDuration + 4)
         )
-        XCTAssertEqual(ShatlMotion.previewFocusBlurRadius, 3)
+        XCTAssertEqual(Motion.previewFocusBlurRadius, 3)
     }
 }

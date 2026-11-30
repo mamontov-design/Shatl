@@ -242,9 +242,9 @@ final class SingleInstanceLockTests: XCTestCase {
     }
 
     func testOnlyALiveLaunchTakesTheUsersFolder() {
-        XCTAssertTrue(ShatlMain.usesSingleInstanceLock(.live))
-        XCTAssertFalse(ShatlMain.usesSingleInstanceLock(.unitTestHost))
-        XCTAssertFalse(ShatlMain.usesSingleInstanceLock(.xcodePreview))
+        XCTAssertTrue(ApplicationEntryPoint.usesSingleInstanceLock(.live))
+        XCTAssertFalse(ApplicationEntryPoint.usesSingleInstanceLock(.unitTestHost))
+        XCTAssertFalse(ApplicationEntryPoint.usesSingleInstanceLock(.xcodePreview))
     }
 
     // MARK: - Helpers
@@ -258,15 +258,15 @@ final class SingleInstanceLockTests: XCTestCase {
         return url
     }
 
-    private func makeDirectories() -> ShatlDirectories {
+    private func makeDirectories() -> DataDirectories {
         let rootURL = makeDirectory()
-        return ShatlDirectories(
+        return DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
     }
 
-    private func makeSessionStore(_ directories: ShatlDirectories) -> SessionStore {
+    private func makeSessionStore(_ directories: DataDirectories) -> SessionStore {
         SessionStore(
             directories: directories,
             archiveStore: TorrentArchiveStore(directories: directories),
@@ -323,8 +323,8 @@ private final class HandoffRecorder {
     var completions = 0
     var runningCopies: [URL] = []
 
-    func handoff(holderPath: String?) -> ShatlSecondaryInstanceHandoff {
-        ShatlSecondaryInstanceHandoff(
+    func handoff(holderPath: String?) -> SecondaryInstanceHandoff {
+        SecondaryInstanceHandoff(
             holder: holderPath.map {
                 SingleInstanceHolder(processIdentifier: 1, bundlePath: $0, isClosing: false)
             },

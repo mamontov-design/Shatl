@@ -10,8 +10,8 @@ import XCTest
 /// list selects that download and scrolls to it.
 @MainActor
 final class DuplicateRevealTests: XCTestCase {
-    private var preferences: AppPreferences {
-        var preferences = AppPreferences.defaultValue
+    private var preferences: Preferences {
+        var preferences = Preferences.defaultValue
         preferences.localeOverride = .russian
         return preferences
     }
@@ -129,7 +129,7 @@ final class DuplicateRevealTests: XCTestCase {
     }
 
     func testInListMessagesExistInEveryLanguage() {
-        for language in AppLocaleOverride.allCases where language != .system {
+        for language in LocaleOverride.allCases where language != .system {
             for key in ["add_torrent.error.duplicate.in_list.message", "add_torrent.error.duplicate.in_list.named_message"] {
                 let message = L10n.string(key, localeOverride: language)
                 XCTAssertNotEqual(message, key, "\(language) \(key)")

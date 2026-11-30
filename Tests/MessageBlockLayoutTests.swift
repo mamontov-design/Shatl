@@ -26,7 +26,7 @@ final class MessageBlockLayoutTests: XCTestCase {
 
         let heights = icons.map { icon in
             NSHostingView(
-                rootView: ShatlMessageBlockPrimary(
+                rootView: MessageBlockPrimary(
                     systemImage: icon,
                     title: "Не удалось получить список файлов.",
                     message: "Участники раздачи не ответили вовремя."

@@ -234,12 +234,12 @@ final class CardMotionBenchTests: XCTestCase {
             BenchStep(
                 "Раскрытие карточки",
                 compact, expanded,
-                changes: nil, window: 3, oneWay: true, animation: ShatlMotion.cardLayout
+                changes: nil, window: 3, oneWay: true, animation: Motion.cardLayout
             ),
             BenchStep(
                 "Сворачивание карточки",
                 expanded, compact,
-                changes: nil, window: 3, oneWay: true, animation: ShatlMotion.cardLayout
+                changes: nil, window: 3, oneWay: true, animation: Motion.cardLayout
             ),
             BenchStep(
                 "Выбор карточки и снятие выбора",
@@ -725,9 +725,9 @@ private final class CardBench {
             rootView: BenchCardHost(model: model, phase: phaseModel)
                 .padding(16)
                 .frame(width: size.width, height: size.height, alignment: .top)
-                .background(ShatlColor.backgroundWindow)
+                .background(Colors.backgroundWindow)
                 .shatlTypographyProfile(localeOverride: .russian)
-                .environmentObject(ShatlAccentState())
+                .environmentObject(AccentState())
         )
         window.orderFrontRegardless()
     }
@@ -962,7 +962,7 @@ private final class ListBench {
         records = (0..<count).map { index in
             makeTestRecord(originalName: "Загрузка \(index + 1)", status: .downloading, progress: 0.4)
         }
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.hasCompletedOnboarding = true
         preferences.metricsMode = mode
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
@@ -987,9 +987,9 @@ private final class ListBench {
         window.contentView = NSHostingView(
             rootView: TorrentListView(searchText: "", bottomContentPadding: 0, onRemoveSelected: {})
                 .frame(width: size.width, height: size.height)
-                .background(ShatlColor.backgroundWindow)
+                .background(Colors.backgroundWindow)
                 .environmentObject(bundle.store)
-                .environmentObject(ShatlAccentState())
+                .environmentObject(AccentState())
                 .shatlTypographyProfile(localeOverride: .russian)
         )
         if showsWindow {

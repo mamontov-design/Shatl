@@ -8,14 +8,14 @@ import XCTest
 @MainActor
 final class SequentialDownloadTests: XCTestCase {
     func testOlderPreferencesDefaultOffAndNewValueRoundTrips() throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sequentialDownload = true
         let encoded = try JSONEncoder().encode(preferences)
-        XCTAssertTrue(try JSONDecoder().decode(AppPreferences.self, from: encoded).sequentialDownload)
+        XCTAssertTrue(try JSONDecoder().decode(Preferences.self, from: encoded).sequentialDownload)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object.removeValue(forKey: "sequentialDownload")
         let old = try JSONSerialization.data(withJSONObject: object)
-        XCTAssertFalse(try JSONDecoder().decode(AppPreferences.self, from: old).sequentialDownload)
+        XCTAssertFalse(try JSONDecoder().decode(Preferences.self, from: old).sequentialDownload)
     }
 
     func testDefaultIsCapturedBeforeMagnetPreparationAndBatchChoicesAreIndependent() async throws {

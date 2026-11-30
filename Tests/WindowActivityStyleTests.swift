@@ -14,7 +14,7 @@ final class WindowActivityStyleTests: XCTestCase {
         let focus = WindowFocusModel()
         let builds = BuildCount()
         let swatch = Swatch(
-            style: ShatlWindowActivityStyle(
+            style: WindowActivityStyle(
                 active: Color(red: 1, green: 0, blue: 0),
                 inactive: Color(red: 0, green: 0, blue: 1)
             ),
@@ -55,7 +55,7 @@ final class WindowActivityStyleTests: XCTestCase {
     }
 
     private struct Swatch: View, Equatable {
-        let style: ShatlWindowActivityStyle
+        let style: WindowActivityStyle
         let builds: BuildCount
 
         var body: some View {

@@ -86,7 +86,7 @@ final class GroupSeedingSettingTests: XCTestCase {
         ] {
             let entries = values.map { TorrentSeedingSelection.Entry(id: UUID(), seedsAfterDownload: $0) }
             var requested: [Bool] = []
-            let menu = NSHostingMenu(rootView: ShatlGroupSeedingMenuToggle(
+            let menu = NSHostingMenu(rootView: GroupSeedingMenuToggle(
                 selection: TorrentSeedingSelection(entries: entries, isEnabled: true),
                 onChange: { _, seeds in requested.append(seeds) }
             ))
@@ -110,7 +110,7 @@ final class GroupSeedingSettingTests: XCTestCase {
         select(records, in: bundle.store)
         let group = try XCTUnwrap(bundle.store.rowState(for: records[0].id)?.groupSeedingSelection)
         var tasks: [Task<Bool, Never>] = []
-        let menu = NSHostingMenu(rootView: ShatlGroupSeedingMenuToggle(selection: group) { ids, seeds in
+        let menu = NSHostingMenu(rootView: GroupSeedingMenuToggle(selection: group) { ids, seeds in
             tasks.append(Task { await bundle.store.setStopAfterDownload(!seeds, for: ids) })
         })
         menu.update()

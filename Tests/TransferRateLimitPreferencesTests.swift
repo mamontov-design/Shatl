@@ -10,11 +10,11 @@ final class TransferRateLimitPreferencesTests: XCTestCase {
         let suite = "TransferRateLimitPreferencesTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadRateLimit = .two
         preferences.uploadRateLimit = .fifteen
-        AppPreferencesStore(userDefaults: defaults).save(preferences)
-        let restored = AppPreferencesStore(userDefaults: defaults).load()
+        PreferencesStore(userDefaults: defaults).save(preferences)
+        let restored = PreferencesStore(userDefaults: defaults).load()
         XCTAssertEqual(restored.downloadRateLimit, .two)
         XCTAssertEqual(restored.uploadRateLimit, .fifteen)
         XCTAssertEqual(restored.enginePerformanceSettings.downloadLimit, .two)
@@ -22,11 +22,11 @@ final class TransferRateLimitPreferencesTests: XCTestCase {
     }
 
     func testOlderPreferencesDefaultBothLimitsToUnlimited() throws {
-        let encoded = try JSONEncoder().encode(AppPreferences.defaultValue)
+        let encoded = try JSONEncoder().encode(Preferences.defaultValue)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object.removeValue(forKey: "downloadRateLimit")
         object.removeValue(forKey: "uploadRateLimit")
-        let restored = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: object))
+        let restored = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertEqual(restored.downloadRateLimit, .unlimited)
         XCTAssertEqual(restored.uploadRateLimit, .unlimited)
     }

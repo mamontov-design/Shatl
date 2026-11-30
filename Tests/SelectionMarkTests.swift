@@ -14,9 +14,9 @@ import XCTest
 @MainActor
 final class SelectionMarkTests: XCTestCase {
     func testTheMarkFollowsTheCornersOfBothCards() {
-        XCTAssertEqual(ShatlSelectionMark.diameter, 16)
-        XCTAssertEqual(ShatlSelectionMark.inset(in: TorrentCardLayout.cornerRadius), TorrentCardLayout.contentInset)
-        XCTAssertEqual(ShatlSelectionMark.inset(in: ShatlCornerRadius.containerSelectionCorner), 10)
+        XCTAssertEqual(SelectionMark.diameter, 16)
+        XCTAssertEqual(SelectionMark.inset(in: TorrentCardLayout.cornerRadius), TorrentCardLayout.contentInset)
+        XCTAssertEqual(SelectionMark.inset(in: CornerRadius.containerSelectionCorner), 10)
     }
 
     /// In a card of several lines the circle stands as far from the top as
@@ -97,7 +97,7 @@ final class SelectionMarkTests: XCTestCase {
     /// by 18 pt at the top right, so the mark stands 10 pt from its top and
     /// side, as on a download card.
     func testTheMarkStandsInTheCornerOfAnOptionCard() throws {
-        let performance = ShatlSettingsInputCard(
+        let performance = SelectionCard(
             title: "Orbit",
             isSelected: true,
             imageContainerHeight: 100,
@@ -107,14 +107,12 @@ final class SelectionMarkTests: XCTestCase {
         ) {
             Color.clear.frame(width: 48, height: 48)
         }
-        let theme = ShatlSettingsInputCard(
-            title: "Auto",
+        let theme = SelectionCard(
+            localizedTitle: "settings.appearance.theme.system",
+            systemImage: "desktopcomputer",
             isSelected: true,
-            imageContainerHeight: 81,
             action: {}
-        ) {
-            Color.clear.frame(width: 110, height: 76)
-        }
+        )
 
         for (name, card) in [("performance", AnyView(performance)), ("theme", AnyView(theme))] {
             let bitmap = try draw(card.frame(width: 130))
@@ -131,7 +129,7 @@ final class SelectionMarkTests: XCTestCase {
     /// only at the top right, where the mark stands: what a corner cuts away
     /// grows as the square of its radius.
     func testAnOptionCardRoundsTheMarksCornerLess() throws {
-        let card = ShatlSettingsInputCard(
+        let card = SelectionCard(
             title: "Orbit",
             isSelected: false,
             imageContainerHeight: 100,
@@ -148,44 +146,45 @@ final class SelectionMarkTests: XCTestCase {
 
         XCTAssertGreaterThan(topLeft, 0)
         XCTAssertEqual(Double(bottomRight) / Double(topLeft), 1, accuracy: 0.03)
-        let container = Double(ShatlCornerRadius.container)
-        let markCorner = Double(ShatlCornerRadius.containerSelectionCorner)
+        let container = Double(CornerRadius.container)
+        let markCorner = Double(CornerRadius.containerSelectionCorner)
         XCTAssertEqual(Double(topRight) / Double(topLeft), pow(markCorner / container, 2), accuracy: 0.03)
     }
 
-    /// A theme card's preview window stands low enough that the mark keeps
-    /// farther from the window's corner than from the container's edge.
-    func testTheMarkKeepsClearOfTheThemePreview() throws {
-        func themeCard(isSelected: Bool) -> some View {
-            ShatlSettingsInputCard(
-                title: "Light",
+    /// The actual theme symbols stay clear of the mark, including every
+    /// device-family symbol used for the System theme.
+    func testTheMarkKeepsClearOfTheThemeSymbols() throws {
+        func themeCard(symbol: String, isSelected: Bool) -> some View {
+            SelectionCard(
+                localizedTitle: "settings.appearance.theme.light",
+                systemImage: symbol,
                 isSelected: isSelected,
-                imageContainerHeight: 81,
                 action: {}
-            ) {
-                // The preview's picture, placed as `ThemeAppearanceDemo` does.
-                Image("settingsCardImageThemeLight")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 76, height: 76)
-                    .frame(width: 110, height: 76, alignment: .top)
-            }
+            )
             .frame(width: 130)
         }
 
-        let selected = try draw(themeCard(isSelected: true))
-        let mark = try XCTUnwrap(selected.mark(in: selected.cornerArea(bottom: 30)))
-        XCTAssertEqual(mark.width, 16, accuracy: Self.accuracy)
+        for symbol in ["desktopcomputer", "macbook", "macmini", "macstudio", "sun.max", "moon"] {
+            let selected = try draw(themeCard(symbol: symbol, isSelected: true))
+            let mark = try XCTUnwrap(selected.mark(in: selected.cornerArea(bottom: 30)), symbol)
+            XCTAssertEqual(mark.width, 16, accuracy: Self.accuracy, symbol)
 
-        // The window's outline, drawn without the mark.
-        let plain = try draw(themeCard(isSelected: false))
-        let window = plain.inkedPoints(in: CGRect(x: plain.width - 64, y: 8, width: 56, height: 60), threshold: 24)
-        XCTAssertFalse(window.isEmpty)
+            let plain = try draw(themeCard(symbol: symbol, isSelected: false))
+            let glyph = plain.inkedPoints(
+                in: CGRect(x: plain.width / 2 - 24, y: 8, width: 48, height: 56),
+                threshold: 24
+            )
+            XCTAssertFalse(glyph.isEmpty, symbol)
 
-        let centre = CGPoint(x: mark.midX, y: mark.midY)
-        let gap = window.map { hypot($0.x - centre.x, $0.y - centre.y) }.min()! - mark.width / 2
-        let edge = ShatlSelectionMark.inset(in: ShatlCornerRadius.containerSelectionCorner)
-        XCTAssertGreaterThan(gap, edge, "the mark stands \(gap) pt from the preview")
+            let centre = CGPoint(x: mark.midX, y: mark.midY)
+            let closestGlyphPoint = try XCTUnwrap(
+                glyph.map { hypot($0.x - centre.x, $0.y - centre.y) }.min(),
+                symbol
+            )
+            let gap = closestGlyphPoint - mark.width / 2
+            let edge = SelectionMark.inset(in: CornerRadius.containerSelectionCorner)
+            XCTAssertGreaterThan(gap, edge, "\(symbol): the mark stands \(gap) pt from the symbol")
+        }
     }
 
     // MARK: - Drawing
@@ -243,7 +242,7 @@ final class SelectionMarkTests: XCTestCase {
         // searched only down to its title row's top part.
         let bottom = row.usesFinishedLayout && !inWindow ? bitmap.height - 8 : 32
         // The expand button's box stands 8 pt to the left of the mark.
-        let expandRight = bitmap.width - TorrentCardLayout.contentInset - ShatlSelectionMark.diameter - 8
+        let expandRight = bitmap.width - TorrentCardLayout.contentInset - SelectionMark.diameter - 8
         let expandArea = CGRect(
             x: expandRight - TorrentCardLayout.expandButtonSize,
             y: 8,

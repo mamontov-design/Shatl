@@ -11,7 +11,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
     func testAutomaticSaveFailureStaysWithoutDialogOrShutdown() async {
         let handler = ScriptedTerminationHandler(results: [false])
         let presenter = ScriptedFailurePresenter(choices: [])
-        let quits = await ShatlTerminationFlow.resolve(handler: handler, source: .automatic, presenter: presenter)
+        let quits = await TerminationFlow.resolve(handler: handler, source: .automatic, presenter: presenter)
         XCTAssertFalse(quits)
         XCTAssertEqual(handler.finishCount, 0)
         XCTAssertEqual(presenter.presentationCount, 0)
@@ -21,7 +21,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [true])
         let presenter = ScriptedFailurePresenter(choices: [])
         var checks = 0
-        let quits = await ShatlTerminationFlow.resolve(handler: handler, source: .automatic,
+        let quits = await TerminationFlow.resolve(handler: handler, source: .automatic,
             presenter: presenter, canFinishAutomaticQuit: { checks += 1; return checks == 1 })
         XCTAssertFalse(quits)
         XCTAssertEqual(handler.callCount, 1)
@@ -33,7 +33,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [true])
         let presenter = ScriptedFailurePresenter(choices: [])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter
@@ -48,7 +48,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [false, true])
         let presenter = ScriptedFailurePresenter(choices: [.retry])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter
@@ -64,7 +64,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [false, false, false])
         let presenter = ScriptedFailurePresenter(choices: [.retry, .retry, .returnToApp])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter
@@ -80,7 +80,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [false])
         let presenter = ScriptedFailurePresenter(choices: [.quitWithoutSaving])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter
@@ -95,7 +95,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [false])
         let presenter = ScriptedFailurePresenter(choices: [])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .system,
             presenter: presenter
@@ -114,7 +114,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [true]) { events.append("engine stopped") }
         let presenter = ScriptedFailurePresenter(choices: [])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter,
@@ -130,7 +130,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [false])
         let presenter = ScriptedFailurePresenter(choices: [.returnToApp])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter,
@@ -149,7 +149,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let presenter = ScriptedFailurePresenter(choices: [])
         var savesBeforeTheAnswer: Int?
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter,
@@ -171,7 +171,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let handler = ScriptedTerminationHandler(results: [true])
         let presenter = ScriptedFailurePresenter(choices: [])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .user,
             presenter: presenter,
@@ -189,7 +189,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let presenter = ScriptedFailurePresenter(choices: [])
         var asks = 0
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: handler,
             source: .system,
             presenter: presenter,
@@ -210,14 +210,14 @@ final class ShatlTerminationFlowTests: XCTestCase {
         let torrent = URL(fileURLWithPath: "/tmp/a.torrent")
         let magnet = URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")!
 
-        XCTAssertFalse(ShatlRelaunchRequest().shouldRelaunch(after: .user))
+        XCTAssertFalse(RelaunchRequest().shouldRelaunch(after: .user))
 
-        var reopened = ShatlRelaunchRequest()
+        var reopened = RelaunchRequest()
         reopened.noteReopen()
         XCTAssertTrue(reopened.shouldRelaunch(after: .user))
         XCTAssertEqual(reopened.urls, [])
 
-        var opened = ShatlRelaunchRequest()
+        var opened = RelaunchRequest()
         opened.note([])
         XCTAssertFalse(opened.shouldRelaunch(after: .user))
         opened.note([torrent])
@@ -231,10 +231,10 @@ final class ShatlTerminationFlowTests: XCTestCase {
 
     func testQuitReasonSeparatesSystemRequestsFromUserQuit() {
         for reason in [kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown] {
-            XCTAssertEqual(ShatlTerminationRequestSource(quitReason: OSType(reason)), .system)
+            XCTAssertEqual(TerminationRequestSource(quitReason: OSType(reason)), .system)
         }
-        XCTAssertEqual(ShatlTerminationRequestSource(quitReason: nil), .user)
-        XCTAssertEqual(ShatlTerminationRequestSource(quitReason: OSType(kAEQuitApplication)), .user)
+        XCTAssertEqual(TerminationRequestSource(quitReason: nil), .user)
+        XCTAssertEqual(TerminationRequestSource(quitReason: OSType(kAEQuitApplication)), .user)
     }
 
     func testQuitWithoutSavingLeavesLastCommittedSessionUntouched() async throws {
@@ -259,7 +259,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         writer.failNextWrite()
         let presenter = ScriptedFailurePresenter(choices: [.quitWithoutSaving])
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: bundle.store,
             source: .user,
             presenter: presenter
@@ -275,7 +275,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
     }
 }
 
-private final class ScriptedTerminationHandler: ShatlTerminationPreparing {
+private final class ScriptedTerminationHandler: TerminationPreparing {
     private var results: [Bool]
     private let onFinish: () -> Void
     private(set) var callCount = 0
@@ -299,15 +299,15 @@ private final class ScriptedTerminationHandler: ShatlTerminationPreparing {
     }
 }
 
-private final class ScriptedFailurePresenter: ShatlTerminationFailurePresenting {
-    private var choices: [ShatlTerminationSaveFailureChoice]
+private final class ScriptedFailurePresenter: TerminationFailurePresenting {
+    private var choices: [TerminationSaveFailureChoice]
     private(set) var presentationCount = 0
 
-    init(choices: [ShatlTerminationSaveFailureChoice]) {
+    init(choices: [TerminationSaveFailureChoice]) {
         self.choices = choices
     }
 
-    func presentSessionSaveFailure() -> ShatlTerminationSaveFailureChoice {
+    func presentSessionSaveFailure() -> TerminationSaveFailureChoice {
         presentationCount += 1
         return choices.isEmpty ? .returnToApp : choices.removeFirst()
     }

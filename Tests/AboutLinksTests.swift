@@ -10,7 +10,7 @@ import XCTest
 /// make the window taller in that language alone.
 @MainActor
 final class AboutLinksTests: XCTestCase {
-    private let languages = AppLocaleOverride.allCases.filter { $0 != .system }
+    private let languages = LocaleOverride.allCases.filter { $0 != .system }
     private let site = "https://mamontov-design.github.io/Shatl/"
     /// The 440 pt window less its 16 pt sides.
     private let contentWidth: CGFloat = 440 - 16 * 2
@@ -42,12 +42,12 @@ final class AboutLinksTests: XCTestCase {
     }
 
     func testLegalLanguageFollowsTheLanguageNotTheRegion() {
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: "ru"), "ru")
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: "ru-KZ"), "ru")
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: "en-GB"), "en")
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: "zh-Hans"), "en")
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: "uk"), "en")
-        XCTAssertEqual(ShatlLinks.legalLanguage(forInterfaceLanguage: nil), "en")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: "ru"), "ru")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: "ru-KZ"), "ru")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: "en-GB"), "en")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: "zh-Hans"), "en")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: "uk"), "en")
+        XCTAssertEqual(ExternalLinks.legalLanguage(forInterfaceLanguage: nil), "en")
     }
 
     func testEveryLinkIsTranslated() {
@@ -66,7 +66,7 @@ final class AboutLinksTests: XCTestCase {
         for language in languages {
             let row = HStack(spacing: AboutSettingsFooter.linkSpacing) {
                 ForEach(AboutLink.allCases) { link in
-                    ShatlLinkButton(
+                    LinkButton(
                         title: L10n.string(link.titleKey, localeOverride: language),
                         url: link.url(localeOverride: language)
                     )
@@ -83,7 +83,7 @@ final class AboutLinksTests: XCTestCase {
         for language in languages {
             let signature = L10n.string("settings.about.footer", localeOverride: language)
             let line = Text(signature)
-                .shatlTypography(ShatlTypography.captionRegular)
+                .shatlTypography(Typography.captionRegular)
                 .fixedSize()
                 .shatlTypographyProfile(localeOverride: language)
             let width = NSHostingView(rootView: line).fittingSize.width

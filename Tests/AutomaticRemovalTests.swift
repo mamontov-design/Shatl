@@ -98,18 +98,18 @@ final class AutomaticRemovalTests: XCTestCase {
     }
 
     func testPreferredSeedingIsRestoredAndOldPreferencesDefaultOff() throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         for stopped in [false, true] {
             preferences.alwaysStopAfterDownload = stopped
             preferences.removesCompletedDownloads = true
             XCTAssertFalse(preferences.seedsAfterDownload)
-            preferences = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(preferences))
+            preferences = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences))
             preferences.removesCompletedDownloads = false
             XCTAssertEqual(preferences.seedsAfterDownload, !stopped)
         }
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(preferences)) as? [String: Any])
         object.removeValue(forKey: "removesCompletedDownloads")
-        let old = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: object))
+        let old = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertFalse(old.removesCompletedDownloads)
     }
 

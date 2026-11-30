@@ -11,7 +11,7 @@ final class DownloadQueueStoreTests: XCTestCase {
                          journal: DownloadQueueJournal? = nil, disk: FakeDiskSpaceReader? = nil) async throws
         -> (TestStoreBundle, FakeTorrentEngine, [TorrentRecord]) {
         let engine = FakeTorrentEngine()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

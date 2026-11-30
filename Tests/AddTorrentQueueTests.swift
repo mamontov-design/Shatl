@@ -573,7 +573,7 @@ final class AddTorrentQueueTests: XCTestCase {
         XCTAssertTrue(isReady)
         XCTAssertNotNil(review.closingLoss, "Two waiting: the quit asks")
 
-        let shouldTerminate = await ShatlTerminationFlow.resolve(
+        let shouldTerminate = await TerminationFlow.resolve(
             handler: bundle.store,
             source: .user,
             presenter: UnexpectedSaveFailurePresenter(),
@@ -647,8 +647,8 @@ final class AddTorrentQueueTests: XCTestCase {
 
 /// The session saves in these tests; a failure would be a bug.
 @MainActor
-private final class UnexpectedSaveFailurePresenter: ShatlTerminationFailurePresenting {
-    func presentSessionSaveFailure() -> ShatlTerminationSaveFailureChoice {
+private final class UnexpectedSaveFailurePresenter: TerminationFailurePresenting {
+    func presentSessionSaveFailure() -> TerminationSaveFailureChoice {
         XCTFail("The session failed to save on quit")
         return .returnToApp
     }

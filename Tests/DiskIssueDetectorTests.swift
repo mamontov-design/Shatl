@@ -63,7 +63,7 @@ final class DiskIssueDetectorTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -111,7 +111,7 @@ final class DiskIssueDetectorTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -159,7 +159,7 @@ final class DiskIssueDetectorTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -220,7 +220,7 @@ final class DiskIssueDetectorTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -262,7 +262,7 @@ final class DiskIssueDetectorTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )

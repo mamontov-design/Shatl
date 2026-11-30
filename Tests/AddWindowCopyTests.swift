@@ -12,10 +12,10 @@ import XCTest
 final class AddWindowCopyTests: XCTestCase {
     func testFileListWaitWithoutNetworkSaysTheMacIsOffline() async {
         let title = await reviewErrorTitle(afterTimeoutWhileOffline: true)
-        XCTAssertEqual(title, ShatlErrorCatalog.offlineMetadataError(localeOverride: .russian).title)
+        XCTAssertEqual(title, ErrorCatalog.offlineMetadataError(localeOverride: .russian).title)
         XCTAssertEqual(title, "Нет подключения к\u{00A0}интернету.")
         // Its own kind, so the window shows it with its own icon.
-        XCTAssertEqual(ShatlErrorCatalog.offlineMetadataError().kind, .noConnection)
+        XCTAssertEqual(ErrorCatalog.offlineMetadataError().kind, .noConnection)
     }
 
     func testFileListWaitWithNetworkNamesPeersAndConnection() async {
@@ -26,7 +26,7 @@ final class AddWindowCopyTests: XCTestCase {
     /// Among several, an unreadable link is pasted again into the same
     /// window, which takes it at its end (`DraggedDownloadStoreTests`).
     func testAnUnreadableLinkAmongSeveralIsPastedIntoTheWindow() {
-        let error = ShatlErrorCatalog.reviewError(
+        let error = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .invalidMagnet),
             source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc"),
             localeOverride: .russian
@@ -47,7 +47,7 @@ final class AddWindowCopyTests: XCTestCase {
             "add_torrent.review.low_space.fix.one_file.promised",
             "add_torrent.review.low_space.fix.many_files.promised",
         ]
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             let button = L10n.string("add_torrent.review.confirm", localeOverride: locale)
             for key in fixes {
                 let text = L10n.string(key, localeOverride: locale)
@@ -74,7 +74,7 @@ final class AddWindowCopyTests: XCTestCase {
     /// A folder out of reach is named in the title; the way to fix it
     /// promises the button back by the name it wears, in every language.
     func testUnavailableFolderMessagePromisesTheDownloadButtonBack() {
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             let button = L10n.string("add_torrent.review.confirm", localeOverride: locale)
             let title = L10n.string("add_torrent.review.folder_unavailable.title", localeOverride: locale)
             let fix = L10n.string("add_torrent.review.folder_unavailable.fix", localeOverride: locale)
@@ -96,20 +96,20 @@ final class AddWindowCopyTests: XCTestCase {
     /// way to "Следующая загрузка" and closing would take the others.
     func testMessagesThatCloseTheWindowHaveATextForSeveral() {
         let source = AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/broken.torrent")
-        for language in AppLocaleOverride.allCases where language != .system {
+        for language in LocaleOverride.allCases where language != .system {
             let kinds: [TorrentEngineError.Kind] = [
                 .invalidMagnet, .invalidTorrentFile, .draftPreparationLost, .torrentNotFound, .engineFailure,
             ]
             let errors: [TorrentErrorState] = kinds.map { kind in
-                ShatlErrorCatalog.reviewError(
+                ErrorCatalog.reviewError(
                     for: TorrentEngineError(kind: kind),
                     source: source,
                     localeOverride: language
                 )
             } + [
-                ShatlErrorCatalog.offlineMetadataError(localeOverride: language),
-                ShatlErrorCatalog.duplicateDraftError(localeOverride: language),
-                ShatlErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: language),
+                ErrorCatalog.offlineMetadataError(localeOverride: language),
+                ErrorCatalog.duplicateDraftError(localeOverride: language),
+                ErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: language),
             ]
             for error in errors {
                 let several = error.messageAmongSeveral ?? ""
@@ -124,10 +124,10 @@ final class AddWindowCopyTests: XCTestCase {
         }
         // Among several, the duplicate's name moves into the title, and the
         // text does not repeat it.
-        let named = ShatlErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: .russian)
+        let named = ErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: .russian)
         XCTAssertEqual(named.titleAmongSeveral, "Загрузка «Northstar.S01» уже есть.")
         XCTAssertFalse(named.messageAmongSeveral?.contains("Northstar.S01") ?? true)
-        let namedInList = ShatlErrorCatalog.duplicateDraftError(
+        let namedInList = ErrorCatalog.duplicateDraftError(
             torrentName: "Northstar.S01",
             showsInList: true,
             localeOverride: .russian
@@ -135,10 +135,10 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertNotNil(namedInList.titleAmongSeveral)
         XCTAssertFalse(namedInList.messageAmongSeveral?.contains("Northstar.S01") ?? true)
         // With no name, "Показать в списке" serves both, so one text does.
-        XCTAssertNil(ShatlErrorCatalog.duplicateDraftError(showsInList: true, localeOverride: .russian).messageAmongSeveral)
-        XCTAssertNil(ShatlErrorCatalog.duplicateDraftError(localeOverride: .russian).titleAmongSeveral)
+        XCTAssertNil(ErrorCatalog.duplicateDraftError(showsInList: true, localeOverride: .russian).messageAmongSeveral)
+        XCTAssertNil(ErrorCatalog.duplicateDraftError(localeOverride: .russian).titleAmongSeveral)
         XCTAssertNil(
-            ShatlErrorCatalog.reviewError(
+            ErrorCatalog.reviewError(
                 for: TorrentEngineError(kind: .metadataTimeout),
                 source: source,
                 localeOverride: .russian
@@ -149,21 +149,21 @@ final class AddWindowCopyTests: XCTestCase {
     /// Among several downloads, a title names the download: a broken file
     /// by its name in Finder, a link by the name it carries.
     func testTitlesAmongSeveralNameTheDownload() {
-        let file = ShatlErrorCatalog.reviewError(
+        let file = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .invalidTorrentFile),
             source: AddTorrentSource(kind: .externalOpen, rawValue: "/Users/someone/Downloads/tor164677.torrent"),
             localeOverride: .russian
         )
         XCTAssertEqual(file.titleAmongSeveral, "Не\u{00A0}удалось открыть «tor164677.torrent».")
 
-        let link = ShatlErrorCatalog.reviewError(
+        let link = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .metadataTimeout),
             source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc&dn=Northstar+S01"),
             localeOverride: .russian
         )
         XCTAssertTrue(link.titleAmongSeveral?.contains("«Northstar S01»") == true, link.titleAmongSeveral ?? "")
 
-        let bareLink = ShatlErrorCatalog.reviewError(
+        let bareLink = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .invalidMagnet),
             source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc"),
             localeOverride: .russian
@@ -171,9 +171,9 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertNil(bareLink.titleAmongSeveral, "A link without a name keeps the plain title")
 
         // The network is the trouble, not the download: no name.
-        XCTAssertNil(ShatlErrorCatalog.offlineMetadataError(localeOverride: .russian).titleAmongSeveral)
+        XCTAssertNil(ErrorCatalog.offlineMetadataError(localeOverride: .russian).titleAmongSeveral)
 
-        let long = ShatlErrorCatalog.reviewError(
+        let long = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .engineFailure),
             source: AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/" + String(repeating: "Northstar.S01.", count: 8) + "torrent"),
             localeOverride: .russian
@@ -202,21 +202,21 @@ final class AddWindowCopyTests: XCTestCase {
     /// in again: trackers name files like "tor164677.torrent".
     func testSkipQuestionNamesTheFileAndItsFolder() {
         let file = skipDraft(source: AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/Probe Folder/tor164677.torrent"))
-        let question = ShatlErrorCatalog.skipDownloadQuestion(for: file, canSave: true, localeOverride: .russian)
+        let question = ErrorCatalog.skipDownloadQuestion(for: file, canSave: true, localeOverride: .russian)
         XCTAssertEqual(plain(question.title), "Не скачивать «Northstar.S01»?")
         XCTAssertTrue(question.message.contains("«tor164677.torrent»"), question.message)
         XCTAssertTrue(question.message.contains("«Probe Folder»"), question.message)
         XCTAssertTrue(plain(question.message).hasSuffix("Если сохранить её в список загрузок, она подождёт там, пока вы её не запустите."))
 
-        let unsavable = ShatlErrorCatalog.skipDownloadQuestion(for: file, canSave: false, localeOverride: .russian)
+        let unsavable = ErrorCatalog.skipDownloadQuestion(for: file, canSave: false, localeOverride: .russian)
         XCTAssertFalse(plain(unsavable.message).contains("сохранить"), unsavable.message)
 
         let link = skipDraft(source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc"))
-        let linkQuestion = ShatlErrorCatalog.skipDownloadQuestion(for: link, canSave: true, localeOverride: .russian)
+        let linkQuestion = ErrorCatalog.skipDownloadQuestion(for: link, canSave: true, localeOverride: .russian)
         XCTAssertTrue(plain(linkQuestion.message).contains("снова открыть ссылку"), linkQuestion.message)
 
         // Japanese runs its sentences on without a space.
-        let japanese = ShatlErrorCatalog.skipDownloadQuestion(for: link, canSave: true, localeOverride: .japanese)
+        let japanese = ErrorCatalog.skipDownloadQuestion(for: link, canSave: true, localeOverride: .japanese)
         XCTAssertFalse(japanese.message.contains("。 "), japanese.message)
     }
 
@@ -241,7 +241,7 @@ final class AddWindowCopyTests: XCTestCase {
     /// to open it from again; with several, it counts them.
     func testCloseQuestionNamesOneDownloadAndCountsSeveral() {
         let file = skipDraft(source: AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/Probe Folder/tor164677.torrent"))
-        let one = ShatlErrorCatalog.closeWindowQuestion(
+        let one = ErrorCatalog.closeWindowQuestion(
             losing: [file],
             savableCount: 1,
             includesWaitingLinks: false,
@@ -253,7 +253,7 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertTrue(plain(one.message).hasSuffix("Если сохранить её в список загрузок, она подождёт там, пока вы её не запустите."))
 
         let link = skipDraft(source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc"))
-        let two = ShatlErrorCatalog.closeWindowQuestion(
+        let two = ErrorCatalog.closeWindowQuestion(
             losing: [file, link],
             savableCount: 2,
             includesWaitingLinks: false,
@@ -261,7 +261,7 @@ final class AddWindowCopyTests: XCTestCase {
         )
         XCTAssertEqual(plain(two.title), "2 загрузки не добавлены")
         XCTAssertTrue(plain(two.message).hasSuffix("Если сохранить их в список загрузок, они подождут там, пока вы их не запустите."))
-        let five = ShatlErrorCatalog.closeWindowQuestion(
+        let five = ErrorCatalog.closeWindowQuestion(
             losing: Array(repeating: file, count: 5),
             savableCount: 5,
             includesWaitingLinks: false,
@@ -269,7 +269,7 @@ final class AddWindowCopyTests: XCTestCase {
         )
         XCTAssertEqual(plain(five.title), "5 загрузок не добавлены")
 
-        let waiting = ShatlErrorCatalog.closeWindowQuestion(
+        let waiting = ErrorCatalog.closeWindowQuestion(
             losing: [file, link],
             savableCount: 1,
             includesWaitingLinks: true,
@@ -277,7 +277,7 @@ final class AddWindowCopyTests: XCTestCase {
         )
         XCTAssertTrue(plain(waiting.message).hasSuffix("Ссылки, для которых ещё нет списка файлов, сохранить нельзя."))
 
-        let unsavable = ShatlErrorCatalog.closeWindowQuestion(
+        let unsavable = ErrorCatalog.closeWindowQuestion(
             losing: [file, link],
             savableCount: 0,
             includesWaitingLinks: true,
@@ -317,7 +317,7 @@ final class AddWindowCopyTests: XCTestCase {
         let file = skipDraft(source: AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/Probe Folder/tor164677.torrent"))
         let link = skipDraft(source: AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:abc"))
 
-        let one = ShatlErrorCatalog.closeWindowQuestion(
+        let one = ErrorCatalog.closeWindowQuestion(
             losing: [file],
             savableCount: 1,
             includesWaitingLinks: false,
@@ -328,7 +328,7 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertTrue(plain(one.message).hasPrefix("Если выйти из Shatl, она не появится в списке загрузок"), one.message)
         XCTAssertTrue(one.message.contains("«tor164677.torrent»") && one.message.contains("«Probe Folder»"), one.message)
 
-        let several = ShatlErrorCatalog.closeWindowQuestion(
+        let several = ErrorCatalog.closeWindowQuestion(
             losing: [file, link],
             savableCount: 2,
             includesWaitingLinks: false,
@@ -381,7 +381,7 @@ final class AddWindowCopyTests: XCTestCase {
     private func reviewErrorTitle(afterTimeoutWhileOffline isOffline: Bool) async -> String? {
         let engine = FakeTorrentEngine()
         await engine.setPrepareError(TorrentEngineError(kind: .metadataTimeout))
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.localeOverride = .russian
         let bundle = makeTestStoreBundle(engine: engine, preferences: preferences)
         addTeardownBlock {

@@ -11,7 +11,7 @@ import XCTest
 /// are labelled, in every language, and warn before the list is wiped.
 @MainActor
 final class SessionCopyTests: XCTestCase {
-    private let languages = AppLocaleOverride.allCases.filter { $0 != .system }
+    private let languages = LocaleOverride.allCases.filter { $0 != .system }
 
     func testSaveFailuresNameTheCheckAgainButton() {
         let keys = [
@@ -70,7 +70,7 @@ final class RemovalCopyTests: XCTestCase {
     /// Deleting a download that is still being added asks the same question
     /// as any removal, in every language.
     func testPendingAdditionAsksTheRemovalQuestion() {
-        for language in AppLocaleOverride.allCases where language != .system {
+        for language in LocaleOverride.allCases where language != .system {
             XCTAssertEqual(
                 L10n.string("add_torrent.cancel.title", localeOverride: language),
                 L10n.string("remove_dialog.choice.title", localeOverride: language),
@@ -91,7 +91,7 @@ final class StatisticsCopyTests: XCTestCase {
     ]
 
     func testEveryRowIsTranslated() {
-        for language in AppLocaleOverride.allCases where language != .system {
+        for language in LocaleOverride.allCases where language != .system {
             for key in rows {
                 XCTAssertNotEqual(L10n.string(key, localeOverride: language), key, "\(language) \(key)")
             }
@@ -117,11 +117,11 @@ final class StatisticsCopyTests: XCTestCase {
     @MainActor
     func testEveryRowFitsOneLineInEveryLanguage() {
         let textWidth: CGFloat = (440 - 16 * 2 - 12 * 2 - 10) / 2 - 16 - 2
-        for language in AppLocaleOverride.allCases where language != .system {
+        for language in LocaleOverride.allCases where language != .system {
             for item in DataCollectionItem.allCases {
                 let title = L10n.string(item.titleKey, localeOverride: language)
                 let row = Text(title)
-                    .shatlTypography(ShatlTypography.bodyRegular)
+                    .shatlTypography(Typography.bodyRegular)
                     .fixedSize()
                     .shatlTypographyProfile(localeOverride: language)
                 let width = NSHostingView(rootView: row).fittingSize.width

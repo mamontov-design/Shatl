@@ -11,27 +11,38 @@
 
 ## Project map
 
-- `App/SwiftUIApp`: SwiftUI/AppKit presentation and user flows.
-  `Bootstrap` owns launch, commands, lifecycle and single-instance handoff;
-  `Integrations` groups Dock, menu bar, notifications and updates;
-  `Localization` owns localized text utilities. `Views` groups screens and
-  their components by feature, with reused product UI in `Views/Shared`.
-  `Styles` groups design tokens in `DesignTokens`, accent state in `Accent`,
-  shared wordmark/logomark rendering in `Brand`, and UI families in
-  `Components`. Keep private helpers and environment keys with their owner.
-- `App/ShatlCore`: models, `AppStore`, persistence, services, and presentation
-  rules. Views must not talk to libtorrent directly.
-  `State` owns the application store; `Addition`, `Preferences`, `Torrents`,
-  `Transfers` and `Queue` group their models and behavior. Durable state lives
-  in `Persistence`, payload and disk operations in `Filesystem`. `Lifecycle`,
-  `Networking`, `Notifications`, `Telemetry`, `Errors` and `Diagnostics` own
-  their respective services. `Engine` holds the engine protocol and snapshots.
-  Keep private helpers with their owners; do not split stateful classes or
-  widen access merely to meet a file-size limit.
-- `App/LibtorrentShim`: the only libtorrent/C++ boundary.
-- `Tests`: XCTest regression suite for both product behavior and safety rules.
+- `App/UI`: SwiftUI/AppKit screens in `Views`, reused product components in
+  `Views/Shared`, and appearance definitions/modifiers in `Styles`.
+  `ApplicationCommands.swift` owns the user-facing menu commands.
+- `App/Startup`: application entry point, dependency assembly, preview
+  environment and secondary-instance handoff.
+- `App/Lifecycle`: application delegate, termination and relaunch handling.
+- `App/Integrations`: controllers connecting Dock, menu bar, notifications,
+  updates and hardware-specific platform information. Their renderers live in UI.
+- `App/Core`: models, `AppStore`, persistence, services, and presentation
+  rules. Views must not talk to libtorrent directly. `State` owns the store;
+  `Addition`, `Preferences`, `Torrents`, `Transfers` and `Queue` own their
+  respective data and behavior. Durable state lives in `Persistence`, file/disk
+  operations in `Filesystem`. `Lifecycle`, `Networking`, `Notifications`,
+  `Telemetry`, `Errors`, `Diagnostics` and `Localization` own their services.
+  `Engine` holds the engine protocol and snapshots.
+- `App/EngineShim`: the only libtorrent/C++ boundary. Keep the concrete
+  LibtorrentEngine/LibtorrentSessionBridge and Objective-C runtime names.
+- `App/ExternalLinks.swift` and `App/ThirdPartyComponent.swift`: shared product
+  links and third-party metadata.
+- Keep private helpers with their owner; do not split stateful classes or
+  widen access merely to meet a file-size limit. Mixed files remain whole on P2;
+  their agreed extractions/merges belong to P3–P6.
+- `Tests`: XCTest regression suite for product behavior and safety rules.
 - The landing page is developed outside this repository. Do not add a landing
   or Pages workflow here unless the user explicitly puts it in scope.
+
+## Source placement and naming
+
+- Before adding, moving, renaming or splitting source files, read
+  [NamingGuide.md](Docs/Development/NamingGuide.md).
+- That guide defines the current structure and naming rules. Earlier migration
+  plans do not define the placement or names of new files.
 
 ## Build and verification
 
@@ -90,7 +101,7 @@ something new shows a part listed here, add the place to its line.
   Finished rows retain their adaptive HStack. Demos omit budgets for controls
   unavailable there. Measure actual text height/alignment for each typography
   profile; do not add a geometry-to-State feedback loop for title sizing.
-- Metric formats (`MetricsDisplayRules`, `Metrics`): the card's speed set,
+- Metric formats (`MetricsDisplayRules`, `MetricsFormatter`): the card's speed set,
   expanded groups and speed chips; the Dock's compact speed badges
   (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
   colour tokens from `components / other / badge-speed`); the menu bar's
@@ -133,10 +144,10 @@ something new shows a part listed here, add the place to its line.
   Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
   wait 2/4/6/8/10 minutes. Model changes and
   manual evidence live in the internal Shatl Download Taster reference.
-- Menu bar speeds (`ShatlMenuBarSpeeds`): a fixed-width `NSStatusItem`.
+- Menu bar speeds (`MenuBarSpeedController`): a fixed-width `NSStatusItem`.
   A template image draws the two translucent halves, arrows and units;
   `MenuBarSpeedNumbersView` supplies live 11 pt numbers in the same cells,
-  with native `numericText` and `ShatlMotion.metricResize`. Reduce Motion
+  with native `numericText` and `Motion.metricResize`. Reduce Motion
   and `rollsNumberChanges` control rolling. The hosting view passes clicks
   through and does not apply extra vibrancy: primary text follows the
   button appearance, multiplied by the template alpha (0.85 for real digits,
@@ -159,7 +170,7 @@ something new shows a part listed here, add the place to its line.
   status item and numbers host entirely. Debug previews temporarily override the
   location without saving it; changing the location ends them. The precision
   popover also says external speeds are enabled separately and always simplified.
-- Settings symbol selectors (`ShatlSettingsInputCard`): themes and speed location
+- Settings symbol selectors (`SelectionCard`): themes and speed location
   use one centred outline SF Symbol in a 73 pt plate, 24 pt Regular, primary typography when selected
   and secondary otherwise. Speed-location symbols render hierarchically;
   theme symbols stay monochrome. Each click, including the selected card,
@@ -172,15 +183,15 @@ something new shows a part listed here, add the place to its line.
   violet8/violetDark8 over purpleA3/purpleDarkA4; arrows have no shadow.
   Only the filled arc shares the selector's activation pulse; the track and arrow
   retain their colors. Arrow swing and visibility guards remain unchanged.
-  Old theme artwork stays in the
-  project until the owner approves its removal. `MacDeviceSymbol` reads the
+  The old theme artwork and its window-button shapes were removed with the
+  owner's approval; theme selectors use SF Symbols. `MacDeviceSymbol` reads the
   hardware family once off the UI thread, retaining only the symbol and falling
   back to desktopcomputer; tests do not launch its hardware probe. The Display
   tab has a 485 pt scrolling viewport (owner's adjustment), reduced on smaller
   screens. A caption under the themes explains that System follows macOS and
   separates their labels from the Total speeds group.
 - Settings groups (including the add window’s right-hand panel, for single and
-  queued additions) share ShatlSettingsParameter and ShatlSettingsToggleRow.
+  queued additions) share SettingsParameter and SettingsToggleRow.
   Groups own 4 pt padding; each row owns 8 pt padding and a
   continuous 16 pt highlight surface. Dividers use 8 pt horizontal / 4 pt
   vertical padding. Toggle changes do not pulse their row (owner, 2026-11-23). Selector cards retain their activation pulse.
@@ -217,7 +228,7 @@ something new shows a part listed here, add the place to its line.
   Notices aggregate remaining files by mode, retain the added download,
   stay until Close and precede Halo. Finder is available for one remaining file.
   Tests inject a temporary trash destination; they never clean the user's Trash.
-- Metric plates (`ShatlMetricSet`, `ShatlMetricItem`, `ShatlMetricGroup`):
+- Metric plates (`MetricSet`, `MetricItem`, `MetricGroup`):
   the card's speed set and expanded groups, the demo cards, and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts
   ("1 из 2", `of` / `total`) and a spinner (`isPending`); Figma
@@ -238,7 +249,7 @@ something new shows a part listed here, add the place to its line.
   presentation ID; stale completion callbacks cannot resurrect a cancelled exit.
   New additions, manual activity and disabling the preference cancel the pending exit.
   Cancellation lasts until a new completion; the preference persists, the arm does not.
-  Automatic requests enter NSApp.terminate through ShatlTerminationRequestDispatcher
+  Automatic requests enter NSApp.terminate through TerminationRequestDispatcher
   (RunLoop.main.perform), never directly from a Swift Task or main dispatch-queue
   callback: terminateLater's nested AppKit loop otherwise blocks the async save/reply
   job and leaves Cmd+Q disabled (live sample, 2026-11-20). Regression coverage uses
@@ -296,14 +307,14 @@ something new shows a part listed here, add the place to its line.
   so sibling cards move with the changing height; the initial state is unanimated.
   Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
-- Status badges (`ShatlStatusBadgePalette`): the card's badge, on one line
+- Status badges (`StatusBadgePalette`): the card's badge, on one line
   too, the demo cards and the monochrome appearance. The symbol occupies
   a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
   to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
   descriptions.
-- Selection mark (`ShatlSelectionMark`): the download card and the option
-  cards (`ShatlSettingsInputCard`: performance modes, themes).
+- Selection mark (`SelectionMark`): the download card and the option
+  cards (`SelectionCard`: performance modes, themes).
 - Transfer rate sliders (`TransferRateSliders`, Settings → Downloads):
   two independent saved choices 2/5/10/15 MiB/s or unlimited, default unlimited.
   Keep each native slider bound to its own local `@State`; initialize it from
@@ -331,7 +342,7 @@ something new shows a part listed here, add the place to its line.
   a 32 × 27 pt button centered over the bottom of the main download list,
   independently of side speed chips. Uses their 6 pt/macOS 27 and 12 pt/macOS 26
   bottom insets and reserves scrolling room for the last card. Shares their
-  ShatlBottomChipSurface glass, 6 pt content padding and OS-specific corners;
+  BottomChipSurface glass, 6 pt content padding and OS-specific corners;
   red tint, exclamationmark.brakesignal, monochrome accent in monochrome.
   It appears during any transfer activity when either direction has a limit,
   including one transfer or upload-only activity. Do not require activity in
@@ -354,8 +365,8 @@ something new shows a part listed here, add the place to its line.
   Settings → Data and in the onboarding's statistics step, the inspectable
   payload, README "Privacy", the privacy policy on the site, the Privacy
   Manifest. Any change to what is sent goes into all of them.
-- Message block (`ShatlMessageBlockPrimary` in
-  `Styles/Components/MessageBlock/ShatlMessageBlockPrimary.swift`): session
+- Message block (`MessageBlockPrimary` in
+  `App/UI/Views/Shared/Messages/MessageBlockPrimary.swift`): session
   loading and recovery, both empty searches, the drop screen, the 1.0.6
   update message, the add window's messages and its summary. Callers supply
   content, actions, tone and width. The block owns the layout and motion:
@@ -377,7 +388,7 @@ something new shows a part listed here, add the place to its line.
   acknowledging the introduction. New installs only see the Settings introduction.
   Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
   digits and a separately replaced plural suffix. Other message rows keep their defaults.
-- Brand marks (`ShatlWordmark`: the type wordmark `ShatlTypeWordmark` and
+- Brand marks (`Wordmark`: the type wordmark `TypeWordmark` and
   the logomark): the empty list, where the box follows the mark shown
   (`heightFollowsMark`) and the window's title fades with the wordmark
   (`MainWindowTitle`); Settings → About, one box for both marks; the
@@ -394,25 +405,25 @@ something new shows a part listed here, add the place to its line.
   TimelineView-driven morph is not retimed or restarted.
   In About, “Shatl” appears beside Licences under the logomark, after the choice
   has held for one second. The
-  wordmark's colours (`ShatlColor.Wordmark`: four hues, grey in monochrome, the macOS accent
-  mixed by weight) and timings (`ShatlMotion.wordmark*`,
+  wordmark's colours (`Colors.Wordmark`: four hues, grey in monochrome, the macOS accent
+  mixed by weight) and timings (`Motion.wordmark*`,
   `brandMarkChangeDuration`); under Reduce Motion both marks stand still,
   and both pause when unwatched. Each mark brakes for 600 ms if its
   window stays visible after losing focus and freezes when hidden. It
   resumes from the last rendered frame. Both marks keep separate cycle
   positions per window while their selection is shared.
   Its four hues also tint the Settings option cards' wink
-  (`ShatlColor.InputCardActivationPulse`).
-- Link button (`ShatlLinkButton`): the About footer and the "Лицензии"
+  (`Colors.InputCardActivationPulse`).
+- Link button (`LinkButton`): the About footer and the "Лицензии"
   button (name alone, no symbol); on a popover, `onPopover()`, Figma's
   "Contrast on Transparent" variants: the licences, monochrome and transfer-limit
-  popovers. Popovers with buttons share ShatlInfoPopoverLayout from
-  `Styles/Components/Popover/ShatlPopover.swift`:
+  popovers. Popovers with buttons share InfoPopoverLayout from
+  `App/UI/Views/Shared/LocalizedPopover.swift`:
   340 pt width, 16 pt vertical padding, 8 pt side padding and another 8 pt inset
   for text only. The button's own 8 pt label inset aligns its text with the heading
   and paragraphs.
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
-  `ShatlThirdPartyComponent` (`ThirdPartyLicensesTests`).
+  `ThirdPartyComponent` (`ThirdPartyLicensesTests`).
 - The add window separates path/sequential/original-file removal/alias from
   the completion group. Alias help uses shatlPopover, titled «Псевдоним».
   Completion groups say «Делиться с участниками раздачи»; context menus keep
@@ -465,11 +476,11 @@ something new shows a part listed here, add the place to its line.
 - `session.json`, archived torrents, bookmarks, and fastresume data are durable
   state, not cache. A failed initial load must stay fail-closed and must not be
   overwritten until the user explicitly starts with an empty list.
-- Unit tests are hosted in `Shatl.app`, so a test run also runs `ShatlApp`.
-  Under XCTest (`ShatlLaunchMode.unitTestHost`) the host must stay inert: no
-  `AppEnvironment.live()`, no bootstrap, no Sparkle, no telemetry. Otherwise
+- Unit tests are hosted in `Shatl.app`, so a test run also runs `DesktopApplication`.
+  Under XCTest (`LaunchMode.unitTestHost`) the host must stay inert: no
+  `RuntimeEnvironment.live()`, no bootstrap, no Sparkle, no telemetry. Otherwise
   every test run touches the user's real session and preferences.
-- One live Shatl per data folder. `ShatlMain` takes `Shatl.lock` (`flock`,
+- One live Shatl per data folder. `ApplicationEntryPoint` takes `Shatl.lock` (`flock`,
   close-on-exec) in the data folder root before SwiftUI starts; a second copy
   builds no store, hands its torrents to the first copy and quits. Cleanup must
   never delete the lock file or the folder root.
@@ -481,8 +492,8 @@ something new shows a part listed here, add the place to its line.
   hidden, not taken apart (Settings, the main window with an empty list),
   and motion in it went on at 60 Hz until Shatl quit: the speedometers took
   about a tenth of a core, the wordmark more (measured in November 2026).
-  `ShatlWindowVisibilityReader` and, in Settings, `shatlTabIsShown` say
-  whether a view is seen. A `repeatForever` goes through `ShatlEndlessSwing`,
+  `WindowVisibilityReader` and, in Settings, `shatlTabIsShown` say
+  whether a view is seen. A `repeatForever` goes through `EndlessSwing`,
   shown only then, since a change of state without an animation does not
   end it; a `TimelineView` is paused and a loop task keyed by it
   (`SettingsMotionVisibilityTests`).
@@ -527,10 +538,10 @@ something new shows a part listed here, add the place to its line.
   on the expanded card, whose download is watched; from 25, digits also
   stop rolling and the bar steps 10 %); the level enters each card through
   its row inputs. Digits roll only while "Анимировать смену чисел" is on
-  (`AppPreferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
+  (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
   the speed chips and menu bar follow it too), and its "i" names the count of 25
   (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
-  the code kept (`AppPreferences.showsNumberAnimationSetting`); while
+  the code kept (`Preferences.showsNumberAnimationSetting`); while
   hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody
   is left with a switch they cannot see turned off. A finished
   download's card is one line, the status badge beside the title naming the
@@ -540,7 +551,7 @@ something new shows a part listed here, add the place to its line.
   steps one after another, and goes back in one move. Its expand button and
   selection mark stand in the middle of its row, and at the top once the
   card is open, as on a card of several lines; they move only a second
-  after the click (`ShatlMotion.cardControlsSettleDelay`), once the expand
+  after the click (`Motion.cardControlsSettleDelay`), once the expand
   symbol has been replaced in place: a symbol replaced while it moves draws
   artefacts. If a hang returns,
   sample it first. The large add-review file tree may use its separate
@@ -643,7 +654,7 @@ something new shows a part listed here, add the place to its line.
   drawn upside down (the owner's recordings, September and October 2026).
   The files come out from under a cover of the window's own colour and go
   back under it, which is why the add window has a fixed background
-  (`ShatlColor.backgroundWindow`) and not the system's, tinted by the
+  (`Colors.backgroundWindow`) and not the system's, tinted by the
   wallpaper. The files' half is a step darker (`backgroundAddWindow`) and
   shows from under the same cover. `AddTorrentReviewAppearanceTests`
   watches where the labels sit.
@@ -651,13 +662,13 @@ something new shows a part listed here, add the place to its line.
   transition it otherwise swallows early mouse clicks on Download and Cancel,
   while Return already works. Readiness stays guarded on the review itself;
   keep the cover animation. AddTorrentReviewAppearanceTests covers an early click.
-- Colours follow Figma. `ShatlPalette` (`Styles/DesignTokens/Palette.swift`)
+- Colours follow Figma. `Palette` (`App/UI/Styles/Palette.swift`)
   holds the Radix values of Figma's Palette collection,
-  `ShatlColor` (`Styles/DesignTokens/Colors.swift`) the
+  `Colors` (`App/UI/Styles/Colors.swift`) the
   tokens of its UI collection under their iOS code syntax names, each a
   light and dark pair. Figma's macOS, Graphics and System collections paint
   what Shatl does not draw itself (system chrome, artwork, the file) and have
-  no counterpart here. Views use only `ShatlColor`; the one colour asset is
+  no counterpart here. Views use only `Colors`; the one colour asset is
   `AccentColor`, which the system needs. Change a colour in Figma first, then
   point the token at the same step here; `ColorTokenTests` rejects colours
   written into views.
@@ -703,7 +714,7 @@ beta badge (extra/beta-status-badge tokens), three 4 pt-spaced caption paragraph
 and SF Pro monospaced digits with numericText for the chosen count. Sleep,
 sequential, removal and quit details use shatlPopover; seeding-conflict and quit
 consequences remain outside. Start Now is temporarily hidden in both menus through
-ShatlQueueCommandPresentation; keep the command/model and old manual scenarios.
+QueueCommandPresentation; keep the command/model and old manual scenarios.
 Settings title blurReplace uses onboardingStepChange (0.48 s), not the short
 cardState transition. Queue-off caption says unlimited and preserves the saved
 limit. Numeric selector content opts into the existing icon/plate activation

@@ -283,7 +283,7 @@ final class UsageTelemetryTests: XCTestCase {
     func testAppStoreRecordsAndSendsTelemetryOnLaunchWhenEnabled() async throws {
         let bundle = try makeTelemetryBundle()
         let sender = SpyUsageTelemetrySender()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sendsAnonymousUsageStatistics = true
         preferences.hasAnsweredUsageStatisticsOnboarding = true
 
@@ -317,7 +317,7 @@ final class UsageTelemetryTests: XCTestCase {
     func testSecondLaunchInSameWeekIsCountedButNotSent() async throws {
         let bundle = try makeTelemetryBundle()
         let sender = SpyUsageTelemetrySender()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sendsAnonymousUsageStatistics = true
         preferences.hasAnsweredUsageStatisticsOnboarding = true
 
@@ -353,7 +353,7 @@ final class UsageTelemetryTests: XCTestCase {
         let clock = TelemetryTestClock(date: try date(year: 2026, month: 6, day: 3))
         let bundle = try makeTelemetryBundle(now: { clock.date })
         let sender = SpyUsageTelemetrySender()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sendsAnonymousUsageStatistics = true
         preferences.hasAnsweredUsageStatisticsOnboarding = true
 
@@ -394,7 +394,7 @@ final class UsageTelemetryTests: XCTestCase {
         let clock = TelemetryTestClock(date: try date(year: 2026, month: 6, day: 3))
         let bundle = try makeTelemetryBundle(now: { clock.date })
         let sender = SpyUsageTelemetrySender()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sendsAnonymousUsageStatistics = false
         preferences.hasAnsweredUsageStatisticsOnboarding = true
 
@@ -419,7 +419,7 @@ final class UsageTelemetryTests: XCTestCase {
     func testAppStoreDoesNotRecordTelemetryBeforeOnboardingAnswer() async throws {
         let bundle = try makeTelemetryBundle()
         let sender = SpyUsageTelemetrySender()
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.sendsAnonymousUsageStatistics = true
 
         _ = makeTestStoreBundle(
@@ -492,7 +492,7 @@ final class UsageTelemetryTests: XCTestCase {
     ) throws -> (store: UsageTelemetryStore, coordinator: UsageTelemetryLocalCoordinator) {
         let baseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("UsageTelemetryTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(applicationSupportURL: baseURL, cachesURL: nil)
+        let directories = DataDirectories(applicationSupportURL: baseURL, cachesURL: nil)
         let store = UsageTelemetryStore(directories: directories)
         let coordinator = UsageTelemetryLocalCoordinator(
             store: store,

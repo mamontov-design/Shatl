@@ -10,7 +10,7 @@ final class MessagePartsSequenceTests: XCTestCase {
     private func steps(from shown: [String], to target: [String]) -> [[String]] {
         var result: [[String]] = []
         var current = shown
-        while let next = ShatlMessagePartsSequence.nextStep(from: current, to: target) {
+        while let next = MessagePartsSequence.nextStep(from: current, to: target) {
             result.append(next)
             current = next
             XCTAssertLessThan(result.count, 10, "The steps must end")
@@ -31,7 +31,7 @@ final class MessagePartsSequenceTests: XCTestCase {
     }
 
     func testNothingChangedTakesNoStep() {
-        XCTAssertNil(ShatlMessagePartsSequence.nextStep(from: ["A", "B"], to: ["A", "B"]))
+        XCTAssertNil(MessagePartsSequence.nextStep(from: ["A", "B"], to: ["A", "B"]))
     }
 
     /// A part that comes is added at the end; parts that go leave one at a time.
@@ -44,7 +44,7 @@ final class MessagePartsSequenceTests: XCTestCase {
     /// The disk lacks 156 GB, then 155 GB: the same part, its digits roll.
     /// Another unit or other words make it a new part, which blurs in.
     func testNumbersAloneKeepAPartsIdentity() {
-        let identity = ShatlMessagePartsSequence.identity(of:)
+        let identity = MessagePartsSequence.identity(of:)
         XCTAssertEqual(
             identity("На диске «Macintosh HD» не хватает 156 ГБ."),
             identity("На диске «Macintosh HD» не хватает 155 ГБ.")

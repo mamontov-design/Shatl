@@ -8,12 +8,12 @@ import XCTest
 @MainActor
 final class ShatlFileLoggerTests: XCTestCase {
     func testDisabledHighLevelLoggerDoesNotEvaluateMessage() {
-        let wasEnabled = ShatlFileLogger.shared.loggingEnabled
-        ShatlFileLogger.shared.setEnabled(false)
-        defer { ShatlFileLogger.shared.setEnabled(wasEnabled) }
+        let wasEnabled = FileLogger.shared.loggingEnabled
+        FileLogger.shared.setEnabled(false)
+        defer { FileLogger.shared.setEnabled(wasEnabled) }
 
         var evaluationCount = 0
-        let logger = ShatlLog(category: "Tests")
+        let logger = DiagnosticLogger(category: "Tests")
 
         logger.criticalDebug({
             evaluationCount += 1
@@ -29,7 +29,7 @@ final class ShatlFileLoggerTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let logger = ShatlFileLogger(
+        let logger = FileLogger(
             directoryURL: rootURL,
             fileName: "Shatl.log",
             maxFileSizeBytes: 1_024,
@@ -50,7 +50,7 @@ final class ShatlFileLoggerTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let logger = ShatlFileLogger(
+        let logger = FileLogger(
             directoryURL: rootURL,
             fileName: "Shatl.log",
             maxFileSizeBytes: 1_024,
@@ -74,7 +74,7 @@ final class ShatlFileLoggerTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let logger = ShatlFileLogger(
+        let logger = FileLogger(
             directoryURL: rootURL,
             fileName: "Shatl Snapshot Diagnostics.log",
             maxFileSizeBytes: 64,
@@ -95,7 +95,7 @@ final class ShatlFileLoggerTests: XCTestCase {
     }
 
     func testDefaultLogsDirectoryUsesDownloadsInAppRuntime() {
-        let directoryURL = AppPreferences.defaultLogsDirectoryURL(
+        let directoryURL = Preferences.defaultLogsDirectoryURL(
             processInfo: TestProcessInfo(environment: [:]),
             fileManager: .default
         )
@@ -109,7 +109,7 @@ final class ShatlFileLoggerTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let logger = ShatlFileLogger(
+        let logger = FileLogger(
             directoryURL: rootURL,
             fileName: "Shatl Add Torrent Review Diagnostics.log",
             maxFileSizeBytes: 1_024,
@@ -133,6 +133,6 @@ final class ShatlFileLoggerTests: XCTestCase {
     }
 }
 
-private struct TestProcessInfo: _AppPreferencesProcessInfoProviding {
+private struct TestProcessInfo: _PreferencesProcessInfoProviding {
     let environment: [String: String]
 }

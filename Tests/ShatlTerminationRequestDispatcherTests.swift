@@ -14,7 +14,7 @@ final class ShatlTerminationRequestDispatcherTests: XCTestCase {
         let source = root.appendingPathComponent("Probe.swift")
         let binary = root.appendingPathComponent("QuitProbe")
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let dispatcher = repo.appendingPathComponent("App/SwiftUIApp/Bootstrap/Lifecycle/ShatlTerminationRequestDispatcher.swift")
+        let dispatcher = repo.appendingPathComponent("App/Lifecycle/TerminationRequestDispatcher.swift")
         try Self.probe.write(to: source, atomically: true, encoding: .utf8)
         let compile = try run("/usr/bin/xcrun", arguments: ["swiftc", "-parse-as-library", dispatcher.path, source.path, "-o", binary.path])
         XCTAssertEqual(compile.status, 0, compile.output)
@@ -89,13 +89,13 @@ final class ShatlTerminationRequestDispatcherTests: XCTestCase {
                 exit(2)
             }
             Task { @MainActor in
-                ShatlTerminationRequestDispatcher.schedule {
+                TerminationRequestDispatcher.schedule {
                     NSApp.terminate(nil)
                     // Reached only when the first quit was cancelled.
                     guard delegate.cancelFirst, delegate.attempts == 1 else { exit(3) }
                     trace("cancelledAndReturned")
                     Task { @MainActor in
-                        ShatlTerminationRequestDispatcher.schedule {
+                        TerminationRequestDispatcher.schedule {
                             // Same native action as Cmd+Q, after AppKit released its wait.
                             NSApp.sendAction(#selector(NSApplication.terminate(_:)), to: NSApp, from: nil)
                         }

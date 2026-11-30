@@ -38,7 +38,7 @@ final class MenuBarSpeedTests: XCTestCase {
     }
 
     func testAllLocalesKeepBothDirectionsAndSpeakFullUnitsWithoutPadding() {
-        for locale: AppLocaleOverride in [.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
+        for locale: LocaleOverride in [.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
             let state = MenuBarSpeedState(speeds: .speeds(download: 1_073_741_824, upload: 0, locale: locale), locale: locale)
             XCTAssertEqual(state.download.number, "001")
             XCTAssertEqual(state.download.unit, locale == .russian ? "Г" : "G")
@@ -54,7 +54,7 @@ final class MenuBarSpeedTests: XCTestCase {
     }
 
     func testRealSpeedsIgnoreWindowPrecisionAndDoNotPublishTheWholeStore() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.metricsMode = .detailed
         preferences.speedDisplayLocation = .menuBar
         preferences.localeOverride = .russian
@@ -62,7 +62,7 @@ final class MenuBarSpeedTests: XCTestCase {
         record.metrics.downloadSpeedBytesPerSecond = 8_400_000
         let bundle = makeBundle([record], preferences: preferences)
         let display = MenuBarDisplaySpy()
-        let controller = ShatlMenuBarSpeeds(display: display)
+        let controller = MenuBarSpeedController(display: display)
         XCTAssertEqual(display.connections, 0, "The test host must not create a status item")
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
@@ -90,12 +90,12 @@ final class MenuBarSpeedTests: XCTestCase {
 
     #if DEBUG
     func testPreviewIsIndependentOfDockAndReturnsToNewestRealSpeeds() {
-        var initialPreferences = AppPreferences.defaultValue
+        var initialPreferences = Preferences.defaultValue
         initialPreferences.speedDisplayLocation = .menuBar
         let bundle = makeBundle([], preferences: initialPreferences)
         let preferences = bundle.store.preferences
         let display = MenuBarDisplaySpy()
-        let controller = ShatlMenuBarSpeeds(display: display)
+        let controller = MenuBarSpeedController(display: display)
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
         controller.setPreviewing(true)
         XCTAssertEqual(display.states.last?.download.number, "001")
@@ -125,7 +125,7 @@ final class MenuBarSpeedTests: XCTestCase {
         let seeding = makeTestRecord(status: .seeding)
         let stopped = makeTestRecord(status: .stopped)
         let completed = makeTestRecord(status: .completed)
-        let failed = makeTestRecord(status: .error, runtimeErrorState: ShatlErrorCatalog.torrentActionError(
+        let failed = makeTestRecord(status: .error, runtimeErrorState: ErrorCatalog.torrentActionError(
             for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
         ))
         let bundle = makeBundle([running, seeding, stopped, completed, failed])
@@ -173,7 +173,7 @@ final class MenuBarSpeedTests: XCTestCase {
         }
     }
 
-    private func makeBundle(_ records: [TorrentRecord], preferences: AppPreferences? = nil) -> TestStoreBundle {
+    private func makeBundle(_ records: [TorrentRecord], preferences: Preferences? = nil) -> TestStoreBundle {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
         return bundle

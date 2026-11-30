@@ -74,7 +74,7 @@ final class TransferRateLimitNoticeTests: XCTestCase {
 
     func testCopyCoversAllFourLimitCombinationsInEveryLanguage() {
         let variants: [(TransferRateLimit, TransferRateLimit)] = [(.five, .unlimited), (.unlimited, .five), (.five, .ten), (.fifteen, .fifteen)]
-        for locale in [AppLocaleOverride.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
+        for locale in [LocaleOverride.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
             for (download, upload) in variants {
                 let message = TransferRateLimitNotice(download: download, upload: upload).message(locale: locale)
                 XCTAssertFalse(message.isEmpty)
@@ -113,7 +113,7 @@ final class TransferRateLimitNoticeTests: XCTestCase {
                 locale: .russian, isPresented: .constant(false))
                 .environment(\.shatlUsesMonochromeAppearance, monochrome))
             XCTAssertEqual(host.fittingSize.width, 32, accuracy: 0.5)
-            XCTAssertEqual(host.fittingSize.height, ShatlMetricLayout.containerHeight, accuracy: 0.5)
+            XCTAssertEqual(host.fittingSize.height, MetricLayout.containerHeight, accuracy: 0.5)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             host.appearance = NSAppearance(named: .aqua)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)

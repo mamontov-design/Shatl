@@ -146,12 +146,12 @@ final class DownloadQueuePolicyTests: XCTestCase {
         let issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
                                           statusBeforeIssue: .downloading, debugReason: nil)
         let retry = makeTestRecord(savePath: root.path, status: .error, progress: 0.4,
-                                   runtimeErrorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "No space left on device"))
+                                   runtimeErrorState: ErrorCatalog.runtimeSnapshotError(debugReason: "No space left on device"))
         let folder = makeTestRecord(savePath: root.path, status: .error, progress: 0.4, persistentIssue: issue)
         var fresh = makeTestRecord(savePath: root.path, status: .error, progress: 0.6, persistentIssue: issue)
         fresh.resumeCheckpointedAt = .now
         fresh.resumeCheckpointProgress = 0.6
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.downloadQueueEnabled = true
         preferences.downloadQueueLimit = 5
         let active = (0..<5).map { _ in makeTestRecord(savePath: root.path) }

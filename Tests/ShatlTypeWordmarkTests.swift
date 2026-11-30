@@ -12,12 +12,12 @@ import XCTest
 /// follows the hue and the weight only.
 @MainActor
 final class ShatlTypeWordmarkTests: XCTestCase {
-    private typealias Motion = ShatlTypeWordmarkMotion
-    private let standard = ShatlTypeWordmark.standard
+    private typealias Motion = TypeWordmarkMotion
+    private let standard = TypeWordmark.standard
 
     func testTheWordmarkStartsAtTheStandardSet() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 1), start: start)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 1), start: start)
 
         XCTAssertEqual(player.style(at: start).axes, standard)
 
@@ -56,7 +56,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
                 }
                 if !movesEnough
                     || !(1...Motion.maximumHueStep).contains(hueStep)
-                    || !(0..<ShatlColor.Wordmark.hues.count).contains(next.target.hue) {
+                    || !(0..<Colors.Wordmark.hues.count).contains(next.target.hue) {
                     problems.append("seed \(seed), rebuild \(index): \(cycle.target) → \(next.target)")
                 }
                 cycle = next
@@ -136,7 +136,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
 
         let share = Double(standards) / Double(standards + others)
         XCTAssertTrue((0.25...0.4).contains(share), "standard share \(share)")
-        XCTAssertEqual(hues.count, ShatlColor.Wordmark.hues.count, "the standard set takes any hue")
+        XCTAssertEqual(hues.count, Colors.Wordmark.hues.count, "the standard set takes any hue")
     }
 
     /// The glide is centred on its set: halfway through it the letters stand
@@ -161,7 +161,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// on its way somewhere.
     func testTheWordmarkNeverStopsNorJumpsAndStaysInItsRanges() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 11), start: start)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 11), start: start)
         let framesPerSecond = 60
         let halfSecond = framesPerSecond / 2
         var previous = player.style(at: start)
@@ -171,8 +171,8 @@ final class ShatlTypeWordmarkTests: XCTestCase {
 
         for frame in 1...(framesPerSecond * 600) {
             let style = player.style(at: start.addingTimeInterval(Double(frame) / Double(framesPerSecond)))
-            if !ShatlTypeWordmark.weights.contains(style.weight)
-                || !ShatlTypeWordmark.widths.contains(style.width)
+            if !TypeWordmark.weights.contains(style.weight)
+                || !TypeWordmark.widths.contains(style.width)
                 || !(0...3).contains(style.hue) {
                 problems.append("out of range at frame \(frame): \(style)")
             }
@@ -203,7 +203,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     func testOutOfSightTheWordmarkGoesOnFromTheFrameItStoodAt() {
         for standsStill in [false, true] {
             let start = Date(timeIntervalSinceReferenceDate: 0)
-            let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+            let player = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
             let frame = 1.0 / 60
             var date = start
             var last = player.style(at: date, standsStill: standsStill)
@@ -227,10 +227,10 @@ final class ShatlTypeWordmarkTests: XCTestCase {
 
     func testBrakingAdvancesHalfTheRampAndResumesFromTheStoppedFrame() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let duration = ShatlMotion.wordmarkInertiaDuration
+        let duration = Shatl.Motion.wordmarkInertiaDuration
         for standsStill in [false, true] {
-            let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
-            let reference = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+            let player = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+            let reference = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
             _ = player.style(at: start, standsStill: standsStill)
             _ = reference.style(at: start, standsStill: standsStill)
 
@@ -254,9 +254,9 @@ final class ShatlTypeWordmarkTests: XCTestCase {
 
     func testReturningDuringBrakingAcceleratesFromTheCurrentSpeed() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let duration = ShatlMotion.wordmarkInertiaDuration
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
-        let reference = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+        let duration = Shatl.Motion.wordmarkInertiaDuration
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+        let reference = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
         _ = player.style(at: start)
         player.setPlayback(.braking, at: start)
         let returnedAt = start + duration / 2
@@ -275,7 +275,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
 
     func testHidingDuringBrakingFreezesTheLastFrame() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 41), start: start)
         _ = player.style(at: start)
         player.setPlayback(.braking, at: start)
         let last = player.style(at: start + 0.08)
@@ -293,14 +293,14 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// up at the thin end, as `accentColored` does.
     func testTheColourFollowsTheWeight() throws {
         let palette: [(thin: Color, standard: Color, bold: Color, thinDark: Color, standardDark: Color, boldDark: Color)] = [
-            (ShatlPalette.iris9, ShatlPalette.iris8, ShatlPalette.iris6, ShatlPalette.irisDark10, ShatlPalette.irisDark8, ShatlPalette.irisDark7),
-            (ShatlPalette.violet9, ShatlPalette.violet8, ShatlPalette.violet6, ShatlPalette.violetDark10, ShatlPalette.violetDark8, ShatlPalette.violetDark7),
-            (ShatlPalette.purple9, ShatlPalette.purple8, ShatlPalette.purple6, ShatlPalette.purpleDark10, ShatlPalette.purpleDark8, ShatlPalette.purpleDark7),
-            (ShatlPalette.plum9, ShatlPalette.plum8, ShatlPalette.plum6, ShatlPalette.plumDark10, ShatlPalette.plumDark8, ShatlPalette.plumDark7),
+            (Palette.iris9, Palette.iris8, Palette.iris6, Palette.irisDark10, Palette.irisDark8, Palette.irisDark7),
+            (Palette.violet9, Palette.violet8, Palette.violet6, Palette.violetDark10, Palette.violetDark8, Palette.violetDark7),
+            (Palette.purple9, Palette.purple8, Palette.purple6, Palette.purpleDark10, Palette.purpleDark8, Palette.purpleDark7),
+            (Palette.plum9, Palette.plum8, Palette.plum6, Palette.plumDark10, Palette.plumDark8, Palette.plumDark7),
         ]
         for (index, steps) in palette.enumerated() {
             let hue = Double(index)
-            let color = { (weight: Double) in ShatlColor.Wordmark.color(hue: hue, weight: weight) }
+            let color = { (weight: Double) in Colors.Wordmark.color(hue: hue, weight: weight) }
             XCTAssertEqual(try components(color(100), in: .light), try components(steps.thin, in: .light))
             XCTAssertEqual(try components(color(540), in: .light), try components(steps.standard, in: .light))
             XCTAssertEqual(try components(color(1000), in: .light), try components(steps.bold, in: .light))
@@ -323,16 +323,16 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
 
         // Between two hues, a colour between them too.
-        let violet = try components(ShatlPalette.violet8, in: .light)
-        let purple = try components(ShatlPalette.purple8, in: .light)
-        let halfway = try components(ShatlColor.Wordmark.color(hue: 1.5, weight: 540), in: .light)
+        let violet = try components(Palette.violet8, in: .light)
+        let purple = try components(Palette.purple8, in: .light)
+        let halfway = try components(Colors.Wordmark.color(hue: 1.5, weight: 540), in: .light)
         XCTAssertNotEqual(halfway, violet)
         XCTAssertNotEqual(halfway, purple)
     }
 
     func testBothMarksUseTheSingleStoreyA() {
-        for mark in [ShatlBrandMark.wordmark, .logomark] {
-            let font = ShatlTypeWordmark.font(standard, mark: mark)
+        for mark in [BrandMark.wordmark, .logomark] {
+            let font = TypeWordmark.font(standard, mark: mark)
             XCTAssertEqual(CTFontGetSize(font), mark == .logomark ? 100 : 64)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: "a", attributes: [.font: font]))
             let runs = CTLineGetGlyphRuns(line) as? [CTRun]
@@ -344,10 +344,10 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     func testLogomarkInkStaysCentredInsideThePlate() {
-        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
         for weight in [100.0, 540, 1000] {
             for width in [100.0, 132, 150] {
-                let ink = ShatlTypeWordmarkShape(mark: .logomark, axes: .init(weight: weight, width: width))
+                let ink = TypeWordmarkShape(mark: .logomark, axes: .init(weight: weight, width: width))
                     .path(in: plate).cgPath.boundingBoxOfPath
                 XCTAssertFalse(ink.isEmpty)
                 XCTAssertTrue(plate.contains(ink))
@@ -358,8 +358,8 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     func testLogomarkStarUsesBothDisplayedAxesAndReachesAllThreeSVGOutlines() {
-        func frame(playerWeight: Double, width: Double) -> ShatlLogomarkFrame {
-            ShatlLogomarkFrame(playerAxes: .init(weight: playerWeight, width: width))
+        func frame(playerWeight: Double, width: Double) -> LogomarkFrame {
+            LogomarkFrame(playerAxes: .init(weight: playerWeight, width: width))
         }
         let narrow = frame(playerWeight: 1000, width: 100)
         let wide = frame(playerWeight: 1000, width: 150)
@@ -384,7 +384,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         XCTAssertLessThan(wideMiddle.starProgress, narrowMiddle.starProgress)
         XCTAssertGreaterThan(wideMiddle.starProgress, 0)
 
-        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
         let thinnest = frame(playerWeight: 100, width: 150)
         XCTAssertEqual(thinnest.starProgress, -1)
         XCTAssertEqual(frame(playerWeight: 100, width: 120).starProgress, 0)
@@ -392,7 +392,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         // Halfway along both smooth ramps produces a quarter of the new extension.
         XCTAssertEqual(frame(playerWeight: 307, width: 132.5).starProgress, -0.25, accuracy: 0.0001)
         for (frame, size) in [(thinnest, 38.0), (thin, 26.0), (wide, 20.0)] {
-            let ink = ShatlLogomarkStarMorphShape(progress: frame.starProgress).path(in: plate).cgPath.boundingBoxOfPath
+            let ink = LogomarkStarMorphShape(progress: frame.starProgress).path(in: plate).cgPath.boundingBoxOfPath
             XCTAssertEqual(ink.width, size, accuracy: 0.01)
             XCTAssertEqual(ink.height, size, accuracy: 0.01)
             XCTAssertEqual(ink.midX, plate.midX, accuracy: 0.01)
@@ -401,12 +401,12 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     func testLogomarkKeepsSpaceBetweenTheLetterAndTheMorphingStar() {
-        let plate = CGRect(origin: .zero, size: ShatlTypeWordmark.logomarkSize)
+        let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
         for width in stride(from: 100.0, through: 150, by: 5) {
             for weight in stride(from: 100.0, through: 1000, by: 25) {
-                let frame = ShatlLogomarkFrame(playerAxes: .init(weight: weight, width: width))
-                let letter = ShatlTypeWordmarkShape(mark: .logomark, axes: frame.axes).path(in: plate)
-                let star = ShatlLogomarkStarMorphShape(progress: frame.starProgress).path(in: plate)
+                let frame = LogomarkFrame(playerAxes: .init(weight: weight, width: width))
+                let letter = TypeWordmarkShape(mark: .logomark, axes: frame.axes).path(in: plate)
+                let star = LogomarkStarMorphShape(progress: frame.starProgress).path(in: plate)
                 let margin = star.strokedPath(.init(lineWidth: 4, lineJoin: .round))
                 XCTAssertTrue(letter.intersection(star).cgPath.isEmpty)
                 XCTAssertTrue(letter.intersection(margin).cgPath.isEmpty, "Less than 2 pt at \(frame.axes)")
@@ -415,25 +415,25 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     func testStarInterpolatesTheNinthStepInBothThemes() throws {
-        let anchors = [ShatlPalette.iris9, ShatlPalette.violet9, ShatlPalette.purple9, ShatlPalette.plum9]
+        let anchors = [Palette.iris9, Palette.violet9, Palette.purple9, Palette.plum9]
         for scheme in [ColorScheme.light, .dark] {
             for (index, anchor) in anchors.enumerated() {
-                let star = ShatlColor.Wordmark.starColor(at: Double(index))
+                let star = Colors.Wordmark.starColor(at: Double(index))
                 XCTAssertEqual(try components(star, in: scheme), try components(anchor, in: scheme))
             }
-            let middle = ShatlPalette.violet9.mix(with: ShatlPalette.purple9, by: 0.5, in: .perceptual)
-            XCTAssertEqual(try components(ShatlColor.Wordmark.starColor(at: 1.5), in: scheme),
+            let middle = Palette.violet9.mix(with: Palette.purple9, by: 0.5, in: .perceptual)
+            XCTAssertEqual(try components(Colors.Wordmark.starColor(at: 1.5), in: scheme),
                            try components(middle, in: scheme))
         }
     }
 
     func testStarHasASolidAccentFillAndAHollowMonochromeOutline() throws {
-        let fill = ShatlColor.Wordmark.starColor(at: 1.5)
+        let fill = Colors.Wordmark.starColor(at: 1.5)
         let swatch = ImageRenderer(content: fill.frame(width: 1, height: 1).environment(\.colorScheme, .light))
         let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
         let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
         for monochrome in [false, true] {
-            let star = ShatlLogomarkStar(progress: 1, fill: fill)
+            let star = LogomarkStar(progress: 1, fill: fill)
                 .environment(\.shatlUsesMonochromeAppearance, monochrome)
                 .environment(\.colorScheme, .light)
                 .frame(width: 84, height: 84)
@@ -460,10 +460,10 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     }
 
     private func checkLogomarkInk(in scheme: ColorScheme) throws {
-        let view = ShatlWordmark(initialSelection: .logomark, isInteractive: false)
-            .environmentObject(ShatlAccentState())
+        let view = Wordmark(initialSelection: .logomark, isInteractive: false)
+            .environmentObject(AccentState())
             .padding(12)
-            .background(ShatlColor.backgroundWindow)
+            .background(Colors.backgroundWindow)
             .environment(\.colorScheme, scheme)
         // Render the SwiftUI ink directly. The glass material is composited by
         // the window server and cannot be captured by NSView.cacheDisplay.
@@ -471,7 +471,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         renderer.scale = 2
         let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
 
-        let swatch = ImageRenderer(content: ShatlColor.typographyPrimary
+        let swatch = ImageRenderer(content: Colors.typographyPrimary
             .frame(width: 1, height: 1).environment(\.colorScheme, scheme))
         let reference = NSBitmapImageRep(cgImage: try XCTUnwrap(swatch.cgImage))
         let expected = try XCTUnwrap(reference.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
@@ -500,9 +500,9 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// The letters are as wide as the font sets them, and the widest fit
     /// the frame.
     func testTheWidestLettersFitTheFrame() {
-        let widest = ShatlTypeWordmark.letters(.init(weight: 1000, width: 150)).boundingBoxOfPath
-        let standardLetters = ShatlTypeWordmark.letters(standard).boundingBoxOfPath
-        XCTAssertLessThanOrEqual(widest.width, ShatlTypeWordmark.frameSize.width)
+        let widest = TypeWordmark.letters(.init(weight: 1000, width: 150)).boundingBoxOfPath
+        let standardLetters = TypeWordmark.letters(standard).boundingBoxOfPath
+        XCTAssertLessThanOrEqual(widest.width, TypeWordmark.frameSize.width)
         XCTAssertGreaterThan(standardLetters.width, 150)
         XCTAssertLessThan(standardLetters.width, widest.width)
     }
@@ -510,11 +510,11 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// On the empty list the box is as high as the letters, centred on
     /// them, so no set reaches out of it.
     func testTheLettersFitTheBoxOnTheEmptyList() {
-        let frame = CGRect(origin: .zero, size: ShatlTypeWordmark.frameSize)
-        let box = frame.insetBy(dx: 0, dy: (frame.height - ShatlTypeWordmark.lettersHeight) / 2)
+        let frame = CGRect(origin: .zero, size: TypeWordmark.frameSize)
+        let box = frame.insetBy(dx: 0, dy: (frame.height - TypeWordmark.lettersHeight) / 2)
         for weight in [100.0, 540, 1000] {
             for width in [100.0, 132, 150] {
-                let ink = ShatlTypeWordmarkShape(axes: .init(weight: weight, width: width))
+                let ink = TypeWordmarkShape(axes: .init(weight: weight, width: width))
                     .path(in: frame)
                     .boundingRect
                 XCTAssertGreaterThanOrEqual(ink.minY, box.minY, "\(weight)/\(width) reaches over the box")
@@ -531,7 +531,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// jumps.
     func testUnderReduceMotionTheLettersStandAndTheHueFlows() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 21), start: start)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 21), start: start)
         let framesPerSecond = 60
         var previous = player.style(at: start, standsStill: true)
         var lastSecond: [Double] = []
@@ -572,7 +572,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// hue they had; turned off, they set off from there.
     func testTheLettersStopAndSetOffInTheirHue() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        let player = ShatlTypeWordmarkPlayer(random: SeededRandom(seed: 31), start: start)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 31), start: start)
         let frame = 1.0 / 60
         var date = start.addingTimeInterval(13)
         let moving = player.style(at: date)
@@ -595,27 +595,27 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// accent of macOS gets paler with the weight as the hues do, and in
     /// light never lighter than step 6.
     func testMonochromeAndTheMacOSAccentFollowTheWeight() throws {
-        let gray = ShatlColor.Wordmark.gray
-        XCTAssertEqual(try components(gray.color(weight: 100), in: .light), try components(ShatlPalette.gray9, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 540), in: .light), try components(ShatlPalette.gray8, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 1000), in: .light), try components(ShatlPalette.gray6, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 100), in: .dark), try components(ShatlPalette.grayDark10, in: .dark))
-        XCTAssertEqual(try components(gray.color(weight: 540), in: .dark), try components(ShatlPalette.grayDark8, in: .dark))
-        XCTAssertEqual(try components(gray.color(weight: 1000), in: .dark), try components(ShatlPalette.grayDark7, in: .dark))
+        let gray = Colors.Wordmark.gray
+        XCTAssertEqual(try components(gray.color(weight: 100), in: .light), try components(Palette.gray9, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 540), in: .light), try components(Palette.gray8, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 1000), in: .light), try components(Palette.gray6, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 100), in: .dark), try components(Palette.grayDark10, in: .dark))
+        XCTAssertEqual(try components(gray.color(weight: 540), in: .dark), try components(Palette.grayDark8, in: .dark))
+        XCTAssertEqual(try components(gray.color(weight: 1000), in: .dark), try components(Palette.grayDark7, in: .dark))
 
         // An accent of step 9 lands on steps 8 and 6 of its own scale, one of
         // step 10 in dark on steps 8 and 7.
         let accent = { (accent: Color, weight: Double, scheme: ColorScheme) in
-            ShatlColor.Wordmark.systemAccent(accent, weight: weight, colorScheme: scheme)
+            Colors.Wordmark.systemAccent(accent, weight: weight, colorScheme: scheme)
         }
-        XCTAssertEqual(try components(accent(ShatlPalette.violet9, 100, .light), in: .light), try components(ShatlPalette.violet9, in: .light))
-        XCTAssertEqual(lightness(accent(ShatlPalette.violet9, 540, .light), in: .light), lightness(ShatlPalette.violet8, in: .light), accuracy: 0.02)
-        XCTAssertEqual(lightness(accent(ShatlPalette.violet9, 1000, .light), in: .light), lightness(ShatlPalette.violet6, in: .light), accuracy: 0.02)
-        XCTAssertEqual(lightness(accent(ShatlPalette.violetDark10, 540, .dark), in: .dark), lightness(ShatlPalette.violetDark8, in: .dark), accuracy: 0.03)
-        XCTAssertEqual(lightness(accent(ShatlPalette.violetDark10, 1000, .dark), in: .dark), lightness(ShatlPalette.violetDark7, in: .dark), accuracy: 0.03)
+        XCTAssertEqual(try components(accent(Palette.violet9, 100, .light), in: .light), try components(Palette.violet9, in: .light))
+        XCTAssertEqual(lightness(accent(Palette.violet9, 540, .light), in: .light), lightness(Palette.violet8, in: .light), accuracy: 0.02)
+        XCTAssertEqual(lightness(accent(Palette.violet9, 1000, .light), in: .light), lightness(Palette.violet6, in: .light), accuracy: 0.02)
+        XCTAssertEqual(lightness(accent(Palette.violetDark10, 540, .dark), in: .dark), lightness(Palette.violetDark8, in: .dark), accuracy: 0.03)
+        XCTAssertEqual(lightness(accent(Palette.violetDark10, 1000, .dark), in: .dark), lightness(Palette.violetDark7, in: .dark), accuracy: 0.03)
 
         // The accents of macOS: paler with the weight, yellow no paler than it is.
-        let limit = lightness(ShatlColor.Wordmark.lightestStep, in: .light)
+        let limit = lightness(Colors.Wordmark.lightestStep, in: .light)
         for system in [NSColor.systemBlue, .systemPink, .systemGreen, .systemOrange, .systemGray, .systemYellow] {
             let color = Color(nsColor: system)
             let light = [100.0, 320, 540, 770, 1000].map { lightness(accent(color, $0, .light), in: .light) }
@@ -632,7 +632,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     private func lightness(_ color: Color, in scheme: ColorScheme) -> Double {
         var environment = EnvironmentValues()
         environment.colorScheme = scheme
-        return ShatlOklab.lightness(of: color.resolve(in: environment))
+        return Oklab.lightness(of: color.resolve(in: environment))
     }
 
     private func components(_ color: Color, in scheme: ColorScheme) throws -> [Int] {

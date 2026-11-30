@@ -9,7 +9,7 @@ import Foundation
 /// run the real libtorrent bridge.
 struct EngineFixture {
     let rootURL: URL
-    let directories: ShatlDirectories
+    let directories: DataDirectories
     let torrentID: UUID
     let infoHashHex: String
     let entry: SessionRestoreEntry
@@ -35,7 +35,7 @@ struct EngineFixture {
     ) throws -> EngineFixture {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("LibtorrentEngine-\(name)-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )

@@ -21,7 +21,7 @@ final class ColorTokenTests: XCTestCase {
     /// own threads, as when a gradient is drawn off the main thread. The
     /// choice between light and dark must not demand the main thread there.
     func testATokenResolvesOffTheMainThread() async {
-        let color = NSColor(ShatlColor.Extra.speedometerGradientStart)
+        let color = NSColor(Colors.Extra.speedometerGradientStart)
         let resolved: [Int] = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var components: [Int] = []

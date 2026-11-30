@@ -22,8 +22,8 @@ final class SettingsMotionVisibilityTests: XCTestCase {
     func testASpeedometerSwingsOnScreenAndStandsInAClosedWindow() throws {
         try skipUnderReduceMotion()
         let window = makeWindow(
-            ShatlPerformanceProfileSpeedometer(profile: .balanced)
-                .environmentObject(ShatlAccentState()),
+            PerformanceProfileSpeedometer(profile: .balanced)
+                .environmentObject(AccentState()),
             size: CGSize(width: 48, height: 48)
         )
         defer { window.orderOut(nil) }
@@ -40,9 +40,9 @@ final class SettingsMotionVisibilityTests: XCTestCase {
     func testASpeedometerStandsOnATabThatIsNotOpen() throws {
         try skipUnderReduceMotion()
         let window = makeWindow(
-            ShatlPerformanceProfileSpeedometer(profile: .balanced)
+            PerformanceProfileSpeedometer(profile: .balanced)
                 .environment(\.shatlTabIsShown, false)
-                .environmentObject(ShatlAccentState()),
+                .environmentObject(AccentState()),
             size: CGSize(width: 48, height: 48)
         )
         defer { window.orderOut(nil) }
@@ -57,7 +57,7 @@ final class SettingsMotionVisibilityTests: XCTestCase {
         try skipUnderReduceMotion()
         let window = makeWindow(
             TorrentCardPreviewView()
-                .environmentObject(ShatlAccentState()),
+                .environmentObject(AccentState()),
             size: CGSize(width: 400, height: 180)
         )
         defer { window.orderOut(nil) }
@@ -77,9 +77,9 @@ final class SettingsMotionVisibilityTests: XCTestCase {
     func testTheWordmarkStandsInAClosedWindow() throws {
         try skipUnderReduceMotion()
         let window = makeWindow(
-            ShatlWordmark()
+            Wordmark()
                 .environment(\.appearsActive, true)
-                .environmentObject(ShatlAccentState()),
+                .environmentObject(AccentState()),
             size: CGSize(width: 260, height: 120)
         )
         defer { window.orderOut(nil) }
@@ -96,9 +96,9 @@ final class SettingsMotionVisibilityTests: XCTestCase {
     func testTheLogomarkStandsInAClosedWindow() throws {
         try skipUnderReduceMotion()
         let window = makeWindow(
-            ShatlWordmark(initialSelection: .logomark)
+            Wordmark(initialSelection: .logomark)
                 .environment(\.appearsActive, true)
-                .environmentObject(ShatlAccentState()),
+                .environmentObject(AccentState()),
             size: CGSize(width: 260, height: 120)
         )
         defer { window.orderOut(nil) }
@@ -120,14 +120,14 @@ final class SettingsMotionVisibilityTests: XCTestCase {
         try skipUnderReduceMotion()
         let focus = MotionFocusModel()
         let window = makeWindow(
-            MotionFocusRoot(focus: focus, content: ShatlWordmark().environmentObject(ShatlAccentState())),
+            MotionFocusRoot(focus: focus, content: Wordmark().environmentObject(AccentState())),
             size: CGSize(width: 260, height: 120)
         )
         defer { window.orderOut(nil) }
 
         let active = show(window)
         focus.isActive = false
-        spin(for: ShatlMotion.wordmarkInertiaDuration + 0.3)
+        spin(for: Motion.wordmarkInertiaDuration + 0.3)
         let inactive = mainThreadMilliseconds(over: 1)
         focus.isActive = true
         spin(for: 0.3)

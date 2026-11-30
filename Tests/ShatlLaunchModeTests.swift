@@ -9,21 +9,21 @@ import XCTest
 @MainActor
 final class ShatlLaunchModeTests: XCTestCase {
     func testThisTestProcessIsRecognizedAsUnitTestHost() {
-        XCTAssertEqual(ShatlLaunchMode.current, .unitTestHost)
+        XCTAssertEqual(LaunchMode.current, .unitTestHost)
     }
 
     func testLaunchModeResolution() {
-        XCTAssertEqual(ShatlLaunchMode.resolve(environment: [:]), .live)
+        XCTAssertEqual(LaunchMode.resolve(environment: [:]), .live)
         XCTAssertEqual(
-            ShatlLaunchMode.resolve(environment: ["XCTestConfigurationFilePath": "/tmp/config.xctestconfiguration"]),
+            LaunchMode.resolve(environment: ["XCTestConfigurationFilePath": "/tmp/config.xctestconfiguration"]),
             .unitTestHost
         )
         XCTAssertEqual(
-            ShatlLaunchMode.resolve(environment: ["XCODE_RUNNING_FOR_PREVIEWS": "1"]),
+            LaunchMode.resolve(environment: ["XCODE_RUNNING_FOR_PREVIEWS": "1"]),
             .xcodePreview
         )
         XCTAssertEqual(
-            ShatlLaunchMode.resolve(environment: ["XCODE_RUNNING_FOR_PREVIEWS": "0"]),
+            LaunchMode.resolve(environment: ["XCODE_RUNNING_FOR_PREVIEWS": "0"]),
             .live
         )
     }

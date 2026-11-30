@@ -96,6 +96,11 @@ Scripts/build-openssl.sh
 Scripts/build-libtorrent.sh
 ```
 
+Before adding or reorganizing code, read the
+[source placement and naming guide](Docs/Development/NamingGuide.md).
+The standalone sequential-download diagnostic has its own
+[recorded results and instructions](Scripts/Diagnostics/SequentialDownload/SequentialDownloadResults.md).
+
 ## Privacy
 
 Anonymous usage statistics are opt-in. When enabled, Shatl sends at most one

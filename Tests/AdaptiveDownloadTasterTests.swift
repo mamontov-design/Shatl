@@ -29,7 +29,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     /// One delayed fast candidate shares the bench with silent candidates. Byte counters
     /// respond to actual acknowledged caps, including one slow entry interval.
     private func run(
-        limit: Int, weak: Int, profile: AppPerformanceProfile, busy: Bool = false,
+        limit: Int, weak: Int, profile: PerformanceProfile, busy: Bool = false,
         dip: Bool = false, cold: Bool = false, nearFinish: Bool = false,
         jitter: Double = 1
     ) -> Run {
@@ -91,7 +91,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     }
 
     func testProfilesAndLimitsFindFastCandidateWithinContactDeadlineEvenOnBusyChannel() throws {
-        for profile in [AppPerformanceProfile.economical, .balanced, .maximum] {
+        for profile in [PerformanceProfile.economical, .balanced, .maximum] {
             for limit in [5, 10, 15] {
                 let weak = limit / 2 + 1
                 for busy in [false, true] {

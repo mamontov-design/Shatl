@@ -151,7 +151,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
 
     private func makeList(
         cards: Int = 8,
-        bottomPadding: CGFloat = ShatlBottomChipLayout.standardListBottomPadding
+        bottomPadding: CGFloat = BottomChipLayout.standardListBottomPadding
     ) async throws -> HostedList {
         let records = (0..<cards).map { index in
             makeTestRecord(originalName: "Download \(index + 1)", status: .stopped, progress: 0.3)
@@ -221,7 +221,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let id = list.records[1].id
         for _ in 0..<2 {
             let before = list.end
-            withAnimation(ShatlMotion.cardLayout) {
+            withAnimation(Motion.cardLayout) {
                 list.store.toggleExpanded(for: id)
             }
             var heights: [CGFloat] = []
@@ -407,13 +407,13 @@ final class TorrentListScrollFollowTests: XCTestCase {
     /// A list at its end was pushed to its new end in one frame (the
     /// owner's window, macOS 27); it glides there with the chips.
     func testChipsThatGoGlideAListAtItsEndToItsNewEnd() async throws {
-        let list = try await makeList(bottomPadding: ShatlBottomChipLayout.modernListBottomPadding)
+        let list = try await makeList(bottomPadding: BottomChipLayout.modernListBottomPadding)
         defer { list.window.orderOut(nil) }
         try await scrollToEnd(list)
         let before = list.offset
-        let lost = ShatlBottomChipLayout.modernListBottomPadding - ShatlBottomChipLayout.standardListBottomPadding
+        let lost = BottomChipLayout.modernListBottomPadding - BottomChipLayout.standardListBottomPadding
 
-        list.padding.value = ShatlBottomChipLayout.standardListBottomPadding
+        list.padding.value = BottomChipLayout.standardListBottomPadding
         let samples = try await offsets(of: list, for: 0.9)
 
         XCTAssertEqual(list.offset, list.end, accuracy: 1, "The list stands at its new end")
@@ -430,9 +430,9 @@ final class TorrentListScrollFollowTests: XCTestCase {
         defer { list.window.orderOut(nil) }
         try await scrollToEnd(list)
         let before = list.offset
-        let gained = ShatlBottomChipLayout.modernListBottomPadding - ShatlBottomChipLayout.standardListBottomPadding
+        let gained = BottomChipLayout.modernListBottomPadding - BottomChipLayout.standardListBottomPadding
 
-        list.padding.value = ShatlBottomChipLayout.modernListBottomPadding
+        list.padding.value = BottomChipLayout.modernListBottomPadding
         let samples = try await offsets(of: list, for: 0.9)
 
         XCTAssertEqual(list.offset, list.end, accuracy: 1, "The list stands at its new end")
@@ -446,15 +446,15 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let list = try await makeList()
         defer { list.window.orderOut(nil) }
 
-        list.padding.value = ShatlBottomChipLayout.modernListBottomPadding
+        list.padding.value = BottomChipLayout.modernListBottomPadding
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertEqual(list.offset, 0, accuracy: 0.5)
 
         try await scrollToEnd(list, short: 60)
         let middle = list.offset
-        list.padding.value = ShatlBottomChipLayout.standardListBottomPadding
+        list.padding.value = BottomChipLayout.standardListBottomPadding
         try await Task.sleep(for: .milliseconds(700))
-        list.padding.value = ShatlBottomChipLayout.modernListBottomPadding
+        list.padding.value = BottomChipLayout.modernListBottomPadding
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertEqual(list.offset, middle, accuracy: 1)
     }
@@ -471,7 +471,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let moves = Moves(of: list.scroll)
         defer { moves.stop() }
 
-        withAnimation(ShatlMotion.cardLayout) {
+        withAnimation(Motion.cardLayout) {
             list.store.toggleExpanded(for: list.records[7].id)
         }
         let samples = try await offsets(of: list, for: 0.9)
@@ -499,7 +499,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let moves = Moves(of: list.scroll)
         defer { moves.stop() }
 
-        withAnimation(ShatlMotion.cardLayout) {
+        withAnimation(Motion.cardLayout) {
             list.store.toggleExpanded(for: list.records[4].id)
         }
         let samples = try await offsets(of: list, for: 0.9)
@@ -524,7 +524,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let contentHeight = try XCTUnwrap(list.scroll.documentView).frame.height
         let cardStride = (contentHeight - list.padding.value) / CGFloat(list.records.count)
         let distanceFromEnd: CGFloat = 120
-        withAnimation(ShatlMotion.cardLayout) {
+        withAnimation(Motion.cardLayout) {
             list.store.toggleExpanded(for: list.records[7].id)
         }
         try await Task.sleep(for: .milliseconds(900))
@@ -534,7 +534,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let moves = Moves(of: list.scroll)
         defer { moves.stop() }
 
-        withAnimation(ShatlMotion.cardLayout) {
+        withAnimation(Motion.cardLayout) {
             list.store.toggleExpanded(for: list.records[6].id)
         }
         try await Task.sleep(for: .milliseconds(900))
@@ -551,7 +551,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         try await scrollToEnd(list)
         let before = list.offset
 
-        withAnimation(ShatlMotion.cardLayout) {
+        withAnimation(Motion.cardLayout) {
             list.store.toggleExpanded(for: list.records[7].id)
         }
         try await Task.sleep(for: .milliseconds(900))
@@ -604,7 +604,7 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
                 progress: 0.3
             )
         }
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.hasCompletedOnboarding = true
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()), preferences: preferences)
         addTeardownBlock {
@@ -626,7 +626,7 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
         let controller = NSHostingController(
             rootView: MainWindowView()
                 .environmentObject(bundle.store)
-                .environmentObject(ShatlAccentState())
+                .environmentObject(AccentState())
         )
         // The toolbar has to be the window's own for the list to lie under it.
         controller.sceneBridgingOptions = [.toolbars, .title]
@@ -670,7 +670,7 @@ final class TorrentListScrollUnderTheBarTests: XCTestCase {
         main.scroll.reflectScrolledClipView(main.clip)
         try await Task.sleep(for: .milliseconds(500))
         let initialHeight = main.contentHeight
-        let cardStride = (initialHeight - ShatlBottomChipLayout.standardListBottomPadding)
+        let cardStride = (initialHeight - BottomChipLayout.standardListBottomPadding)
             / CGFloat(main.records.count)
         let finalHeight = initialHeight - CGFloat(leaving.count) * cardStride
         XCTAssertEqual(main.contentAtLowerEdge, initialHeight, accuracy: 1)

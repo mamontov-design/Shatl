@@ -9,15 +9,15 @@ import XCTest
 @MainActor
 final class SpeedDisplayLocationTests: XCTestCase {
     func testOldAndUnknownPreferencesKeepWindowOnlyAndPreserveOtherSettings() throws {
-        XCTAssertEqual(AppPreferences.defaultValue.speedDisplayLocation, .window)
-        var preferences = AppPreferences.defaultValue
+        XCTAssertEqual(Preferences.defaultValue.speedDisplayLocation, .window)
+        var preferences = Preferences.defaultValue
         preferences.theme = .dark
         preferences.metricsMode = .detailed
         preferences.defaultDownloadPath = "/tmp/chosen-downloads"
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(preferences)) as? [String: Any])
         for value: String? in [nil, "future-location"] {
             json["speedDisplayLocation"] = value
-            let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: json))
+            let decoded = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: json))
             XCTAssertEqual(decoded, preferences)
         }
     }
@@ -26,9 +26,9 @@ final class SpeedDisplayLocationTests: XCTestCase {
         let suite = "SpeedDisplayLocationTests-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let storage = AppPreferencesStore(userDefaults: defaults)
+        let storage = PreferencesStore(userDefaults: defaults)
         for location in SpeedDisplayLocation.allCases {
-            var preferences = AppPreferences.defaultValue
+            var preferences = Preferences.defaultValue
             preferences.speedDisplayLocation = location
             storage.save(preferences)
             XCTAssertEqual(storage.load(), preferences)
@@ -42,8 +42,8 @@ final class SpeedDisplayLocationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let dock = LocationDockSpy()
         let menu = LocationMenuSpy()
-        let dockController = ShatlDockSpeedBadges(display: dock)
-        let menuController = ShatlMenuBarSpeeds(display: menu)
+        let dockController = DockSpeedBadgeController(display: dock)
+        let menuController = MenuBarSpeedController(display: menu)
         dockController.connect(to: bundle.store)
         menuController.connect(to: bundle.store, openMain: {}, openSettings: {})
         XCTAssertTrue(dock.events.isEmpty)
@@ -74,8 +74,8 @@ final class SpeedDisplayLocationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let dock = LocationDockSpy()
         let menu = LocationMenuSpy()
-        let dockController = ShatlDockSpeedBadges(display: dock)
-        let menuController = ShatlMenuBarSpeeds(display: menu)
+        let dockController = DockSpeedBadgeController(display: dock)
+        let menuController = MenuBarSpeedController(display: menu)
         dockController.connect(to: bundle.store)
         menuController.connect(to: bundle.store, openMain: {}, openSettings: {})
         dockController.setPreviewing(true)
@@ -112,7 +112,7 @@ final class SpeedDisplayLocationTests: XCTestCase {
     func testDisplayTabRendersAllLocalesInFixedViewport() throws {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        for locale: AppLocaleOverride in [.russian, .english, .german, .french, .spanish, .japanese, .simplifiedChinese] {
+        for locale: LocaleOverride in [.russian, .english, .german, .french, .spanish, .japanese, .simplifiedChinese] {
             bundle.store.preferences.localeOverride = locale
             let view = AppearanceSettingsTab()
                 .environmentObject(bundle.store)

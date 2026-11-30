@@ -14,7 +14,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -67,7 +67,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -85,12 +85,12 @@ final class SessionStoreTests: XCTestCase {
         let runtimeIncompleteRecord = makeTestRecord(
             status: .error,
             progress: 0.4,
-            runtimeErrorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "runtime failure")
+            runtimeErrorState: ErrorCatalog.runtimeSnapshotError(debugReason: "runtime failure")
         )
         let runtimeCompletedRecord = makeTestRecord(
             status: .error,
             progress: 1.0,
-            runtimeErrorState: ShatlErrorCatalog.runtimeSnapshotError(debugReason: "runtime failure")
+            runtimeErrorState: ErrorCatalog.runtimeSnapshotError(debugReason: "runtime failure")
         )
         let persistentIssueRecord = makeTestRecord(
             status: .error,
@@ -125,7 +125,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -164,7 +164,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -227,7 +227,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -262,7 +262,7 @@ final class SessionStoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: rootURL)
         }
 
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -404,7 +404,7 @@ final class SessionStoreTests: XCTestCase {
     }
 
     func testMissingSnapshotWithAnyRecoveryArtifactIsNotTreatedAsCleanLaunch() async throws {
-        let artifactLocations: [(KeyPath<ShatlDirectories, URL>, String)] = [
+        let artifactLocations: [(KeyPath<DataDirectories, URL>, String)] = [
             (\.archivedTorrentsDirectoryURL, "orphan.torrent"),
             (\.bookmarksDirectoryURL, "orphan.bookmark"),
             (\.resumeDataDirectoryURL, "orphan.fastresume"),
@@ -433,7 +433,7 @@ final class SessionStoreTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -511,7 +511,7 @@ final class SessionStoreTests: XCTestCase {
 
     private struct Fixture {
         var rootURL: URL
-        var directories: ShatlDirectories
+        var directories: DataDirectories
         var sessionStore: SessionStore
     }
 
@@ -525,7 +525,7 @@ final class SessionStoreTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: rootURL)
         }
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -541,7 +541,7 @@ final class SessionStoreTests: XCTestCase {
     }
 
     private func makeSessionStore(
-        directories: ShatlDirectories,
+        directories: DataDirectories,
         readSessionData: @escaping @Sendable (URL) async throws -> Data = { url in
             try Data(contentsOf: url)
         }
@@ -589,7 +589,7 @@ final class SessionStoreTests: XCTestCase {
         return issue
     }
 
-    private func writeRecoveryArtifacts(in directories: ShatlDirectories) throws -> [URL] {
+    private func writeRecoveryArtifacts(in directories: DataDirectories) throws -> [URL] {
         let urls = [
             directories.archivedTorrentsDirectoryURL.appendingPathComponent("orphan.torrent"),
             directories.bookmarksDirectoryURL.appendingPathComponent("orphan.bookmark"),

@@ -30,7 +30,7 @@ final class RuntimeRetryTests: XCTestCase {
             savePath: folderURL.path,
             status: .error,
             progress: 0.4,
-            runtimeErrorState: errorState ?? ShatlErrorCatalog.runtimeSnapshotError(debugReason: "No space left on device")
+            runtimeErrorState: errorState ?? ErrorCatalog.runtimeSnapshotError(debugReason: "No space left on device")
         )
         await engine.setHandleActive(true, for: record.id)
         let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
@@ -226,7 +226,7 @@ final class RuntimeRetryTests: XCTestCase {
     /// The card names the cause and the folder; an unknown cause says what
     /// to do if the error comes back.
     func testCardMessageNamesTheCauseAndTheFolder() throws {
-        let diskFull = ShatlErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC))
+        let diskFull = ErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC))
         let row = try XCTUnwrap(
             TorrentRowErrorState(diskFull, saveFolderPath: "/Volumes/Metis/Фильмы", localeOverride: .russian)
         )
@@ -241,7 +241,7 @@ final class RuntimeRetryTests: XCTestCase {
             )
         )
 
-        let other = ShatlErrorCatalog.runtimeSnapshotError(debugReason: "unknown", posixCode: 0)
+        let other = ErrorCatalog.runtimeSnapshotError(debugReason: "unknown", posixCode: 0)
         let otherRow = try XCTUnwrap(
             TorrentRowErrorState(other, saveFolderPath: "/Volumes/Metis/Фильмы", localeOverride: .russian)
         )
@@ -254,9 +254,9 @@ final class RuntimeRetryTests: XCTestCase {
     /// Every cause has its card and notification text in every language.
     func testEveryCauseHasItsTextsInEveryLanguage() {
         let causes: [TorrentErrorState.Cause] = [.diskFull, .noWriteAccess, .diskError, .filesMissing]
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             for cause in causes {
-                let base = "torrent.error.runtime.\(ShatlErrorCatalog.causeKey(cause))"
+                let base = "torrent.error.runtime.\(ErrorCatalog.causeKey(cause))"
                 for suffix in ["message", "named_message", "notification"] {
                     let key = "\(base).\(suffix)"
                     XCTAssertNotEqual(L10n.string(key, localeOverride: locale), key, "\(locale) \(key)")
@@ -264,7 +264,7 @@ final class RuntimeRetryTests: XCTestCase {
             }
             // Files that went missing are told apart for a download of one file.
             for suffix in ["message", "named_message", "notification"] {
-                let key = "\(ShatlErrorCatalog.runtimeErrorKey(.filesMissing, hasOneFile: true)).\(suffix)"
+                let key = "\(ErrorCatalog.runtimeErrorKey(.filesMissing, hasOneFile: true)).\(suffix)"
                 XCTAssertNotEqual(L10n.string(key, localeOverride: locale), key, "\(locale) \(key)")
             }
             for key in ["torrent.error.runtime.other.message", "torrent.error.runtime.other.notification"] {
@@ -283,7 +283,7 @@ final class RuntimeRetryTests: XCTestCase {
         let bundle = makeTestStoreBundle(engine: engine, torrents: [record], userEventNotifier: notifier)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
 
-        let diskFull = ShatlErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC))
+        let diskFull = ErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC))
         func snapshot(_ error: TorrentErrorState?) -> EngineTorrentSnapshot {
             EngineTorrentSnapshot(
                 id: record.id,
@@ -296,7 +296,7 @@ final class RuntimeRetryTests: XCTestCase {
 
         bundle.store.applySnapshotsForTesting([snapshot(diskFull)])
         bundle.store.applySnapshotsForTesting([snapshot(diskFull)])
-        let expected = ShatlErrorCatalog.runtimeErrorNotification(for: .diskFull)
+        let expected = ErrorCatalog.runtimeErrorNotification(for: .diskFull)
         XCTAssertEqual(
             notifier.notifications,
             [

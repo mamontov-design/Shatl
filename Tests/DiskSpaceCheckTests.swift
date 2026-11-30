@@ -67,7 +67,7 @@ final class DiskSpaceCheckTests: XCTestCase {
 
         XCTAssertEqual(
             space.shortfallText(mode: .detailed, localeOverride: .russian),
-            Metrics.formatBytes(154_500_000_000, mode: .detailed, localeOverride: .russian)
+            MetricsFormatter.formatBytes(154_500_000_000, mode: .detailed, localeOverride: .russian)
                 .replacingOccurrences(of: " ", with: "\u{00A0}")
         )
     }
@@ -249,7 +249,7 @@ final class PromisedDiskSpaceTests: XCTestCase {
 
     func testQueuedAdditionPromisesSelectedFilesOnceAndSaveToListPromisesNothing() async throws {
         for savesToList in [false, true] {
-            var preferences = AppPreferences.defaultValue
+            var preferences = Preferences.defaultValue
             preferences.downloadQueueEnabled = true
             preferences.downloadQueueLimit = 1
             let engine = FakeTorrentEngine()

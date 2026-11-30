@@ -27,8 +27,8 @@ final class ThirdPartyLicensesTests: XCTestCase {
     func testEveryComponentHasItsLicenceTextInTheApp() throws {
         let folder = try resources.appendingPathComponent("Licenses", isDirectory: true)
         let files = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
-        XCTAssertEqual(files, Set(ShatlThirdPartyComponent.allCases.map(\.licenseFileName)))
-        for component in ShatlThirdPartyComponent.allCases {
+        XCTAssertEqual(files, Set(ThirdPartyComponent.allCases.map(\.licenseFileName)))
+        for component in ThirdPartyComponent.allCases {
             let license = try text("Licenses/\(component.licenseFileName)")
             XCTAssertGreaterThan(license.count, 500, component.name)
         }
@@ -39,8 +39,8 @@ final class ThirdPartyLicensesTests: XCTestCase {
     func testThePopoverNamesWhatTheNoticesList() throws {
         let notices = try text("THIRD-PARTY-NOTICES.md")
         let entries = notices.split(separator: "\n").filter { $0.hasPrefix("- ") }
-        XCTAssertEqual(entries.count, ShatlThirdPartyComponent.allCases.count, "\(entries)")
-        for component in ShatlThirdPartyComponent.allCases {
+        XCTAssertEqual(entries.count, ThirdPartyComponent.allCases.count, "\(entries)")
+        for component in ThirdPartyComponent.allCases {
             let named = [component.name, component.version].compactMap { $0 }.joined(separator: " ")
             XCTAssertTrue(entries.contains { $0.hasPrefix("- \(named)") }, "\(named) is not in the notices")
             XCTAssertEqual(component.licenseURL.scheme, "https", component.name)

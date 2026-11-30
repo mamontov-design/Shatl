@@ -21,7 +21,7 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
     private func failedRecord() -> TorrentRecord {
         makeTestRecord(
             status: .error,
-            runtimeErrorState: ShatlErrorCatalog.torrentActionError(
+            runtimeErrorState: ErrorCatalog.torrentActionError(
                 for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
             )
         )
@@ -327,9 +327,9 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
     /// The count and the hint stay on one line in the narrowest window,
     /// 440 pt, in every language and for a count of any length in use.
     func testSelectionBarFitsOneLineInEveryLanguage() {
-        for locale in AppLocaleOverride.allCases where locale != .system {
+        for locale in LocaleOverride.allCases where locale != .system {
             for count in [2, 5, 21, 100, 1000] {
-                let bar = ShatlSelectionCountBar(count: count, localeOverride: locale)
+                let bar = TorrentSelectionCountBar(count: count, localeOverride: locale)
                     .fixedSize()
                     .shatlTypographyProfile(localeOverride: locale)
 

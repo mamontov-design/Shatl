@@ -55,7 +55,7 @@ final class SessionLoadPreviewTests: XCTestCase {
     }
 
     func testUpdateMessageInDebugRequiresTheMenuAndKeepsTheReleasePreference() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.skipsUpdateMessage107 = false
         let bundle = makeTestStoreBundle(
             engine: FakeTorrentEngine(),

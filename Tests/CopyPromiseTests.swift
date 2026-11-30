@@ -27,7 +27,7 @@ final class CopyPromiseTests: XCTestCase {
         XCTAssertEqual(TorrentPresentation.bottomTransferChips(for: [downloading, downloading], mode: .simplified).count, 1)
         XCTAssertEqual(TorrentPresentation.bottomTransferChips(for: [seeding, seeding], mode: .simplified).count, 1)
         XCTAssertTrue(russian("settings.appearance.metrics.popover.external_speeds").contains("отображение включается отдельно"))
-        XCTAssertEqual(AppPreferences.defaultValue.speedDisplayLocation, .window)
+        XCTAssertEqual(Preferences.defaultValue.speedDisplayLocation, .window)
     }
 
     /// Settings → Appearance → "i" by the simplified mode: every example
@@ -37,19 +37,19 @@ final class CopyPromiseTests: XCTestCase {
 
         let speed: Int64 = 10_500_000
         XCTAssertTrue(
-            text.contains("\(plain(Metrics.formatSpeed(speed, mode: .simplified))) вместо \(plain(Metrics.formatSpeed(speed, mode: .detailed)))"),
+            text.contains("\(plain(MetricsFormatter.formatSpeed(speed, mode: .simplified))) вместо \(plain(MetricsFormatter.formatSpeed(speed, mode: .detailed)))"),
             "speed example: \(text)"
         )
 
         let size: Int64 = 7_700_000_000
         XCTAssertTrue(
-            text.contains("\(plain(Metrics.formatBytes(size, purpose: .size, mode: .simplified))) вместо \(plain(Metrics.formatBytes(size, purpose: .size, mode: .detailed)))"),
+            text.contains("\(plain(MetricsFormatter.formatBytes(size, purpose: .size, mode: .simplified))) вместо \(plain(MetricsFormatter.formatBytes(size, purpose: .size, mode: .detailed)))"),
             "size example: \(text)"
         )
 
         let peers = 143
         XCTAssertTrue(
-            text.contains("\(Metrics.formatPeerCount(peers, mode: .simplified)) пиров вместо \(Metrics.formatPeerCount(peers, mode: .detailed))"),
+            text.contains("\(MetricsFormatter.formatPeerCount(peers, mode: .simplified)) пиров вместо \(MetricsFormatter.formatPeerCount(peers, mode: .detailed))"),
             "peers example: \(text)"
         )
     }
@@ -61,26 +61,26 @@ final class CopyPromiseTests: XCTestCase {
 
         let eta = 38 * 60
         XCTAssertTrue(
-            text.contains("\(plain(Metrics.formatETA(eta, mode: .simplified))) вместо \(plain(Metrics.formatETA(eta, mode: .detailed)))"),
+            text.contains("\(plain(MetricsFormatter.formatETA(eta, mode: .simplified))) вместо \(plain(MetricsFormatter.formatETA(eta, mode: .detailed)))"),
             "time example: \(text)"
         )
         for seconds in [9 * 60, 9 * 60 + 30, 60 * 60, 90 * 60, 5 * 60 * 60] {
             XCTAssertEqual(
-                Metrics.formatETA(seconds, mode: .simplified),
-                Metrics.formatETA(seconds, mode: .detailed),
+                MetricsFormatter.formatETA(seconds, mode: .simplified),
+                MetricsFormatter.formatETA(seconds, mode: .detailed),
                 "\(seconds) s should look the same in both modes"
             )
         }
         XCTAssertNotEqual(
-            Metrics.formatETA(10 * 60 + 2 * 60, mode: .simplified),
-            Metrics.formatETA(10 * 60 + 2 * 60, mode: .detailed),
+            MetricsFormatter.formatETA(10 * 60 + 2 * 60, mode: .simplified),
+            MetricsFormatter.formatETA(10 * 60 + 2 * 60, mode: .detailed),
             "from 10 minutes the simplified mode rounds"
         )
     }
 
     /// Halo retains resource tuning but no longer imposes transfer speed caps.
     func testHaloHasNoPrivateSpeedLimits() throws {
-        let bridge = try String(contentsOf: Self.sourceURL("App/LibtorrentShim/LibtorrentSessionBridge.mm"), encoding: .utf8)
+        let bridge = try String(contentsOf: Self.sourceURL("App/EngineShim/LibtorrentSessionBridge.mm"), encoding: .utf8)
         let economical = try XCTUnwrap(
             bridge.range(of: "LTMakePerformanceSettingsPack(LTPerformanceProfile profile) {").flatMap { function in
                 bridge[function.upperBound...].range(of: "case LTPerformanceProfileEconomical: {")
@@ -100,7 +100,7 @@ final class CopyPromiseTests: XCTestCase {
     /// setting says.
     func testTheNumberAnimationPopoverNamesTheCountThatStopsRolling() {
         let count = CardSimplificationLevel.lightest.threshold
-        for locale in [AppLocaleOverride.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
+        for locale in [LocaleOverride.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
             let text = plain(L10n.string("settings.appearance.number_changes.popover.many", localeOverride: locale))
             XCTAssertTrue(text.contains("\(count)"), "\(locale) should name \(count): \(text)")
         }

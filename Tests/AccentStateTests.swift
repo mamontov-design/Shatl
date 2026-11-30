@@ -28,14 +28,14 @@ final class AccentStateTests: XCTestCase {
     func testGraphiteReadsAsGraphite() {
         defaults.set(-1, forKey: "AppleAccentColor")
 
-        XCTAssertTrue(ShatlAccentState.accentIsGraphite(in: defaults))
+        XCTAssertTrue(AccentState.accentIsGraphite(in: defaults))
     }
 
     func testAColouredAccentIsNotGraphite() {
         for accent in 0...6 {
             defaults.set(accent, forKey: "AppleAccentColor")
 
-            XCTAssertFalse(ShatlAccentState.accentIsGraphite(in: defaults), "accent \(accent)")
+            XCTAssertFalse(AccentState.accentIsGraphite(in: defaults), "accent \(accent)")
         }
     }
 }

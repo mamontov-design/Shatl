@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class TorrentBehaviorTests: XCTestCase {
     private var defaults: TorrentBehaviorDefaults {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         preferences.alwaysStopAfterDownload = true
         return TorrentBehaviorDefaults(preferences: preferences)
     }

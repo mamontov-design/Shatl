@@ -630,7 +630,7 @@ final class FakeDiskSpaceReader: DiskSpaceReading, @unchecked Sendable {
 
 struct TestStoreBundle {
     var rootURL: URL
-    var directories: ShatlDirectories
+    var directories: DataDirectories
     var store: AppStore
     var sessionStore: SessionStore
     var archiveStore: TorrentArchiveStore
@@ -647,7 +647,7 @@ func makeTestStoreBundle(
     engine: FakeTorrentEngine,
     router: ExternalOpenRouter,
     torrents: [TorrentRecord] = [],
-    preferences: AppPreferences? = nil,
+    preferences: Preferences? = nil,
     queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,
@@ -672,7 +672,7 @@ func makeTestStoreBundle(
 ) -> TestStoreBundle {
     let rootURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("ShatlTests-\(UUID().uuidString)", isDirectory: true)
-    let directories = ShatlDirectories(
+    let directories = DataDirectories(
         applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
         cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
     )
@@ -753,7 +753,7 @@ func makeTestStoreBundle(
 func makeTestStoreBundle(
     engine: FakeTorrentEngine,
     torrents: [TorrentRecord] = [],
-    preferences: AppPreferences? = nil,
+    preferences: Preferences? = nil,
     queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,

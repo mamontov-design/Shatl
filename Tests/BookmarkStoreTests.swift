@@ -9,7 +9,7 @@ final class BookmarkStoreTests: XCTestCase {
     func testResolveURLUsesFallbackWhenNoBookmarkExists() async throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -27,7 +27,7 @@ final class BookmarkStoreTests: XCTestCase {
         let torrentID = UUID()
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -53,7 +53,7 @@ final class BookmarkStoreTests: XCTestCase {
         let torrentID = UUID()
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -80,7 +80,7 @@ final class BookmarkStoreTests: XCTestCase {
     func testAPathInATrashIsUnreachableAndOthersAreNot() async throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -102,7 +102,7 @@ final class BookmarkStoreTests: XCTestCase {
         let torrentID = UUID()
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )

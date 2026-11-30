@@ -18,7 +18,7 @@ import XCTest
 final class BadgeSlotScrollBenchTests: XCTestCase {
     func testMatchedTransitionsDuringScroll() async throws {
         guard ProcessInfo.processInfo.environment["SHATL_BADGE_SCROLL_BENCH"] == "1",
-              let experiment = BadgeSlotExperiment.shared else {
+              let experiment = BehaviorBadgeLayoutComparison.shared else {
             throw XCTSkip("The badge-slot scrolling benchmark opens a window only when explicitly enabled.")
         }
         let previousMode = experiment.mode
@@ -35,7 +35,7 @@ final class BadgeSlotScrollBenchTests: XCTestCase {
         guard environment["SHATL_CARD_PARTS_BENCH"] == "1" else {
             throw XCTSkip("The card parts benchmark is opt-in.")
         }
-        let experiment = BadgeSlotExperiment.shared
+        let experiment = BehaviorBadgeLayoutComparison.shared
         let originalMode = experiment?.mode ?? .standard
         experiment?.mode = .standard
         defer { experiment?.mode = originalMode }
@@ -83,7 +83,7 @@ final class BadgeSlotScrollBenchTests: XCTestCase {
             }
             return record
         }
-        var prefs = AppPreferences.defaultValue
+        var prefs = Preferences.defaultValue
         prefs.hasCompletedOnboarding = true
         prefs.localeOverride = .english
         // AppStore displays the supplied session in reverse order. The original
@@ -126,7 +126,7 @@ final class BadgeSlotScrollBenchTests: XCTestCase {
 
     /// Take the two states from real queue admission with a fake engine. Both
     /// treatments publish these very same values through the production row model.
-    private func capturePair(record: TorrentRecord, incumbent: TorrentRecord, prefs: AppPreferences,
+    private func capturePair(record: TorrentRecord, incumbent: TorrentRecord, prefs: Preferences,
                              model: TorrentRowPresentationModel, preservingKnownSizes: Bool) async throws -> BadgeReplayPair {
         var queuePrefs = prefs
         queuePrefs.downloadQueueEnabled = true
@@ -256,8 +256,8 @@ private final class BadgeReplayWindow: NSObject {
         let hosting = NSHostingView(rootView:
             TorrentListView(searchText: "", bottomContentPadding: 0, onRemoveSelected: {})
                 .frame(width: size.width, height: size.height)
-                .background(ShatlColor.backgroundWindow)
-                .environmentObject(store).environmentObject(ShatlAccentState())
+                .background(Colors.backgroundWindow)
+                .environmentObject(store).environmentObject(AccentState())
                 .shatlTypographyProfile(localeOverride: .english))
         window.contentView = hosting
         window.orderFrontRegardless()
@@ -274,10 +274,10 @@ private final class BadgeReplayWindow: NSObject {
         window.close()
     }
 
-    func run(pairs: [BadgeReplayPair], experiment: BadgeSlotExperiment) throws -> String {
+    func run(pairs: [BadgeReplayPair], experiment: BehaviorBadgeLayoutComparison) throws -> String {
         var lines = ["block,mode,step,candidate,analyzing,system_reduce_motion,main_cpu_ms,max_callback_gap_ms,callback_count,scroll_distance_pt"]
         // Invert the pair order in the second half to balance warmup and clock drift.
-        let order: [BadgeSlotExperiment.Mode] = [.inserted, .retained, .retained, .inserted]
+        let order: [BehaviorBadgeLayoutComparison.Mode] = [.inserted, .retained, .retained, .inserted]
         for (block, mode) in order.enumerated() {
             experiment.mode = mode
             stepStart = 0

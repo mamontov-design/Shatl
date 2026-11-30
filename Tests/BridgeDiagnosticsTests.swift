@@ -10,16 +10,16 @@ import XCTest
 @MainActor
 final class BridgeDiagnosticsTests: XCTestCase {
     func testBridgeWritesItsEventsOnlyWhileTheLogIsOn() throws {
-        let wasEnabled = ShatlFileLogger.shared.loggingEnabled
-        addTeardownBlock { ShatlFileLogger.shared.setEnabled(wasEnabled) }
-        let logURL = AppPreferences.defaultLogsDirectoryURL()
+        let wasEnabled = FileLogger.shared.loggingEnabled
+        addTeardownBlock { FileLogger.shared.setEnabled(wasEnabled) }
+        let logURL = Preferences.defaultLogsDirectoryURL()
             .appendingPathComponent("Shatl.log", isDirectory: false)
 
-        ShatlFileLogger.shared.setEnabled(false)
+        FileLogger.shared.setEnabled(false)
         let silentFixture = try restoreFixture(named: "SilentLog")
-        ShatlFileLogger.shared.setEnabled(true)
+        FileLogger.shared.setEnabled(true)
         let loggedFixture = try restoreFixture(named: "Logged")
-        ShatlFileLogger.shared.flushForTests()
+        FileLogger.shared.flushForTests()
 
         let log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
         XCTAssertTrue(log.contains("torrent=\(loggedFixture.uuidString) phase=restore.begin"))
@@ -30,9 +30,9 @@ final class BridgeDiagnosticsTests: XCTestCase {
     /// reason goes to the main log once, so an unexplained «Ошибка» in a long
     /// test can be traced without the heavy snapshot log.
     func testBridgeLogsTheReasonWhenATorrentFallsIntoError() async throws {
-        let wasEnabled = ShatlFileLogger.shared.loggingEnabled
-        addTeardownBlock { ShatlFileLogger.shared.setEnabled(wasEnabled) }
-        ShatlFileLogger.shared.setEnabled(true)
+        let wasEnabled = FileLogger.shared.loggingEnabled
+        addTeardownBlock { FileLogger.shared.setEnabled(wasEnabled) }
+        FileLogger.shared.setEnabled(true)
         let fixture = try EngineFixture.make(named: "ErrorReason")
         addTeardownBlock { fixture.remove() }
         // An unreadable payload makes the full check fail with a file error.
@@ -64,10 +64,10 @@ final class BridgeDiagnosticsTests: XCTestCase {
             }
         }
         _ = try bridge.fetchActiveSnapshots()
-        ShatlFileLogger.shared.flushForTests()
+        FileLogger.shared.flushForTests()
 
         XCTAssertTrue(fellIntoError, "The unreadable payload did not put the torrent into error")
-        let logURL = AppPreferences.defaultLogsDirectoryURL()
+        let logURL = Preferences.defaultLogsDirectoryURL()
             .appendingPathComponent("Shatl.log", isDirectory: false)
         let errorLines = ((try? String(contentsOf: logURL, encoding: .utf8)) ?? "")
             .split(separator: "\n")
@@ -81,9 +81,9 @@ final class BridgeDiagnosticsTests: XCTestCase {
     /// tracker and peers. The tracker's answer goes to the log with its reason
     /// and interface, while the passkey in the tracker URL stays out of it.
     func testBridgeLogsTrackerErrorsAndTheSwarmWithoutThePasskey() async throws {
-        let wasEnabled = ShatlFileLogger.shared.loggingEnabled
-        addTeardownBlock { ShatlFileLogger.shared.setEnabled(wasEnabled) }
-        ShatlFileLogger.shared.setEnabled(true)
+        let wasEnabled = FileLogger.shared.loggingEnabled
+        addTeardownBlock { FileLogger.shared.setEnabled(wasEnabled) }
+        FileLogger.shared.setEnabled(true)
         // Nothing listens on port 1, so the announce fails at once.
         let passkey = "PASSKEY\(UUID().uuidString.prefix(8))"
         let fixture = try EngineFixture.make(
@@ -93,7 +93,7 @@ final class BridgeDiagnosticsTests: XCTestCase {
         addTeardownBlock { fixture.remove() }
         let bridge = LibtorrentSessionBridge(resumeDataDirectoryURL: fixture.directories.resumeDataDirectoryURL)
         let recordID = fixture.torrentID.uuidString
-        let logURL = AppPreferences.defaultLogsDirectoryURL()
+        let logURL = Preferences.defaultLogsDirectoryURL()
             .appendingPathComponent("Shatl.log", isDirectory: false)
 
         _ = try bridge.restoreTorrent(
@@ -111,7 +111,7 @@ final class BridgeDiagnosticsTests: XCTestCase {
         while errorLines.isEmpty, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(200))
             _ = try bridge.fetchActiveSnapshots()
-            ShatlFileLogger.shared.flushForTests()
+            FileLogger.shared.flushForTests()
             log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
             errorLines = log.split(separator: "\n")
                 .filter { $0.contains("torrent=\(recordID) phase=tracker.error") }

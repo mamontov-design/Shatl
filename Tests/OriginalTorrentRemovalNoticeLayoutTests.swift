@@ -25,7 +25,7 @@ final class OriginalTorrentRemovalNoticeLayoutTests: XCTestCase {
             OriginalTorrentRemovalFailure(url: URL(fileURLWithPath: "/tmp/\($0.offset).torrent"), mode: .trash, reason: $0.element)
         }
         let notice = OriginalTorrentRemovalNotice(mode: .trash, failures: failures)
-        for locale in AppLocaleOverride.allCases {
+        for locale in LocaleOverride.allCases {
             let host = makeHost(notice, locale: locale)
             host.frame = NSRect(x: 0, y: 0, width: 440, height: 1000)
             host.layoutSubtreeIfNeeded()
@@ -38,8 +38,8 @@ final class OriginalTorrentRemovalNoticeLayoutTests: XCTestCase {
         }
     }
 
-    private func makeHost(_ notice: OriginalTorrentRemovalNotice, locale: AppLocaleOverride) -> NSHostingView<some View> {
-        NSHostingView(rootView: ShatlLineMessageBar(
+    private func makeHost(_ notice: OriginalTorrentRemovalNotice, locale: LocaleOverride) -> NSHostingView<some View> {
+        NSHostingView(rootView: LineMessageBar(
             title: notice.title(locale: locale), message: notice.message(locale: locale),
             buttons: [.init(title: L10n.string("original_removal.close", localeOverride: locale), action: {})]
         ).frame(width: 440))

@@ -11,11 +11,11 @@ import XCTest
 /// in two optional fields with no new schema version.
 @MainActor
 final class SleepingCardSizeTests: XCTestCase {
-    private func makeSessionStore() -> (SessionStore, ShatlDirectories) {
+    private func makeSessionStore() -> (SessionStore, DataDirectories) {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SleepingCardSize-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: rootURL) }
-        let directories = ShatlDirectories(
+        let directories = DataDirectories(
             applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
             cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)
         )
@@ -142,7 +142,7 @@ final class SleepingCardSizeTests: XCTestCase {
     private func writeSession(
         _ records: [SessionTorrentRecord],
         schemaVersion: Int,
-        to directories: ShatlDirectories
+        to directories: DataDirectories
     ) throws {
         try directories.ensureSessionDirectories()
         let snapshot = SessionSnapshot(schemaVersion: schemaVersion, savedAt: Date(), torrents: records)

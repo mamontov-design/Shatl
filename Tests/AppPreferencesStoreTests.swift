@@ -15,7 +15,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         }
         defaults.removePersistentDomain(forName: suiteName)
 
-        let store = AppPreferencesStore(userDefaults: defaults)
+        let store = PreferencesStore(userDefaults: defaults)
 
         XCTAssertEqual(store.load(), .defaultValue)
 
@@ -30,8 +30,8 @@ final class AppPreferencesStoreTests: XCTestCase {
         }
         defaults.removePersistentDomain(forName: suiteName)
 
-        let store = AppPreferencesStore(userDefaults: defaults)
-        var preferences = AppPreferences.defaultValue
+        let store = PreferencesStore(userDefaults: defaults)
+        var preferences = Preferences.defaultValue
         preferences.isLoggingEnabled = true
         preferences.isDiskDiagnosticsLoggingEnabled = true
         preferences.isMetricAnimationDiagnosticsLoggingEnabled = true
@@ -60,7 +60,7 @@ final class AppPreferencesStoreTests: XCTestCase {
     }
 
     func testAnonymousUsageStatisticsRequiresOptInAndAnsweredOnboarding() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         XCTAssertFalse(preferences.canSendAnonymousUsageStatistics)
 
         preferences.sendsAnonymousUsageStatistics = true
@@ -74,7 +74,7 @@ final class AppPreferencesStoreTests: XCTestCase {
     /// may be turned on again and stay on; turning monochrome off gives
     /// nothing back. Speed colours are on by default since 1.0.6.
     func testMonochromeAppearanceTakesTheSpeedColoursOffOnce() {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         XCTAssertFalse(preferences.usesMonochromeAppearance)
         XCTAssertTrue(preferences.colorizesDownloadSpeed)
 
@@ -97,15 +97,15 @@ final class AppPreferencesStoreTests: XCTestCase {
     /// not under the monochrome appearance, which had them off by its rule.
     /// After that a choice to turn them off holds.
     func testSpeedColoursComeOnOnceForPreferencesSavedBefore106() throws {
-        func decodedBefore106(monochrome: Bool) throws -> AppPreferences {
-            var saved = AppPreferences.defaultValue
+        func decodedBefore106(monochrome: Bool) throws -> Preferences {
+            var saved = Preferences.defaultValue
             saved.colorizesDownloadSpeed = false
             saved.usesMonochromeAppearance = monochrome
             let data = try JSONEncoder().encode(saved)
             var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             XCTAssertNotNil(object.removeValue(forKey: "hasAppliedSpeedColorsDefault"))
             XCTAssertNotNil(object.removeValue(forKey: "animatesNumberChanges"))
-            return try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: object))
+            return try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: object))
         }
 
         var colours = try decodedBefore106(monochrome: false)
@@ -118,34 +118,34 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertTrue(monochrome.hasAppliedSpeedColorsDefault)
 
         colours.colorizesDownloadSpeed = false
-        let resaved = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(colours))
+        let resaved = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(colours))
         XCTAssertFalse(resaved.colorizesDownloadSpeed, "a choice made after 1.0.6 holds")
     }
 
     func testNumberChangesAreAnimatedByDefaultAndTheChoiceIsSaved() throws {
-        var preferences = AppPreferences.defaultValue
+        var preferences = Preferences.defaultValue
         XCTAssertTrue(preferences.animatesNumberChanges)
         preferences.animatesNumberChanges = false
-        let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(preferences))
+        let decoded = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences))
         XCTAssertFalse(decoded.animatesNumberChanges)
     }
 
     /// Preferences saved before the monochrome appearance read it as off.
     func testPreferencesWithoutMonochromeReadItAsOff() throws {
-        var saved = AppPreferences.defaultValue
+        var saved = Preferences.defaultValue
         saved.usesMonochromeAppearance = true
         let data = try JSONEncoder().encode(saved)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object.removeValue(forKey: "usesMonochromeAppearance"))
         let decoded = try JSONDecoder().decode(
-            AppPreferences.self,
+            Preferences.self,
             from: JSONSerialization.data(withJSONObject: object)
         )
         XCTAssertFalse(decoded.usesMonochromeAppearance)
     }
 
     func testUpdaterSettingsAreNotEncodedInAppPreferences() throws {
-        let data = try JSONEncoder().encode(AppPreferences.defaultValue)
+        let data = try JSONEncoder().encode(Preferences.defaultValue)
         let object = try XCTUnwrap(
             JSONSerialization.jsonObject(with: data) as? [String: Any]
         )
@@ -180,7 +180,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         """
         defaults.set(Data(legacyJSON.utf8), forKey: "mamontov.design.shatl.app-preferences")
 
-        let store = AppPreferencesStore(userDefaults: defaults)
+        let store = PreferencesStore(userDefaults: defaults)
         let preferences = store.load()
 
         XCTAssertEqual(preferences.defaultDownloadPath, "/tmp/Shatl Downloads")
@@ -231,7 +231,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         """
         defaults.set(Data(legacyJSON.utf8), forKey: "mamontov.design.shatl.app-preferences")
 
-        let store = AppPreferencesStore(userDefaults: defaults)
+        let store = PreferencesStore(userDefaults: defaults)
         let preferences = store.load()
 
         XCTAssertEqual(preferences.performanceProfile, .maximum)

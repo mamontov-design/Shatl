@@ -194,10 +194,10 @@ final class AutomaticQuitTests: XCTestCase {
     }
 
     func testPreferenceDefaultsOffAndRoundTrips() throws {
-        var preferences = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(AppPreferences.defaultValue))
+        var preferences = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(Preferences.defaultValue))
         XCTAssertFalse(preferences.quitsAfterDownloads)
         preferences.quitsAfterDownloads = true
-        XCTAssertTrue(try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(preferences)).quitsAfterDownloads)
+        XCTAssertTrue(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences)).quitsAfterDownloads)
     }
 }
 
