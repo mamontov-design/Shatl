@@ -31,16 +31,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private static var traceLogger: DiagnosticLogger { .trace }
     private static let restoreProgressRegressionTolerance = 0.02
 
-    #if DEBUG
-    private struct TransitionTraceContext {
-        let operationID: String
-        let action: String
-        let startedAtUptimeNs: UInt64
-        var slowTask: Task<Void, Never>?
-        var stalledTask: Task<Void, Never>?
-    }
-    #endif
-
     private struct PendingTorrentAddition {
         let id: UUID
         let attemptID: UUID
@@ -286,7 +276,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private let diskSpaceReader: any DiskSpaceReading
     private let usageTelemetryRuntime: UsageTelemetryRuntimeCoordinator
     #if DEBUG
-    private let launchID = UUID().uuidString
+    private let launchID: String
+    private let transitionDiagnostics: TorrentTransitionDiagnostics
     #endif
 
     private var runtimeTask: Task<Void, Never>?
@@ -419,9 +410,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var pendingSleepingDetachIDs: Set<UUID> = []
     private var restoreProgressFloorByID: [UUID: Double] = [:]
     private var restoreRecheckRequestedIDs: Set<UUID> = []
-    #if DEBUG
-    private var transitionTracesByTorrentID: [UUID: TransitionTraceContext] = [:]
-    #endif
     private var removingTorrentHashesByID: [UUID: String] = [:]
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
@@ -461,6 +449,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         usageTelemetryWeekCheckInterval: Duration = .seconds(3600),
         rowUpdateConductor: TorrentRowUpdateConductor? = nil
     ) {
+        #if DEBUG
+        let launchID = UUID().uuidString
+        self.launchID = launchID
+        self.transitionDiagnostics = TorrentTransitionDiagnostics(launchID: launchID)
+        #endif
         self.rowUpdateConductor = rowUpdateConductor ?? TorrentRowUpdateConductor()
         self.configuredQueueJournal = queueJournal
         self.preferencesStore = preferencesStore
@@ -530,6 +523,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             self?.handleIncomingURL(url)
         }
 
+        #if DEBUG
+        transitionDiagnostics.host = self
+        #endif
         usageTelemetryRuntime.host = self
         usageTelemetryRuntime.recordLaunchIfNeeded()
         usageTelemetryRuntime.startWeekMonitor()
@@ -549,12 +545,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         for task in pendingTorrentAdditionTasks.values {
             task.cancel()
         }
-        #if DEBUG
-        for context in transitionTracesByTorrentID.values {
-            context.slowTask?.cancel()
-            context.stalledTask?.cancel()
-        }
-        #endif
     }
 
     var selectedTorrent: TorrentRecord? {
@@ -4312,71 +4302,36 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    private func beginTransitionTrace(action: @autoclosure () -> String, record: TorrentRecord) {
-        #if DEBUG
-        guard FileLogger.shared.loggingEnabled else { return }
-
-        cancelTransitionTrace(for: record.id)
-
-        let operationID = UUID().uuidString
-        var context = TransitionTraceContext(
-            operationID: operationID,
-            action: action(),
-            startedAtUptimeNs: DispatchTime.now().uptimeNanoseconds
-        )
-        context.slowTask = makeTransitionWatchdogTask(
-            torrentID: record.id,
-            operationID: operationID,
-            delayNanoseconds: 2_000_000_000,
-            phase: "transition.slow",
-            level: .notice
-        )
-        context.stalledTask = makeTransitionWatchdogTask(
-            torrentID: record.id,
-            operationID: operationID,
-            delayNanoseconds: 5_000_000_000,
-            phase: "transition.stalled",
-            level: .error
-        )
-        transitionTracesByTorrentID[record.id] = context
-
-        traceTransition(
-            torrentID: record.id,
-            phase: "request.accepted",
-            level: .notice,
-            flush: true,
-            extra: recordSnapshotFields(for: record)
-        )
-        #endif
+    #if DEBUG
+    /// Exercises the real diagnostic call path without executing engine commands.
+    @inline(never)
+    func exerciseTransitionDiagnosticsForTesting(
+        record: TorrentRecord,
+        action: () -> String,
+        phase: () -> String,
+        fields: () -> [String: String]
+    ) {
+        beginTransitionTrace(action: action(), record: record)
+        traceTransition(torrentID: record.id, phase: phase(), extra: fields())
+        endTransitionTrace(torrentID: record.id, outcome: "test.finished")
     }
 
-    private func cancelTransitionTrace(for torrentID: UUID) {
+    var transitionDiagnosticTaskCountForTesting: Int {
+        transitionDiagnostics.activeTaskCount
+    }
+    #endif
+
+    private func beginTransitionTrace(action: @autoclosure () -> String, record: TorrentRecord) {
         #if DEBUG
-        guard let context = transitionTracesByTorrentID.removeValue(forKey: torrentID) else { return }
-        context.slowTask?.cancel()
-        context.stalledTask?.cancel()
+        // Keep the original early exit before constructing the cross-file field closure.
+        guard FileLogger.shared.loggingEnabled else { return }
+        transitionDiagnostics.begin(torrentID: record.id, action: action(), fields: recordSnapshotFields(for: record))
         #endif
     }
 
     private func endTransitionTrace(torrentID: UUID, outcome: String) {
         #if DEBUG
-        guard let context = transitionTracesByTorrentID.removeValue(forKey: torrentID) else { return }
-        context.slowTask?.cancel()
-        context.stalledTask?.cancel()
-
-        var extra = transitionStateSnapshot(for: torrentID)
-        extra["outcome"] = outcome
-        extra["totalMs"] = elapsedMilliseconds(sinceUptimeNs: context.startedAtUptimeNs)
-
-        emitTransition(
-            action: context.action,
-            operationID: context.operationID,
-            torrentID: torrentID,
-            phase: "transition.lock.released",
-            level: .notice,
-            flush: true,
-            extra: extra
-        )
+        transitionDiagnostics.end(torrentID: torrentID, outcome: outcome)
         #endif
     }
 
@@ -4388,60 +4343,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         extra: @autoclosure () -> [String: String] = [:]
     ) {
         #if DEBUG
-        guard let context = transitionTracesByTorrentID[torrentID] else { return }
-        emitTransition(
-            action: context.action,
-            operationID: context.operationID,
-            torrentID: torrentID,
-            phase: phase(),
-            level: level,
-            flush: flush,
-            extra: extra()
-        )
+        transitionDiagnostics.trace(torrentID: torrentID, phase: phase(), level: level, flush: flush, extra: extra())
         #endif
     }
-
-    #if DEBUG
-    private func emitTransition(
-        action: String,
-        operationID: String,
-        torrentID: UUID,
-        phase: String,
-        level: LogLevel,
-        flush: Bool,
-        extra: [String: String]
-    ) {
-        guard FileLogger.shared.loggingEnabled else { return }
-
-        var orderedFields: [(String, String)] = [
-            ("launch", launchID),
-            ("op", operationID),
-            ("torrent", torrentID.uuidString),
-            ("action", action),
-            ("phase", phase)
-        ]
-
-        for key in extra.keys.sorted() {
-            guard let value = extra[key] else { continue }
-            orderedFields.append((key, value))
-        }
-
-        let message = orderedFields
-            .map { formatTraceField(key: $0.0, value: $0.1) }
-            .joined(separator: " ")
-
-        switch level {
-        case .debug:
-            flush ? Self.traceLogger.criticalDebug(message) : Self.traceLogger.debug(message)
-        case .info:
-            flush ? Self.traceLogger.criticalInfo(message) : Self.traceLogger.info(message)
-        case .notice:
-            flush ? Self.traceLogger.criticalNotice(message) : Self.traceLogger.notice(message)
-        case .error:
-            flush ? Self.traceLogger.criticalError(message) : Self.traceLogger.error(message)
-        }
-    }
-    #endif
 
     private func logUploadCounterDiagnostics(
         phase: String,
@@ -4504,33 +4408,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
         #endif
     }
-
-    #if DEBUG
-    private func makeTransitionWatchdogTask(
-        torrentID: UUID,
-        operationID: String,
-        delayNanoseconds: UInt64,
-        phase: String,
-        level: LogLevel
-    ) -> Task<Void, Never> {
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delayNanoseconds)
-            guard let self else { return }
-            guard let context = self.transitionTracesByTorrentID[torrentID],
-                  context.operationID == operationID else { return }
-
-            var extra = self.transitionStateSnapshot(for: torrentID)
-            extra["totalMs"] = self.elapsedMilliseconds(sinceUptimeNs: context.startedAtUptimeNs)
-            self.traceTransition(
-                torrentID: torrentID,
-                phase: phase,
-                level: level,
-                flush: true,
-                extra: extra
-            )
-        }
-    }
-    #endif
 
     private func transitionStateSnapshot(for torrentID: UUID) -> [String: String] {
         let record = torrents.first(where: { $0.id == torrentID })
@@ -4600,11 +4477,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     #if DEBUG
     private func formatTraceField(key: String, value: String) -> String {
-        let escaped = value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let needsQuotes = escaped.contains(where: { $0.isWhitespace || $0 == "=" || $0 == "\"" })
-        return needsQuotes ? "\(key)=\"\(escaped)\"" : "\(key)=\(escaped)"
+        TorrentTransitionDiagnostics.formatTraceField(key: key, value: value)
     }
     #endif
 
@@ -6413,3 +6286,11 @@ extension AppStore: UsageTelemetryRuntimeHost {
         preferences = updated
     }
 }
+
+#if DEBUG
+extension AppStore: TorrentTransitionDiagnosticsHost {
+    func torrentTransitionStateSnapshot(for torrentID: UUID) -> [String: String] {
+        transitionStateSnapshot(for: torrentID)
+    }
+}
+#endif

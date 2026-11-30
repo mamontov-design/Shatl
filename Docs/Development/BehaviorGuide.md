@@ -732,6 +732,15 @@ Also read the relevant component section before changing a shared token or anima
 
 Original-file tracing has additional restrictions in [original files](#original-files-and-payload-deletion).
 
+- `TorrentTransitionDiagnostics` owns Debug operation contexts and the existing
+  two/five-second watchdogs. AppStore supplies current state through a weak host;
+  its command boundaries and the shared launch ID stay unchanged. Disk and upload
+  counter diagnostics remain separate. With logging disabled and no active trace,
+  action, phase and field factories must stay unevaluated and no watchdogs are created.
+  Keep message ordering,
+  escaping, levels and synchronous flush choices unchanged. Release creates no
+  transition diagnostics object or watchdogs.
+
 - Usage statistics (`UsageTelemetryPayload`): `DataCollectionInfo` in
   Settings → Data and in the onboarding's statistics step, the inspectable
   payload, README "Privacy", the privacy policy on the site, the Privacy
