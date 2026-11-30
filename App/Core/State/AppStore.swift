@@ -139,7 +139,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             if !onlyDisablesQueue { objectWillChange.send() }
             preferenceValues.current = newValue
             if oldValue.canSendAnonymousUsageStatistics && !preferences.canSendAnonymousUsageStatistics {
-                clearUsageTelemetryActiveState()
+                usageTelemetryRuntime.clearActiveState()
             }
             preferencesStore?.save(preferences)
             if oldValue.downloadRateLimit != preferences.downloadRateLimit
@@ -196,20 +196,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             && torrents.contains(where: IdleSleepController.needsWakefulness))
     }
 
-    private func clearUsageTelemetryActiveState() {
-        usageTelemetrySendTask?.cancel()
-        usageTelemetrySendTask = nil
-
-        do {
-            _ = try usageTelemetryCoordinator?.setStatisticsEnabled(
-                false,
-                localeIdentifier: usageTelemetryLocaleIdentifier,
-                appVersion: appVersion
-            )
-        } catch {
-            Self.logger.error("Failed to clear usage telemetry state: \(error.localizedDescription)")
-        }
-    }
     @Published var payloadDeletionAlert: PayloadDeletionAlert?
     @Published private(set) var sessionPersistenceIssue: SessionPersistenceIssue?
     /// The bar under the toolbar that tells why speed is limited in Halo.
@@ -298,8 +284,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Watches for another network, so the router is asked again.
     private let physicalNetworkMonitor: (any PhysicalNetworkMonitoring)?
     private let diskSpaceReader: any DiskSpaceReading
-    private let usageTelemetryCoordinator: UsageTelemetryLocalCoordinator?
-    private let usageTelemetrySender: (any UsageTelemetrySending)?
+    private let usageTelemetryRuntime: UsageTelemetryRuntimeCoordinator
     #if DEBUG
     private let launchID = UUID().uuidString
     #endif
@@ -309,9 +294,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var bootstrapTask: Task<Void, Never>?
     private var performanceApplyTask: Task<Void, Never>?
     private var isApplyingStartupPerformanceSettings = false
-    private var usageTelemetrySendTask: Task<Void, Never>?
-    private var usageTelemetryWeekMonitorTask: Task<Void, Never>?
-    private let usageTelemetryWeekCheckInterval: Duration
     private var sessionPersistenceCheckTask: Task<Void, Never>?
     private var sessionPersistenceIssueGeneration = 0
     private var isSessionPersistenceIssueHidden = false
@@ -496,10 +478,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         self.idleSleepController = idleSleepController
         self.automaticRemovalCoordinator = automaticRemovalCoordinator ?? AutomaticRemovalCoordinator()
         self.diskSpaceReader = diskSpaceReader
-        self.usageTelemetryCoordinator = usageTelemetryCoordinator
-        self.usageTelemetrySender = usageTelemetrySender
+        self.usageTelemetryRuntime = UsageTelemetryRuntimeCoordinator(
+            localCoordinator: usageTelemetryCoordinator,
+            sender: usageTelemetrySender,
+            weekCheckInterval: usageTelemetryWeekCheckInterval
+        )
         self.progressSaveInterval = progressSaveInterval
-        self.usageTelemetryWeekCheckInterval = usageTelemetryWeekCheckInterval
         self.storedTorrents = torrents
         self.torrentIndexByID = Self.makeTorrentIndex(torrents)
         self.lastPersistedProgressBucketByID = Dictionary(
@@ -546,8 +530,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             self?.handleIncomingURL(url)
         }
 
-        recordUsageTelemetryLaunchIfNeeded()
-        startUsageTelemetryWeekMonitor()
+        usageTelemetryRuntime.host = self
+        usageTelemetryRuntime.recordLaunchIfNeeded()
+        usageTelemetryRuntime.startWeekMonitor()
     }
 
     deinit {
@@ -560,8 +545,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         orphanQueueDetachTask?.cancel()
         for task in pendingTrackerHints.values { task.cancel() }
         performanceApplyTask?.cancel()
-        usageTelemetrySendTask?.cancel()
-        usageTelemetryWeekMonitorTask?.cancel()
         progressSaveTask?.cancel()
         for task in pendingTorrentAdditionTasks.values {
             task.cancel()
@@ -1433,144 +1416,21 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return
         }
 
-        let payload: UsageTelemetryPayload?
-        do {
-            payload = try usageTelemetryCoordinator?.setStatisticsEnabled(
-                isEnabled && hasAnsweredOnboarding,
-                localeIdentifier: usageTelemetryLocaleIdentifier,
-                appVersion: appVersion
-            )
-        } catch {
-            Self.logger.error("Failed to update usage telemetry state: \(error.localizedDescription)")
-            payload = nil
-        }
+        let payload = usageTelemetryRuntime.prepareConsentChange(
+            isEnabled: isEnabled && hasAnsweredOnboarding
+        )
 
         preferences.hasAnsweredUsageStatisticsOnboarding = hasAnsweredOnboarding
         preferences.sendsAnonymousUsageStatistics = isEnabled
-
-        if preferences.canSendAnonymousUsageStatistics, let payload {
-            sendUsageTelemetryIfNeeded(payload)
-        } else {
-            usageTelemetrySendTask?.cancel()
-            usageTelemetrySendTask = nil
-        }
+        usageTelemetryRuntime.applyConsentChange(payload)
     }
 
     func ensureUsageTelemetryInspectablePayload() -> URL? {
-        do {
-            return try usageTelemetryCoordinator?.ensureInspectablePayloadIfAvailable(
-                isEnabled: preferences.canSendAnonymousUsageStatistics,
-                localeIdentifier: usageTelemetryLocaleIdentifier,
-                appVersion: appVersion
-            )
-        } catch {
-            Self.logger.error("Failed to prepare usage telemetry payload: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    private var usageTelemetryLocaleIdentifier: String {
-        preferences.localeOverride.localeIdentifier
-            ?? Locale.current.language.languageCode?.identifier
-            ?? Locale.current.identifier
+        usageTelemetryRuntime.ensureInspectablePayload()
     }
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-    }
-
-    private func recordUsageTelemetryLaunchIfNeeded() {
-        guard preferences.canSendAnonymousUsageStatistics else { return }
-
-        do {
-            guard let payload = try usageTelemetryCoordinator?.recordLaunchIfEnabled(
-                isEnabled: true,
-                localeIdentifier: usageTelemetryLocaleIdentifier,
-                appVersion: appVersion
-            ) else {
-                return
-            }
-
-            sendUsageTelemetryIfNeeded(payload)
-        } catch {
-            Self.logger.error("Failed to record usage telemetry launch: \(error.localizedDescription)")
-        }
-    }
-
-    private func sendUsageTelemetryIfNeeded(_ payload: UsageTelemetryPayload) {
-        guard preferences.canSendAnonymousUsageStatistics else { return }
-        guard shouldSendUsageTelemetry(payload) else { return }
-        guard let usageTelemetrySender else { return }
-
-        usageTelemetrySendTask?.cancel()
-        usageTelemetrySendTask = Task { [weak self, usageTelemetrySender] in
-            do {
-                try await usageTelemetrySender.send(payload)
-                await MainActor.run {
-                    guard let self else { return }
-                    self.preferences.lastUsageStatisticsSentAt = self.usageTelemetryCoordinator?.currentDate ?? Date()
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                await MainActor.run {
-                    Self.logger.error("Failed to send usage telemetry: \(error.localizedDescription)")
-                }
-            }
-        }
-    }
-
-    private func shouldSendUsageTelemetry(_ payload: UsageTelemetryPayload) -> Bool {
-        guard let lastSentAt = preferences.lastUsageStatisticsSentAt else {
-            return true
-        }
-
-        let lastSentWeek = usageTelemetryCoordinator?.weekIdentifier(for: lastSentAt)
-            ?? UsageTelemetryWeek.identifier(for: lastSentAt)
-        return lastSentWeek != payload.week
-    }
-
-    /// Shatl often keeps running for weeks, so a new week is reported even
-    /// without a launch. The check runs apart from the 1 Hz loop, and its
-    /// continuous-clock sleep fires right away when the Mac wakes after the
-    /// deadline.
-    private func startUsageTelemetryWeekMonitor() {
-        guard usageTelemetryCoordinator != nil, usageTelemetrySender != nil else { return }
-
-        let interval = usageTelemetryWeekCheckInterval
-        usageTelemetryWeekMonitorTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: interval, tolerance: interval / 6)
-                guard !Task.isCancelled, let self else { return }
-                self.sendUsageTelemetryForNewWeekIfNeeded()
-            }
-        }
-    }
-
-    private func sendUsageTelemetryForNewWeekIfNeeded() {
-        guard preferences.canSendAnonymousUsageStatistics,
-              let usageTelemetryCoordinator else { return }
-
-        // Already reported this week: nothing to read or send.
-        if let lastSentAt = preferences.lastUsageStatisticsSentAt,
-           usageTelemetryCoordinator.weekIdentifier(for: lastSentAt)
-            == usageTelemetryCoordinator.weekIdentifier(for: usageTelemetryCoordinator.currentDate) {
-            return
-        }
-
-        do {
-            guard let payload = try usageTelemetryCoordinator.currentWeekPayloadIfEnabled(
-                isEnabled: true,
-                localeIdentifier: usageTelemetryLocaleIdentifier,
-                appVersion: appVersion
-            ) else {
-                return
-            }
-
-            sendUsageTelemetryIfNeeded(payload)
-        } catch {
-            Self.logger.error("Failed to prepare weekly usage telemetry: \(error.localizedDescription)")
-        }
     }
 
     func cancelTerminationPreparation() {
@@ -6538,4 +6398,18 @@ extension AppStore {
         }
     }
     #endif
+}
+
+// Telemetry reads current settings through a weak host and records a successful
+// response through the existing preference transaction.
+extension AppStore: UsageTelemetryRuntimeHost {
+    var usageTelemetryPreferences: Preferences { preferences }
+    var usageTelemetryAppVersion: String { appVersion }
+
+    func recordUsageTelemetrySuccess(at date: Date, week: String) {
+        var updated = preferences
+        updated.lastUsageStatisticsSentAt = date
+        updated.lastUsageStatisticsSentWeek = week
+        preferences = updated
+    }
 }

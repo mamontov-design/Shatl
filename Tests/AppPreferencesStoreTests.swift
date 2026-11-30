@@ -49,6 +49,7 @@ final class AppPreferencesStoreTests: XCTestCase {
         preferences.sendsAnonymousUsageStatistics = true
         preferences.hasAnsweredUsageStatisticsOnboarding = true
         preferences.lastUsageStatisticsSentAt = Date(timeIntervalSince1970: 1_780_000_000)
+        preferences.lastUsageStatisticsSentWeek = "2026-W22"
         preferences.hasCompletedOnboarding = true
         preferences.preferredBrandMark = .logomark
 
@@ -57,6 +58,25 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertEqual(store.load(), preferences)
 
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    func testLegacyTelemetryPreferencesKeepSendDateWithoutReportedWeek() throws {
+        var preferences = Preferences.defaultValue
+        preferences.sendsAnonymousUsageStatistics = true
+        preferences.hasAnsweredUsageStatisticsOnboarding = true
+        preferences.lastUsageStatisticsSentAt = Date(timeIntervalSince1970: 1_780_000_000)
+        preferences.lastUsageStatisticsSentWeek = "2026-W21"
+        let data = try JSONEncoder().encode(preferences)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(legacy.removeValue(forKey: "lastUsageStatisticsSentWeek"))
+
+        let decoded = try JSONDecoder().decode(
+            Preferences.self, from: JSONSerialization.data(withJSONObject: legacy)
+        )
+
+        XCTAssertNil(decoded.lastUsageStatisticsSentWeek)
+        XCTAssertEqual(decoded.lastUsageStatisticsSentAt, preferences.lastUsageStatisticsSentAt)
+        XCTAssertTrue(decoded.canSendAnonymousUsageStatistics)
     }
 
     func testAnonymousUsageStatisticsRequiresOptInAndAnsweredOnboarding() {

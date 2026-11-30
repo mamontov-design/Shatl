@@ -736,6 +736,15 @@ Original-file tracing has additional restrictions in [original files](#original-
   Settings → Data and in the onboarding's statistics step, the inspectable
   payload, README "Privacy", the privacy policy on the site, the Privacy
   Manifest. Any change to what is sent goes into all of them.
+  Only a current, uncancelled request may record success while consent remains enabled.
+  Store the response date and the acknowledged payload's week together; the local
+  `lastUsageStatisticsSentWeek` preference controls weekly suppression, including
+  responses across midnight and relaunches. Older preferences without that field
+  retain their date-based fallback. The outgoing payload and endpoint are unchanged.
+  `UsageTelemetryRuntimeCoordinator` owns sending and the weekly monitor; its weak
+  host reads current preferences from AppStore and records success through the
+  existing preference transaction. Consent changes remain in AppStore. The local
+  coordinator, persisted telemetry files and HTTP sender retain their existing roles.
 
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
   `ThirdPartyComponent` (`ThirdPartyLicensesTests`).

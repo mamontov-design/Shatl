@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
 import Foundation
 import XCTest
 @testable import Shatl
@@ -485,6 +486,318 @@ final class UsageTelemetryTests: XCTestCase {
         XCTAssertNil(try bundle.store.readInspectablePayload())
     }
 
+    func testLateSuccessAfterOptOutDoesNotChangeLastSentDateOrRecreateFiles() async throws {
+        let previousSend = try date(year: 2026, month: 5, day: 27)
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 3), lastSentAt: previousSend, lastSentWeek: "2026-W22"
+        )
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+
+        context.bundle.store.setSendsAnonymousUsageStatistics(false)
+        let cancelled = await waitForAsyncCondition { await sender.wasCancelled(request: 0) }
+        XCTAssertTrue(cancelled)
+        XCTAssertNil(try context.telemetry.loadState())
+        XCTAssertNil(try context.telemetry.readInspectablePayload())
+
+        let unexpectedUpdate = expectation(description: "A cancelled response must not change the last-send date")
+        unexpectedUpdate.isInverted = true
+        let observation = context.bundle.store.preferenceValues.$current
+            .dropFirst()
+            .filter { $0.lastUsageStatisticsSentAt != previousSend }
+            .sink { _ in unexpectedUpdate.fulfill() }
+        defer { observation.cancel() }
+        await sender.succeed(request: 0)
+        await fulfillment(of: [unexpectedUpdate], timeout: 0.3)
+
+        XCTAssertFalse(context.bundle.store.preferences.canSendAnonymousUsageStatistics)
+        XCTAssertEqual(context.bundle.store.preferences.lastUsageStatisticsSentWeek, "2026-W22")
+        XCTAssertNil(try context.telemetry.loadState())
+        XCTAssertNil(try context.telemetry.readInspectablePayload())
+    }
+
+    func testOldResponseCannotOverwriteNewSuccessAfterOptOutAndOptIn() async throws {
+        let context = try makeControlledTelemetryContext(now: date(year: 2026, month: 6, day: 3))
+        let sender = context.sender
+        let firstStarted = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(firstStarted)
+
+        context.bundle.store.setSendsAnonymousUsageStatistics(false)
+        let cancelled = await waitForAsyncCondition { await sender.wasCancelled(request: 0) }
+        XCTAssertTrue(cancelled)
+        let newSuccessDate = try date(year: 2026, month: 6, day: 4)
+        context.clock.date = newSuccessDate
+        context.bundle.store.setSendsAnonymousUsageStatistics(true)
+        let secondStarted = await waitForAsyncCondition { await sender.sentPayloadCount == 2 }
+        XCTAssertTrue(secondStarted)
+        await sender.succeed(request: 1)
+        let secondSucceeded = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentAt == newSuccessDate
+        }
+        XCTAssertTrue(secondSucceeded)
+
+        let unexpectedUpdate = expectation(description: "An obsolete request must not overwrite the new success")
+        unexpectedUpdate.isInverted = true
+        let observation = context.bundle.store.preferenceValues.$current
+            .dropFirst()
+            .filter { $0.lastUsageStatisticsSentAt != newSuccessDate }
+            .sink { _ in unexpectedUpdate.fulfill() }
+        defer { observation.cancel() }
+        context.clock.date = try date(year: 2026, month: 6, day: 5)
+        await sender.succeed(request: 0)
+        await fulfillment(of: [unexpectedUpdate], timeout: 0.3)
+
+        XCTAssertTrue(context.bundle.store.preferences.canSendAnonymousUsageStatistics)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+    }
+
+    func testPreviousWeekResponseDoesNotSuppressCurrentWeekAfterRelaunch() async throws {
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 7, hour: 23, minute: 59, second: 59)
+        )
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+        let initialPayload = await sender.sentPayloads.first
+        XCTAssertEqual(initialPayload?.week, "2026-W23")
+
+        context.clock.date = try date(year: 2026, month: 6, day: 8, second: 1)
+        await sender.succeed(request: 0)
+        let accountedFor = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentAt != nil
+        }
+        XCTAssertTrue(accountedFor)
+
+        let nextLaunch = makeTestStoreBundle(
+            engine: FakeTorrentEngine(), preferences: context.bundle.store.preferences,
+            usageTelemetryCoordinator: context.coordinator, usageTelemetrySender: context.sender
+        )
+        let rootURL = nextLaunch.rootURL
+        addTeardownBlock { try? FileManager.default.removeItem(at: rootURL) }
+        let sentCurrentWeek = await waitForAsyncCondition {
+            await sender.sentPayloadCount == 2
+        }
+        XCTAssertTrue(sentCurrentWeek, "Success for W23 must not mark W24 as already reported, including after relaunch")
+        let payloads = await sender.sentPayloads
+        XCTAssertEqual(payloads.map(\.week), ["2026-W23", "2026-W24"])
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+        XCTAssertTrue(nextLaunch.store.preferences.canSendAnonymousUsageStatistics)
+    }
+
+    func testFailedSendCanRetryWithoutCountingAnotherLaunch() async throws {
+        let previousSend = try date(year: 2026, month: 5, day: 27)
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 3), lastSentAt: previousSend,
+            weekCheckInterval: .seconds(1)
+        )
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+        await sender.fail(request: 0)
+
+        let retried = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
+            await sender.sentPayloadCount == 2
+        }
+        XCTAssertTrue(retried)
+        XCTAssertEqual(context.bundle.store.preferences.lastUsageStatisticsSentAt, previousSend)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+        let payloads = await sender.sentPayloads
+        XCTAssertEqual(payloads.map(\.launchCount), [1, 1])
+        XCTAssertEqual(payloads.map(\.week), ["2026-W23", "2026-W23"])
+        await sender.succeed(request: 1)
+        let succeeded = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentAt == context.clock.date
+        }
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+    }
+
+    func testRepeatingConsentDoesNotCountOrSendAnotherLaunch() async throws {
+        let context = try makeControlledTelemetryContext(now: date(year: 2026, month: 6, day: 3))
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+
+        context.bundle.store.setSendsAnonymousUsageStatistics(true)
+        context.bundle.store.setSendsAnonymousUsageStatistics(true)
+        context.bundle.store.answerUsageStatisticsOnboarding(allowStatistics: true)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+        let count = await sender.sentPayloadCount
+        let cancelled = await sender.wasCancelled(request: 0)
+        XCTAssertEqual(count, 1)
+        XCTAssertFalse(cancelled)
+        await sender.succeed(request: 0)
+        let succeeded = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentAt != nil
+        }
+        XCTAssertTrue(succeeded)
+    }
+
+    func testOptOutCancelsPendingSendAndPreventsWeeklyRequests() async throws {
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 3), weekCheckInterval: .milliseconds(50)
+        )
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+        context.bundle.store.setSendsAnonymousUsageStatistics(false)
+        let cancelled = await waitForAsyncCondition { await sender.wasCancelled(request: 0) }
+        XCTAssertTrue(cancelled)
+
+        let unexpectedSend = expectation(description: "No new request after opt-out, including in a new week")
+        unexpectedSend.isInverted = true
+        await sender.observeNewRequest { unexpectedSend.fulfill() }
+        context.clock.date = try date(year: 2026, month: 6, day: 10)
+        await fulfillment(of: [unexpectedSend], timeout: 0.3)
+        let count = await sender.sentPayloadCount
+        XCTAssertEqual(count, 1)
+        XCTAssertFalse(context.bundle.store.preferences.canSendAnonymousUsageStatistics)
+        XCTAssertNil(try context.telemetry.loadState())
+        XCTAssertNil(try context.telemetry.readInspectablePayload())
+    }
+
+    func testReleasingStoreCancelsPendingTelemetrySend() async throws {
+        let clock = TelemetryTestClock(date: try date(year: 2026, month: 6, day: 3))
+        let telemetry = try makeTelemetryBundle(now: { clock.date })
+        let sender = ControlledUsageTelemetrySender()
+        var preferences = Preferences.defaultValue
+        preferences.sendsAnonymousUsageStatistics = true
+        preferences.hasAnsweredUsageStatisticsOnboarding = true
+        var bundle: TestStoreBundle? = makeTestStoreBundle(
+            engine: FakeTorrentEngine(), preferences: preferences,
+            usageTelemetryCoordinator: telemetry.coordinator, usageTelemetrySender: sender
+        )
+        let rootURL = try XCTUnwrap(bundle?.rootURL)
+        addTeardownBlock {
+            await sender.finishPendingRequests()
+            try? FileManager.default.removeItem(at: rootURL)
+        }
+        weak var store = bundle?.store
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+        bundle = nil
+        XCTAssertNil(store)
+        let cancelled = await waitForAsyncCondition { await sender.wasCancelled(request: 0) }
+        XCTAssertTrue(cancelled)
+    }
+
+    func testLegacySendDateStillSuppressesReportInSameWeek() async throws {
+        let unexpectedSend = expectation(description: "A legacy receipt still suppresses this week's report")
+        unexpectedSend.isInverted = true
+        let sender = ControlledUsageTelemetrySender(onRequest: { unexpectedSend.fulfill() })
+        let sentAt = try date(year: 2026, month: 6, day: 2)
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 3), lastSentAt: sentAt, sender: sender
+        )
+
+        await fulfillment(of: [unexpectedSend], timeout: 0.3)
+
+        XCTAssertEqual(context.bundle.store.preferences.lastUsageStatisticsSentAt, sentAt)
+        XCTAssertNil(context.bundle.store.preferences.lastUsageStatisticsSentWeek)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+    }
+
+    func testWeeklyMonitorUsesReportedWeekRatherThanResponseDate() async throws {
+        let sunday = try date(year: 2026, month: 6, day: 7)
+        let monday = try date(year: 2026, month: 6, day: 8)
+        let context = try makeControlledTelemetryContext(
+            now: sunday, lastSentAt: sunday, lastSentWeek: "2026-W23", weekCheckInterval: .seconds(1)
+        )
+        let sender = context.sender
+        // A W23 response can have a Monday timestamp. The monitor must still report W24.
+        context.bundle.store.preferences.lastUsageStatisticsSentAt = monday
+        context.clock.date = monday
+
+        let sentNewWeek = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
+            await sender.sentPayloadCount == 1
+        }
+        XCTAssertTrue(sentNewWeek)
+        let payload = await sender.sentPayloads.first
+        XCTAssertEqual(payload?.week, "2026-W24")
+        XCTAssertEqual(payload?.launchCount, 0)
+        await sender.succeed(request: 0)
+        let recorded = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentWeek == "2026-W24"
+        }
+        XCTAssertTrue(recorded)
+        XCTAssertEqual(context.bundle.store.preferences.lastUsageStatisticsSentAt, monday)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 0)
+    }
+
+    func testOptOutBeforeScheduledSendDoesNotContactSender() async throws {
+        let unexpectedSend = expectation(description: "A cancelled scheduled task must not begin sending")
+        unexpectedSend.isInverted = true
+        let sender = ControlledUsageTelemetrySender(onRequest: { unexpectedSend.fulfill() })
+        let context = try makeControlledTelemetryContext(
+            now: date(year: 2026, month: 6, day: 3), sender: sender
+        )
+        // No suspension between construction and opt-out: the initial send has not started.
+        context.bundle.store.setSendsAnonymousUsageStatistics(false)
+        await fulfillment(of: [unexpectedSend], timeout: 0.3)
+
+        XCTAssertFalse(context.bundle.store.preferences.canSendAnonymousUsageStatistics)
+        XCTAssertNil(try context.telemetry.loadState())
+        XCTAssertNil(try context.telemetry.readInspectablePayload())
+    }
+
+    func testInspectablePayloadUsesCurrentSettingsWithoutSendingOrCountingLaunch() async throws {
+        let context = try makeControlledTelemetryContext(now: date(year: 2026, month: 6, day: 3))
+        let sender = context.sender
+        let started = await waitForAsyncCondition { await sender.sentPayloadCount == 1 }
+        XCTAssertTrue(started)
+        await sender.succeed(request: 0)
+        let recorded = await waitForCondition {
+            context.bundle.store.preferences.lastUsageStatisticsSentWeek == "2026-W23"
+        }
+        XCTAssertTrue(recorded)
+        let sentAt = context.bundle.store.preferences.lastUsageStatisticsSentAt
+
+        let unexpectedSend = expectation(description: "Inspecting the report must not send another request")
+        unexpectedSend.isInverted = true
+        await sender.observeNewRequest { unexpectedSend.fulfill() }
+        context.bundle.store.preferences.localeOverride = .english
+        context.clock.date = try date(year: 2026, month: 6, day: 4)
+        try FileManager.default.removeItem(at: context.telemetry.payloadURL)
+
+        XCTAssertEqual(context.bundle.store.ensureUsageTelemetryInspectablePayload(), context.telemetry.payloadURL)
+        let payload = try XCTUnwrap(context.telemetry.readInspectablePayload())
+        XCTAssertEqual(payload.locale, "en")
+        XCTAssertEqual(payload.launchCount, 1)
+        XCTAssertEqual(try context.telemetry.loadState()?.launchCount, 1)
+        XCTAssertEqual(context.bundle.store.preferences.lastUsageStatisticsSentAt, sentAt)
+        XCTAssertEqual(context.bundle.store.preferences.localeOverride, .english)
+        await fulfillment(of: [unexpectedSend], timeout: 0.3)
+    }
+
+    private func makeControlledTelemetryContext(
+        now: Date, lastSentAt: Date? = nil, lastSentWeek: String? = nil,
+        weekCheckInterval: Duration = .seconds(3600),
+        sender: ControlledUsageTelemetrySender = ControlledUsageTelemetrySender()
+    ) throws -> (
+        bundle: TestStoreBundle, telemetry: UsageTelemetryStore,
+        coordinator: UsageTelemetryLocalCoordinator, sender: ControlledUsageTelemetrySender, clock: TelemetryTestClock
+    ) {
+        let clock = TelemetryTestClock(date: now)
+        let telemetry = try makeTelemetryBundle(now: { clock.date })
+        var preferences = Preferences.defaultValue
+        preferences.sendsAnonymousUsageStatistics = true
+        preferences.hasAnsweredUsageStatisticsOnboarding = true
+        preferences.lastUsageStatisticsSentAt = lastSentAt
+        preferences.lastUsageStatisticsSentWeek = lastSentWeek
+        let bundle = makeTestStoreBundle(
+            engine: FakeTorrentEngine(), preferences: preferences,
+            usageTelemetryCoordinator: telemetry.coordinator, usageTelemetrySender: sender,
+            usageTelemetryWeekCheckInterval: weekCheckInterval
+        )
+        let rootURL = bundle.rootURL
+        addTeardownBlock {
+            await sender.finishPendingRequests()
+            try? FileManager.default.removeItem(at: rootURL)
+        }
+        return (bundle, telemetry.store, telemetry.coordinator, sender, clock)
+    }
+
     private func makeTelemetryBundle(
         now: @escaping () -> Date = {
             try! date(year: 2026, month: 5, day: 29)
@@ -530,6 +843,67 @@ private actor SpyUsageTelemetrySender: UsageTelemetrySending {
     }
 }
 
+/// Models a response that was already accepted when cancellation arrived.
+/// Cancellation is recorded but the test chooses when and how each send returns.
+private actor ControlledUsageTelemetrySender {
+    private enum InjectedFailure: Error { case rejected }
+    private var payloads: [UsageTelemetryPayload] = []
+    private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
+    private var cancelled: Set<Int> = []
+    private var newRequest: (@Sendable () -> Void)?
+    private var isFinished = false
+
+    init(onRequest: (@Sendable () -> Void)? = nil) {
+        self.newRequest = onRequest
+    }
+
+    var sentPayloadCount: Int { payloads.count }
+    var sentPayloads: [UsageTelemetryPayload] { payloads }
+
+    func wasCancelled(request: Int) -> Bool { cancelled.contains(request) }
+
+    func observeNewRequest(_ observer: @escaping @Sendable () -> Void) {
+        newRequest = observer
+    }
+
+    func send(_ payload: UsageTelemetryPayload) async throws {
+        guard !isFinished else { throw CancellationError() }
+        let request = payloads.count
+        payloads.append(payload)
+        newRequest?()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending[request] = continuation
+            }
+        } onCancel: {
+            Task { await self.recordCancellation(request) }
+        }
+    }
+
+    func succeed(request: Int) {
+        pending.removeValue(forKey: request)?.resume()
+    }
+
+    func fail(request: Int) {
+        pending.removeValue(forKey: request)?.resume(throwing: InjectedFailure.rejected)
+    }
+
+    func finishPendingRequests() {
+        isFinished = true
+        let remaining = Array(pending.values)
+        pending.removeAll()
+        newRequest = nil
+        for continuation in remaining { continuation.resume(throwing: CancellationError()) }
+    }
+
+    private func recordCancellation(_ request: Int) {
+        cancelled.insert(request)
+    }
+}
+
+// Keep conformance separate to avoid Swift 6.4 inferring `nonisolated` on the actor.
+extension ControlledUsageTelemetrySender: UsageTelemetrySending {}
+
 /// A clock the test moves forward while the store keeps running.
 private final class TelemetryTestClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -545,7 +919,7 @@ private final class TelemetryTestClock: @unchecked Sendable {
     }
 }
 
-private func date(year: Int, month: Int, day: Int) throws -> Date {
+private func date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0) throws -> Date {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!
     return try XCTUnwrap(
@@ -554,7 +928,10 @@ private func date(year: Int, month: Int, day: Int) throws -> Date {
                 timeZone: TimeZone(secondsFromGMT: 0),
                 year: year,
                 month: month,
-                day: day
+                day: day,
+                hour: hour,
+                minute: minute,
+                second: second
             )
         )
     )

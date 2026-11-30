@@ -188,6 +188,8 @@ nonisolated struct Preferences: Equatable, Codable, Sendable {
     var sendsAnonymousUsageStatistics: Bool
     var hasAnsweredUsageStatisticsOnboarding: Bool
     var lastUsageStatisticsSentAt: Date?
+    /// The acknowledged payload's week can differ from the response date's week.
+    var lastUsageStatisticsSentWeek: String? = nil
     var hasCompletedOnboarding: Bool
     // New installations skip the 1.0.6 message. Older preferences have no
     // dismissal key, so they keep showing it until their owner closes it.
@@ -268,6 +270,7 @@ extension Preferences {
         case sendsAnonymousUsageStatistics
         case hasAnsweredUsageStatisticsOnboarding
         case lastUsageStatisticsSentAt
+        case lastUsageStatisticsSentWeek
         case hasCompletedOnboarding
         case skipsUpdateMessage106
         case skipsUpdateMessage107
@@ -362,6 +365,10 @@ extension Preferences {
         lastUsageStatisticsSentAt = try container.decodeIfPresent(
             Date.self,
             forKey: .lastUsageStatisticsSentAt
+        )
+        lastUsageStatisticsSentWeek = try container.decodeIfPresent(
+            String.self,
+            forKey: .lastUsageStatisticsSentWeek
         )
         hasCompletedOnboarding = try container.decodeIfPresent(
             Bool.self,
