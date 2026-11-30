@@ -135,7 +135,7 @@ recorded guards unless a behavior change has been agreed with the user.
 | Queue admission, adaptive taster, probe rows and performance evidence | [Queue and adaptive taster](Docs/Development/BehaviorGuide.md#queue-and-adaptive-taster) |
 | Add window, disk estimates, closing guard, seeding and sequential choices | [Add window and download choices](Docs/Development/BehaviorGuide.md#add-window-and-download-choices) |
 | Original .torrent cleanup, payload deletion and private removal tracing | [Original files and payload deletion](Docs/Development/BehaviorGuide.md#original-files-and-payload-deletion) |
-| Automatic quit, completed-card removal and sleep prevention | [Automatic actions and lifecycle](Docs/Development/BehaviorGuide.md#automatic-actions-and-lifecycle) |
+| User notifications, automatic quit, completed-card removal and sleep prevention | [Automatic actions and lifecycle](Docs/Development/BehaviorGuide.md#automatic-actions-and-lifecycle) |
 | Shared message block, brand marks and link-button popovers | [Messages and brand marks](Docs/Development/BehaviorGuide.md#messages-and-brand-marks) |
 | Figma colors, tokens, visibility and endless motion | [Colors and motion](Docs/Development/BehaviorGuide.md#colors-and-motion) |
 | Telemetry consumers, privacy copy and third-party notices | [Telemetry and diagnostics](Docs/Development/BehaviorGuide.md#telemetry-and-diagnostics) |

@@ -294,11 +294,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private let torrentPayloadLocator: TorrentPayloadLocator
     private let torrentPayloadDeletionService: TorrentPayloadDeletionService
     private let externalOpenRouter: ExternalOpenRouter
-    private let userEventNotifier: (any TorrentUserEventNotifying)?
+    private let userEvents: TorrentUserEventCoordinator
     /// Watches for another network, so the router is asked again.
     private let physicalNetworkMonitor: (any PhysicalNetworkMonitoring)?
     private let diskSpaceReader: any DiskSpaceReading
-    private let userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)?
     private let usageTelemetryCoordinator: UsageTelemetryLocalCoordinator?
     private let usageTelemetrySender: (any UsageTelemetrySending)?
     #if DEBUG
@@ -441,15 +440,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     #if DEBUG
     private var transitionTracesByTorrentID: [UUID: TransitionTraceContext] = [:]
     #endif
-    private var allowsUserFacingNotifications = false
-    private var isApplicationUserAttentionActive = false
-    private var notifiedCompletedTorrentIDs: Set<UUID> = []
-    private var notifiedPersistentIssueKeys: Set<PersistentIssueNotificationKey> = []
-    private var unreadCompletedTorrentIDs: Set<UUID> = []
-    private var unreadPersistentIssueKeys: Set<PersistentIssueNotificationKey> = []
-    /// Downloads the engine stopped, told once per stop.
-    private var notifiedStoppedTorrentIDs: Set<UUID> = []
-    private var unreadStoppedTorrentIDs: Set<UUID> = []
     private var removingTorrentHashesByID: [UUID: String] = [:]
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
@@ -461,11 +451,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private(set) var recordRowInputEvaluationCountForTesting = 0
     private(set) var recordRowStateBuildCountForTesting = 0
     #endif
-
-    private struct PersistentIssueNotificationKey: Hashable {
-        var torrentID: UUID
-        var kind: TorrentPersistentIssue.Kind
-    }
 
     init(
         engine: any TorrentEngine,
@@ -507,12 +492,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         self.torrentPayloadLocator = torrentPayloadLocator
         self.torrentPayloadDeletionService = torrentPayloadDeletionService
         self.externalOpenRouter = externalOpenRouter
-        self.userEventNotifier = userEventNotifier
         self.physicalNetworkMonitor = physicalNetworkMonitor
         self.idleSleepController = idleSleepController
         self.automaticRemovalCoordinator = automaticRemovalCoordinator ?? AutomaticRemovalCoordinator()
         self.diskSpaceReader = diskSpaceReader
-        self.userEventBadgeDisplay = userEventBadgeDisplay
         self.usageTelemetryCoordinator = usageTelemetryCoordinator
         self.usageTelemetrySender = usageTelemetrySender
         self.progressSaveInterval = progressSaveInterval
@@ -527,7 +510,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         let resolvedHasLoadedInitialSession = hasLoadedInitialSession || !torrents.isEmpty
         self.hasLoadedInitialSession = resolvedHasLoadedInitialSession
         self.sessionLoadIssue = nil
-        self.allowsUserFacingNotifications = resolvedHasLoadedInitialSession
+        self.userEvents = TorrentUserEventCoordinator(
+            notifier: userEventNotifier,
+            badgeDisplay: userEventBadgeDisplay,
+            allowsNotifications: resolvedHasLoadedInitialSession
+        )
         let resolvedPreferences = preferences ?? preferencesStore?.load() ?? .defaultValue
         self.preferenceValues = PreferenceValues(resolvedPreferences)
         self.portForwardingIndicator = PortForwardingIndicator(
@@ -1425,7 +1412,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         detachedTorrentIDs.insert(id)
         torrents[index].status = .error
         torrents[index].runtimeErrorState = error
-        notifyDownloadStoppedIfNeeded(torrent: torrents[index], previousError: nil, error: error)
+        userEvents.notifyDownloadStoppedIfNeeded(
+            torrent: torrents[index], previousError: nil, error: error,
+            localeOverride: preferences.localeOverride
+        )
         Task { [engine] in
             try? await engine.removeTorrent(id: id)
         }
@@ -2697,7 +2687,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             lastPersistedProgressBucketByID[record.id] = nil
         }
         detachedTorrentIDs.subtract(removalIDs)
-        clearUnreadUserEvents(for: removalIDs)
+        userEvents.clearUnreadUserEvents(for: removalIDs)
 
         // Publish membership once, before any engine or filesystem work.
         torrents.removeAll { removalIDs.contains($0.id) }
@@ -3006,8 +2996,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 reportSessionPersistenceFailure(.background)
                 return
             }
-            notifiedPersistentIssueKeys = Set(notifiedPersistentIssueKeys.filter { $0.torrentID != record.id })
-            clearUnreadUserEvents(for: record.id)
+            userEvents.clearPersistentIssue(for: record.id)
             return
         }
         applyPersistentIssue(nil, to: record.id)
@@ -3750,7 +3739,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         startRuntimeLoop()
         await reconcileSleepingTorrents()
         isRestoringSession = false
-        allowsUserFacingNotifications = true
+        userEvents.enableNotifications()
         didCompleteRuntimeBootstrap = true
         drainingDisabledQueue = !preferences.downloadQueueEnabled && torrents.contains(where: \.isWaitingInDownloadQueue)
         scheduleDownloadQueue()
@@ -3989,21 +3978,23 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             speedLevels[torrentID] = (previousSpeedLevels ?? TransferSpeedLevels()).following(snapshot.metrics, at: now)
             let previousRuntimeError = updatedTorrents[index].runtimeErrorState
             updatedTorrents[index].runtimeErrorState = snapshot.errorState
-            notifyDownloadStoppedIfNeeded(
+            userEvents.notifyDownloadStoppedIfNeeded(
                 torrent: updatedTorrents[index],
                 previousError: previousRuntimeError,
-                error: snapshot.errorState
+                error: snapshot.errorState,
+                localeOverride: preferences.localeOverride
             )
             if !protectsRestoreProgress {
                 clearRestoreProgressFloorIfSatisfied(torrentID: torrentID, snapshot: snapshot)
             }
-            notifyDownloadCompletionIfNeeded(
+            userEvents.notifyDownloadCompletionIfNeeded(
                 torrent: updatedTorrents[index],
                 previousStatus: previousStatus,
                 previousProgress: previousProgress,
                 resolvedStatus: resolvedStatus,
                 resolvedProgress: resolvedProgress,
-                snapshot: snapshot
+                snapshot: snapshot,
+                localeOverride: preferences.localeOverride
             )
 
             logUploadCounterDiagnostics(
@@ -4954,10 +4945,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             detachedTorrentIDs.insert(torrentID)
             torrents[index].runtimeErrorState = nil
             torrents[index].status = .error
-            notifyPersistentIssueIfNeeded(
+            userEvents.notifyPersistentIssueIfNeeded(
                 torrent: torrents[index],
                 previousIssue: previousIssue,
-                issue: normalizedIssue
+                issue: normalizedIssue,
+                localeOverride: preferences.localeOverride
             )
             return
         }
@@ -4972,175 +4964,15 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         } else {
             detachedTorrentIDs.remove(torrentID)
         }
-        notifiedPersistentIssueKeys = Set(
-            notifiedPersistentIssueKeys.filter { $0.torrentID != torrentID }
-        )
-        clearUnreadUserEvents(for: torrentID)
-    }
-
-    private func notifyDownloadCompletionIfNeeded(
-        torrent: TorrentRecord,
-        previousStatus: TorrentStatus,
-        previousProgress: Double,
-        resolvedStatus: TorrentStatus,
-        resolvedProgress: Double,
-        snapshot: EngineTorrentSnapshot
-    ) {
-        if resolvedProgress < 1.0 {
-            notifiedCompletedTorrentIDs.remove(torrent.id)
-            return
-        }
-
-        guard allowsUserFacingNotifications,
-              previousStatus == .downloading,
-              previousProgress < 1.0,
-              snapshot.errorState == nil,
-              resolvedProgress >= 1.0,
-              resolvedStatus == .seeding || resolvedStatus == .completed,
-              !notifiedCompletedTorrentIDs.contains(torrent.id) else {
-            return
-        }
-
-        notifiedCompletedTorrentIDs.insert(torrent.id)
-        registerUnreadCompletionIfNeeded(torrentID: torrent.id)
-        userEventNotifier?.notify(
-            .downloadCompleted(
-                torrentID: torrent.id,
-                torrentTitle: torrent.displayName,
-                localeOverride: preferences.localeOverride
-            ),
-            badgeCount: userEventBadgeCount
-        )
-    }
-
-    /// A download the engine stopped while running, told once per stop, so a
-    /// night with a full disk is not silent. Failed button presses are not
-    /// told: the reader is looking at the card.
-    private func notifyDownloadStoppedIfNeeded(
-        torrent: TorrentRecord,
-        previousError: TorrentErrorState?,
-        error: TorrentErrorState?
-    ) {
-        guard let error else {
-            notifiedStoppedTorrentIDs.remove(torrent.id)
-            return
-        }
-        guard allowsUserFacingNotifications,
-              previousError == nil,
-              !notifiedStoppedTorrentIDs.contains(torrent.id) else {
-            return
-        }
-
-        notifiedStoppedTorrentIDs.insert(torrent.id)
-        if !isApplicationUserAttentionActive {
-            unreadStoppedTorrentIDs.insert(torrent.id)
-            updateUserEventBadge()
-        }
-        let notification = ErrorCatalog.runtimeErrorNotification(
-            for: error.cause,
-            hasOneFile: torrent.selectedFileCount == 1,
-            localeOverride: preferences.localeOverride
-        )
-        userEventNotifier?.notify(
-            .downloadStopped(
-                torrentID: torrent.id,
-                torrentTitle: torrent.displayName,
-                title: notification.title,
-                body: notification.body
-            ),
-            badgeCount: userEventBadgeCount
-        )
-    }
-
-    private func notifyPersistentIssueIfNeeded(
-        torrent: TorrentRecord,
-        previousIssue: TorrentPersistentIssue?,
-        issue: TorrentPersistentIssue
-    ) {
-        guard allowsUserFacingNotifications,
-              previousIssue?.kind != issue.kind else {
-            return
-        }
-
-        let notificationKey = PersistentIssueNotificationKey(
-            torrentID: torrent.id,
-            kind: issue.kind
-        )
-        guard !notifiedPersistentIssueKeys.contains(notificationKey) else { return }
-
-        let notification = ErrorCatalog.persistentIssueNotification(
-            for: issue.kind,
-            hasOneFile: torrent.selectedFileCount == 1,
-            localeOverride: preferences.localeOverride
-        )
-
-        notifiedPersistentIssueKeys.insert(notificationKey)
-        registerUnreadPersistentIssueIfNeeded(notificationKey)
-        userEventNotifier?.notify(
-            .persistentIssue(
-                torrentID: torrent.id,
-                issueKind: issue.kind,
-                torrentTitle: torrent.displayName,
-                issueTitle: notification.title,
-                issueMessage: notification.body,
-                localeOverride: preferences.localeOverride
-            ),
-            badgeCount: userEventBadgeCount
-        )
+        userEvents.clearPersistentIssue(for: torrentID)
     }
 
     func setApplicationUserAttentionActive(_ isActive: Bool) {
-        isApplicationUserAttentionActive = isActive
-        if isActive {
-            clearUserEventBadge()
-        }
+        userEvents.setApplicationUserAttentionActive(isActive)
     }
 
     func clearUserEventBadge() {
-        guard !unreadCompletedTorrentIDs.isEmpty
-                || !unreadPersistentIssueKeys.isEmpty
-                || !unreadStoppedTorrentIDs.isEmpty else {
-            updateUserEventBadge()
-            return
-        }
-
-        unreadCompletedTorrentIDs.removeAll()
-        unreadPersistentIssueKeys.removeAll()
-        unreadStoppedTorrentIDs.removeAll()
-        updateUserEventBadge()
-    }
-
-    private func registerUnreadCompletionIfNeeded(torrentID: UUID) {
-        guard !isApplicationUserAttentionActive else { return }
-        unreadCompletedTorrentIDs.insert(torrentID)
-        updateUserEventBadge()
-    }
-
-    private func registerUnreadPersistentIssueIfNeeded(_ key: PersistentIssueNotificationKey) {
-        guard !isApplicationUserAttentionActive else { return }
-        unreadPersistentIssueKeys.insert(key)
-        updateUserEventBadge()
-    }
-
-    private func clearUnreadUserEvents(for torrentID: UUID) {
-        clearUnreadUserEvents(for: [torrentID])
-    }
-
-    private func clearUnreadUserEvents(for torrentIDs: Set<UUID>) {
-        unreadCompletedTorrentIDs.subtract(torrentIDs)
-        unreadStoppedTorrentIDs.subtract(torrentIDs)
-        unreadPersistentIssueKeys = Set(
-            unreadPersistentIssueKeys.filter { !torrentIDs.contains($0.torrentID) }
-        )
-        updateUserEventBadge()
-    }
-
-    private var userEventBadgeCount: Int {
-        unreadCompletedTorrentIDs.count + unreadPersistentIssueKeys.count + unreadStoppedTorrentIDs.count
-    }
-
-    private func updateUserEventBadge() {
-        userEventBadgeDisplay?.setBadgeCount(userEventBadgeCount)
+        userEvents.clearUserEventBadge()
     }
 
     private func restoreAndStart(record: TorrentRecord, isManualStart: Bool = false, probeDownloadLimit: Int? = nil) async {

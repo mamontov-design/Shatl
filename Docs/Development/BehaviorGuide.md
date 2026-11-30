@@ -586,6 +586,16 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
 
+- User notifications (`TorrentUserEventCoordinator` in `Core/Notifications`):
+  owns duplicate suppression and unread completion, stopped-download and persistent-issue
+  events. AppStore supplies events at its existing transition points and enables
+  notifications after runtime restoration; the existing initialized-store behavior remains.
+  Activation clears unread counts without clearing duplicate suppression. Recovery
+  clears the record's persistent-issue suppression and unread events. Removal clears
+  unread events only after its session commit succeeds. Locale comes from the current
+  preferences for each event. The coordinator is synchronous on MainActor and adds no
+  tasks or UI observation; platform delivery stays in MacTorrentUserEventNotifier.
+
 - Automatic quit (`AutomaticQuitCoordinator`): Settings → Behavior and the main
   window's existing message block. A new download completion arms one exit;
   startup, an empty list, stopping and manual removal never do. Downloading

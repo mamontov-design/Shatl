@@ -863,6 +863,176 @@ final class AppStoreTests: XCTestCase {
         }
     }
 
+    func testUnreadEventsSurviveFailedRemovalAndKeepOtherRecordsUnread() async throws {
+        let engine = FakeTorrentEngine()
+        let notifier = SpyTorrentUserEventNotifier()
+        let badgeDisplay = SpyTorrentUserEventBadgeDisplay()
+        let writer = ControllableSessionDataWriter()
+        let completed = makeTestRecord(infoHash: "completed", progress: 0.99)
+        let stopped = makeTestRecord(infoHash: "stopped", progress: 0.4)
+        let bundle = makeTestStoreBundle(
+            engine: engine,
+            torrents: [completed, stopped],
+            userEventNotifier: notifier,
+            userEventBadgeDisplay: badgeDisplay,
+            sessionWriteData: { data, url in try writer.write(data, to: url) }
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: [completed, stopped])
+        XCTAssertEqual(initialSave, .saved)
+
+        bundle.store.applySnapshotsForTesting([
+            EngineTorrentSnapshot(id: completed.id, status: .seeding, progress: 1,
+                                  metrics: completed.metrics, errorState: nil),
+            EngineTorrentSnapshot(id: stopped.id, status: .error, progress: 0.4,
+                                  metrics: stopped.metrics,
+                                  errorState: ErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC))),
+        ])
+        XCTAssertEqual(notifier.badgeCounts, [1, 2])
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 2)
+
+        writer.setFailsAllWrites(true)
+        await bundle.store.removeTorrent(id: completed.id)
+        XCTAssertNotNil(bundle.store.torrentRecord(for: completed.id))
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 2, "An uncommitted removal must not clear unread events")
+
+        writer.setFailsAllWrites(false)
+        await bundle.store.removeTorrent(id: completed.id)
+        XCTAssertNil(bundle.store.torrentRecord(for: completed.id))
+        XCTAssertNotNil(bundle.store.torrentRecord(for: stopped.id))
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 1, "Other downloads remain unread")
+        bundle.store.setApplicationUserAttentionActive(true)
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 0)
+        XCTAssertEqual(notifier.notifications.count, 2)
+    }
+
+    func testClearingBadgeKeepsCompletionDeduplicationAndNewCompletionUsesCurrentLocale() {
+        let notifier = SpyTorrentUserEventNotifier()
+        let badgeDisplay = SpyTorrentUserEventBadgeDisplay()
+        let record = makeTestRecord(progress: 0.99)
+        var preferences = Preferences.defaultValue
+        preferences.localeOverride = .russian
+        let bundle = makeTestStoreBundle(
+            engine: FakeTorrentEngine(), torrents: [record], preferences: preferences,
+            userEventNotifier: notifier, userEventBadgeDisplay: badgeDisplay
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let completion = EngineTorrentSnapshot(id: record.id, status: .seeding, progress: 1,
+                                               metrics: record.metrics, errorState: nil)
+        bundle.store.applySnapshotsForTesting([completion])
+        bundle.store.clearUserEventBadge()
+        bundle.store.applySnapshotsForTesting([completion])
+        XCTAssertEqual(notifier.notifications.count, 1)
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 0)
+
+        bundle.store.preferences.localeOverride = .english
+        bundle.store.applySnapshotsForTesting([
+            EngineTorrentSnapshot(id: record.id, status: .downloading, progress: 0.4,
+                                  metrics: record.metrics, errorState: nil),
+        ])
+        bundle.store.applySnapshotsForTesting([completion])
+        XCTAssertEqual(notifier.notifications, [
+            .downloadCompleted(torrentID: record.id, torrentTitle: record.displayName, localeOverride: .russian),
+            .downloadCompleted(torrentID: record.id, torrentTitle: record.displayName, localeOverride: .english),
+        ])
+        XCTAssertEqual(notifier.badgeCounts, [1, 1])
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 1)
+    }
+
+    func testRestoredCompletionStaysSilentAndNextLiveCompletionNotifies() async throws {
+        let engine = FakeTorrentEngine()
+        let notifier = SpyTorrentUserEventNotifier()
+        let badgeDisplay = SpyTorrentUserEventBadgeDisplay()
+        let bundle = makeTestStoreBundle(
+            engine: engine, userEventNotifier: notifier, userEventBadgeDisplay: badgeDisplay,
+            sessionStoreStartupMode: .requiresInitialLoad
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let payload = bundle.rootURL.appendingPathComponent("Payload", isDirectory: true)
+        try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+        try Data(repeating: 42, count: 1_024).write(to: payload.appendingPathComponent("test-file.bin"))
+        let record = makeTestRecord(savePath: payload.path, progress: 0.99)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("test archive".utf8).write(to: archive)
+        let saved = SessionTorrentRecord(
+            torrentID: record.id, attemptID: record.attemptID, infoHash: record.infoHash,
+            originalName: record.originalName, alias: nil, status: .downloading, progress: 0.99,
+            canonicalSavePath: payload.path, stopAfterDownload: false, selectedFileIndices: [0],
+            selectedFileRelativePaths: ["test-file.bin"], selectedFileCount: 1, totalFileCount: 1,
+            archivedTorrentRelativePath: archive.lastPathComponent,
+            materializedSelectionFootprint: nil, persistentIssue: nil
+        )
+        let session = SessionSnapshot(schemaVersion: SessionSnapshot.currentSchemaVersion,
+                                      savedAt: Date(), torrents: [saved])
+        try JSONEncoder().encode(session).write(to: bundle.directories.sessionSnapshotURL, options: .atomic)
+        let completion = EngineTorrentSnapshot(id: record.id, status: .seeding, progress: 1,
+                                               metrics: record.metrics, errorState: nil)
+        await engine.setRestoreSnapshot(completion, for: record.id)
+        bundle.store.bootstrapRuntimeState()
+        let restored = await waitForCondition {
+            bundle.store.hasLoadedInitialSession && !bundle.store.isRestoringSession
+                && bundle.store.torrentRecord(for: record.id)?.status == .seeding
+        }
+        XCTAssertTrue(restored)
+        XCTAssertTrue(notifier.notifications.isEmpty)
+        XCTAssertTrue(badgeDisplay.badgeCounts.isEmpty)
+
+        bundle.store.applySnapshotsForTesting([
+            EngineTorrentSnapshot(id: record.id, status: .downloading, progress: 0.4,
+                                  metrics: record.metrics, errorState: nil),
+        ])
+        bundle.store.applySnapshotsForTesting([completion])
+        XCTAssertEqual(notifier.notifications, [
+            .downloadCompleted(torrentID: record.id, torrentTitle: record.displayName, localeOverride: .system),
+        ])
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 1)
+        _ = await bundle.store.prepareForTermination()
+    }
+
+    func testRecoveredPersistentIssueCanNotifyAgainWithoutRepeatingWhileUnresolved() async throws {
+        let engine = FakeTorrentEngine()
+        let notifier = SpyTorrentUserEventNotifier()
+        let badgeDisplay = SpyTorrentUserEventBadgeDisplay()
+        let bundle = makeTestStoreBundle(engine: engine, userEventNotifier: notifier,
+                                        userEventBadgeDisplay: badgeDisplay)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let payload = bundle.rootURL.appendingPathComponent("RecoveredPayload", isDirectory: true)
+        let record = makeTestRecord(savePath: payload.path, status: .stopped, progress: 0.4)
+        bundle.store.torrents = [record]
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("test archive".utf8).write(to: archive)
+        _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+
+        bundle.store.startTorrent(id: record.id)
+        let notified = await waitForCondition {
+            notifier.notifications.count == 1 && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(notified)
+        bundle.store.startTorrent(id: record.id)
+        XCTAssertEqual(notifier.notifications.count, 1)
+
+        try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+        try Data(repeating: 42, count: 1_024).write(to: payload.appendingPathComponent("test-file.bin"))
+        bundle.store.recheckUnavailableFolder(id: record.id)
+        // Recovery deliberately holds its transition for one second.
+        let recovered = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            bundle.store.torrentRecord(for: record.id)?.persistentIssue == nil
+                && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 0)
+
+        try FileManager.default.removeItem(at: payload)
+        bundle.store.startTorrent(id: record.id)
+        let notifiedAgain = await waitForCondition {
+            notifier.notifications.count == 2 && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(notifiedAgain)
+        XCTAssertEqual(notifier.notifications.first, notifier.notifications.last)
+        XCTAssertEqual(notifier.badgeCounts, [1, 1])
+        XCTAssertEqual(badgeDisplay.badgeCounts.last, 1)
+    }
+
     func testConfirmDraftDoesNotStartWhenNoFilesAreSelected() async {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)

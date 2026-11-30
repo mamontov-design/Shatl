@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+
+/// Owns notification deduplication and unread events. The store supplies events
+/// at its existing transition points; platform services deliver them to macOS.
+/// Locale arguments stay lazy so ignored runtime ticks do not read preferences.
+@MainActor
+final class TorrentUserEventCoordinator {
+    private let userEventNotifier: (any TorrentUserEventNotifying)?
+    private let userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)?
+    private var allowsUserFacingNotifications: Bool
+    private var isApplicationUserAttentionActive = false
+    private var notifiedCompletedTorrentIDs: Set<UUID> = []
+    private var notifiedPersistentIssueKeys: Set<PersistentIssueNotificationKey> = []
+    private var unreadCompletedTorrentIDs: Set<UUID> = []
+    private var unreadPersistentIssueKeys: Set<PersistentIssueNotificationKey> = []
+    /// Downloads the engine stopped, told once per stop.
+    private var notifiedStoppedTorrentIDs: Set<UUID> = []
+    private var unreadStoppedTorrentIDs: Set<UUID> = []
+
+    private struct PersistentIssueNotificationKey: Hashable {
+        var torrentID: UUID
+        var kind: TorrentPersistentIssue.Kind
+    }
+
+    init(
+        notifier: (any TorrentUserEventNotifying)?,
+        badgeDisplay: (any TorrentUserEventBadgeDisplaying)?,
+        allowsNotifications: Bool
+    ) {
+        self.userEventNotifier = notifier
+        self.userEventBadgeDisplay = badgeDisplay
+        self.allowsUserFacingNotifications = allowsNotifications
+    }
+
+    func enableNotifications() {
+        allowsUserFacingNotifications = true
+    }
+
+    /// Recovery permits a later issue to notify again and clears this record's
+    /// unread events, preserving the store's existing recovery semantics.
+    func clearPersistentIssue(for torrentID: UUID) {
+        notifiedPersistentIssueKeys = Set(
+            notifiedPersistentIssueKeys.filter { $0.torrentID != torrentID }
+        )
+        clearUnreadUserEvents(for: torrentID)
+    }
+
+    func notifyDownloadCompletionIfNeeded(
+        torrent: TorrentRecord,
+        previousStatus: TorrentStatus,
+        previousProgress: Double,
+        resolvedStatus: TorrentStatus,
+        resolvedProgress: Double,
+        snapshot: EngineTorrentSnapshot,
+        localeOverride: @autoclosure () -> LocaleOverride
+    ) {
+        if resolvedProgress < 1.0 {
+            notifiedCompletedTorrentIDs.remove(torrent.id)
+            return
+        }
+
+        guard allowsUserFacingNotifications,
+              previousStatus == .downloading,
+              previousProgress < 1.0,
+              snapshot.errorState == nil,
+              resolvedProgress >= 1.0,
+              resolvedStatus == .seeding || resolvedStatus == .completed,
+              !notifiedCompletedTorrentIDs.contains(torrent.id) else {
+            return
+        }
+
+        notifiedCompletedTorrentIDs.insert(torrent.id)
+        registerUnreadCompletionIfNeeded(torrentID: torrent.id)
+        userEventNotifier?.notify(
+            .downloadCompleted(
+                torrentID: torrent.id,
+                torrentTitle: torrent.displayName,
+                localeOverride: localeOverride()
+            ),
+            badgeCount: userEventBadgeCount
+        )
+    }
+
+    /// A download the engine stopped while running, told once per stop, so a
+    /// night with a full disk is not silent. Failed button presses are not
+    /// told: the reader is looking at the card.
+    func notifyDownloadStoppedIfNeeded(
+        torrent: TorrentRecord,
+        previousError: TorrentErrorState?,
+        error: TorrentErrorState?,
+        localeOverride: @autoclosure () -> LocaleOverride
+    ) {
+        guard let error else {
+            notifiedStoppedTorrentIDs.remove(torrent.id)
+            return
+        }
+        guard allowsUserFacingNotifications,
+              previousError == nil,
+              !notifiedStoppedTorrentIDs.contains(torrent.id) else {
+            return
+        }
+
+        notifiedStoppedTorrentIDs.insert(torrent.id)
+        if !isApplicationUserAttentionActive {
+            unreadStoppedTorrentIDs.insert(torrent.id)
+            updateUserEventBadge()
+        }
+        let notification = ErrorCatalog.runtimeErrorNotification(
+            for: error.cause,
+            hasOneFile: torrent.selectedFileCount == 1,
+            localeOverride: localeOverride()
+        )
+        userEventNotifier?.notify(
+            .downloadStopped(
+                torrentID: torrent.id,
+                torrentTitle: torrent.displayName,
+                title: notification.title,
+                body: notification.body
+            ),
+            badgeCount: userEventBadgeCount
+        )
+    }
+
+    func notifyPersistentIssueIfNeeded(
+        torrent: TorrentRecord,
+        previousIssue: TorrentPersistentIssue?,
+        issue: TorrentPersistentIssue,
+        localeOverride: @autoclosure () -> LocaleOverride
+    ) {
+        guard allowsUserFacingNotifications,
+              previousIssue?.kind != issue.kind else {
+            return
+        }
+
+        let notificationKey = PersistentIssueNotificationKey(
+            torrentID: torrent.id,
+            kind: issue.kind
+        )
+        guard !notifiedPersistentIssueKeys.contains(notificationKey) else { return }
+
+        let notification = ErrorCatalog.persistentIssueNotification(
+            for: issue.kind,
+            hasOneFile: torrent.selectedFileCount == 1,
+            localeOverride: localeOverride()
+        )
+
+        notifiedPersistentIssueKeys.insert(notificationKey)
+        registerUnreadPersistentIssueIfNeeded(notificationKey)
+        userEventNotifier?.notify(
+            .persistentIssue(
+                torrentID: torrent.id,
+                issueKind: issue.kind,
+                torrentTitle: torrent.displayName,
+                issueTitle: notification.title,
+                issueMessage: notification.body,
+                localeOverride: localeOverride()
+            ),
+            badgeCount: userEventBadgeCount
+        )
+    }
+
+    func setApplicationUserAttentionActive(_ isActive: Bool) {
+        isApplicationUserAttentionActive = isActive
+        if isActive {
+            clearUserEventBadge()
+        }
+    }
+
+    func clearUserEventBadge() {
+        guard !unreadCompletedTorrentIDs.isEmpty
+                || !unreadPersistentIssueKeys.isEmpty
+                || !unreadStoppedTorrentIDs.isEmpty else {
+            updateUserEventBadge()
+            return
+        }
+
+        unreadCompletedTorrentIDs.removeAll()
+        unreadPersistentIssueKeys.removeAll()
+        unreadStoppedTorrentIDs.removeAll()
+        updateUserEventBadge()
+    }
+
+    private func registerUnreadCompletionIfNeeded(torrentID: UUID) {
+        guard !isApplicationUserAttentionActive else { return }
+        unreadCompletedTorrentIDs.insert(torrentID)
+        updateUserEventBadge()
+    }
+
+    private func registerUnreadPersistentIssueIfNeeded(_ key: PersistentIssueNotificationKey) {
+        guard !isApplicationUserAttentionActive else { return }
+        unreadPersistentIssueKeys.insert(key)
+        updateUserEventBadge()
+    }
+
+    private func clearUnreadUserEvents(for torrentID: UUID) {
+        clearUnreadUserEvents(for: [torrentID])
+    }
+
+    func clearUnreadUserEvents(for torrentIDs: Set<UUID>) {
+        unreadCompletedTorrentIDs.subtract(torrentIDs)
+        unreadStoppedTorrentIDs.subtract(torrentIDs)
+        unreadPersistentIssueKeys = Set(
+            unreadPersistentIssueKeys.filter { !torrentIDs.contains($0.torrentID) }
+        )
+        updateUserEventBadge()
+    }
+
+    private var userEventBadgeCount: Int {
+        unreadCompletedTorrentIDs.count + unreadPersistentIssueKeys.count + unreadStoppedTorrentIDs.count
+    }
+
+    private func updateUserEventBadge() {
+        userEventBadgeDisplay?.setBadgeCount(userEventBadgeCount)
+    }
+}
