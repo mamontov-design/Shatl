@@ -57,9 +57,11 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
 /// Versions the session format from the start to support future migrations.
 nonisolated struct SessionSnapshot: Codable, Sendable {
     static let oldestSupportedSchemaVersion = 3
-    static let currentSchemaVersion = 5
+    static let currentSchemaVersion = 6
 
     var schemaVersion: Int
     var savedAt: Date
     var torrents: [SessionTorrentRecord]
+    /// Missing in schema 3–5. Durable work, never a cache or an allocation estimate.
+    var preparationJobs: [TorrentPreparationCoordinator.Job]? = nil
 }

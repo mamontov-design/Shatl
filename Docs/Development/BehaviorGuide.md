@@ -568,6 +568,38 @@ The repository-wide deletion and durable-state invariants stay in [AGENTS.md](..
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
 Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
 
+- Native payload preparation (`TorrentPayloadPreallocationService`) is owned by
+  `TorrentPreparationCoordinator`, independently of the add window. These are
+  currently exercised by `TorrentPayloadPreallocationTests` and
+  `TorrentPreparationCoordinatorTests`; product addition, restore and admission
+  are not connected yet. Its caller must first durably add the record/archive/
+  bookmark and quiesce engine disk I/O. The coordinator persists intent before
+  file operations and their result before authorizing Start. Work runs off the main actor, uses
+  only native allocation, extends without shrinking or overwriting content, and
+  verifies allocation again after close. Existing sparse APFS files and shared
+  clone blocks cannot count as confirmed reservation: physical-EOF allocation
+  does not fill existing holes. There is no zero-filling fallback or deletion.
+  Failure/cancellation returns identities and receipts of touched objects for
+  later coordination; a receipt alone never authorizes payload deletion.
+  Preparation is serialized, with cancellation of queued work independent of
+  an uninterruptible native call. Ordinary cancellation persists `cancelled`;
+  termination suspends without waiting for native I/O and retains `preparing`
+  for recovery. Late allocation/save completions must never authorize Start.
+  Recovery revalidates files/root identity rather than trusting `prepared`.
+  The durable root identity includes the volume UUID and directory inode;
+  mount device numbers can change or be reused after unplugging. Resolve the
+  UUID and persist it with intent before creating the first file/directory;
+  the service checks it again when opening the destination for allocation.
+  There is no per-file or runtime UUID polling loop.
+  Only unsupported/unconfirmed reservation can offer explicit download without
+  reservation; lack of space, unavailable storage and access errors cannot.
+  Session schema 6 stores the jobs atomically with records, with compare-and-swap
+  operation IDs and validation against the exact attempt, destination and
+  selection. Phase/receipt-only changes must reach disk even when records are
+  unchanged. Schemas 3–5 remain readable. Invalid jobs fail closed, like invalid
+  records. Removal/attempt replacement cannot orphan a preparation job; its
+  consumer must finalize it after committing the next action or safe cleanup.
+
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.

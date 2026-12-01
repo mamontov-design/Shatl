@@ -57,6 +57,8 @@ actor SessionStore {
     private var persistenceState: PersistenceState
     private var canonicalTorrentRecords: [SessionTorrentRecord]
     private var lastPersistedTorrentRecords: [SessionTorrentRecord]?
+    private var preparationJobs: [TorrentPreparationCoordinator.Job] = []
+    private var lastPersistedPreparationJobs: [TorrentPreparationCoordinator.Job]?
     private var addLeaseTokensByTorrentID: [UUID: UUID] = [:]
     private var removalArtifactReservations: Set<UUID> = []
     private var removalBookmarkReservations: [UUID: UUID] = [:]
@@ -164,11 +166,13 @@ actor SessionStore {
             let snapshot = try decoder.decode(SessionSnapshot.self, from: data)
             // Shatl never writes repeated IDs, but loading them would trap on
             // every launch instead of showing the blocked-load screen.
-            guard Self.hasUniqueIdentifiers(snapshot) else {
+            guard Self.hasUniqueIdentifiers(snapshot), Self.hasValidPreparationJobs(snapshot) else {
                 return register(.failure(.unreadable))
             }
             canonicalTorrentRecords = snapshot.torrents
             lastPersistedTorrentRecords = snapshot.torrents
+            preparationJobs = snapshot.preparationJobs ?? []
+            lastPersistedPreparationJobs = preparationJobs
             return register(.loaded(snapshot))
         } catch {
             return register(.failure(.unreadable))
@@ -187,7 +191,7 @@ actor SessionStore {
         addLeaseTokensByTorrentID.removeAll()
         removalArtifactReservations.removeAll()
         removalBookmarkReservations.removeAll()
-        let outcome = persistCandidate([])
+        let outcome = persistCandidate([], jobs: [])
         if outcome != .saved {
             persistenceState = .blocked
             return outcome
@@ -257,6 +261,39 @@ actor SessionStore {
         return persistCandidate(nextRecords)
     }
 
+    // MARK: Durable payload preparation
+
+    func preparationJob(for torrentID: UUID) -> TorrentPreparationCoordinator.Job? {
+        preparationJobs.first { $0.request.torrentID == torrentID }
+    }
+
+    func allPreparationJobs() -> [TorrentPreparationCoordinator.Job] { preparationJobs }
+
+    /// Call only after the operation's consumer has committed its next action
+    /// (or completed safe cancellation cleanup). Pending work cannot be erased.
+    func finishPreparationJob(torrentID: UUID, operationID: UUID) -> SessionSaveOutcome {
+        guard let job = preparationJob(for: torrentID), job.operationID == operationID,
+              job.phase != .preparing else { return .blocked }
+        return persistCandidate(canonicalTorrentRecords, jobs: preparationJobs.filter { $0.operationID != operationID })
+    }
+
+    /// Compare-and-swap guards against a late result from an obsolete operation.
+    /// The download/archive/bookmark must already belong to the durable session.
+    func savePreparationJob(
+        _ job: TorrentPreparationCoordinator.Job,
+        replacing expectedOperationID: UUID?
+    ) -> SessionSaveOutcome {
+        guard persistenceState == .writable, !isReconcilingArtifacts else { return .blocked }
+        guard let record = canonicalTorrentRecords.first(where: { $0.torrentID == job.request.torrentID }),
+              job.isValid(for: record),
+              preparationJob(for: record.torrentID)?.operationID == expectedOperationID,
+              expectedOperationID == nil || expectedOperationID == job.operationID else { return .failed }
+        var next = preparationJobs.filter { $0.request.torrentID != record.torrentID }
+        next.append(job)
+        next.sort { $0.request.torrentID.uuidString < $1.request.torrentID.uuidString }
+        return persistCandidate(canonicalTorrentRecords, jobs: next)
+    }
+
     /// Replaces one logical download attempt without allowing a stale update from
     /// the previous attempt to win later.
     @discardableResult
@@ -265,6 +302,7 @@ actor SessionStore {
         replacingAttemptID expectedAttemptID: UUID
     ) async -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
+        guard preparationJob(for: record.id) == nil else { return .blocked }
         guard let index = canonicalTorrentRecords.firstIndex(where: {
             $0.torrentID == record.id && $0.attemptID == expectedAttemptID
         }) else {
@@ -294,6 +332,7 @@ actor SessionStore {
     @discardableResult
     func commitRemoval(torrentIDs: Set<UUID>) -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
+        guard !preparationJobs.contains(where: { torrentIDs.contains($0.request.torrentID) }) else { return .blocked }
         let nextRecords = canonicalTorrentRecords.filter { !torrentIDs.contains($0.torrentID) }
         guard !torrentIDs.isEmpty,
               canonicalTorrentRecords.count - nextRecords.count == torrentIDs.count else {
@@ -374,13 +413,21 @@ actor SessionStore {
 
     private func persistCandidate(
         _ records: [SessionTorrentRecord],
+        jobs: [TorrentPreparationCoordinator.Job]? = nil,
         forceWrite: Bool = false
     ) -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
 
         // An unchanged commit touches nothing on disk.
-        let snapshot = makeSnapshot(from: records)
-        if !forceWrite, snapshot.torrents == lastPersistedTorrentRecords {
+        let nextJobs = jobs ?? preparationJobs
+        let snapshot = makeSnapshot(from: records, jobs: nextJobs)
+        // Progress/status saves must not rewalk a potentially huge file
+        // manifest. Revalidate it only when the jobs or their bindings change.
+        if nextJobs != preparationJobs || !preparationBindingsUnchanged(in: records) {
+            guard Self.hasValidPreparationJobs(snapshot) else { return .failed }
+        }
+        if !forceWrite, snapshot.torrents == lastPersistedTorrentRecords,
+           nextJobs == lastPersistedPreparationJobs {
             canonicalTorrentRecords = records
             return .saved
         }
@@ -396,17 +443,20 @@ actor SessionStore {
             try writeSessionData(data, directories.sessionSnapshotURL)
             canonicalTorrentRecords = records
             lastPersistedTorrentRecords = snapshot.torrents
+            preparationJobs = nextJobs
+            lastPersistedPreparationJobs = nextJobs
             return .saved
         } catch {
             return .failed
         }
     }
 
-    private func makeSnapshot(from records: [SessionTorrentRecord]) -> SessionSnapshot {
+    private func makeSnapshot(from records: [SessionTorrentRecord], jobs: [TorrentPreparationCoordinator.Job]) -> SessionSnapshot {
         SessionSnapshot(
             schemaVersion: SessionSnapshot.currentSchemaVersion,
             savedAt: Date(),
-            torrents: records
+            torrents: records,
+            preparationJobs: jobs.isEmpty ? nil : jobs
         )
     }
 
@@ -490,6 +540,30 @@ actor SessionStore {
         guard Set(artifactIDs).count == artifactIDs.count else { return false }
         return snapshot.torrents.allSatisfy { record in
             Set(record.selectedFileIndices).count == record.selectedFileIndices.count
+        }
+    }
+
+    private nonisolated static func hasValidPreparationJobs(_ snapshot: SessionSnapshot) -> Bool {
+        let jobs = snapshot.preparationJobs ?? []
+        guard jobs.isEmpty || snapshot.schemaVersion >= 6,
+              Set(jobs.map(\.operationID)).count == jobs.count,
+              Set(jobs.map { $0.request.torrentID }).count == jobs.count else { return false }
+        let records = Dictionary(snapshot.torrents.map { ($0.torrentID, $0) }, uniquingKeysWith: { first, _ in first })
+        return jobs.allSatisfy { job in
+            records[job.request.torrentID].map { job.isValid(for: $0) } ?? false
+        }
+    }
+
+    private func preparationBindingsUnchanged(in records: [SessionTorrentRecord]) -> Bool {
+        guard !preparationJobs.isEmpty else { return true }
+        let previous = Dictionary(uniqueKeysWithValues: canonicalTorrentRecords.map { ($0.torrentID, $0) })
+        let next = Dictionary(uniqueKeysWithValues: records.map { ($0.torrentID, $0) })
+        return preparationJobs.allSatisfy { job in
+            guard let old = previous[job.request.torrentID], let new = next[job.request.torrentID] else { return false }
+            return old.attemptID == new.attemptID && old.canonicalSavePath == new.canonicalSavePath
+                && old.selectedFileCount == new.selectedFileCount && old.selectedBytes == new.selectedBytes
+                && old.selectedFileIndices == new.selectedFileIndices
+                && old.selectedFileRelativePaths == new.selectedFileRelativePaths
         }
     }
 
