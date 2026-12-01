@@ -701,3 +701,11 @@
 "rate_limit.message.upload" = "La velocidad de subida está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
 "rate_limit.message.both" = "La velocidad de descarga está limitada a %1$@ y la de subida a %2$@. Los límites se aplican al conjunto de todas las descargas.";
 "rate_limit.message.equal" = "Las velocidades de descarga y subida están limitadas a %@. Los límites se aplican al conjunto de todas las descargas.";
+
+/* Standalone Debug error-card preview. */
+"menu.debug.error_card" = "Probar botones de una tarjeta con error";
+"debug.error_card.language" = "Idioma de la tarjeta";
+"debug.error_card.caption" = "Cambia el ancho de la ventana para comprobar cómo se reorganizan los botones. Es una vista previa: los botones no inician descargas ni eliminan archivos.";
+"debug.error_card.download_name" = "Firmware de macOS";
+"debug.error_card.message" = "No se pudo reservar espacio por adelantado en el disco «Elara»: el disco no admite esta operación. Puedes descargar sin reservar espacio, ocupándolo a medida que llegan los datos, pero la estimación de si hay espacio suficiente puede ser imprecisa.";
+"debug.error_card.download_without_reservation" = "Descargar sin reservar espacio";

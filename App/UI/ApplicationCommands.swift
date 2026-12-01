@@ -33,6 +33,9 @@ struct ApplicationCommands: Commands {
             Button("menu.debug.message_block") {
                 openWindow(id: "debug-message-block")
             }
+            Button("menu.debug.error_card") {
+                openWindow(id: "debug-error-card")
+            }
 
             Button("menu.debug.show_onboarding") {
                 store.presentDebugOnboarding()

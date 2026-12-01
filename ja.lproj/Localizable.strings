@@ -693,3 +693,11 @@
 "rate_limit.message.upload" = "アップロード速度は%@に制限されています。この制限はすべてのダウンロードの合計速度に適用されます。";
 "rate_limit.message.both" = "ダウンロード速度は%1$@、アップロード速度は%2$@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";
 "rate_limit.message.equal" = "ダウンロード速度とアップロード速度は%@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";
+
+/* Standalone Debug error-card preview. */
+"menu.debug.error_card" = "エラーカードのボタンを確認";
+"debug.error_card.language" = "カードの言語";
+"debug.error_card.caption" = "ウインドウの幅を変えると、ボタンの並び方を確認できます。これはプレビューです。ボタンを押してもダウンロードやファイルの削除は行われません。";
+"debug.error_card.download_name" = "macOSファームウェア";
+"debug.error_card.message" = "ディスク「Elara」はこの操作に対応していないため、容量を事前に確保できませんでした。容量を確保せず、データの受信に合わせて容量を使用しながらダウンロードできますが、空き容量が足りるかどうかの事前判定は正確でない場合があります。";
+"debug.error_card.download_without_reservation" = "容量を確保せずにダウンロード";

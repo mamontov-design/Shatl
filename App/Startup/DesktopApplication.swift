@@ -111,6 +111,19 @@ struct DesktopApplication: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
         .defaultSize(width: 520, height: 700)
+
+        Window("menu.debug.error_card", id: "debug-error-card") {
+            TorrentErrorCardDebugView()
+                .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
+                .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
+                .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
+                .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+        .defaultSize(width: 440, height: 480)
+        .windowResizability(.contentMinSize)
         #endif
 
         Settings {

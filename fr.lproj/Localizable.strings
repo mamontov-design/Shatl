@@ -701,3 +701,11 @@
 "rate_limit.message.upload" = "La vitesse d’envoi est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
 "rate_limit.message.both" = "La vitesse de téléchargement est limitée à %1$@ et la vitesse d’envoi à %2$@. Ces limites s’appliquent à l’ensemble des téléchargements.";
 "rate_limit.message.equal" = "Les vitesses de téléchargement et d’envoi sont limitées à %@. Ces limites s’appliquent à l’ensemble des téléchargements.";
+
+/* Standalone Debug error-card preview. */
+"menu.debug.error_card" = "Tester les boutons d’une carte en erreur";
+"debug.error_card.language" = "Langue de la carte";
+"debug.error_card.caption" = "Modifiez la largeur de la fenêtre pour vérifier la disposition des boutons. Cet aperçu ne lance aucun téléchargement et ne supprime aucun fichier.";
+"debug.error_card.download_name" = "Micrologiciel macOS";
+"debug.error_card.message" = "Impossible de réserver de l’espace à l’avance sur le disque « Elara » : ce disque ne prend pas en charge cette opération. Vous pouvez télécharger sans réservation, en occupant l’espace au fur et à mesure, mais la vérification préalable de l’espace peut manquer de précision.";
+"debug.error_card.download_without_reservation" = "Télécharger sans réserver d’espace";

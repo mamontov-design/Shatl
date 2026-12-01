@@ -382,3 +382,77 @@ private struct TorrentCardPreviewHeightPreferenceKey: PreferenceKey {
         value = nextValue()
     }
 }
+
+#if DEBUG
+/// An isolated fixture for live window resizing. No store, engine or payload
+/// location is connected, and every recovery callback is intentionally inert.
+struct TorrentErrorCardDebugView: View {
+    @State private var language: LocaleOverride
+
+    init(language: LocaleOverride = .english) {
+        _language = State(initialValue: language)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("debug.error_card.language", selection: $language) {
+                ForEach(LocaleOverride.allCases.filter { $0 != .system }) { locale in
+                    Text(verbatim: locale.swiftUILocale.localizedString(forIdentifier: locale.rawValue) ?? locale.rawValue)
+                        .tag(locale)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: 360, alignment: .leading)
+
+            Text("debug.error_card.caption")
+                .shatlTypography(Typography.captionRegular)
+                .foregroundStyle(Colors.typographySecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ScrollView {
+                card
+                    .padding(.vertical, 2)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 16)
+        .frame(minWidth: 440, minHeight: 360, alignment: .topLeading)
+    }
+
+    private var card: some View {
+        var card = TorrentCardView(
+            row: Self.makeRow(localeOverride: language),
+            resolvePrimaryLocation: { nil }, onSelect: { true },
+            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+            onToggleRunningState: {}, onRedownload: {},
+            onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {}
+        )
+        card.debugRedownloadButtonTitle = L10n.string(
+            "debug.error_card.download_without_reservation", localeOverride: language
+        )
+        return card
+            .environment(\.locale, language.swiftUILocale)
+            .shatlTypographyProfile(localeOverride: language)
+    }
+
+    static func makeRow(localeOverride: LocaleOverride) -> TorrentRowState {
+        var row = TorrentRowState.previewDemo(
+            progress: 0, tick: 0, isExpanded: false, metricsMode: .simplified,
+            localeOverride: localeOverride
+        )
+        row.title = L10n.string("debug.error_card.download_name", localeOverride: localeOverride)
+        row.originalTitle = "macos27_beta.ipsw"
+        row.hasAlias = true
+        row.status = .error
+        row.statusTitle = TorrentStatus.error.localizedTitle(localeOverride: localeOverride)
+        row.compactTransferMetricSet = nil
+        row.canExpand = false
+        row.errorState = TorrentRowErrorState(TorrentErrorState(
+            kind: .engineFailure, title: row.statusTitle, message: "",
+            recoveryOptions: [.redownload, .chooseAnotherFolder, .removeFromList]
+        ), localeOverride: localeOverride)
+        row.errorState?.message = L10n.string("debug.error_card.message", localeOverride: localeOverride)
+        return row
+    }
+}
+#endif

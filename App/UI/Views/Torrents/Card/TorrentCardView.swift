@@ -148,6 +148,11 @@ struct TorrentCardView: View, Equatable {
     var cardBackgroundColorOverride: Color? = nil
     var cardOutlineColorOverride: Color? = nil
     var usesCompactExpandedMetricsLayout = false
+    #if DEBUG
+    /// A standalone diagnostic window uses the real recovery layout with a
+    /// future long action label, without adding that operation to the engine.
+    var debugRedownloadButtonTitle: String? = nil
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @State private var isExpandButtonHovered = false
@@ -176,7 +181,10 @@ struct TorrentCardView: View, Equatable {
     @State private var hasPlacedControls = false
 
     static func == (lhs: TorrentCardView, rhs: TorrentCardView) -> Bool {
-        lhs.row == rhs.row
+        #if DEBUG
+        guard lhs.debugRedownloadButtonTitle == rhs.debugRedownloadButtonTitle else { return false }
+        #endif
+        return lhs.row == rhs.row
             && lhs.foldedDownloadSpeed === rhs.foldedDownloadSpeed
             && lhs.usesCompactExpandedMetricsLayout == rhs.usesCompactExpandedMetricsLayout
     }
@@ -1340,73 +1348,103 @@ struct TorrentCardView: View, Equatable {
                 .shatlFocusBlur(showsSelectionRefusal)
 
             if !errorState.recoveryOptions.isEmpty {
-                HStack(spacing: 6) {
-                    if errorState.recoveryOptions.contains(.recheckFolder) {
-                        ShatlButton(
-                            title: L10n.string("torrent.action.recheck_folder", localeOverride: row.localeOverride),
-                            busyTitle: L10n.string("torrent.action.checking", localeOverride: row.localeOverride),
-                            isBusy: row.isRecovering,
-                            role: .borderedNeutral,
-                            action: onRecheckFolder
-                        )
-                    }
-
-                    if errorState.recoveryOptions.contains(.retry) {
-                        ShatlButton(
-                            title: L10n.string("torrent.action.retry", localeOverride: row.localeOverride),
-                            busyTitle: L10n.string("torrent.action.starting", localeOverride: row.localeOverride),
-                            isBusy: row.isRecovering,
-                            role: .borderedNeutral,
-                            action: onRetry
-                        )
-                    }
-
-                    if errorState.recoveryOptions.contains(.redownload) {
-                        ShatlButton(localizedTitle: "torrent.action.redownload", role: .borderedNeutral, action: onRedownload)
-                    }
-
-                    if errorState.recoveryOptions.contains(.chooseAnotherFolder) {
-                        ShatlButton(
-                            localizedTitle: "torrent.action.download_to_another_folder",
-                            role: .borderedNeutral,
-                            isDisabled: row.isRecovering,
-                            action: onChooseAnotherFolder
-                        )
-                    }
-
-                    if errorState.recoveryOptions.contains(.removeFromList) {
-                        if Self.cardActionCount(in: errorState) >= 3 {
-                            // Three actions do not fit as words: removal shrinks
-                            // to its icon at the far edge, the label kept for
-                            // the pointer and VoiceOver.
-                            Spacer(minLength: 0)
-                            ShatlButton(
-                                systemImage: "trash",
-                                role: .borderedNeutral,
-                                isDisabled: row.isRecovering,
-                                action: onRemove
-                            )
-                            .help(Text("torrent.action.remove_from_list"))
-                            .accessibilityLabel(Text("torrent.action.remove_from_list"))
-                        } else {
-                            ShatlButton(
-                                localizedTitle: "torrent.action.remove_from_list",
-                                role: .borderedNeutral,
-                                isDisabled: row.isRecovering,
-                                action: onRemove
-                            )
-                        }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    recoveryButtons(for: errorState, vertically: false)
+                    recoveryButtons(for: errorState, vertically: true)
                 }
-                // The neighbours slide while "Проверить снова" narrows into
-                // "Проверка…" or "Повторить" into "Запуск…", as in the line
-                // message and the expanded metric row; no button has a fixed
-                // width.
-                .geometryGroup()
-                .animation(Motion.metricResize, value: row.isRecovering)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Measure the complete horizontal labels first. A narrow card keeps every
+    /// action readable in a full-width stack, including the removal label.
+    private func recoveryButtons(for errorState: TorrentRowErrorState, vertically: Bool) -> some View {
+        let layout = vertically
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            if errorState.recoveryOptions.contains(.recheckFolder) {
+                ShatlButton(
+                    title: L10n.string("torrent.action.recheck_folder", localeOverride: row.localeOverride),
+                    busyTitle: L10n.string("torrent.action.checking", localeOverride: row.localeOverride),
+                    isBusy: row.isRecovering,
+                    role: .borderedNeutral,
+                    fillsWidth: vertically,
+                    lineLimit: vertically ? nil : 1,
+                    action: onRecheckFolder
+                )
+            }
+
+            if errorState.recoveryOptions.contains(.retry) {
+                ShatlButton(
+                    title: L10n.string("torrent.action.retry", localeOverride: row.localeOverride),
+                    busyTitle: L10n.string("torrent.action.starting", localeOverride: row.localeOverride),
+                    isBusy: row.isRecovering,
+                    role: .borderedNeutral,
+                    fillsWidth: vertically,
+                    lineLimit: vertically ? nil : 1,
+                    action: onRetry
+                )
+            }
+
+            if errorState.recoveryOptions.contains(.redownload) {
+                ShatlButton(
+                    title: redownloadButtonTitle,
+                    role: .borderedNeutral,
+                    fillsWidth: vertically,
+                    lineLimit: vertically ? nil : 1,
+                    action: onRedownload
+                )
+            }
+
+            if errorState.recoveryOptions.contains(.chooseAnotherFolder) {
+                ShatlButton(
+                    localizedTitle: "torrent.action.download_to_another_folder",
+                    role: .borderedNeutral,
+                    isDisabled: row.isRecovering,
+                    fillsWidth: vertically,
+                    lineLimit: vertically ? nil : 1,
+                    action: onChooseAnotherFolder
+                )
+            }
+
+            if errorState.recoveryOptions.contains(.removeFromList) {
+                if !vertically && Self.cardActionCount(in: errorState) >= 3 {
+                    // The horizontal row keeps its compact removal
+                    // control; the stack below spells out every action.
+                    Spacer(minLength: 0)
+                    ShatlButton(
+                        systemImage: "trash",
+                        role: .borderedNeutral,
+                        isDisabled: row.isRecovering,
+                        action: onRemove
+                    )
+                    .help(Text("torrent.action.remove_from_list"))
+                    .accessibilityLabel(Text("torrent.action.remove_from_list"))
+                } else {
+                    ShatlButton(
+                        localizedTitle: "torrent.action.remove_from_list",
+                        role: .borderedNeutral,
+                        isDisabled: row.isRecovering,
+                        fillsWidth: vertically,
+                        lineLimit: vertically ? nil : 1,
+                        action: onRemove
+                    )
+                }
+            }
+        }
+        // Keep neighbouring controls moving with a changing busy label in
+        // either layout; window resizing itself does not create UI state.
+        .geometryGroup()
+        .animation(Motion.metricResize, value: row.isRecovering)
+    }
+
+    private var redownloadButtonTitle: String {
+        #if DEBUG
+        if let debugRedownloadButtonTitle { return debugRedownloadButtonTitle }
+        #endif
+        return L10n.string("torrent.action.redownload", localeOverride: row.localeOverride)
     }
 
     private var backgroundColor: Color {

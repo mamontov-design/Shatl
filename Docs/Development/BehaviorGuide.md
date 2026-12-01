@@ -43,6 +43,16 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Finished rows retain their adaptive HStack. Demos omit budgets for controls
   unavailable there. Measure actual text height/alignment for each typography
   profile; do not add a geometry-to-State feedback loop for title sizing.
+  Error recovery actions fit their complete labels against the actual card
+  width. When the horizontal row does not fit, show a full-width vertical
+  stack with a text removal button; widening restores the row and its compact
+  removal icon when there are three or more actions. Keep the existing labels,
+  action order, busy states and animated button-width changes.
+  Debug → Test Error Card Buttons opens the isolated, resizable
+  TorrentErrorCardDebugView beside the existing card previews. It renders the
+  real card with long localized recovery labels, defaults to English and
+  offers all seven languages. Its buttons never reach AppStore, the engine
+  or files; the scene and label override are compiled only in Debug.
 
 - Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
   the download card's title row, in expanded and compact layouts. Compare current

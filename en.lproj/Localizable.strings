@@ -701,3 +701,11 @@
 "rate_limit.message.upload" = "Upload speed is limited to %@. The limit applies to all downloads combined.";
 "rate_limit.message.both" = "Download speed is limited to %1$@ and upload speed to %2$@. The limits apply to all downloads combined.";
 "rate_limit.message.equal" = "Download and upload speeds are limited to %@. The limits apply to all downloads combined.";
+
+/* Standalone Debug error-card preview. */
+"menu.debug.error_card" = "Test Error Card Buttons";
+"debug.error_card.language" = "Card Language";
+"debug.error_card.caption" = "Resize the window to check how the buttons rearrange. This is a preview: the buttons do not start downloads or delete files.";
+"debug.error_card.download_name" = "macOS Firmware";
+"debug.error_card.message" = "Space could not be reserved in advance on “Elara” because the disk does not support this operation. You can download without reserving space, allocating it as data arrives, but the estimate of whether there is enough space may be inaccurate.";
+"debug.error_card.download_without_reservation" = "Download Without Reserving Space";

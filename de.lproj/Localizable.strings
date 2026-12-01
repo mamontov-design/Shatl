@@ -701,3 +701,11 @@
 "rate_limit.message.upload" = "Die Uploadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
 "rate_limit.message.both" = "Die Downloadgeschwindigkeit ist auf %1$@ und die Uploadgeschwindigkeit auf %2$@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
 "rate_limit.message.equal" = "Die Download- und Uploadgeschwindigkeit sind auf %@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
+
+/* Standalone Debug error-card preview. */
+"menu.debug.error_card" = "Schaltflächen der Fehlerkarte testen";
+"debug.error_card.language" = "Sprache der Karte";
+"debug.error_card.caption" = "Ändern Sie die Fensterbreite, um die Anordnung der Schaltflächen zu prüfen. Dies ist eine Vorschau: Die Schaltflächen starten keine Downloads und löschen keine Dateien.";
+"debug.error_card.download_name" = "macOS-Firmware";
+"debug.error_card.message" = "Auf dem Datenträger „Elara“ konnte vorab kein Speicherplatz reserviert werden, da er diesen Vorgang nicht unterstützt. Sie können ohne Reservierung herunterladen; der Speicherplatz wird dann nach und nach belegt. Die Einschätzung, ob er ausreicht, kann ungenau sein.";
+"debug.error_card.download_without_reservation" = "Ohne Speicherplatzreservierung herunterladen";
