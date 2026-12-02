@@ -725,3 +725,7 @@
 "debug.error_card.download_name" = "Прошивка macOS";
 "debug.error_card.message" = "Не удалось заранее выделить место на диске «Elara»: диск не поддерживает эту операцию. Можно скачать файлы без резерва, с постепенным занятием места, но предварительная оценка достаточности места может быть неточной.";
 "debug.error_card.download_without_reservation" = "Скачать без резерва";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "Не удалось точно оценить место на диске";
+"disk_space.estimate_uncertain.message" = "Файлы могут использовать общие блоки или диск не сообщает их занятый объём. Скачивание доступно, но места может не хватить до завершения.";

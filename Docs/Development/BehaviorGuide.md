@@ -497,18 +497,34 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   The automatic-removal explanation uses the colored app accent or selected
   system accent while enabled, and secondary text while disabled; not error red.
 
-- Add-window disk estimate (`PromisedDiskSpaceScope`): additionReview counts
-  remaining selected bytes of downloading/checking records and stopped records
-  with automatic queue intent, plus confirmed pending additions including queued
-  ones. Saved-for-later, manual stops, finished/seeding and failed waiting records
-  do not reserve space. Queue admission explicitly uses activeTransfers, excluding
-  other waiting records; manual start keeps its existing rule. Do not merge the
-  scopes: an overcommitted queue must not reject its first fitting download just
-  because other downloads are waiting. Folder discovery and summation use the
-  same scope, matching volumes across different folders. Pending IDs count once.
-  Review observes queued folders as well as active ones. Probe start/return must
-  not add/drop the candidate's whole estimate. The visible free-space number stays
-  the system value; this estimate affects the shortfall message and Download button.
+- Downloads use gradual allocation; addition, Start, restore and taster admission
+  never preallocate or zero-fill the whole selected payload. The add window's
+  actual macOS free capacity refreshes once per second only while visible.
+  Changing destination/item, adding drafts and reopening request a fresh reading.
+  Reads are serialized/coalesced and cancelled results cannot publish.
+- `TorrentDiskSpaceEstimator` reads selected file attributes off the main actor
+  on window/selection changes and immediately before addition or Start/admission.
+  It never reads payload contents, creates files or recursively walks folders.
+  The 1 Hz runtime/capacity loops must not trigger these file inspections.
+  Existing data-fork allocation is credited once, bounded by selected file sizes;
+  downloading progress is not subtracted again. HFS+/exFAT and exclusive APFS
+  allocation can be assessed; shared/compressed/unsafe/unsupported/unreachable
+  objects remain uncertain. An uncertain estimate warns and permits downloading,
+  never makes a false hard refusal or changes the actual free-capacity display.
+- `PromisedDiskSpaceScope.additionReview` includes active/checking, automatic
+  waiting tasks and confirmed pending additions, once each. `activeTransfers`
+  at admission excludes other waiting records. Manual stops and saved tasks
+  release their estimates. Observations are scoped to attempt IDs; they are not
+  reservations or another durable ledger. Confirm rechecks the current disk.
+- Session format 6 remains readable along with 3–5 after the preparation
+  experiment is retired. Legacy preparation bindings are validated on load;
+  unfinished/failed/cancelled work is stopped and removed from automatic queue
+  intent, preserving payload, archives, bookmarks and existing persistent issues.
+  Prepared/finished tasks remain ordinary tasks. Loading writes nothing; the
+  next accepted save retires legacy preparation metadata. No migration allocates,
+  deletes or hashes payload files. Runtime-only preparation errors are not revived.
+- Adaptive error-card action rows and their Debug preview remain independent of
+  disk preparation. There is no live reservation button or processing gear badge.
 
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
   (default for new downloads), and unfinished cards’ context menus. Group menus
@@ -567,38 +583,6 @@ cards is 4 pt. The add review settings column uses 8 pt vertical stack spacing.
 The repository-wide deletion and durable-state invariants stay in [AGENTS.md](../../AGENTS.md#invariants).
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
 Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
-
-- Native payload preparation (`TorrentPayloadPreallocationService`) is owned by
-  `TorrentPreparationCoordinator`, independently of the add window. These are
-  currently exercised by `TorrentPayloadPreallocationTests` and
-  `TorrentPreparationCoordinatorTests`; product addition, restore and admission
-  are not connected yet. Its caller must first durably add the record/archive/
-  bookmark and quiesce engine disk I/O. The coordinator persists intent before
-  file operations and their result before authorizing Start. Work runs off the main actor, uses
-  only native allocation, extends without shrinking or overwriting content, and
-  verifies allocation again after close. Existing sparse APFS files and shared
-  clone blocks cannot count as confirmed reservation: physical-EOF allocation
-  does not fill existing holes. There is no zero-filling fallback or deletion.
-  Failure/cancellation returns identities and receipts of touched objects for
-  later coordination; a receipt alone never authorizes payload deletion.
-  Preparation is serialized, with cancellation of queued work independent of
-  an uninterruptible native call. Ordinary cancellation persists `cancelled`;
-  termination suspends without waiting for native I/O and retains `preparing`
-  for recovery. Late allocation/save completions must never authorize Start.
-  Recovery revalidates files/root identity rather than trusting `prepared`.
-  The durable root identity includes the volume UUID and directory inode;
-  mount device numbers can change or be reused after unplugging. Resolve the
-  UUID and persist it with intent before creating the first file/directory;
-  the service checks it again when opening the destination for allocation.
-  There is no per-file or runtime UUID polling loop.
-  Only unsupported/unconfirmed reservation can offer explicit download without
-  reservation; lack of space, unavailable storage and access errors cannot.
-  Session schema 6 stores the jobs atomically with records, with compare-and-swap
-  operation IDs and validation against the exact attempt, destination and
-  selection. Phase/receipt-only changes must reach disk even when records are
-  unchanged. Schemas 3–5 remain readable. Invalid jobs fail closed, like invalid
-  records. Removal/attempt replacement cannot orphan a preparation job; its
-  consumer must finalize it after committing the next action or safe cleanup.
 
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and

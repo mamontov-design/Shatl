@@ -469,6 +469,8 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable * _Nullable)error;
 
+- (BOOL)hasPendingRemovalWithIdentifier:(NSString *)recordIdentifier;
+
 - (nullable NSArray<LTTorrentSnapshot *> *)fetchActiveSnapshots:(NSError * _Nullable * _Nullable)error;
 
 - (nullable NSArray<LTTorrentSnapshot *> *)reconcileTorrentIdentifiers:(NSArray<NSString *> *)recordIdentifiers

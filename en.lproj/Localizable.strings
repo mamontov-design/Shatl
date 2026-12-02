@@ -709,3 +709,7 @@
 "debug.error_card.download_name" = "macOS Firmware";
 "debug.error_card.message" = "Space could not be reserved in advance on “Elara” because the disk does not support this operation. You can download without reserving space, allocating it as data arrives, but the estimate of whether there is enough space may be inaccurate.";
 "debug.error_card.download_without_reservation" = "Download Without Reserving Space";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "Disk space could not be estimated precisely";
+"disk_space.estimate_uncertain.message" = "Files may share storage blocks, or the disk may not report their allocated size. You can download, but space may run out before completion.";

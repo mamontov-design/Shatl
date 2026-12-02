@@ -701,3 +701,7 @@
 "debug.error_card.download_name" = "macOSファームウェア";
 "debug.error_card.message" = "ディスク「Elara」はこの操作に対応していないため、容量を事前に確保できませんでした。容量を確保せず、データの受信に合わせて容量を使用しながらダウンロードできますが、空き容量が足りるかどうかの事前判定は正確でない場合があります。";
 "debug.error_card.download_without_reservation" = "容量を確保せずにダウンロード";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "必要なディスク容量を正確に見積もれませんでした";
+"disk_space.estimate_uncertain.message" = "ファイルがストレージのブロックを共有しているか、ディスクが使用量を報告していません。ダウンロードはできますが、完了前に空き容量が不足する可能性があります。";

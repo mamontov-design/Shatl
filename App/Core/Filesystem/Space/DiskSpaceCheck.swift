@@ -15,8 +15,12 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
     /// `nil` when nothing is promised, including checks saved before this field.
     var promisedBytes: Int64? = nil
 
+    var isEstimateCertain: Bool? = nil
+
     var fits: Bool {
-        neededBytes + (promisedBytes ?? 0) <= availableBytes
+        guard isEstimateCertain != false else { return true }
+        let sum = neededBytes.addingReportingOverflow(promisedBytes ?? 0)
+        return !sum.overflow && sum.partialValue <= availableBytes
     }
 
     /// The check, when `neededBytes` do not fit on the disk beside what is
@@ -85,7 +89,8 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
     /// "needs 2 GB, 2 GB free", it is what the exact bytes lack: "100 MB".
     func shortfallText(mode: MetricsPresentationMode, localeOverride: LocaleOverride) -> String {
         let promised = promisedBytes ?? 0
-        let exact = max(0, neededBytes + promised - availableBytes)
+        let sum = neededBytes.addingReportingOverflow(promised)
+        let exact = max(0, (sum.overflow ? Int64.max : sum.partialValue) - max(0, availableBytes))
         let shortfall: Int64
         switch mode {
         case .detailed:

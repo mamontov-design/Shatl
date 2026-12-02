@@ -709,3 +709,7 @@
 "debug.error_card.download_name" = "Micrologiciel macOS";
 "debug.error_card.message" = "Impossible de réserver de l’espace à l’avance sur le disque « Elara » : ce disque ne prend pas en charge cette opération. Vous pouvez télécharger sans réservation, en occupant l’espace au fur et à mesure, mais la vérification préalable de l’espace peut manquer de précision.";
 "debug.error_card.download_without_reservation" = "Télécharger sans réserver d’espace";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "Impossible d’estimer précisément l’espace nécessaire";
+"disk_space.estimate_uncertain.message" = "Les fichiers peuvent partager des blocs, ou le disque ne signale pas leur espace occupé. Le téléchargement est possible, mais l’espace peut manquer avant la fin.";

@@ -709,3 +709,7 @@
 "debug.error_card.download_name" = "macOS-Firmware";
 "debug.error_card.message" = "Auf dem Datenträger „Elara“ konnte vorab kein Speicherplatz reserviert werden, da er diesen Vorgang nicht unterstützt. Sie können ohne Reservierung herunterladen; der Speicherplatz wird dann nach und nach belegt. Die Einschätzung, ob er ausreicht, kann ungenau sein.";
 "debug.error_card.download_without_reservation" = "Ohne Speicherplatzreservierung herunterladen";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "Der Speicherbedarf konnte nicht genau ermittelt werden";
+"disk_space.estimate_uncertain.message" = "Dateien können Speicherblöcke gemeinsam nutzen, oder das Laufwerk meldet ihren belegten Speicher nicht. Der Download ist möglich, aber der Speicherplatz könnte vor Abschluss ausgehen.";

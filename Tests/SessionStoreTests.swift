@@ -7,6 +7,86 @@ import XCTest
 
 @MainActor
 final class SessionStoreTests: XCTestCase {
+    func testLegacyPreparationSessionsKeepFilesAndStopUnfinishedOperations() async throws {
+        for phase in ["preparing", "failed", "cancelled", "prepared"] {
+            var record = makeTestRecord(selectedFileIndices: [0], selectedFileRelativePaths: ["payload.bin"],
+                                        selectedFileCount: 1, totalFileCount: 1, status: .downloading, progress: 0)
+            record.metrics.selectedBytes = 4096
+            record.downloadQueueOrder = 1
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+            addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+            let payload = bundle.rootURL.appendingPathComponent("payload.bin")
+            try Data("existing payload".utf8).write(to: payload)
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: bundle.directories.sessionSnapshotURL)) as? [String: Any])
+            json["schemaVersion"] = 6
+            json["preparationJobs"] = [legacyPreparation(record, phase: phase)]
+            let original = try JSONSerialization.data(withJSONObject: json)
+            try original.write(to: bundle.directories.sessionSnapshotURL)
+            let result = await bundle.sessionStore.load()
+            let loaded = try XCTUnwrap(result.snapshot)
+            let restored = try XCTUnwrap(loaded.torrents.first)
+            XCTAssertEqual(restored.status, phase == "prepared" ? .downloading : .stopped)
+            if phase != "prepared" { XCTAssertNil(restored.downloadQueueOrder) }
+            XCTAssertEqual(try Data(contentsOf: payload), Data("existing payload".utf8))
+            XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), original, "Loading never rewrites durable state")
+            if phase == "prepared" {
+                await bundle.sessionStore.acceptInitialLoad()
+                let outcome = await bundle.sessionStore.updateExisting(from: [record])
+                XCTAssertEqual(outcome, .saved)
+                let rewritten = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: bundle.directories.sessionSnapshotURL)) as? [String: Any])
+                XCTAssertNil(rewritten["preparationJobs"], "Even unchanged ordinary records must retire the legacy journal")
+            }
+        }
+    }
+
+    func testLegacyPreparationCannotTargetAnotherAttemptOrOverwriteTheSession() async throws {
+        let record = makeTestRecord(selectedFileIndices: [0], selectedFileRelativePaths: ["payload.bin"], selectedFileCount: 1)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: bundle.directories.sessionSnapshotURL)) as? [String: Any])
+        json["schemaVersion"] = 6
+        var job = legacyPreparation(record, phase: "cancelled")
+        var request = try XCTUnwrap(job["request"] as? [String: Any]); request["attemptID"] = UUID().uuidString; job["request"] = request
+        json["preparationJobs"] = [job]
+        let original = try JSONSerialization.data(withJSONObject: json); try original.write(to: bundle.directories.sessionSnapshotURL)
+        let reader = SessionStore(directories: bundle.directories, archiveStore: bundle.archiveStore, bookmarkStore: bundle.bookmarkStore)
+        guard case .failure = await reader.load() else { return XCTFail("Invalid legacy work must fail closed") }
+        let saved = await reader.updateExisting(from: [record])
+        XCTAssertEqual(saved, .blocked)
+        XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), original)
+    }
+
+    func testPreparedRecordMetadataIsRetiredOnTheNextOrdinarySave() async throws {
+        let record = makeTestRecord(selectedFileIndices: [0], selectedFileRelativePaths: ["payload.bin"], selectedFileCount: 1, status: .stopped)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: bundle.directories.sessionSnapshotURL)) as? [String: Any])
+        json["schemaVersion"] = 6
+        var records = try XCTUnwrap(json["torrents"] as? [[String: Any]])
+        records[0]["payloadPreparation"] = legacyPreparation(record, phase: "prepared")
+        json["torrents"] = records
+        try JSONSerialization.data(withJSONObject: json).write(to: bundle.directories.sessionSnapshotURL)
+        let loaded = await bundle.sessionStore.load().snapshot
+        XCTAssertNotNil(loaded)
+        await bundle.sessionStore.acceptInitialLoad()
+        let saved = await bundle.sessionStore.updateExisting(from: [record]); XCTAssertEqual(saved, .saved)
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: bundle.directories.sessionSnapshotURL)) as? [String: Any])
+        XCTAssertEqual(result["schemaVersion"] as? Int, 6)
+        XCTAssertNil(result["preparationJobs"])
+        let written = try XCTUnwrap(result["torrents"] as? [[String: Any]])
+        XCTAssertNil(written[0]["payloadPreparation"])
+    }
+
+    private func legacyPreparation(_ record: TorrentRecord, phase: String) -> [String: Any] {
+        ["operationID": UUID().uuidString, "phase": phase,
+         "request": ["torrentID": record.id.uuidString, "attemptID": record.attemptID.uuidString,
+                     "canonicalSavePath": record.canonicalSavePath,
+                     "files": [["relativePath": "payload.bin", "fileIndex": 0, "sizeBytes": record.metrics.selectedBytes]]]]
+    }
+
     func testSaveAndLoadPreservesPartialSelection() async throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SessionStoreTests-\(UUID().uuidString)", isDirectory: true)

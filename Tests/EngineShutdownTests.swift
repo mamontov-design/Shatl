@@ -10,6 +10,20 @@ import XCTest
 /// the engine, within a bound that also holds for logout and restart.
 @MainActor
 final class EngineShutdownTests: XCTestCase {
+    func testRemovalConfirmsStorageDetachmentWithoutFileDiagnostics() async throws {
+        let wasEnabled = FileLogger.shared.loggingEnabled
+        FileLogger.shared.setEnabled(false)
+        defer { FileLogger.shared.setEnabled(wasEnabled) }
+        let fixture = try EngineFixture.make(named: "ConfirmedRemoval")
+        addTeardownBlock { fixture.remove() }
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        _ = try await engine.restoreSession([fixture.entry])
+        try await engine.removeTorrent(id: fixture.entry.torrentID)
+        let snapshots = try await engine.fetchActiveSnapshots()
+        XCTAssertFalse(snapshots.contains(where: { $0.id == fixture.entry.torrentID }))
+        await engine.shutdown()
+    }
+
     func testFinishingTheQuitStopsTheEngine() async {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)

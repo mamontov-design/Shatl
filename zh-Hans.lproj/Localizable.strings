@@ -701,3 +701,7 @@
 "debug.error_card.download_name" = "macOS 固件";
 "debug.error_card.message" = "无法提前在磁盘“Elara”上预留空间，因为该磁盘不支持此操作。您可以在不预留空间的情况下下载，随着接收数据逐步占用空间，但事先判断空间是否足够的结果可能不准确。";
 "debug.error_card.download_without_reservation" = "不预留空间下载";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "无法准确估算所需磁盘空间";
+"disk_space.estimate_uncertain.message" = "文件可能共享存储块，或磁盘未报告其占用空间。可以继续下载，但空间可能在下载完成前耗尽。";

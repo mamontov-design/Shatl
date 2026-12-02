@@ -709,3 +709,7 @@
 "debug.error_card.download_name" = "Firmware de macOS";
 "debug.error_card.message" = "No se pudo reservar espacio por adelantado en el disco «Elara»: el disco no admite esta operación. Puedes descargar sin reservar espacio, ocupándolo a medida que llegan los datos, pero la estimación de si hay espacio suficiente puede ser imprecisa.";
 "debug.error_card.download_without_reservation" = "Descargar sin reservar espacio";
+
+/* Disk-space estimate certainty */
+"disk_space.estimate_uncertain.title" = "No se pudo calcular con precisión el espacio necesario";
+"disk_space.estimate_uncertain.message" = "Los archivos pueden compartir bloques o el disco no informa del espacio que ocupan. Puedes descargar, pero el espacio podría agotarse antes de terminar.";

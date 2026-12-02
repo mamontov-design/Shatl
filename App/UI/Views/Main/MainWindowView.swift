@@ -163,6 +163,15 @@ struct MainWindowView: View {
                     originalTorrentRemovalBar(notice)
                         .transition(restoreStatusTransition)
                         .zIndex(1)
+                } else if store.showsDiskSpaceEstimateWarning {
+                    LineMessageBar(
+                        title: L10n.string("disk_space.estimate_uncertain.title", localeOverride: store.preferences.localeOverride),
+                        message: L10n.string("disk_space.estimate_uncertain.message", localeOverride: store.preferences.localeOverride),
+                        buttons: [LineMessageBarButton(title: L10n.string("original_removal.close", localeOverride: store.preferences.localeOverride),
+                                                      action: { store.dismissDiskSpaceEstimateWarning() })]
+                    )
+                    .transition(restoreStatusTransition)
+                    .zIndex(1)
                 } else if let selectionCount = store.selectionCountShownInBar {
                     // Above the Halo notice: that one comes back once the
                     // selection is cleared.
@@ -197,6 +206,7 @@ struct MainWindowView: View {
                     }
                     .animation(Motion.mainContentMode, value: displayedDropOffer)
             }
+            .animation(Motion.sessionRestoreStatusBar, value: store.showsDiskSpaceEstimateWarning)
             .animation(Motion.sessionRestoreStatusBar, value: store.isHaloSpeedNoticeVisible)
             .animation(Motion.sessionRestoreStatusBar, value: store.originalTorrentRemovalNotices.first)
             .animation(Motion.sessionRestoreStatusBar, value: store.selectionCountShownInBar != nil)

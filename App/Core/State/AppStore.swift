@@ -273,6 +273,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private let userEvents: TorrentUserEventCoordinator
     /// Watches for another network, so the router is asked again.
     private let physicalNetworkMonitor: (any PhysicalNetworkMonitoring)?
+    private let diskSpaceEstimator: any TorrentDiskSpaceEstimating
+    @Published private(set) var showsDiskSpaceEstimateWarning = false
+    func dismissDiskSpaceEstimateWarning() { showsDiskSpaceEstimateWarning = false }
+
     private let diskSpaceReader: any DiskSpaceReading
     private let usageTelemetryRuntime: UsageTelemetryRuntimeCoordinator
     #if DEBUG
@@ -442,6 +446,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         idleSleepController: IdleSleepController? = nil,
         automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
         diskSpaceReader: any DiskSpaceReading = SystemDiskSpaceReader(),
+        diskSpaceEstimator: any TorrentDiskSpaceEstimating = TorrentDiskSpaceEstimator(),
         torrents: [TorrentRecord] = [],
         preferences: Preferences? = nil,
         hasLoadedInitialSession: Bool = false,
@@ -471,6 +476,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         self.idleSleepController = idleSleepController
         self.automaticRemovalCoordinator = automaticRemovalCoordinator ?? AutomaticRemovalCoordinator()
         self.diskSpaceReader = diskSpaceReader
+        self.diskSpaceEstimator = diskSpaceEstimator
         self.usageTelemetryRuntime = UsageTelemetryRuntimeCoordinator(
             localCoordinator: usageTelemetryCoordinator,
             sender: usageTelemetrySender,
@@ -1837,21 +1843,75 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     /// Remaining bytes in `folders`. A manual stop clears queue intent and
     /// releases its estimate; temporary queue parking retains it for review.
-    func promisedBytes(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding excludedID: UUID? = nil) -> Int64 {
+    func promisedBytes(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding excludedID: UUID? = nil, estimates: [UUID: TorrentDiskSpaceEstimator.Estimate] = [:], excludingPendingIDs: Set<UUID> = []) -> Int64 {
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
         var bytes: Int64 = 0
         for record in torrents
         where record.id != excludedID && !pendingIDs.contains(record.id)
             && scope.includes(record)
             && folders.contains(PromisedDiskSpace.folderKey(record.canonicalSavePath)) {
-            bytes += PromisedDiskSpace.remainingBytes(of: record) + debugExtraPromisedBytes
+            bytes = Self.addDiskBytes(bytes, (estimates[record.attemptID]?.additionalBytes ?? PromisedDiskSpace.remainingBytes(of: record)), debugExtraPromisedBytes)
         }
         for addition in pendingTorrentAdditions
-        where scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
+        where addition.id != excludedID && !excludingPendingIDs.contains(addition.id) && scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
             && folders.contains(PromisedDiskSpace.folderKey(addition.draft.suggestedSavePath)) {
-            bytes += addition.draft.selectedBytes + debugExtraPromisedBytes
+            bytes = Self.addDiskBytes(bytes, estimates[addition.id]?.additionalBytes ?? addition.draft.selectedBytes, debugExtraPromisedBytes)
         }
         return bytes
+    }
+
+    private static func addDiskBytes(_ a: Int64, _ b: Int64, _ c: Int64 = 0) -> Int64 {
+        let first = a.addingReportingOverflow(b)
+        let second = first.partialValue.addingReportingOverflow(c)
+        return first.overflow || second.overflow ? .max : second.partialValue
+    }
+
+    func estimateAdditionalDiskSpace(for draft: AddTorrentDraft) async -> TorrentDiskSpaceEstimator.Estimate {
+        let files = draft.files.filter(\.isSelected).map {
+            TorrentContentFileDescriptor(relativePath: $0.name, sizeBytes: $0.sizeBytes, fileIndex: $0.fileIndex)
+        }
+        return await diskSpaceEstimator.estimate(saveURL: URL(fileURLWithPath: draft.suggestedSavePath), files: files,
+                                                fallbackBytes: draft.selectedBytes)
+    }
+
+    private func estimateAdditionalDiskSpace(for record: TorrentRecord, at path: String) async -> TorrentDiskSpaceEstimator.Estimate {
+        let files: [TorrentContentFileDescriptor]?
+        if record.selectedFileRelativePaths.count == 1, record.selectedFileIndices.count == 1 {
+            files = [.init(relativePath: record.selectedFileRelativePaths[0], sizeBytes: record.metrics.selectedBytes,
+                           fileIndex: record.selectedFileIndices[0])]
+        } else if let url = await archivedRestoreURL(for: record),
+                  let all = try? await engine.inspectTorrentContents(at: url.path) {
+            let indices = Set(record.selectedFileIndices)
+            let selected = all.filter { indices.contains($0.fileIndex) }
+            files = selected.count == record.selectedFileIndices.count ? selected : nil
+        } else { files = nil }
+        return await diskSpaceEstimator.estimate(saveURL: URL(fileURLWithPath: path), files: files,
+                                                fallbackBytes: PromisedDiskSpace.remainingBytes(of: record))
+    }
+
+    /// Immutable observations for this action/window revision, not a ledger of
+    /// reservations. Removed/stopped tasks are excluded by the ordinary scope.
+    func diskSpaceEstimates(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding id: UUID? = nil, excludingPendingIDs: Set<UUID> = []) async -> [UUID: TorrentDiskSpaceEstimator.Estimate] {
+        let pending = pendingTorrentAdditions
+        let pendingIDs = Set(pending.map(\.id))
+        let records = torrents.filter { $0.id != id && !pendingIDs.contains($0.id) && scope.includes($0)
+            && folders.contains(PromisedDiskSpace.folderKey($0.canonicalSavePath)) }
+        var estimates: [UUID: TorrentDiskSpaceEstimator.Estimate] = [:]
+        for record in records {
+            if Task.isCancelled { return [:] }
+            estimates[record.attemptID] = await estimateAdditionalDiskSpace(for: record, at: record.canonicalSavePath)
+        }
+        for addition in pending where addition.id != id && !excludingPendingIDs.contains(addition.id) && scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
+            && folders.contains(PromisedDiskSpace.folderKey(addition.draft.suggestedSavePath)) {
+            if Task.isCancelled { return [:] }
+            estimates[addition.id] = await estimateAdditionalDiskSpace(for: addition.draft)
+        }
+        return estimates
+    }
+
+    var diskSpaceEstimateRevision: [UUID] {
+        torrents.filter { PromisedDiskSpaceScope.additionReview.includes($0) }.map(\.attemptID)
+            + pendingTorrentAdditions.filter { !$0.savesToList }.map(\.id)
     }
 
     /// See `debugInflatesPromisedSpace`; nothing in a Release build.
@@ -1879,19 +1939,23 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     /// Whether `neededBytes` fit on the disk of `savePath`.
-    func diskSpaceCheck(neededBytes: Int64, savePath: String, admitting queuedID: UUID? = nil) async -> DiskSpaceCheck? {
+    func diskSpaceCheck(neededBytes: Int64, savePath: String, admitting queuedID: UUID? = nil, isEstimateCertain: Bool = true, scope: PromisedDiskSpaceScope = .activeTransfers, excludingPendingIDs: Set<UUID> = []) async -> DiskSpaceCheck? {
         guard let info = await diskSpace(atPath: savePath) else { return nil }
         var promised: Int64?
+        var certain = isEstimateCertain
         if let queuedID {
-            let folders = await promisedFolders(onDiskOf: savePath, volumeURL: info.volumeURL, for: .activeTransfers)
-            let otherBytes = promisedBytes(inFolders: folders, for: .activeTransfers, excluding: queuedID)
+            let folders = await promisedFolders(onDiskOf: savePath, volumeURL: info.volumeURL, for: scope)
+            let observations = await diskSpaceEstimates(inFolders: folders, for: scope, excluding: queuedID, excludingPendingIDs: excludingPendingIDs)
+            certain = certain && observations.values.allSatisfy(\.isCertain)
+            let otherBytes = promisedBytes(inFolders: folders, for: scope, excluding: queuedID, estimates: observations, excludingPendingIDs: excludingPendingIDs)
             if otherBytes > 0 { promised = otherBytes }
         }
         return DiskSpaceCheck(
             neededBytes: neededBytes,
             availableBytes: info.availableBytes,
             volumeName: info.volumeName,
-            promisedBytes: promised
+            promisedBytes: promised,
+            isEstimateCertain: certain ? nil : false
         )
     }
 
@@ -1901,10 +1965,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard let saveURL = await bookmarkStore.resolveURL(
             for: record.bookmarkID,
             fallbackPath: record.canonicalSavePath
-        ), let check = await diskSpaceCheck(
-            neededBytes: record.metrics.selectedBytes,
-            savePath: saveURL.path
         ) else {
+            return .unknown(folderName: ErrorCatalog.folderDisplayName(forPath: record.canonicalSavePath))
+        }
+        let estimate = await estimateAdditionalDiskSpace(for: record, at: saveURL.path)
+        guard let check = await diskSpaceCheck(neededBytes: estimate.additionalBytes, savePath: saveURL.path,
+                                               isEstimateCertain: estimate.isCertain) else {
             return .unknown(folderName: ErrorCatalog.folderDisplayName(forPath: record.canonicalSavePath))
         }
         return .known(check)
@@ -1917,9 +1983,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// itself, which reports it.
     private func confirmsRoomForSavedDownload(_ record: TorrentRecord, savePath: String? = nil) async -> Bool {
         guard record.isSavedForLater || record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload else { return true }
-        let neededBytes = PromisedDiskSpace.remainingBytes(of: record)
-        guard neededBytes > 0 else { return true }
-
         let checkedPath: String
         if let savePath {
             checkedPath = savePath
@@ -1932,13 +1995,15 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return true
         }
 
+        let estimate = await estimateAdditionalDiskSpace(for: record, at: checkedPath)
         guard let check = await diskSpaceCheck(
-            neededBytes: neededBytes,
+            neededBytes: estimate.additionalBytes,
             savePath: checkedPath,
-            admitting: record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload ? record.id : nil
-        ), !check.fits else {
-            return true
-        }
+            admitting: record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload ? record.id : nil,
+            isEstimateCertain: estimate.isCertain
+        ) else { return true }
+        if check.isEstimateCertain == false { showsDiskSpaceEstimateWarning = true }
+        guard !check.fits else { return true }
 
         if let index = torrents.firstIndex(where: { $0.id == record.id }) {
             detachedTorrentIDs.insert(record.id)
@@ -3198,6 +3263,24 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             await sessionStore.abortAdd(addLease)
             finishPendingTorrentAddition(id: addition.id)
             return
+        }
+
+        var addition = addition
+        if !addition.savesToList {
+            // Confirmations are ordered newest first in presentation. A later
+            // click must not make the first accepted download reject itself.
+            let newerPending = Set(pendingTorrentAdditions.prefix { $0.id != addition.id }.map(\.id))
+            let estimate = await estimateAdditionalDiskSpace(for: addition.draft)
+            if let check = await diskSpaceCheck(neededBytes: estimate.additionalBytes, savePath: addition.draft.suggestedSavePath,
+                admitting: addition.id, isEstimateCertain: estimate.isCertain, scope: .additionReview, excludingPendingIDs: newerPending) {
+                if check.isEstimateCertain == false { showsDiskSpaceEstimateWarning = true }
+                if !check.fits { addition.savesToList = true; addition.savesByChoice = false }
+            }
+            guard !isPendingAdditionCancelled(id: addition.id) else {
+                await sessionStore.abortAdd(addLease)
+                finishPendingTorrentAddition(id: addition.id)
+                return
+            }
         }
 
         var addedRecord: TorrentRecord?

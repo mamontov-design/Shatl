@@ -51,6 +51,9 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var downloadQueueOverride: Bool? = nil
     var hasUnstartedQueuePayload: Bool? = nil
     var destinationBookmarkID: UUID? = nil
+    // Read-only compatibility with the discontinued preallocation experiment.
+    var payloadPreparation: SessionSnapshot.LegacyPreparation? = nil
+    var downloadsWithoutReservation: Bool? = nil
     var bookmarkID: UUID { destinationBookmarkID ?? torrentID }
 }
 
@@ -62,6 +65,74 @@ nonisolated struct SessionSnapshot: Codable, Sendable {
     var schemaVersion: Int
     var savedAt: Date
     var torrents: [SessionTorrentRecord]
-    /// Missing in schema 3–5. Durable work, never a cache or an allocation estimate.
-    var preparationJobs: [TorrentPreparationCoordinator.Job]? = nil
+    var preparationJobs: [LegacyPreparation]? = nil
+
+    /// Decode only the binding and lifecycle information needed to retire old
+    /// work. Receipts are never used as allocation proof or deletion authority.
+    nonisolated struct LegacyPreparation: Codable, Equatable, Sendable {
+        nonisolated struct File: Codable, Equatable, Sendable {
+            var relativePath: String
+            var sizeBytes: Int64
+            var fileIndex: Int
+        }
+        nonisolated struct Request: Codable, Equatable, Sendable {
+            var torrentID: UUID
+            var attemptID: UUID
+            var canonicalSavePath: String
+            var files: [File]
+        }
+        nonisolated enum Phase: String, Codable, Sendable { case preparing, prepared, failed, cancelled }
+        var operationID: UUID
+        var request: Request
+        var phase: Phase
+
+        func matches(_ record: SessionTorrentRecord) -> Bool {
+            guard request.torrentID == record.torrentID, request.attemptID == record.attemptID,
+                  request.canonicalSavePath == record.canonicalSavePath,
+                  request.files.count == record.selectedFileCount,
+                  Set(request.files.map(\.fileIndex)) == Set(record.selectedFileIndices),
+                  Set(request.files.map(\.relativePath)) == Set(record.selectedFileRelativePaths ?? []),
+                  Set(request.files.map(\.relativePath)).count == request.files.count,
+                  Set(request.files.map(\.fileIndex)).count == request.files.count else { return false }
+            var total: Int64 = 0
+            for file in request.files {
+                guard file.fileIndex >= 0, file.sizeBytes >= 0,
+                      let parts = TorrentPathSafety.normalizedRelativePathComponents(file.relativePath),
+                      parts.joined(separator: "/") == file.relativePath else { return false }
+                let sum = total.addingReportingOverflow(file.sizeBytes)
+                guard !sum.overflow else { return false }; total = sum.partialValue
+            }
+            return record.selectedBytes == nil || record.selectedBytes == total
+        }
+    }
+
+    /// No disk operations and no write on load. The next accepted ordinary
+    /// session save retires these fields; downloaded files are left untouched.
+    func retiringLegacyPreparation() -> SessionSnapshot? {
+        let jobs = preparationJobs ?? []
+        guard (jobs.isEmpty && torrents.allSatisfy { $0.payloadPreparation == nil }) || schemaVersion >= 6,
+              Set(jobs.map(\.operationID)).count == jobs.count,
+              Set(jobs.map { $0.request.torrentID }).count == jobs.count else { return nil }
+        let byID = Dictionary(torrents.map { ($0.torrentID, $0) }, uniquingKeysWith: { first, _ in first })
+        guard jobs.allSatisfy({ job in byID[job.request.torrentID].map { job.matches($0) && $0.payloadPreparation == nil } ?? false }),
+              torrents.allSatisfy({ record in
+                  record.payloadPreparation.map { $0.phase == .prepared && $0.matches(record) && record.downloadsWithoutReservation != true } ?? true
+              }) else { return nil }
+        let phases = Dictionary(uniqueKeysWithValues: jobs.map { ($0.request.torrentID, $0.phase) })
+        var next = self
+        for index in next.torrents.indices {
+            if let phase = phases[next.torrents[index].torrentID], phase != .prepared,
+               next.torrents[index].progress < 1,
+               next.torrents[index].status != .completed, next.torrents[index].status != .seeding {
+                next.torrents[index].status = next.torrents[index].persistentIssue == nil ? .stopped : .error
+                next.torrents[index].downloadQueueOrder = nil
+                next.torrents[index].downloadTasterOrder = nil
+                next.torrents[index].downloadQueueOverride = nil
+            }
+            next.torrents[index].payloadPreparation = nil
+            next.torrents[index].downloadsWithoutReservation = nil
+        }
+        next.preparationJobs = nil
+        return next
+    }
 }

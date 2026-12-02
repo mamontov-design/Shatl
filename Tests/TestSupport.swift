@@ -628,6 +628,14 @@ final class FakeDiskSpaceReader: DiskSpaceReading, @unchecked Sendable {
     }
 }
 
+/// Unit fixtures explicitly supply logical estimates; native estimation has
+/// separate real-filesystem regressions and never probes fixture/user paths.
+nonisolated struct FakeTorrentDiskSpaceEstimator: TorrentDiskSpaceEstimating {
+    func estimate(saveURL: URL, files: [TorrentContentFileDescriptor]?, fallbackBytes: Int64) async -> TorrentDiskSpaceEstimator.Estimate {
+        .init(additionalBytes: max(0, fallbackBytes))
+    }
+}
+
 struct TestStoreBundle {
     var rootURL: URL
     var directories: DataDirectories
@@ -657,6 +665,7 @@ func makeTestStoreBundle(
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
     diskSpaceReader: (any DiskSpaceReading)? = nil,
+    diskSpaceEstimator: any TorrentDiskSpaceEstimating = FakeTorrentDiskSpaceEstimator(),
     sessionStoreStartupMode: SessionStoreStartupMode = .alreadyInitialized,
     sessionReadData: @escaping @Sendable (URL) async throws -> Data = { url in
         try Data(contentsOf: url)
@@ -726,6 +735,7 @@ func makeTestStoreBundle(
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
         diskSpaceReader: diskSpaceReader ?? SystemDiskSpaceReader(),
+        diskSpaceEstimator: diskSpaceEstimator,
         torrents: torrents,
         preferences: preferences,
         hasLoadedInitialSession: sessionStoreStartupMode == .alreadyInitialized,
@@ -763,6 +773,7 @@ func makeTestStoreBundle(
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
     diskSpaceReader: (any DiskSpaceReading)? = nil,
+    diskSpaceEstimator: any TorrentDiskSpaceEstimating = FakeTorrentDiskSpaceEstimator(),
     sessionStoreStartupMode: SessionStoreStartupMode = .alreadyInitialized,
     sessionReadData: @escaping @Sendable (URL) async throws -> Data = { url in
         try Data(contentsOf: url)
@@ -790,6 +801,7 @@ func makeTestStoreBundle(
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
         diskSpaceReader: diskSpaceReader,
+        diskSpaceEstimator: diskSpaceEstimator,
         sessionStoreStartupMode: sessionStoreStartupMode,
         sessionReadData: sessionReadData,
         sessionWriteData: sessionWriteData,

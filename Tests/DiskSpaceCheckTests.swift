@@ -158,6 +158,16 @@ final class PromisedDiskSpaceTests: XCTestCase {
 
     /// Downloading and checking count; a stopped, saved, failed or finished
     /// download does not, nor one on another disk.
+    func testFullyAllocatedPayloadDoesNotPromiseItsRemainingDownloadAgain() async {
+        var item = record(.downloading, in: "/Disk", selectedGigabytes: 2, progress: 0.1)
+        item.selectedFileRelativePaths = ["payload.bin"]
+        let estimator = TorrentDiskSpaceEstimator(observe: { _, _ in .allocated(2_000_000_000) })
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [item], diskSpaceEstimator: estimator)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let observations = await bundle.store.diskSpaceEstimates(inFolders: ["/Disk"], for: .additionReview)
+        XCTAssertEqual(bundle.store.promisedBytes(inFolders: ["/Disk"], for: .additionReview, estimates: observations), 0)
+    }
+
     func testOnlyDownloadsThatWriteByThemselvesPromiseSpace() {
         let store = makeStore(torrents: [
             record(.downloading, in: "/Disk/Movies", progress: 0.4),

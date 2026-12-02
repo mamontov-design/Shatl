@@ -484,7 +484,19 @@ actor LibtorrentEngine: TorrentEngine {
             fields: ["torrent": id.uuidString]
         )
         do {
-            try bridge.removeTorrent(withIdentifier: id.uuidString)
+            do { try bridge.removeTorrent(withIdentifier: id.uuidString) }
+            catch {
+                if !bridge.hasPendingRemoval(withIdentifier: id.uuidString) { throw error }
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while bridge.hasPendingRemoval(withIdentifier: id.uuidString) {
+                guard ContinuousClock.now < deadline else {
+                    throw TorrentEngineError(kind: .engineFailure, debugReason: "Payload I/O did not quiesce")
+                }
+                // Yield the engine actor while storage finishes. In particular,
+                // termination/checkpointing must not queue behind a blocking wait.
+                try await Task.sleep(for: .milliseconds(50))
+            }
             DiskDiagnosticsLog.event(
                 "engine.remove.end",
                 fields: [

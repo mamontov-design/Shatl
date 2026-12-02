@@ -1070,6 +1070,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
+    std::map<std::string, lt::torrent_handle> _pendingRemovalHandlesByRecordID;
 #if DEBUG
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
@@ -1361,6 +1362,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     lt::session_proxy proxy = _session->abort();
     _session.reset();
     _handlesByRecordID.clear();
+    _pendingRemovalHandlesByRecordID.clear();
     _magnetMetadataFetchesByToken.clear();
     _queueTrackerHints.clear();
     _queueTrackerCooldowns.clear();
@@ -2638,6 +2640,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
     LT_BRIDGE_LOG(@"remove.session-call", recordIdentifier, nil, YES);
     // No `delete_files`: libtorrent never deletes payload in Shatl.
+    self->_pendingRemovalHandlesByRecordID[key] = iterator->second;
     self->_session->remove_torrent(iterator->second);
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
@@ -2654,6 +2657,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         YES
     );
     return YES;
+}
+
+- (BOOL)hasPendingRemovalWithIdentifier:(NSString *)recordIdentifier {
+    if (_session) [self drainAlerts];
+    return _pendingRemovalHandlesByRecordID.count(LTToStdString(recordIdentifier)) != 0;
 }
 
 /// Reads the alerts nothing else waits for: router answers while port
@@ -2770,6 +2778,15 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (void)noteAlerts:(std::vector<lt::alert *> const&)alerts {
+    // on_torrent_aborted posts this only after outstanding storage I/O ends.
+    for (lt::alert *alert : alerts) {
+        if (auto *removed = lt::alert_cast<lt::torrent_removed_alert>(alert)) {
+            for (auto entry = _pendingRemovalHandlesByRecordID.begin(); entry != _pendingRemovalHandlesByRecordID.end();) {
+                if (entry->second == removed->handle) entry = _pendingRemovalHandlesByRecordID.erase(entry);
+                else ++entry;
+            }
+        }
+    }
     [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
     [self notePortMappingAlerts:alerts];
