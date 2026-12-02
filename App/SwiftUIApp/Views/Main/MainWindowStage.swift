@@ -75,7 +75,6 @@ struct MainWindowSearchModifier: ViewModifier {
                 placement: .toolbar,
                 prompt: Text(prompt)
             )
-            .searchToolbarBehavior(.automatic)
             .disabled(!isEnabled)
     }
 }

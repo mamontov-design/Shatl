@@ -154,7 +154,7 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
             AddTorrentReviewLayout.summaryCornerRadiusAboveMessage,
             ShatlMessageBlockPrimary.cornerRadius + AddTorrentReviewLayout.summaryMessageInset
         )
-        if #unavailable(macOS 27.0) {
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
             XCTAssertEqual(
                 AddTorrentReviewLayout.summaryCornerRadius + AddTorrentReviewLayout.summaryInset,
                 ShatlCornerRadius.window
@@ -170,16 +170,20 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
         XCTAssertEqual(AddTorrentReviewLayout.settingsColumnWidth, 380)
         // macOS 26 rounds window corners more: the column keeps more room
         // there, and the summary card comes closer to the edges.
-        if #available(macOS 27.0, *) {
-            XCTAssertEqual(ShatlCornerRadius.window, 16)
-            XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 12)
-            XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 12)
-            XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 396)
-        } else {
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
             XCTAssertEqual(ShatlCornerRadius.window, 26)
             XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 18)
             XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 8)
             XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 404)
+        } else {
+            if #available(macOS 27.0, *) {
+                XCTAssertEqual(ShatlCornerRadius.window, 16)
+            } else {
+                XCTAssertEqual(ShatlCornerRadius.window, 10)
+            }
+            XCTAssertEqual(AddTorrentReviewLayout.settingsColumnPadding, 12)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryInset, 12)
+            XCTAssertEqual(AddTorrentReviewLayout.summaryMaximumWidth, 396)
         }
         XCTAssertEqual(AddTorrentReviewLayout.summaryCornerRadius, 18)
         XCTAssertEqual(AddTorrentReviewLayout.summaryCornerRadiusAboveMessage, 24)

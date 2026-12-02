@@ -347,7 +347,7 @@ struct TorrentCardView: View, Equatable {
                 Label {
                     Text("torrent.action.reveal_in_finder")
                 } icon: {
-                    Image(systemName: "finder")
+                    Image(systemName: ShatlSystemSymbol.revealInFinder)
                 }
             }
 
@@ -402,7 +402,7 @@ struct TorrentCardView: View, Equatable {
                 Label {
                     Text("torrent.action.reveal_in_finder")
                 } icon: {
-                    Image(systemName: "finder")
+                    Image(systemName: ShatlSystemSymbol.revealInFinder)
                 }
             }
             .disabled(!canRevealInFinder)
