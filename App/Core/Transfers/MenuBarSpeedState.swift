@@ -19,11 +19,6 @@ nonisolated struct MenuBarSpeedValue: Equatable, Sendable {
     var faintPrefixCount: Int { isZero ? number.count : leadingZeroCount }
     var unit: String { isZero ? "–" : value.unit }
 
-    var numericTransitionValue: Double {
-        if value.number == "<1" { return 0.5 }
-        return Double(value.number.filter(\.isNumber)) ?? 0
-    }
-
     func spokenValue(locale: LocaleOverride) -> String {
         let unitKeys = ["unit.kilobyte", "unit.megabyte", "unit.gigabyte"]
         let fullUnit = unitKeys.map { L10n.string($0, localeOverride: locale) }

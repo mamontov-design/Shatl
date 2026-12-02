@@ -10,8 +10,7 @@ enum MenuBarSpeedImage {
     static let fontSize: CGFloat = 11
     static let leadingZeroOpacity: CGFloat = 0.3
     static let emptyZeroOpacity: CGFloat = 0.4
-    // The original template's labelColor contributes this alpha before the
-    // status button applies its own foreground. Live Text uses the same mask.
+    // The template supplies alpha; the status button supplies foreground contrast.
     static let numberOpacity: CGFloat = 0.85
     static let capsuleOpacity: CGFloat = 0.1
     private static let capsuleInset: CGFloat = 2
@@ -27,7 +26,7 @@ enum MenuBarSpeedImage {
     private static let halfWidth = leftPadding + directionWidth + rightPadding
     static let width = capsuleInset * 2 + halfWidth * 2 + halfGap
 
-    static func make(_ state: MenuBarSpeedState, height: CGFloat, includesNumbers: Bool = true) -> NSImage {
+    static func make(_ state: MenuBarSpeedState, height: CGFloat) -> NSImage {
         // Render now, on the main actor, rather than keeping a drawing handler
         // that AppKit could invoke on another thread later.
         let image = NSImage(size: NSSize(width: width, height: height))
@@ -39,19 +38,11 @@ enum MenuBarSpeedImage {
         let uploadRect = downloadRect.offsetBy(dx: halfWidth + halfGap, dy: 0)
         drawBackground(in: downloadRect, roundedOnLeft: true)
         drawBackground(in: uploadRect, roundedOnLeft: false)
-        draw(state.download, symbol: "arrow.down", x: downloadRect.minX + leftPadding, height: height, includesNumber: includesNumbers)
-        draw(state.upload, symbol: "arrow.up", x: uploadRect.minX + leftPadding, height: height, includesNumber: includesNumbers)
+        draw(state.download, symbol: "arrow.down", x: downloadRect.minX + leftPadding, height: height)
+        draw(state.upload, symbol: "arrow.up", x: uploadRect.minX + leftPadding, height: height)
         image.unlockFocus()
         image.isTemplate = true
         return image
-    }
-
-    static func numberRects(height: CGFloat) -> (download: NSRect, upload: NSRect) {
-        let download = NSRect(
-            x: capsuleInset + leftPadding + arrowWidth + arrowNumberGap,
-            y: 0, width: numberWidth, height: height
-        )
-        return (download, download.offsetBy(dx: halfWidth + halfGap, dy: 0))
     }
 
     static func faintOpacity(for value: MenuBarSpeedValue) -> CGFloat {
@@ -72,7 +63,7 @@ enum MenuBarSpeedImage {
         NSBezierPath(roundedRect: extended, xRadius: radius, yRadius: radius).fill()
     }
 
-    private static func draw(_ value: MenuBarSpeedValue, symbol: String, x: CGFloat, height: CGFloat, includesNumber: Bool) {
+    private static func draw(_ value: MenuBarSpeedValue, symbol: String, x: CGFloat, height: CGFloat) {
         let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
         if let arrow = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
             let size = arrow.size
@@ -82,17 +73,15 @@ enum MenuBarSpeedImage {
             )
         }
         let numberX = x + arrowWidth + arrowNumberGap
-        if includesNumber {
-            let number = NSMutableAttributedString(string: value.number, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
-                .foregroundColor: NSColor.labelColor.withAlphaComponent(numberOpacity),
-            ])
-            number.addAttribute(
-                .foregroundColor, value: NSColor.labelColor.withAlphaComponent(faintOpacity(for: value)),
-                range: NSRange(location: 0, length: value.faintPrefixCount)
-            )
-            drawText(number, in: NSRect(x: numberX, y: 0, width: numberWidth, height: height))
-        }
+        let number = NSMutableAttributedString(string: value.number, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(numberOpacity),
+        ])
+        number.addAttribute(
+            .foregroundColor, value: NSColor.labelColor.withAlphaComponent(faintOpacity(for: value)),
+            range: NSRange(location: 0, length: value.faintPrefixCount)
+        )
+        drawText(number, in: NSRect(x: numberX, y: 0, width: numberWidth, height: height))
         drawText(NSAttributedString(string: value.unit, attributes: [
             // SF Pro, with a fixed cell: SF Mono gives Cyrillic Г serifs.
             .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),

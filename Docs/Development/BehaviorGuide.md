@@ -150,7 +150,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   stop rolling and the bar steps 10 %); the level enters each card through
   its row inputs. Digits roll only while "Анимировать смену чисел" is on
   (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
-  the speed chips and menu bar follow it too), and its "i" names the count of 25
+  the speed chips follow it too; the menu bar changes digits instantly),
+  and its "i" names the count of 25
   (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
   the code kept (`Preferences.showsNumberAnimationSetting`); while
   hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody
@@ -237,8 +238,7 @@ when changing shared formats or rolling numbers.
   expanded groups and speed chips; the Dock's compact speed badges
   (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
   colour tokens from `components / other / badge-speed`); the menu bar's
-  one-line speeds (`MenuBarSpeedState`, `MenuBarSpeedImage`,
-  `MenuBarSpeedNumbersView`);
+  one-line speeds (`MenuBarSpeedState`, `MenuBarSpeedImage`);
   the add window's file sizes, summary and
   low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
   "Точность значений" popover, whose examples must be what the formatter
@@ -326,19 +326,23 @@ Also read [metrics](#metrics-and-transfer-limits) for external speed formatting 
   the normal Dock icon was dark (owner's check, 2026-11-15).
 
 - Menu bar speeds (`MenuBarSpeedController`): a fixed-width `NSStatusItem`.
-  A template image draws the two translucent halves, arrows and units;
-  `MenuBarSpeedNumbersView` supplies live 11 pt numbers in the same cells,
-  with native `numericText` and `Motion.metricResize`. Reduce Motion
-  and `rollsNumberChanges` control rolling. The hosting view passes clicks
-  through and does not apply extra vibrancy: primary text follows the
-  button appearance, multiplied by the template alpha (0.85 for real digits,
-  0.3 for one or two padding zeroes, 0.4 for all three zeroes). Only outer
+  A single complete template image draws the two translucent halves, arrows,
+  11 pt monospaced digits and units in the standard `NSStatusBarButton`.
+  There is no hosted SwiftUI view, separate numbers model, geometry reader,
+  numeric transition or animation-preference observation in this indicator.
+  Digits change instantly; number rolling elsewhere remains unchanged.
+  The template alpha is 0.85 for real digits,
+  0.3 for one or two padding zeroes and 0.4 for all three zeroes. Only outer
   corners are rounded, with a 1 pt gap between flat inner edges. Both fills
   stay visible while the menu is open (owner's choice after trying a hidden
   fill). Each half has 5 pt left and 6 pt right padding. At zero speed all
   three zeroes are faint and the unit is an en dash; VoiceOver still speaks
   the actual zero speed with full units. There is no hover tooltip repeating
   the visible speeds (owner's choice, 2026-11-16).
+  Recreate and assign the image when the full displayed state (including digits),
+  height, backing scale or appearance changes, or a new button needs its image.
+  Equal states retain the existing image. Hiding clears its image key;
+  no image cache outlives the display or retains a button.
   AppKit supplies wallpaper contrast and pressed colours,
   independently of Shatl's theme and the Dock icon style. The app owns the
   controller so closing the window keeps updates alive; only a live launch
@@ -348,7 +352,7 @@ Also read [metrics](#metrics-and-transfer-limits) for external speed formatting 
   menu bar, or Dock. It supplements the window's existing chips, whose threshold
   of two moving transfers is counted per direction. Disabled Dock badges clear
   their custom tile and appearance observer; the disabled menu bar removes its
-  status item and numbers host entirely. Debug previews temporarily override the
+  status item entirely. Debug previews temporarily override the
   location without saving it; changing the location ends them. The precision
   popover also says external speeds are enabled separately and always simplified.
 

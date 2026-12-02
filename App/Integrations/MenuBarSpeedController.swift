@@ -144,13 +144,26 @@ enum MenuBarTransferActions {
 
 @MainActor
 final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDelegate {
+    private struct ImageKey: Equatable {
+        let height: CGFloat
+        let backingScale: CGFloat
+        let appearance: NSAppearance.Name
+        let state: MenuBarSpeedState
+    }
+
     private var statusItem: NSStatusItem?
-    private var numbersModel: MenuBarSpeedNumbersModel?
-    private var numbersHost: MenuBarSpeedNumbersHostingView?
-    private var animationObservation: AnyCancellable?
     private weak var store: AppStore?
     private var openMain: (() -> Void)?
     private var openSettings: (() -> Void)?
+    private let makeImage: @MainActor (MenuBarSpeedState, CGFloat) -> NSImage
+    private var imageKey: ImageKey?
+    private weak var imageButton: NSButton?
+    private weak var renderedImage: NSImage?
+
+    init(makeImage: @escaping @MainActor (MenuBarSpeedState, CGFloat) -> NSImage = MenuBarSpeedImage.make) {
+        self.makeImage = makeImage
+        super.init()
+    }
 
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) {
         guard self.store == nil else { return }
@@ -160,7 +173,7 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
     }
 
     private func installItemIfNeeded() {
-        guard statusItem == nil, let store else { return }
+        guard statusItem == nil, store != nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: MenuBarSpeedImage.width)
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -169,19 +182,6 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
         item.button?.imagePosition = .imageOnly
         item.button?.imageScaling = .scaleNone
         statusItem = item
-        if let button = item.button {
-            let model = MenuBarSpeedNumbersModel()
-            let host = MenuBarSpeedNumbersHostingView(rootView: MenuBarSpeedNumbersView(model: model))
-            host.sizingOptions = []
-            host.frame = button.bounds
-            host.autoresizingMask = [.width, .height]
-            button.addSubview(host)
-            numbersModel = model
-            numbersHost = host
-            animationObservation = store.preferenceValues.$current.map(\.rollsNumberChanges).removeDuplicates().sink { [weak model] enabled in
-                model?.animatesNumberChanges = enabled
-            }
-        }
     }
 
     isolated deinit {
@@ -191,19 +191,32 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
     func show(_ state: MenuBarSpeedState) {
         installItemIfNeeded()
         guard let button = statusItem?.button else { return }
-        button.image = MenuBarSpeedImage.make(
-            state, height: NSStatusBar.system.thickness, includesNumbers: numbersHost == nil
+        render(state, on: button, height: NSStatusBar.system.thickness)
+    }
+
+    // The standard status button receives one complete template image. There
+    // are no hosted subviews or intermediate animation frames in this display.
+    func render(_ state: MenuBarSpeedState, on button: NSButton, height: CGFloat) {
+        let key = ImageKey(
+            height: height, backingScale: button.window?.backingScaleFactor ?? 1,
+            appearance: button.effectiveAppearance.name,
+            state: state
         )
-        numbersModel?.show(state)
+        if imageKey != key || imageButton !== button || button.image == nil || button.image !== renderedImage {
+            let image = makeImage(state, height)
+            button.image = image
+            imageKey = key
+            imageButton = button
+            renderedImage = button.image
+        }
         button.toolTip = nil
         button.setAccessibilityLabel(state.accessibilityLabel)
     }
 
     func hide() {
-        animationObservation = nil
-        numbersHost?.removeFromSuperview()
-        numbersHost = nil
-        numbersModel = nil
+        imageKey = nil
+        imageButton = nil
+        renderedImage = nil
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
         statusItem = nil
     }

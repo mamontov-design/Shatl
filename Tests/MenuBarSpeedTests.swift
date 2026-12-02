@@ -3,7 +3,6 @@
 
 import AppKit
 import Combine
-import SwiftUI
 import XCTest
 @testable import Shatl
 
@@ -19,22 +18,102 @@ final class MenuBarSpeedTests: XCTestCase {
         }
     }
 
-    func testLiveNumbersKeepTheirModelAndPassClicksToTheStatusButton() {
-        let model = MenuBarSpeedNumbersModel()
-        let host = MenuBarSpeedNumbersHostingView(rootView: MenuBarSpeedNumbersView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: 121, height: 22)
-        let state = MenuBarSpeedState(speeds: .speeds(download: 1_048_576, upload: 0, locale: .russian), locale: .russian)
-        var publications = 0
-        let observation = model.$state.dropFirst().sink { _ in publications += 1 }
-        defer { observation.cancel() }
-        model.show(state)
-        model.show(state)
-        XCTAssertEqual(publications, 1, "Equal values must not restart a numeric transition")
-        XCTAssertNil(host.hitTest(NSPoint(x: 24, y: 11)))
-        XCTAssertFalse(host.allowsVibrancy, "Primary already uses the status button's vibrant appearance")
-        XCTAssertEqual(state.download.numericTransitionValue, 1)
-        XCTAssertEqual(MenuBarSpeedValue(value: .init(number: "<1", unit: "К")).numericTransitionValue, 0.5)
-        XCTAssertEqual(state.upload.numericTransitionValue, 0)
+    func testNativeImageUpdatesDigitsAndAccessibilityWithoutAddingSubviews() throws {
+        let renderer = MenuBarImageRendererSpy()
+        let display = MacMenuBarSpeedDisplay(makeImage: renderer.make)
+        let button = makeRenderButton()
+        let first = makeRenderState()
+        let nextDownload = makeRenderState(download: "12")
+        let nextUpload = makeRenderState(download: "12", upload: "24")
+        let initialSubviews = button.subviews.map(ObjectIdentifier.init)
+
+        display.render(first, on: button, height: 22)
+        let image = try XCTUnwrap(button.image)
+        for state in [nextDownload, nextUpload, nextUpload] {
+            display.render(state, on: button, height: 22)
+            XCTAssertEqual(button.accessibilityLabel(), state.accessibilityLabel)
+            XCTAssertEqual(button.subviews.map(ObjectIdentifier.init), initialSubviews,
+                           "The native button must display the numbers without a hosting-view overlay")
+        }
+
+        XCTAssertEqual(renderer.calls.map(\.state), [first, nextDownload, nextUpload],
+                       "Every changed number belongs in the native image; an equal state must be skipped")
+        XCTAssertEqual(button.imageAssignmentCount, 3)
+        XCTAssertFalse(button.image === image)
+        XCTAssertNotEqual(try XCTUnwrap(image.tiffRepresentation),
+                          try XCTUnwrap(button.image?.tiffRepresentation),
+                          "The real native renderer must produce updated digits, not just a new object")
+        XCTAssertTrue(image.isTemplate)
+        XCTAssertEqual(image.size, NSSize(width: 121, height: 22))
+    }
+
+    func testTemplateRefreshesForVisibleUnitsZeroLocaleHeightAndAppearance() throws {
+        let renderer = MenuBarImageRendererSpy()
+        let display = MacMenuBarSpeedDisplay(makeImage: renderer.make)
+        let button = makeRenderButton()
+        let initial = makeRenderState(downloadUnit: "М", uploadUnit: "К")
+        let swapped = makeRenderState(downloadUnit: "К", uploadUnit: "М")
+        let zero = makeRenderState(download: "0", downloadUnit: "К", uploadUnit: "М")
+        let nonzero = makeRenderState(download: "1", downloadUnit: "Г", uploadUnit: "М")
+        let english = makeRenderState(download: "1", downloadUnit: "G", uploadUnit: "M", locale: .english)
+
+        for state in [initial, swapped, zero] {
+            display.render(state, on: button, height: 22)
+        }
+        XCTAssertEqual(renderer.calls.count, 3, "The ordered download/upload units and zero's dash are visible")
+
+        display.render(nonzero, on: button, height: 22)
+        display.render(english, on: button, height: 22)
+        XCTAssertEqual(renderer.calls.count, 5)
+        display.render(english, on: button, height: 24)
+        XCTAssertEqual(renderer.calls.count, 6)
+        XCTAssertEqual(button.image?.size, NSSize(width: 121, height: 24))
+        button.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        display.render(english, on: button, height: 24)
+        display.render(english, on: button, height: 24)
+        XCTAssertEqual(renderer.calls.count, 7)
+        XCTAssertEqual(button.imageAssignmentCount, 7)
+        XCTAssertEqual(button.accessibilityLabel(), english.accessibilityLabel)
+    }
+
+    func testHideAndReplacementButtonCannotReuseAnUnassignedTemplate() {
+        let renderer = MenuBarImageRendererSpy()
+        let display = MacMenuBarSpeedDisplay(makeImage: renderer.make)
+        let button = makeRenderButton()
+        let replacement = makeRenderButton()
+        let state = makeRenderState()
+
+        display.render(state, on: button, height: 22)
+        display.hide()
+        display.render(state, on: button, height: 22)
+        XCTAssertEqual(renderer.calls.count, 2, "Hiding must clear cached rendering state, even for the same target")
+        display.render(state, on: replacement, height: 22)
+        XCTAssertEqual(renderer.calls.count, 3)
+        XCTAssertEqual(button.imageAssignmentCount, 2)
+        XCTAssertEqual(replacement.imageAssignmentCount, 1)
+        XCTAssertNotNil(replacement.image)
+    }
+
+    func testClearedOrExternallyReplacedImageIsRenderedAgain() {
+        let renderer = MenuBarImageRendererSpy()
+        let display = MacMenuBarSpeedDisplay(makeImage: renderer.make)
+        let button = makeRenderButton()
+        let state = makeRenderState()
+
+        display.render(state, on: button, height: 22)
+        button.image = nil
+        let assignmentsAfterClear = button.imageAssignmentCount
+        display.render(state, on: button, height: 22)
+        XCTAssertEqual(renderer.calls.count, 2)
+        XCTAssertEqual(button.imageAssignmentCount, assignmentsAfterClear + 1)
+        XCTAssertNotNil(button.image)
+
+        let replacement = NSImage(size: NSSize(width: 1, height: 1))
+        button.image = replacement
+        display.render(state, on: button, height: 22)
+        XCTAssertEqual(renderer.calls.count, 3)
+        XCTAssertFalse(button.image === replacement)
+        XCTAssertEqual(button.image?.size, NSSize(width: 121, height: 22))
     }
 
     func testAllLocalesKeepBothDirectionsAndSpeakFullUnitsWithoutPadding() {
@@ -173,10 +252,45 @@ final class MenuBarSpeedTests: XCTestCase {
         }
     }
 
+    private func makeRenderButton() -> MenuBarButtonImageSpy {
+        let button = MenuBarButtonImageSpy(frame: NSRect(x: 0, y: 0, width: 121, height: 22))
+        button.appearance = NSAppearance(named: .aqua)
+        button.imageAssignmentCount = 0
+        return button
+    }
+
+    private func makeRenderState(download: String = "10", upload: String = "20",
+                                 downloadUnit: String = "М", uploadUnit: String = "М",
+                                 locale: LocaleOverride = .russian) -> MenuBarSpeedState {
+        MenuBarSpeedState(speeds: DockSpeedBadgeState(
+            download: DockSpeedBadgeValue(number: download, unit: downloadUnit),
+            upload: DockSpeedBadgeValue(number: upload, unit: uploadUnit)
+        ), locale: locale)
+    }
+
     private func makeBundle(_ records: [TorrentRecord], preferences: Preferences? = nil) -> TestStoreBundle {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
         return bundle
+    }
+}
+
+@MainActor
+private final class MenuBarImageRendererSpy {
+    var calls: [(state: MenuBarSpeedState, height: CGFloat)] = []
+
+    func make(_ state: MenuBarSpeedState, _ height: CGFloat) -> NSImage {
+        calls.append((state, height))
+        return MenuBarSpeedImage.make(state, height: height)
+    }
+}
+
+@MainActor
+private final class MenuBarButtonImageSpy: NSButton {
+    var imageAssignmentCount = 0
+
+    override var image: NSImage? {
+        didSet { imageAssignmentCount += 1 }
     }
 }
 
