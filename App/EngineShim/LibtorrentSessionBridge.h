@@ -329,6 +329,16 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (void)finishQueueTrackerHintForToken:(NSString *)token;
 
 #if DEBUG
+/// Configure before boot; integration fixtures cannot discover external peers.
+- (void)isolateNetworkForTesting;
+
+/// Passes a synthetic info dictionary through the real pending native handle.
+- (BOOL)supplyMagnetMetadataForInfoHash:(NSString *)infoHash data:(NSData *)metadata
+    NS_SWIFT_NAME(supplyMagnetMetadataForTesting(infoHash:metadata:));
+
+/// Observes the actual disk constructor; nil without a running session.
+@property (nonatomic, readonly, nullable) NSString *diskIOBackendForTesting;
+
 /// Reads the actual engine flag for integration tests; nil for an unknown torrent.
 - (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier;
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier;

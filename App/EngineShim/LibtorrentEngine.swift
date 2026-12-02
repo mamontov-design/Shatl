@@ -376,6 +376,18 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     #if DEBUG
+    func isolateNetworkForTesting() {
+        bridge.isolateNetworkForTesting()
+    }
+
+    func supplyMagnetMetadataForTesting(infoHash: String, metadata: Data) -> Bool {
+        bridge.supplyMagnetMetadataForTesting(infoHash: infoHash, metadata: metadata)
+    }
+
+    func diskIOBackendForTesting() -> String? {
+        bridge.diskIOBackendForTesting
+    }
+
     func downloadLimitForTesting(id: UUID) -> Int? {
         bridge.downloadLimitForTorrent(withIdentifier: id.uuidString)?.intValue
     }

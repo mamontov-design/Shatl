@@ -502,6 +502,22 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   actual macOS free capacity refreshes once per second only while visible.
   Changing destination/item, adding drafts and reopening request a fresh reading.
   Reads are serialized/coalesced and cancelled results cannot publish.
+- The native session uses libtorrent 2.1.3 with the explicit multithreaded
+  `pread_disk_io_constructor`, including draft metadata and restored tasks.
+  Keep sparse storage, manual Start/Stop, transfer budgets and write-error
+  propagation. A file's logical length is not proof of physical reservation;
+  this backend can still extend files to their final logical size. Changing
+  the backend alone does not establish that HFS+/USB close delays are fixed.
+  Integration tests observe the actual constructor in Debug, restore native
+  2.0.14 resume data and verify partial writes through an offline recheck.
+- Native draft metadata uses the 2.1 load/layout/export APIs. Keep the parsed
+  tracker tiers, renamed filenames and v2 hash trees together with the shared
+  info dictionary in the one per-draft cache. File enumeration uses the renamed
+  filename view and preserves native indices, including padding entries.
+  Export preserves the info dictionary and available piece layers; v2 magnet
+  metadata may legitimately lack piece layers before downloading. A fresh add
+  must not inherit runtime flags, peers or counters from its metadata-fetch
+  handle. Resume fallback preserves explicitly saved empty source lists.
 - `TorrentDiskSpaceEstimator` reads selected file attributes off the main actor
   on window/selection changes and immediately before addition or Start/admission.
   It never reads payload contents, creates files or recursively walks folders.

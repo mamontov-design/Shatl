@@ -32,7 +32,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
     var version: String? {
         switch self {
         case .boost: nil
-        case .libtorrent: "2.0.14"
+        case .libtorrent: "2.1.3"
         case .openSSL: "3.6.1"
         case .sparkle: "2.9.2"
         case .radixColors: "3.0.0"
@@ -49,7 +49,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// "libtorrent 2.0.14 — BSD 3-Clause", the same in every language.
+    /// "libtorrent 2.1.3 — BSD 3-Clause", the same in every language.
     var title: String {
         [name, version].compactMap { $0 }.joined(separator: " ") + " — " + license
     }
@@ -61,7 +61,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .boost:
             URL(string: "https://www.boost.org/LICENSE_1_0.txt")!
         case .libtorrent:
-            URL(string: "https://github.com/arvidn/libtorrent/blob/v2.0.14/LICENSE")!
+            URL(string: "https://github.com/arvidn/libtorrent/blob/v2.1.3/LICENSE")!
         case .openSSL:
             URL(string: "https://openssl-library.org/source/license/")!
         case .sparkle:

@@ -168,13 +168,13 @@ struct DesktopApplication: App {
                         dockSpeedBadges.connect(to: store)
                     }
                     appDelegate.terminationHandler = store
-                    store.automaticQuit.requestQuit = { [weak appDelegate] in
+                    store.automaticQuit.requestQuit = { [weak appDelegate = appDelegate] in
                         appDelegate?.requestAutomaticQuit()
                     }
-                    appDelegate.automaticQuitIsStillValid = { [weak store] in
+                    appDelegate.automaticQuitIsStillValid = { [weak store = store] in
                         store?.canFinishAutomaticQuit() ?? false
                     }
-                    appDelegate.automaticQuitDidCancel = { [weak store] in store?.automaticQuit.cancel() }
+                    appDelegate.automaticQuitDidCancel = { [weak store = store] in store?.automaticQuit.cancel() }
                     appDelegate.userAttentionHandler = store
                     appDelegate.terminationFailurePresenter = TerminationAlertPresenter { [weak store = store] in
                         store?.preferences.localeOverride ?? .system

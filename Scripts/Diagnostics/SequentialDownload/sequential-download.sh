@@ -11,7 +11,7 @@ sdk="$(xcrun --sdk macosx --show-sdk-path)"
   -I"$artifact/libtorrent/macos-arm64/include" \
   -I"$artifact/openssl/macos-arm64/include" -I"$artifact/boost/include" \
   -DBOOST_ASIO_ENABLE_CANCELIO -DBOOST_ASIO_NO_DEPRECATED \
-  -DTORRENT_USE_OPENSSL -DTORRENT_USE_LIBCRYPTO -DTORRENT_SSL_PEERS \
+  -DTORRENT_USE_OPENSSL -DTORRENT_USE_LIBCRYPTO -DTORRENT_SSL_PEERS -DTORRENT_USE_RTC=0 \
   Scripts/Diagnostics/SequentialDownload/sequential-download.cpp \
   "$artifact/libtorrent/macos-arm64/lib/libtorrent-rasterbar.a" \
   "$artifact/openssl/macos-arm64/lib/libssl.a" "$artifact/openssl/macos-arm64/lib/libcrypto.a" \

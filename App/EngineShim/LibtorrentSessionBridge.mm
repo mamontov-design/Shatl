@@ -3,6 +3,12 @@
 
 #import "LibtorrentSessionBridge.h"
 
+// Match the vendored build's disabled WebTorrent support and public type layout.
+#ifndef TORRENT_USE_RTC
+#define TORRENT_USE_RTC 0
+#endif
+static_assert(TORRENT_USE_RTC == 0, "The bridge must match libtorrent built without WebTorrent");
+
 #include <ifaddrs.h>
 #include <libproc.h>
 #include <netinet/in.h>
@@ -26,15 +32,15 @@
 
 #include "libtorrent/add_torrent_params.hpp"
 #include "libtorrent/alert_types.hpp"
-#include "libtorrent/bencode.hpp"
-#include "libtorrent/create_torrent.hpp"
 #include "libtorrent/download_priority.hpp"
-#include "libtorrent/entry.hpp"
 #include "libtorrent/file_storage.hpp"
 #include "libtorrent/hex.hpp"
 #include "libtorrent/magnet_uri.hpp"
+#include "libtorrent/load_torrent.hpp"
+#include "libtorrent/pread_disk_io.hpp"
 #include "libtorrent/read_resume_data.hpp"
 #include "libtorrent/session.hpp"
+#include "libtorrent/session_params.hpp"
 #include "libtorrent/ip_filter.hpp"
 #include "libtorrent/settings_pack.hpp"
 #include "libtorrent/torrent_flags.hpp"
@@ -877,6 +883,78 @@ static lt::settings_pack LTMakeSessionSettingsPack(LTPerformanceProfile profile,
     return pack;
 }
 
+#if DEBUG
+static void LTIsolateNetworkForTesting(lt::settings_pack& pack) {
+    pack.set_bool(lt::settings_pack::enable_dht, false);
+    pack.set_bool(lt::settings_pack::enable_lsd, false);
+    pack.set_bool(lt::settings_pack::enable_upnp, false);
+    pack.set_bool(lt::settings_pack::enable_natpmp, false);
+    pack.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
+    pack.set_str(lt::settings_pack::outgoing_interfaces, "127.0.0.1");
+}
+#endif
+
+// A draft owns torrent metadata, not the transient runtime state of the
+// metadata-fetch handle. Moving these fields keeps the shared info dictionary
+// and available v2 hashes without retaining peers, counters or transfer flags.
+static lt::add_torrent_params LTMetadataOnlyParams(lt::add_torrent_params source) {
+    lt::add_torrent_params metadata;
+    metadata.ti = std::move(source.ti);
+    metadata.info_hashes = source.info_hashes;
+    metadata.name = std::move(source.name);
+    metadata.trackers = std::move(source.trackers);
+    metadata.tracker_tiers = std::move(source.tracker_tiers);
+    metadata.dht_nodes = std::move(source.dht_nodes);
+    metadata.url_seeds = std::move(source.url_seeds);
+    // libtorrent 2.1 no longer supports BEP 17 HTTP seeds. Do not reinterpret
+    // them as BEP 19 URL seeds; full parsed file metadata stays in the draft
+    // cache for lossless archive export.
+    metadata.merkle_trees = std::move(source.merkle_trees);
+    metadata.merkle_tree_mask = std::move(source.merkle_tree_mask);
+    metadata.verified_leaf_hashes = std::move(source.verified_leaf_hashes);
+    metadata.renamed_files = std::move(source.renamed_files);
+    metadata.comment = std::move(source.comment);
+    metadata.created_by = std::move(source.created_by);
+    metadata.creation_date = source.creation_date;
+    metadata.flags |= source.flags & lt::torrent_flags::i2p_torrent;
+    return metadata;
+}
+
+static lt::add_torrent_params LTLoadTorrentMetadata(NSString *path, lt::error_code& error) {
+    auto metadata = lt::load_torrent_file(LTToStdString(path), error, lt::load_torrent_limits{});
+    if (!error && !metadata.ti) {
+        error = lt::errors::torrent_missing_info;
+    }
+    return metadata;
+}
+
+static void LTApplyArchiveMetadata(lt::add_torrent_params& resumed,
+                                   lt::add_torrent_params const& metadata) {
+    resumed.ti = metadata.ti;
+    // read_resume_data records whether these lists were explicitly saved,
+    // including an empty list. Preserve that choice; older files without the
+    // fields used to obtain their fallback from the legacy torrent_info.
+    if (!(resumed.flags & lt::torrent_flags::deprecated_override_trackers)) {
+        resumed.trackers = metadata.trackers;
+        resumed.tracker_tiers = metadata.tracker_tiers;
+    }
+    if (!(resumed.flags & lt::torrent_flags::deprecated_override_web_seeds)) {
+        resumed.url_seeds = metadata.url_seeds;
+    }
+    if (resumed.merkle_trees.empty()) {
+        resumed.merkle_trees = metadata.merkle_trees;
+        resumed.merkle_tree_mask = metadata.merkle_tree_mask;
+        resumed.verified_leaf_hashes = metadata.verified_leaf_hashes;
+    }
+    for (auto const& rename : metadata.renamed_files) {
+        resumed.renamed_files.emplace(rename);
+    }
+    resumed.dht_nodes = metadata.dht_nodes;
+    resumed.comment = metadata.comment;
+    resumed.created_by = metadata.created_by;
+    resumed.creation_date = metadata.creation_date;
+}
+
 /// A temporary upload-mode torrent that exists only to receive magnet metadata.
 struct LTMagnetMetadataFetch {
     lt::torrent_handle handle;
@@ -1072,6 +1150,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
     std::map<std::string, lt::torrent_handle> _pendingRemovalHandlesByRecordID;
 #if DEBUG
+    BOOL _isolatesNetworkForTesting;
+    std::shared_ptr<std::atomic<bool>> _preadDiskIOConstructed;
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
     std::unordered_map<std::string, LTMagnetMetadataFetch> _magnetMetadataFetchesByToken;
@@ -1080,9 +1160,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     // Metadata of prepared drafts, kept until Swift releases the draft after
     // closing Review or finishing the add. Each draft owns its entry, so a
     // Review and an add of the same source never drop each other's metadata.
-    // libtorrent provides magnet metadata through a weak/shared pointer to const
-    // torrent_info. Keep it as-is to avoid copying the heavy structure.
-    std::unordered_map<std::string, std::shared_ptr<const lt::torrent_info>> _preparedTorrentInfoByDraftID;
+    // Keep the shared torrent_info together with top-level tracker, rename and
+    // v2 piece-layer metadata; torrent_info alone no longer contains all of it.
+    std::unordered_map<std::string, lt::add_torrent_params> _preparedTorrentParamsByDraftID;
     std::unordered_map<std::string, bool> _stopAfterDownloadByRecordID;
     std::unordered_map<std::string, NSInteger> _lastSnapshotStatusByRecordID;
 #if DEBUG
@@ -1314,7 +1394,30 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     try {
         pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
         pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
-        _session = std::make_unique<lt::session>(pack);
+#if DEBUG
+        if (_isolatesNetworkForTesting) LTIsolateNetworkForTesting(pack);
+#endif
+        lt::session_params params(pack);
+#if DEBUG
+        if (_isolatesNetworkForTesting) {
+            params.ip_filter.add_rule(lt::make_address("0.0.0.0"), lt::make_address("255.255.255.255"), lt::ip_filter::blocked);
+            params.ip_filter.add_rule(lt::make_address("::"), lt::make_address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), lt::ip_filter::blocked);
+            params.ip_filter.add_rule(lt::make_address("127.0.0.0"), lt::make_address("127.255.255.255"), 0);
+            params.ip_filter.add_rule(lt::make_address("::1"), lt::make_address("::1"), 0);
+        }
+        // Observe the real constructor invocation in integration tests, without
+        // enabling diagnostics or adding work to the runtime tick.
+        _preadDiskIOConstructed = std::make_shared<std::atomic<bool>>(false);
+        params.disk_io_constructor = [constructed = _preadDiskIOConstructed](
+            lt::io_context& context, lt::settings_interface const& settings, lt::counters& counters) {
+            auto disk = lt::pread_disk_io_constructor(context, settings, counters);
+            constructed->store(true);
+            return disk;
+        };
+#else
+        params.disk_io_constructor = lt::pread_disk_io_constructor;
+#endif
+        _session = std::make_unique<lt::session>(std::move(params));
         // All peers, including LAN, share the session's bandwidth budget.
         // Install before any torrent or metadata transfer can make connections.
         lt::ip_filter classes;
@@ -1419,6 +1522,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             _portForwardingEnabled,
             LT_DIAGNOSTIC_ALERTS_ENABLED
         );
+#if DEBUG
+        if (_isolatesNetworkForTesting) LTIsolateNetworkForTesting(pack);
+#endif
         pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
         pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
         _session->apply_settings(pack);
@@ -1502,6 +1608,33 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 #if DEBUG
+- (void)isolateNetworkForTesting {
+    NSAssert(_session == nullptr, @"Test network isolation must be configured before boot");
+    if (_session == nullptr) {
+        _isolatesNetworkForTesting = YES;
+        _portForwardingEnabled = NO;
+        _portMapping = LTPortMappingSummary();
+    }
+}
+
+- (nullable NSString *)diskIOBackendForTesting {
+    if (_session == nullptr) return nil;
+    return _preadDiskIOConstructed && _preadDiskIOConstructed->load() ? @"pread" : @"uninitialized";
+}
+
+- (BOOL)supplyMagnetMetadataForInfoHash:(NSString *)infoHash data:(NSData *)metadata {
+    for (auto const& entry : _magnetMetadataFetchesByToken) {
+        auto const& fetch = entry.second;
+        if (fetch.isSuperseded || !fetch.handle.is_valid()
+            || ![LTInfoHashString(fetch.infoHashes) isEqualToString:infoHash]) {
+            continue;
+        }
+        return fetch.handle.set_metadata(lt::span<char const>(
+            static_cast<char const *>(metadata.bytes), metadata.length));
+    }
+    return NO;
+}
+
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier {
     auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
     if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
@@ -1531,6 +1664,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (BOOL)applyPortForwarding:(BOOL)enabled error:(NSError * _Nullable __autoreleasing *)error {
+#if DEBUG
+    if (_isolatesNetworkForTesting) enabled = NO;
+#endif
     if (enabled == _portForwardingEnabled) {
         return YES;
     }
@@ -1562,6 +1698,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (BOOL)restartPortMappingCheck:(NSError * _Nullable __autoreleasing *)error {
+#if DEBUG
+    if (_isolatesNetworkForTesting) return YES;
+#endif
     if (!_portForwardingEnabled || _session == nullptr) {
         return YES;
     }
@@ -1786,9 +1925,30 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return pending;
     }
 
-    self->_preparedTorrentInfoByDraftID[fetch.draftIdentifier] = torrentInfo;
-    LTPreparedDraft *preparedDraft = [self makePreparedDraftFromTorrentInfo:torrentInfo
-                                                          suggestedSavePath:suggestedSavePath];
+    lt::add_torrent_params metadata;
+    try {
+        // Capture top-level trackers, file renames and available v2 hashes before
+        // removing the temporary handle. No disk flush or resume-file write.
+        metadata = LTMetadataOnlyParams(fetch.handle.get_resume_data(lt::torrent_handle::save_info_dict));
+    } catch (std::exception const& exception) {
+        [self removeMagnetMetadataFetchWithKey:key];
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        }
+        return nil;
+    }
+    if (!metadata.ti) {
+        [self removeMagnetMetadataFetchWithKey:key];
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeDraftPreparationLost,
+                                 @"Черновик торрента потерян и требует повторной подготовки.");
+        }
+        return nil;
+    }
+    self->_preparedTorrentParamsByDraftID[fetch.draftIdentifier] = std::move(metadata);
+    LTPreparedDraft *preparedDraft = [self makePreparedDraftFromParams:
+                                        self->_preparedTorrentParamsByDraftID.at(fetch.draftIdentifier)
+                                                   suggestedSavePath:suggestedSavePath];
 
     if (status.num_complete >= 0) { preparedDraft.trackerSeeds = @(status.num_complete); }
     if (status.num_incomplete >= 0) { preparedDraft.trackerLeechers = @(status.num_incomplete); }
@@ -1863,7 +2023,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                    suggestedSavePath:(NSString *)suggestedSavePath
                                                error:(NSError * _Nullable __autoreleasing *)error {
     lt::error_code ec;
-    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(path), ec);
+    lt::add_torrent_params metadata = LTLoadTorrentMetadata(path, ec);
+    auto const torrentInfo = metadata.ti;
     if (ec) {
         if (error != nullptr) {
             *error = LTMakeErrorFromCode(ShatlLibtorrentErrorCodeInvalidTorrentFile, ec, @"Torrent-файл не прошёл валидацию.");
@@ -1879,14 +2040,17 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    self->_preparedTorrentInfoByDraftID[LTToStdString(draftIdentifier)] = torrentInfo;
-    return [self makePreparedDraftFromTorrentInfo:torrentInfo suggestedSavePath:suggestedSavePath];
+    auto const key = LTToStdString(draftIdentifier);
+    self->_preparedTorrentParamsByDraftID[key] = std::move(metadata);
+    return [self makePreparedDraftFromParams:self->_preparedTorrentParamsByDraftID.at(key)
+                          suggestedSavePath:suggestedSavePath];
 }
 
 - (NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
                                                       error:(NSError * _Nullable __autoreleasing *)error {
     lt::error_code ec;
-    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
+    lt::add_torrent_params metadata = LTLoadTorrentMetadata(torrentFilePath, ec);
+    auto const torrentInfo = metadata.ti;
     if (ec) {
         if (error != nullptr) {
             *error = LTMakeErrorFromCode(
@@ -1898,12 +2062,15 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->files();
+    lt::file_storage const& fileStorage = torrentInfo->layout();
+    lt::renamed_files renames;
+    renames.import_filenames(fileStorage, metadata.renamed_files);
+    lt::filenames const fileNames(fileStorage, renames);
     NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
 
     for (int index = 0; index < fileStorage.num_files(); ++index) {
         lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
+        NSString *filePath = LTToNSString(fileNames.file_path(fileIndex));
         long long fileSize = fileStorage.file_size(fileIndex);
 
         [files addObject:[[LTPreparedFile alloc] initWithName:filePath
@@ -1914,14 +2081,18 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     return files;
 }
 
-- (LTPreparedDraft *)makePreparedDraftFromTorrentInfo:(std::shared_ptr<const lt::torrent_info>)torrentInfo
-                                    suggestedSavePath:(NSString *)suggestedSavePath {
+- (LTPreparedDraft *)makePreparedDraftFromParams:(lt::add_torrent_params const&)metadata
+                             suggestedSavePath:(NSString *)suggestedSavePath {
+    auto const& torrentInfo = metadata.ti;
     NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
-    lt::file_storage const& fileStorage = torrentInfo->files();
+    lt::file_storage const& fileStorage = torrentInfo->layout();
+    lt::renamed_files renames;
+    renames.import_filenames(fileStorage, metadata.renamed_files);
+    lt::filenames const fileNames(fileStorage, renames);
 
     for (int index = 0; index < fileStorage.num_files(); ++index) {
         lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
+        NSString *filePath = LTToNSString(fileNames.file_path(fileIndex));
         long long fileSize = fileStorage.file_size(fileIndex);
 
         [files addObject:[[LTPreparedFile alloc] initWithName:filePath
@@ -1964,8 +2135,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         YES
     );
 
-    auto cachedInfoIterator = self->_preparedTorrentInfoByDraftID.find(LTToStdString(draftIdentifier));
-    if (cachedInfoIterator == self->_preparedTorrentInfoByDraftID.end()) {
+    auto cachedInfoIterator = self->_preparedTorrentParamsByDraftID.find(LTToStdString(draftIdentifier));
+    if (cachedInfoIterator == self->_preparedTorrentParamsByDraftID.end()) {
         LT_BRIDGE_LOG(@"add.draft-missing", recordIdentifier, nil, YES);
         if (error != nullptr) {
             *error = LTMakeError(
@@ -1976,7 +2147,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
+    auto const& torrentInfo = cachedInfoIterator->second.ti;
     lt::sha1_hash bestHash = torrentInfo->info_hashes().get_best();
     [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     if (self->_session->find_torrent(bestHash).is_valid()) {
@@ -1987,10 +2158,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    lt::add_torrent_params params;
-    // add_torrent_params expects a non-const shared_ptr, while this torrent_info is
-    // already treated as immutable. Remove const only at the libtorrent boundary.
-    params.ti = std::const_pointer_cast<lt::torrent_info>(torrentInfo);
+    lt::add_torrent_params params = LTMetadataOnlyParams(cachedInfoIterator->second);
     params.save_path = LTToStdString(normalizedSavePath);
     params.storage_mode = lt::storage_mode_sparse;
     params.flags &= ~lt::torrent_flags::paused;
@@ -2004,7 +2172,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         params.flags &= ~lt::torrent_flags::sequential_download;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->files();
+    lt::file_storage const& fileStorage = torrentInfo->layout();
     params.file_priorities.reserve(fileStorage.num_files());
 
     if (selectedFileIndices.count == 0) {
@@ -2091,8 +2259,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 - (BOOL)exportPreparedTorrentWithDraftIdentifier:(NSString *)draftIdentifier
                                  destinationPath:(NSString *)destinationPath
                                            error:(NSError * _Nullable __autoreleasing *)error {
-    auto cachedInfoIterator = self->_preparedTorrentInfoByDraftID.find(LTToStdString(draftIdentifier));
-    if (cachedInfoIterator == self->_preparedTorrentInfoByDraftID.end()) {
+    auto cachedInfoIterator = self->_preparedTorrentParamsByDraftID.find(LTToStdString(draftIdentifier));
+    if (cachedInfoIterator == self->_preparedTorrentParamsByDraftID.end()) {
         if (error != nullptr) {
             *error = LTMakeError(
                 ShatlLibtorrentErrorCodeDraftPreparationLost,
@@ -2102,11 +2270,18 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return NO;
     }
 
-    std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
-    lt::create_torrent creator(*torrentInfo);
-    lt::entry torrentEntry = creator.generate();
     std::vector<char> encodedData;
-    lt::bencode(std::back_inserter(encodedData), torrentEntry);
+    try {
+        // Magnet metadata can legitimately lack v2 piece layers until payload
+        // hashes arrive. Preserve every available layer from file preparation.
+        encodedData = lt::write_torrent_file_buf(cachedInfoIterator->second,
+            lt::write_flags::allow_missing_piece_layer | lt::write_flags::include_dht_nodes);
+    } catch (std::exception const& exception) {
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        }
+        return NO;
+    }
 
     NSString *normalizedDestinationPath = [destinationPath stringByStandardizingPath];
     NSURL *destinationURL = [NSURL fileURLWithPath:normalizedDestinationPath];
@@ -2141,11 +2316,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (void)releasePreparedDraftWithIdentifier:(NSString *)draftIdentifier {
-    self->_preparedTorrentInfoByDraftID.erase(LTToStdString(draftIdentifier));
+    self->_preparedTorrentParamsByDraftID.erase(LTToStdString(draftIdentifier));
 }
 
 - (NSInteger)preparedDraftCount {
-    return static_cast<NSInteger>(self->_preparedTorrentInfoByDraftID.size());
+    return static_cast<NSInteger>(self->_preparedTorrentParamsByDraftID.size());
 }
 
 - (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
@@ -2195,7 +2370,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     lt::error_code ec;
-    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
+    lt::add_torrent_params metadata = LTLoadTorrentMetadata(torrentFilePath, ec);
+    auto const torrentInfo = metadata.ti;
     if (ec) {
         LT_BRIDGE_LOG(
             @"restore.archive-invalid",
@@ -2214,8 +2390,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     NSString *normalizedSavePath = [suggestedSavePath stringByStandardizingPath];
-    lt::add_torrent_params params;
-    params.ti = torrentInfo;
+    lt::add_torrent_params params = std::move(metadata);
     params.save_path = LTToStdString(normalizedSavePath);
     params.storage_mode = lt::storage_mode_sparse;
     params.flags &= ~lt::torrent_flags::auto_managed;
@@ -2232,7 +2407,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             lt::error_code resumeError;
             lt::add_torrent_params resumed = lt::read_resume_data(data, resumeError);
             if (!resumeError) {
-                resumed.ti = torrentInfo;
+                LTApplyArchiveMetadata(resumed, params);
                 resumed.save_path = LTToStdString(normalizedSavePath);
                 resumed.storage_mode = lt::storage_mode_sparse;
                 resumed.flags &= ~lt::torrent_flags::auto_managed;
@@ -2275,7 +2450,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         params.flags |= lt::torrent_flags::paused;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->files();
+    lt::file_storage const& fileStorage = torrentInfo->layout();
 
     if (selectedFileIndices.count == 0) {
         LT_BRIDGE_LOG(@"restore.invalid-selection", recordIdentifier, nil, YES);
@@ -2702,13 +2877,15 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     if (!_session || _queueTrackerHints.size() >= 2 || _queueTrackerHints.contains(key)) { return NO; }
 
     lt::error_code ec;
-    lt::torrent_info const info(LTToStdString(path), ec);
-    if (ec || _session->find_torrent(info.info_hashes().get_best()).is_valid()) { return NO; }
+    lt::add_torrent_params const metadata = LTLoadTorrentMetadata(path, ec);
+    if (ec || _session->find_torrent(metadata.ti->info_hashes().get_best()).is_valid()) { return NO; }
+    auto const& infoHashes = metadata.ti->info_hashes();
 
     auto const now = std::chrono::steady_clock::now();
     std::erase_if(_queueTrackerCooldowns, [now](auto const& entry) { return entry.second <= now; });
-    for (auto const& tracker : info.trackers()) {
-        NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker.url)];
+    for (std::size_t trackerIndex = 0; trackerIndex < metadata.trackers.size(); ++trackerIndex) {
+        auto const& tracker = metadata.trackers[trackerIndex];
+        NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker)];
         NSString *scheme = url.scheme.lowercaseString;
         if (!([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"udp"])
             || !url.host.length) { continue; }
@@ -2719,8 +2896,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         if (busy) { continue; }
 
         lt::add_torrent_params params;
-        params.info_hashes = info.info_hashes();
-        params.trackers = {tracker.url};
+        params.info_hashes = infoHashes;
+        params.trackers = {tracker};
+        if (!metadata.tracker_tiers.empty()) {
+            params.tracker_tiers = {metadata.tracker_tiers[std::min(trackerIndex, metadata.tracker_tiers.size() - 1)]};
+        }
         params.save_path = LTToStdString(_resumeDataDirectoryURL.path);
         params.flags &= ~lt::torrent_flags::auto_managed;
         params.flags |= lt::torrent_flags::paused | lt::torrent_flags::upload_mode
@@ -2728,7 +2908,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             | lt::torrent_flags::disable_pex | lt::torrent_flags::duplicate_is_error;
         auto const handle = _session->add_torrent(params, ec);
         if (ec || !handle.is_valid()) { return NO; }
-        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, info.info_hashes(), host});
+        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, infoHashes, host});
         // Also applies after cancellation/timeout. Do not hammer a shared
         // tracker when a batch contains hundreds of different torrents.
         _queueTrackerCooldowns[host] = now + std::chrono::seconds(60);
