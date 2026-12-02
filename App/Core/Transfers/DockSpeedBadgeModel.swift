@@ -12,17 +12,21 @@ nonisolated struct DockSpeedBadgeValue: Equatable, Sendable {
 nonisolated struct DockSpeedBadgeState: Equatable, Sendable {
     var download: DockSpeedBadgeValue?
     var upload: DockSpeedBadgeValue?
+    var hasActiveTorrents = false
 
+    // Checking and zero-speed active transfers do not create a Dock plate.
     var isEmpty: Bool { download == nil && upload == nil }
 
     static func speeds(
         download: Int64,
         upload: Int64,
-        locale: LocaleOverride
+        locale: LocaleOverride,
+        hasActiveTorrents: Bool = true
     ) -> Self {
         // Space outside the window is limited, regardless of its precision setting.
         let rules = MetricsDisplayRules.rules(for: .simplified, localeOverride: locale)
-        return Self(download: rules.dockSpeed(download), upload: rules.dockSpeed(upload))
+        return Self(download: rules.dockSpeed(download), upload: rules.dockSpeed(upload),
+                    hasActiveTorrents: hasActiveTorrents)
     }
 }
 
@@ -48,9 +52,10 @@ final class DockSpeedBadgeModel {
         let localeChanged = self.locale != locale
         let runningCountChanged = self.totals.runningDownloadCount != totals.runningDownloadCount
             || self.totals.runningUploadCount != totals.runningUploadCount
+        let activityChanged = self.totals.hasActiveTorrents != totals.hasActiveTorrents
         self.totals = totals
         self.locale = locale
-        refreshState(at: now, immediately: localeChanged || runningCountChanged)
+        refreshState(at: now, immediately: localeChanged || runningCountChanged || activityChanged)
     }
 
     func refresh(at now: ContinuousClock.Instant = .now) {
@@ -71,7 +76,7 @@ final class DockSpeedBadgeModel {
                 runningCount: totals.runningUploadCount,
                 at: now
             ),
-            locale: locale
+            locale: locale, hasActiveTorrents: totals.hasActiveTorrents
         )
         guard next != state else { return }
         let presenceChanged = (next.download == nil) != (state.download == nil)

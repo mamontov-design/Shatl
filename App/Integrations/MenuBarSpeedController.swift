@@ -76,7 +76,8 @@ final class MenuBarSpeedController: ObservableObject {
         #if DEBUG
         if isPreviewing {
             let sample = Self.previewSpeeds[previewStep]
-            speeds = .speeds(download: sample.0, upload: sample.1, locale: locale)
+            speeds = .speeds(download: sample.0, upload: sample.1, locale: locale,
+                             hasActiveTorrents: sample.0 > 0 || sample.1 > 0)
         }
         #endif
         let state = MenuBarSpeedState(speeds: speeds, locale: locale)

@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import CoreText
 
 /// A single template image lets NSStatusBarButton choose the menu bar's
 /// foreground, including wallpaper contrast and the pressed state. Neither
 /// the application's theme nor its Dock icon style supplies these colours.
 enum MenuBarSpeedImage {
     static let fontSize: CGFloat = 11
+    private static let moonSymbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .regular)
+    private static let arrowSymbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
     static let leadingZeroOpacity: CGFloat = 0.3
     static let emptyZeroOpacity: CGFloat = 0.4
     // The template supplies alpha; the status button supplies foreground contrast.
@@ -18,13 +21,21 @@ enum MenuBarSpeedImage {
     private static let rightPadding: CGFloat = 6
     private static let arrowWidth: CGFloat = 10
     private static let arrowNumberGap: CGFloat = 3
-    private static let numberWidth: CGFloat = 22
+    private static let numberWidth: CGFloat = 21
     private static let numberUnitGap: CGFloat = 1
     private static let unitWidth: CGFloat = 11
     private static let halfGap: CGFloat = 1
     private static let directionWidth = arrowWidth + arrowNumberGap + numberWidth + numberUnitGap + unitWidth
     private static let halfWidth = leftPadding + directionWidth + rightPadding
     static let width = capsuleInset * 2 + halfWidth * 2 + halfGap
+    private static let numberFont = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+    private static let caseSensitiveFont = NSFont(descriptor: numberFont.fontDescriptor.addingAttributes([
+        .featureSettings: [[
+            NSFontDescriptor.FeatureKey.typeIdentifier: kCaseSensitiveLayoutType,
+            .selectorIdentifier: kCaseSensitiveLayoutOnSelector,
+        ]],
+    ]), size: fontSize) ?? numberFont
+    private static let digitAdvance = ("0" as NSString).size(withAttributes: [.font: numberFont]).width
 
     static func make(_ state: MenuBarSpeedState, height: CGFloat) -> NSImage {
         // Render now, on the main actor, rather than keeping a drawing handler
@@ -38,8 +49,8 @@ enum MenuBarSpeedImage {
         let uploadRect = downloadRect.offsetBy(dx: halfWidth + halfGap, dy: 0)
         drawBackground(in: downloadRect, roundedOnLeft: true)
         drawBackground(in: uploadRect, roundedOnLeft: false)
-        draw(state.download, symbol: "arrow.down", x: downloadRect.minX + leftPadding, height: height)
-        draw(state.upload, symbol: "arrow.up", x: uploadRect.minX + leftPadding, height: height)
+        draw(state.download, symbol: state.downloadSymbol, x: downloadRect.minX + leftPadding, height: height)
+        draw(state.upload, symbol: state.uploadSymbol, x: uploadRect.minX + leftPadding, height: height)
         image.unlockFocus()
         image.isTemplate = true
         return image
@@ -64,7 +75,7 @@ enum MenuBarSpeedImage {
     }
 
     private static func draw(_ value: MenuBarSpeedValue, symbol: String, x: CGFloat, height: CGFloat) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+        let configuration = symbol == "moon.fill" ? moonSymbolConfiguration : arrowSymbolConfiguration
         if let arrow = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
             let size = arrow.size
             arrow.draw(
@@ -73,18 +84,23 @@ enum MenuBarSpeedImage {
             )
         }
         let numberX = x + arrowWidth + arrowNumberGap
-        let number = NSMutableAttributedString(string: value.number, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
-            .foregroundColor: NSColor.labelColor.withAlphaComponent(numberOpacity),
-        ])
-        number.addAttribute(
-            .foregroundColor, value: NSColor.labelColor.withAlphaComponent(faintOpacity(for: value)),
-            range: NSRange(location: 0, length: value.faintPrefixCount)
-        )
-        drawText(number, in: NSRect(x: numberX, y: 0, width: numberWidth, height: height))
+        // Bullets have a narrower advance than tabular digits. Keep every
+        // character in a digit-sized cell, on the same baseline as before.
+        let number = value.number
+        let advance = min(digitAdvance, numberWidth / CGFloat(max(1, number.count)))
+        let firstX = numberX + (numberWidth - advance * CGFloat(number.count)) / 2
+        for (index, character) in number.enumerated() {
+            let text = NSAttributedString(string: String(character), attributes: [
+                .font: character == "•" ? caseSensitiveFont : numberFont,
+                .foregroundColor: NSColor.labelColor.withAlphaComponent(
+                    index < value.faintPrefixCount ? faintOpacity(for: value) : numberOpacity
+                ),
+            ])
+            drawText(text, in: NSRect(x: firstX + CGFloat(index) * advance, y: 0, width: advance, height: height))
+        }
         drawText(NSAttributedString(string: value.unit, attributes: [
             // SF Pro, with a fixed cell: SF Mono gives Cyrillic Г serifs.
-            .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+            .font: value.isZero ? caseSensitiveFont : NSFont.systemFont(ofSize: fontSize, weight: .medium),
             .foregroundColor: NSColor.labelColor,
         ]), in: NSRect(x: numberX + numberWidth + numberUnitGap, y: 0, width: unitWidth, height: height))
     }

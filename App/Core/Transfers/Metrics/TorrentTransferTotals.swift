@@ -12,9 +12,11 @@ nonisolated struct TorrentTransferTotals: Equatable, Sendable {
     var movingUploadCount = 0
     var runningDownloadCount = 0
     var runningUploadCount = 0
+    var hasActiveTorrents = false
 
     init(records: [TorrentRecord] = []) {
         for record in records {
+            if record.status.isActive { hasActiveTorrents = true }
             if record.status == .downloading {
                 runningDownloadCount += 1
                 let speed = max(0, record.metrics.downloadSpeedBytesPerSecond)

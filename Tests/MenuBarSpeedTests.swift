@@ -9,13 +9,62 @@ import XCTest
 @MainActor
 final class MenuBarSpeedTests: XCTestCase {
     func testZeroSpeedsAreEmptyAndSmallSpeedsKeepTheirMeaning() {
-        for (input, output, faint) in [("0", "000", 3), ("1", "001", 2), ("10", "010", 1), ("100", "100", 0), ("<1", "0<1", 1), (">1", "0>1", 1)] {
+        for (input, output, faint) in [("0", "•••", 3), ("1", "••1", 2), ("10", "•10", 1), ("100", "100", 0), ("<1", "•<1", 1), (">1", "•>1", 1)] {
             let value = MenuBarSpeedValue(value: .init(number: input, unit: "М"))
             XCTAssertEqual(value.number, output)
             XCTAssertEqual(value.faintPrefixCount, faint)
             XCTAssertEqual(value.unit, input == "0" ? "–" : "М")
             XCTAssertEqual(MenuBarSpeedImage.faintOpacity(for: value), input == "0" ? 0.4 : 0.3)
         }
+    }
+
+    func testStatusesDriveBothSymbolsEvenWhenNoBytesAreMoving() {
+        var preferences = Preferences.defaultValue
+        preferences.speedDisplayLocation = .menuBar
+        for status in TorrentStatus.allCases {
+            let bundle = makeBundle([makeTestRecord(status: status)], preferences: preferences)
+            let display = MenuBarDisplaySpy()
+            let controller = MenuBarSpeedController(display: display)
+            controller.connect(to: bundle.store, openMain: {}, openSettings: {})
+            XCTAssertEqual(display.states.last?.downloadSymbol, status.isActive ? "arrow.down" : "moon.fill", status.rawValue)
+            XCTAssertEqual(display.states.last?.uploadSymbol, status.isActive ? "arrow.up" : "moon.fill", status.rawValue)
+        }
+        let empty = MenuBarSpeedState(speeds: .init(), locale: .russian)
+        XCTAssertEqual(empty.downloadSymbol, "moon.fill")
+        XCTAssertEqual(empty.uploadSymbol, "moon.fill")
+        XCTAssertEqual(empty.download.number, "•••")
+    }
+
+    func testUnchangedZeroSpeedTicksDoNotRedrawAndStatusChangesRenderOnce() throws {
+        var preferences = Preferences.defaultValue
+        preferences.speedDisplayLocation = .menuBar
+        let bundle = makeBundle([], preferences: preferences)
+        let renderer = MenuBarImageRendererSpy()
+        let native = MacMenuBarSpeedDisplay(makeImage: renderer.make)
+        let button = makeRenderButton()
+        let display = MenuBarDisplaySpy()
+        display.onShow = { native.render($0, on: button, height: 22) }
+        let controller = MenuBarSpeedController(display: display)
+        controller.connect(to: bundle.store, openMain: {}, openSettings: {})
+        let idleImage = try XCTUnwrap(button.image?.tiffRepresentation)
+        let now = ContinuousClock.now
+        for status: TorrentStatus in [.checking, .downloading, .seeding] {
+            let totals = TorrentTransferTotals(records: [makeTestRecord(status: status)])
+            for tick in 0..<100 {
+                bundle.store.dockSpeedBadges.update(totals: totals, locale: preferences.localeOverride,
+                                                   at: now.advanced(by: .seconds(tick)))
+            }
+        }
+        XCTAssertEqual(renderer.calls.count, 2, "Only idle → active changes the image; checking and idle transfers keep arrows")
+        XCTAssertEqual(button.imageAssignmentCount, 2)
+        XCTAssertNotEqual(try XCTUnwrap(button.image?.tiffRepresentation), idleImage)
+        for tick in 0..<100 {
+            bundle.store.dockSpeedBadges.update(totals: .init(), locale: preferences.localeOverride,
+                                               at: now.advanced(by: .seconds(300 + tick)))
+        }
+        XCTAssertEqual(renderer.calls.count, 3, "Returning to rest renders one moon image")
+        XCTAssertEqual(button.imageAssignmentCount, 3)
+        XCTAssertEqual(try XCTUnwrap(button.image?.tiffRepresentation), idleImage)
     }
 
     func testNativeImageUpdatesDigitsAndAccessibilityWithoutAddingSubviews() throws {
@@ -44,7 +93,7 @@ final class MenuBarSpeedTests: XCTestCase {
                           try XCTUnwrap(button.image?.tiffRepresentation),
                           "The real native renderer must produce updated digits, not just a new object")
         XCTAssertTrue(image.isTemplate)
-        XCTAssertEqual(image.size, NSSize(width: 121, height: 22))
+        XCTAssertEqual(image.size, NSSize(width: 119, height: 22))
     }
 
     func testTemplateRefreshesForVisibleUnitsZeroLocaleHeightAndAppearance() throws {
@@ -67,7 +116,7 @@ final class MenuBarSpeedTests: XCTestCase {
         XCTAssertEqual(renderer.calls.count, 5)
         display.render(english, on: button, height: 24)
         XCTAssertEqual(renderer.calls.count, 6)
-        XCTAssertEqual(button.image?.size, NSSize(width: 121, height: 24))
+        XCTAssertEqual(button.image?.size, NSSize(width: 119, height: 24))
         button.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
         display.render(english, on: button, height: 24)
         display.render(english, on: button, height: 24)
@@ -113,18 +162,18 @@ final class MenuBarSpeedTests: XCTestCase {
         display.render(state, on: button, height: 22)
         XCTAssertEqual(renderer.calls.count, 3)
         XCTAssertFalse(button.image === replacement)
-        XCTAssertEqual(button.image?.size, NSSize(width: 121, height: 22))
+        XCTAssertEqual(button.image?.size, NSSize(width: 119, height: 22))
     }
 
     func testAllLocalesKeepBothDirectionsAndSpeakFullUnitsWithoutPadding() {
         for locale: LocaleOverride in [.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
             let state = MenuBarSpeedState(speeds: .speeds(download: 1_073_741_824, upload: 0, locale: locale), locale: locale)
-            XCTAssertEqual(state.download.number, "001")
+            XCTAssertEqual(state.download.number, "••1")
             XCTAssertEqual(state.download.unit, locale == .russian ? "Г" : "G")
-            XCTAssertEqual(state.upload.number, "000")
+            XCTAssertEqual(state.upload.number, "•••")
             XCTAssertEqual(state.upload.unit, "–")
             XCTAssertEqual(state.upload.faintPrefixCount, 3)
-            XCTAssertFalse(state.accessibilityLabel.contains("001"))
+            XCTAssertFalse(state.accessibilityLabel.contains("•"))
             XCTAssertTrue(state.accessibilityLabel.contains(L10n.string("unit.gigabyte", localeOverride: locale)))
             XCTAssertTrue(state.accessibilityLabel.contains(L10n.string("unit.speed.per_second_suffix", localeOverride: locale)))
             XCTAssertTrue(state.accessibilityLabel.contains(L10n.string("unit.kilobyte", localeOverride: locale)))
@@ -146,9 +195,9 @@ final class MenuBarSpeedTests: XCTestCase {
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
         XCTAssertEqual(display.connections, 1)
-        XCTAssertEqual(display.states.last?.download.number, "008")
+        XCTAssertEqual(display.states.last?.download.number, "••8")
         bundle.store.preferences.metricsMode = .simplified
-        XCTAssertEqual(display.states.last?.download.number, "008")
+        XCTAssertEqual(display.states.last?.download.number, "••8")
         let count = display.states.count
         var publications = 0
         let observation = bundle.store.objectWillChange.sink { _ in publications += 1 }
@@ -157,9 +206,9 @@ final class MenuBarSpeedTests: XCTestCase {
         bundle.store.applySnapshotsForTesting([EngineTorrentSnapshot(
             id: record.id, status: record.status, progress: record.progress, metrics: record.metrics, errorState: nil
         )])
-        XCTAssertEqual(display.states.last?.download.number, "008")
+        XCTAssertEqual(display.states.last?.download.number, "••8")
         bundle.store.dockSpeedBadges.refresh(at: .now.advanced(by: .seconds(2)))
-        XCTAssertEqual(display.states.last?.download.number, "010")
+        XCTAssertEqual(display.states.last?.download.number, "•10")
         XCTAssertEqual(display.states.count, count + 1)
         XCTAssertEqual(publications, 0)
         bundle.store.preferences.localeOverride = .english
@@ -177,20 +226,20 @@ final class MenuBarSpeedTests: XCTestCase {
         let controller = MenuBarSpeedController(display: display)
         controller.connect(to: bundle.store, openMain: {}, openSettings: {})
         controller.setPreviewing(true)
-        XCTAssertEqual(display.states.last?.download.number, "001")
-        XCTAssertEqual(display.states.last?.upload.number, "010")
+        XCTAssertEqual(display.states.last?.download.number, "••1")
+        XCTAssertEqual(display.states.last?.upload.number, "•10")
         controller.advancePreview()
-        XCTAssertEqual(display.states.last?.upload.number, "009")
+        XCTAssertEqual(display.states.last?.upload.number, "••9")
         var record = makeTestRecord()
         record.metrics.downloadSpeedBytesPerSecond = 24_000_000
         bundle.store.torrents = [record]
-        XCTAssertEqual(display.states.last?.download.number, "010", "Real updates must wait until preview ends")
+        XCTAssertEqual(display.states.last?.download.number, "•10", "Real updates must wait until preview ends")
         XCTAssertEqual(bundle.store.dockSpeedBadges.state.download?.number, "22", "Preview must not reach the Dock")
         for _ in 0..<9 { controller.advancePreview() }
-        XCTAssertTrue(display.states.contains { $0.download.number == "000" && $0.upload.number == "000" })
-        XCTAssertTrue(display.states.contains { $0.download.number == "0<1" })
+        XCTAssertTrue(display.states.contains { $0.download.number == "•••" && $0.upload.number == "•••" })
+        XCTAssertTrue(display.states.contains { $0.download.number == "•<1" })
         controller.setPreviewing(false)
-        XCTAssertEqual(display.states.last?.download.number, "022")
+        XCTAssertEqual(display.states.last?.download.number, "•22")
         XCTAssertEqual(bundle.store.preferences, preferences)
         XCTAssertEqual(bundle.store.torrents, [record])
         let count = display.states.count
@@ -229,7 +278,7 @@ final class MenuBarSpeedTests: XCTestCase {
                     let state = MenuBarSpeedState(speeds: .speeds(download: speed, upload: 10 * 1_048_576, locale: .russian), locale: .russian)
                     let image = MenuBarSpeedImage.make(state, height: 22)
                     XCTAssertTrue(image.isTemplate)
-                    XCTAssertEqual(image.size, NSSize(width: 121, height: 22))
+                    XCTAssertEqual(image.size, NSSize(width: 119, height: 22))
                     if speed == 0 || speed == 1_048_576 || speed == 500 {
                         let attachment = XCTAttachment(image: image)
                         attachment.name = "Menu-bar-speeds-\(speed)-\(appearance.rawValue)"
@@ -253,7 +302,7 @@ final class MenuBarSpeedTests: XCTestCase {
     }
 
     private func makeRenderButton() -> MenuBarButtonImageSpy {
-        let button = MenuBarButtonImageSpy(frame: NSRect(x: 0, y: 0, width: 121, height: 22))
+        let button = MenuBarButtonImageSpy(frame: NSRect(x: 0, y: 0, width: 119, height: 22))
         button.appearance = NSAppearance(named: .aqua)
         button.imageAssignmentCount = 0
         return button
@@ -264,7 +313,7 @@ final class MenuBarSpeedTests: XCTestCase {
                                  locale: LocaleOverride = .russian) -> MenuBarSpeedState {
         MenuBarSpeedState(speeds: DockSpeedBadgeState(
             download: DockSpeedBadgeValue(number: download, unit: downloadUnit),
-            upload: DockSpeedBadgeValue(number: upload, unit: uploadUnit)
+            upload: DockSpeedBadgeValue(number: upload, unit: uploadUnit), hasActiveTorrents: true
         ), locale: locale)
     }
 
@@ -298,7 +347,8 @@ private final class MenuBarButtonImageSpy: NSButton {
 private final class MenuBarDisplaySpy: MenuBarSpeedDisplaying {
     var connections = 0
     var states: [MenuBarSpeedState] = []
+    var onShow: ((MenuBarSpeedState) -> Void)?
     func connect(to store: AppStore, openMain: @escaping () -> Void, openSettings: @escaping () -> Void) { connections += 1 }
-    func show(_ state: MenuBarSpeedState) { states.append(state) }
+    func show(_ state: MenuBarSpeedState) { states.append(state); onShow?(state) }
     func hide() { }
 }

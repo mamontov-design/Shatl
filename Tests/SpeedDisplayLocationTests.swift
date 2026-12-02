@@ -50,10 +50,10 @@ final class SpeedDisplayLocationTests: XCTestCase {
         XCTAssertTrue(menu.events.isEmpty, "Connecting must not install even an empty status item by default")
 
         bundle.store.preferences.speedDisplayLocation = .menuBar
-        XCTAssertEqual(menu.events, ["show:008"])
+        XCTAssertEqual(menu.events, ["show:••8"])
         XCTAssertTrue(dock.events.isEmpty)
         bundle.store.preferences.speedDisplayLocation = .dock
-        XCTAssertEqual(menu.events, ["show:008", "hide"])
+        XCTAssertEqual(menu.events, ["show:••8", "hide"])
         XCTAssertEqual(dock.events, ["show:8"])
         bundle.store.preferences.speedDisplayLocation = .window
         XCTAssertEqual(dock.events, ["show:8", "hide"])
@@ -63,7 +63,7 @@ final class SpeedDisplayLocationTests: XCTestCase {
         XCTAssertEqual(menu.events.count, 2, "Hidden indicators must not render new values")
         XCTAssertEqual(dock.events.count, 2)
         bundle.store.preferences.speedDisplayLocation = .menuBar
-        XCTAssertEqual(menu.events.last, "show:024")
+        XCTAssertEqual(menu.events.last, "show:•24")
         XCTAssertEqual(bundle.store.torrents, [record])
         XCTAssertTrue(TorrentPresentation.bottomTransferChips(for: [record], mode: .simplified).isEmpty)
     }
@@ -91,7 +91,7 @@ final class SpeedDisplayLocationTests: XCTestCase {
         XCTAssertFalse(dockController.isPreviewing)
         XCTAssertFalse(menuController.isPreviewing)
         XCTAssertEqual(dock.events.last, "hide")
-        XCTAssertEqual(menu.events.last, "show:000")
+        XCTAssertEqual(menu.events.last, "show:•••")
     }
     #endif
 

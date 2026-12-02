@@ -3,20 +3,20 @@
 
 import Foundation
 
-/// Only the menu bar keeps zero speeds and pads numbers to three characters.
-/// The padding in “0<1” is faint; the comparison keeps its original meaning.
+/// Only the menu bar keeps zero speeds and pads numbers with faint bullets.
+/// The padding in “•<1” is visual; spoken values keep their original meaning.
 nonisolated struct MenuBarSpeedValue: Equatable, Sendable {
     let value: DockSpeedBadgeValue
 
     var isZero: Bool { value.number == "0" }
 
-    var leadingZeroCount: Int {
+    private var paddingCount: Int {
         guard value.number.allSatisfy(\.isNumber) || value.number == "<1" || value.number == ">1" else { return 0 }
         return max(0, 3 - value.number.count)
     }
 
-    var number: String { String(repeating: "0", count: leadingZeroCount) + value.number }
-    var faintPrefixCount: Int { isZero ? number.count : leadingZeroCount }
+    var number: String { isZero ? "•••" : String(repeating: "•", count: paddingCount) + value.number }
+    var faintPrefixCount: Int { isZero ? 3 : paddingCount }
     var unit: String { isZero ? "–" : value.unit }
 
     func spokenValue(locale: LocaleOverride) -> String {
@@ -32,6 +32,10 @@ nonisolated struct MenuBarSpeedState: Equatable, Sendable {
     let download: MenuBarSpeedValue
     let upload: MenuBarSpeedValue
     let locale: LocaleOverride
+    let hasActiveTorrents: Bool
+
+    var downloadSymbol: String { hasActiveTorrents ? "arrow.down" : "moon.fill" }
+    var uploadSymbol: String { hasActiveTorrents ? "arrow.up" : "moon.fill" }
 
     init(speeds: DockSpeedBadgeState, locale: LocaleOverride) {
         let zero = DockSpeedBadgeValue(
@@ -40,6 +44,7 @@ nonisolated struct MenuBarSpeedState: Equatable, Sendable {
         download = MenuBarSpeedValue(value: speeds.download ?? zero)
         upload = MenuBarSpeedValue(value: speeds.upload ?? zero)
         self.locale = locale
+        hasActiveTorrents = speeds.hasActiveTorrents
     }
 
     var accessibilityLabel: String {

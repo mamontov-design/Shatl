@@ -244,9 +244,9 @@ when changing shared formats or rolling numbers.
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
   Dock and menu bar always use simplified values, independently of the
-  window's setting; only the menu bar shows zero speeds and faint padding zeroes.
+  window's setting; only the menu bar shows empty speeds and faint padding bullets.
   Their shared model observes every runtime tick but publishes numeric changes
-  every two seconds. Transfer starts/stops, badge presence and locale changes remain
+  every two seconds. Transfer starts/stops, checking activity, badge presence and locale changes remain
   immediate; Debug previews use the same two-second interval.
 
 - Metric plates (`MetricSet`, `MetricItem`, `MetricGroup`):
@@ -328,17 +328,38 @@ Also read [metrics](#metrics-and-transfer-limits) for external speed formatting 
 - Menu bar speeds (`MenuBarSpeedController`): a fixed-width `NSStatusItem`.
   A single complete template image draws the two translucent halves, arrows,
   11 pt monospaced digits and units in the standard `NSStatusBarButton`.
+  Symbol configurations are separate cached constants: arrows use 9 pt Bold;
+  the idle moons use 9 pt Regular. The number field is 21 pt wide and the overall
+  width is fixed at 119 pt across states (owner's adjustments, 2026-12-03).
   There is no hosted SwiftUI view, separate numbers model, geometry reader,
   numeric transition or animation-preference observation in this indicator.
   Digits change instantly; number rolling elsewhere remains unchanged.
   The template alpha is 0.85 for real digits,
-  0.3 for one or two padding zeroes and 0.4 for all three zeroes. Only outer
+  0.3 for one or two padding bullets and 0.4 for all three empty-value bullets.
+  Each bullet uses a tabular-digit cell and SF Pro’s case-sensitive form; real
+  zeroes inside nonzero values remain digits (007 → ••7, 120 → 120). Only outer
   corners are rounded, with a 1 pt gap between flat inner edges. Both fills
   stay visible while the menu is open (owner's choice after trying a hidden
-  fill). Each half has 5 pt left and 6 pt right padding. At zero speed all
-  three zeroes are faint and the unit is an en dash; VoiceOver still speaks
+  fill). Clearing `NSButtonCell.highlightsBy` did not remove the surrounding
+  system highlight while the attached menu was open on the owner's Mac
+  (2026-12-03); do not restore that ineffective setting as a fix.
+  The standalone native-popup experiment was reverted at the owner's request
+  on 2026-12-03. Keep the standard status button, template-image contrast and
+  attached NSMenu;
+  do not introduce a custom host, drawing loop or menu event handling for this.
+  Verify the actual open-menu appearance on macOS; image-only tests cannot prove
+  how the system's menu-bar presentation draws its highlight.
+  Each half has 5 pt left and 6 pt right padding. At zero speed all
+  three bullets are faint and the unit is a case-sensitive en dash aligned with
+  the bullets and digit centres; VoiceOver still speaks
   the actual zero speed with full units. There is no hover tooltip repeating
   the visible speeds (owner's choice, 2026-11-16).
+  Both arrows become `moon.fill` only when no record is downloading (including
+  its idle presentation), seeding or checking. Status activity travels through the
+  existing transfer aggregate and shared speed snapshot, independently of speed.
+  It requires no extra list traversal, timer or store publication. Activity changes
+  publish immediately; stable zero-speed ticks do not publish or redraw. Symbols,
+  padding and digits all change instantly without transitions.
   Recreate and assign the image when the full displayed state (including digits),
   height, backing scale or appearance changes, or a new button needs its image.
   Equal states retain the existing image. Hiding clears its image key;

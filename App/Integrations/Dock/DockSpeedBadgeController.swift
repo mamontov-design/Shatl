@@ -69,7 +69,9 @@ final class DockSpeedBadgeController: ObservableObject {
     }
 
     private func show(_ state: DockSpeedBadgeState) {
-        guard shownState != state else { return }
+        // Activity selects the menu-bar symbols; only visible speed plates
+        // matter to the Dock. Checking alone must not redraw the Dock tile.
+        guard shownState.download != state.download || shownState.upload != state.upload else { return }
         shownState = state
         display.show(state)
     }

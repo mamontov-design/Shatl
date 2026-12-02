@@ -23,6 +23,78 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertEqual(totals.movingUploadCount, 2)
         XCTAssertEqual(totals.runningDownloadCount, 1)
         XCTAssertEqual(totals.runningUploadCount, 2)
+        XCTAssertTrue(totals.hasActiveTorrents)
+    }
+
+    func testActivityIncludesCheckingAndDoesNotDependOnMovingBytes() {
+        let activeStatuses: Set<TorrentStatus> = [.downloading, .seeding, .checking]
+        for status in TorrentStatus.allCases {
+            let totals = TorrentTransferTotals(records: [record(status, 0, 0)])
+            XCTAssertEqual(totals.hasActiveTorrents, activeStatuses.contains(status), status.rawValue)
+            XCTAssertEqual(totals.downloadBytesPerSecond, 0)
+            XCTAssertEqual(totals.uploadBytesPerSecond, 0)
+        }
+        XCTAssertFalse(TorrentTransferTotals().hasActiveTorrents)
+        XCTAssertTrue(TorrentTransferTotals(records: [
+            record(.checking, 0, 0), record(.stopped, 0, 0), record(.error, 0, 0),
+        ]).hasActiveTorrents, "An inactive record later in the list must not clear activity")
+    }
+
+    func testCheckingActivityPublishesImmediatelyWithoutAnySpeedOrRunningCountChange() {
+        let model = DockSpeedBadgeModel()
+        let now = ContinuousClock.now
+        var publications: [DockSpeedBadgeState] = []
+        let observation = model.$state.dropFirst().sink { publications.append($0) }
+        defer { observation.cancel() }
+        func update(_ status: TorrentStatus, _ seconds: Double) {
+            model.update(totals: TorrentTransferTotals(records: [record(status, 0, 0)]),
+                         locale: .russian, at: now.advanced(by: .seconds(seconds)))
+        }
+
+        update(.checking, 0)
+        update(.stopped, 0.1)
+        update(.checking, 0.2)
+
+        XCTAssertEqual(publications.map(\.hasActiveTorrents), [true, false, true],
+                       "Activity changes must bypass the two-second numeric interval")
+        XCTAssertTrue(publications.allSatisfy(\.isEmpty), "Checking must not add zero-valued Dock badges")
+    }
+
+    func testUnchangedZeroSpeedActivityDoesNotPublishOnEveryTick() {
+        for status: TorrentStatus in [.downloading, .seeding, .checking] {
+            let model = DockSpeedBadgeModel()
+            let now = ContinuousClock.now
+            let totals = TorrentTransferTotals(records: [record(status, 0, 0)])
+            var publications = 0
+            let observation = model.$state.dropFirst().sink { _ in publications += 1 }
+            model.update(totals: totals, locale: .russian, at: now)
+            for seconds in 1...100 {
+                let time = now.advanced(by: .seconds(seconds))
+                model.update(totals: totals, locale: .russian, at: time)
+                model.refresh(at: time)
+            }
+            XCTAssertEqual(publications, 1, status.rawValue)
+            XCTAssertTrue(model.state.hasActiveTorrents, status.rawValue)
+            XCTAssertTrue(model.state.isEmpty, status.rawValue)
+
+            let stopped = TorrentTransferTotals(records: [record(.stopped, 0, 0)])
+            for seconds in 101...200 {
+                model.update(totals: stopped, locale: .russian, at: now.advanced(by: .seconds(seconds)))
+            }
+            XCTAssertEqual(publications, 2, status.rawValue)
+            XCTAssertFalse(model.state.hasActiveTorrents, status.rawValue)
+            observation.cancel()
+        }
+    }
+
+    func testSyntheticSpeedStatesCanExplicitlyDescribeInactiveTransfers() {
+        let preview = DockSpeedBadgeState.speeds(download: 0, upload: 0, locale: .russian)
+        let inactive = DockSpeedBadgeState.speeds(download: 0, upload: 0, locale: .russian,
+                                                hasActiveTorrents: false)
+        XCTAssertTrue(preview.hasActiveTorrents, "Synthetic previews stay active unless explicitly marked inactive")
+        XCTAssertFalse(inactive.hasActiveTorrents)
+        XCTAssertTrue(preview.isEmpty)
+        XCTAssertTrue(inactive.isEmpty)
     }
 
     func testOneTransferShowsInDockButDoesNotAddAWindowChip() {
@@ -190,6 +262,27 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertEqual(model.state.download?.number, "12", "The stopped transfer must leave the total immediately")
         update(.downloading, 1)
         XCTAssertEqual(model.state.download?.number, "20")
+    }
+
+    func testActivityOnlyChangesDoNotRedrawTheDock() {
+        var preferences = Preferences.defaultValue
+        preferences.speedDisplayLocation = .dock
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [], preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let display = BadgeDisplaySpy()
+        let controller = DockSpeedBadgeController(display: display)
+        controller.connect(to: bundle.store)
+        XCTAssertTrue(display.states.isEmpty)
+
+        for status: TorrentStatus in [.checking, .stopped, .downloading, .seeding] {
+            bundle.store.torrents = [record(status, 0, 0)]
+            XCTAssertEqual(bundle.store.dockSpeedBadges.state.hasActiveTorrents, status.isActive)
+            XCTAssertTrue(bundle.store.dockSpeedBadges.state.isEmpty)
+            XCTAssertTrue(display.states.isEmpty, "Activity without a visible speed must not redraw the Dock: \(status)")
+        }
+        bundle.store.torrents = []
+        XCTAssertFalse(bundle.store.dockSpeedBadges.state.hasActiveTorrents)
+        XCTAssertTrue(display.states.isEmpty, "Returning to an empty list must not redraw an already empty Dock")
     }
 
     func testSnapshotsReachDockWithoutAWindowOrPublishingTheWholeStore() {
