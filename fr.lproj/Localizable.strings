@@ -713,3 +713,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "Impossible d’estimer précisément l’espace nécessaire";
 "disk_space.estimate_uncertain.message" = "Les fichiers peuvent partager des blocs, ou le disque ne signale pas leur espace occupé. Le téléchargement est possible, mais l’espace peut manquer avant la fin.";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "Démarrer l’enregistrement du défilement";
+"menu.debug.scroll_recording.stop_save" = "Arrêter et enregistrer…";
+"menu.debug.scroll_recording.mark" = "Marquer cet instant";
+"menu.debug.scroll_recording.save_last" = "Enregistrer le dernier relevé…";
+"debug.scroll_recording.save_title" = "Enregistrer le défilement";
+"debug.scroll_recording.save" = "Enregistrer";
+"debug.scroll_recording.export_failed.title" = "Impossible d’enregistrer le relevé";
+"debug.scroll_recording.export_failed.message" = "Le dossier choisi est peut-être plein ou vous n’avez pas l’autorisation d’y écrire. Le relevé reste en mémoire : vous pouvez l’enregistrer dans un autre dossier depuis le menu « Débogage ».";

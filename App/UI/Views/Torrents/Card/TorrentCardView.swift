@@ -190,7 +190,21 @@ struct TorrentCardView: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightSpan: PerformanceFlightRecorder.Span?
+        if flightRecorder.isRecording {
+            flightSpan = flightRecorder.begin(.viewBody,
+                correlationID: PerformanceFlightContext.correlationID,
+                subject: flightRecorder.subjectID(row.id),
+                value1: Int64(PerformanceFlightRecorder.Component.card.rawValue),
+                value2: TorrentRowFlightChanges.flags(for: row))
+        } else {
+            flightSpan = nil
+        }
+        defer { flightRecorder.end(flightSpan) }
+        #endif
+        return VStack(alignment: .leading, spacing: 8) {
             torrentNameHeader
 
             if showsProgressBar {

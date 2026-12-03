@@ -75,12 +75,31 @@ struct MetricSet: View {
     @State private var downloadSpeedHoverIntent = TorrentCardHoverIntent()
 
     var body: some View {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightSpan: PerformanceFlightRecorder.Span?
+        if flightRecorder.isRecording {
+            var flags: Int64 = 0
+            if isAnalysis { flags |= 1 }
+            if isMuted { flags |= 2 }
+            if foldsDownloadSpeed { flags |= 4 }
+            if usesMonochromeAppearance { flags |= 8 }
+            if colorizesDownloadSpeed { flags |= 16 }
+            if showsShadows { flags |= 32 }
+            flightSpan = flightRecorder.begin(.viewBody,
+                correlationID: PerformanceFlightContext.correlationID,
+                value1: Int64(PerformanceFlightRecorder.Component.metricSet.rawValue), value2: flags)
+        } else {
+            flightSpan = nil
+        }
+        defer { flightRecorder.end(flightSpan) }
+        #endif
         let restShadow = Shadows.metricRest.appearance(for: colorScheme)?.primary
             ?? ShadowLayer(opacity: 0, radius: 0)
         let restOpacity = usesColoredDownloadSpeed ? 0 : restShadow.opacity
         let plateColor = metricBackgroundColor
 
-        HStack(spacing: 5) {
+        return HStack(spacing: 5) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0, !usesColoredDownloadSpeed {
                     metricDivider

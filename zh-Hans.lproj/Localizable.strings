@@ -705,3 +705,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "无法准确估算所需磁盘空间";
 "disk_space.estimate_uncertain.message" = "文件可能共享存储块，或磁盘未报告其占用空间。可以继续下载，但空间可能在下载完成前耗尽。";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "开始记录滚动";
+"menu.debug.scroll_recording.stop_save" = "停止并保存记录…";
+"menu.debug.scroll_recording.mark" = "标记此刻";
+"menu.debug.scroll_recording.save_last" = "保存上次记录…";
+"debug.scroll_recording.save_title" = "保存滚动记录";
+"debug.scroll_recording.save" = "保存";
+"debug.scroll_recording.export_failed.title" = "无法保存记录";
+"debug.scroll_recording.export_failed.message" = "所选文件夹可能空间不足，或你没有写入权限。记录仍保留在内存中，可以通过“调试”菜单保存到其他文件夹。";

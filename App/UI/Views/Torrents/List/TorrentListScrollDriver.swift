@@ -262,6 +262,14 @@ final class TorrentListScrollDriver {
     ) {
         let now = CACurrentMediaTime()
         let sight = sight(of: reach)
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        if flightRecorder.isRecording {
+            flightRecorder.record(.driverRequest, correlationID: PerformanceFlightContext.correlationID,
+                value1: 1, value2: keepingToTheEnd ? 1 : 0,
+                value3: duration.isFinite ? Int64(max(0, min(duration, 1_000)) * 1_000_000) : 0)
+        }
+        #endif
         var next = Steering(
             room: room,
             keepsToTheEnd: keepingToTheEnd,
@@ -387,6 +395,13 @@ final class TorrentListScrollDriver {
 
     private func endSteering(takingTheListToItsGoal: Bool) {
         guard let steering else { return }
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        if flightRecorder.isRecording {
+            flightRecorder.record(.driverRequest, correlationID: PerformanceFlightContext.correlationID,
+                value1: 2, value2: takingTheListToItsGoal ? 1 : 0)
+        }
+        #endif
         self.steering = nil
         steeringDeadline?.cancel()
         steeringDeadline = nil
@@ -473,6 +488,14 @@ final class TorrentListScrollDriver {
     func beginFollowing(for duration: TimeInterval, catchingUpOver catchUp: TimeInterval) {
         stopFollowing()
         guard let reach else { return }
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        if flightRecorder.isRecording {
+            flightRecorder.record(.driverRequest, correlationID: PerformanceFlightContext.correlationID,
+                value1: 3, value2: duration.isFinite ? Int64(max(0, min(duration, 1_000)) * 1_000_000) : 0,
+                value3: catchUp.isFinite ? Int64(max(0, min(catchUp, 1_000)) * 1_000_000) : 0)
+        }
+        #endif
         following = Follow(catchUp: catchUp, contentHeight: reach.document.frame.height)
 
         reach.document.postsFrameChangedNotifications = true
@@ -585,6 +608,12 @@ final class TorrentListScrollDriver {
     }
 
     private func stopFollowing() {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        if following != nil, flightRecorder.isRecording {
+            flightRecorder.record(.driverRequest, correlationID: PerformanceFlightContext.correlationID, value1: 4)
+        }
+        #endif
         if let followObservation {
             NotificationCenter.default.removeObserver(followObservation)
         }

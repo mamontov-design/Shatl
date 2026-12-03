@@ -250,6 +250,95 @@ static BOOL LTDiagnosticsLoggingEnabled(void) {
     return loggingSwitch.value();
 }
 
+// Numeric-only flight recorder entry points. Resolve Objective-C dispatch once;
+// disabled polls perform one armed check and allocate no fields or timers.
+struct LTPerformanceFlightBridge {
+    using Recording = BOOL (*)(id, SEL);
+    using Token = uint64_t (*)(id, SEL);
+    using Subject = uint64_t (*)(id, SEL, uint64_t, uint64_t);
+    using Record = void (*)(id, SEL, uint16_t, uint8_t, uint64_t, uint64_t, int64_t, int64_t, int64_t, uint64_t);
+    Class bridgeClass = Nil;
+    SEL recordingSelector = nullptr;
+    SEL tokenSelector = nullptr;
+    SEL subjectSelector = nullptr;
+    SEL recordSelector = nullptr;
+    Recording recording = nullptr;
+    Token token = nullptr;
+    Subject subject = nullptr;
+    Record record = nullptr;
+
+    LTPerformanceFlightBridge() {
+        bridgeClass = NSClassFromString(@"ShatlDiagnosticsBridge");
+        recordingSelector = NSSelectorFromString(@"performanceRecordingEnabled");
+        tokenSelector = NSSelectorFromString(@"performanceRecordingToken");
+        subjectSelector = NSSelectorFromString(@"performanceSubjectWithHigh:low:");
+        recordSelector = NSSelectorFromString(@"recordPerformanceWithKind:phase:correlationID:subject:value1:value2:value3:recordingToken:");
+        if (bridgeClass != Nil && [bridgeClass respondsToSelector:recordingSelector]
+            && [bridgeClass respondsToSelector:tokenSelector]
+            && [bridgeClass respondsToSelector:subjectSelector] && [bridgeClass respondsToSelector:recordSelector]) {
+            recording = reinterpret_cast<Recording>([bridgeClass methodForSelector:recordingSelector]);
+            token = reinterpret_cast<Token>([bridgeClass methodForSelector:tokenSelector]);
+            subject = reinterpret_cast<Subject>([bridgeClass methodForSelector:subjectSelector]);
+            record = reinterpret_cast<Record>([bridgeClass methodForSelector:recordSelector]);
+        }
+    }
+
+    bool isRecording() const { return recording != nullptr && recording(bridgeClass, recordingSelector); }
+    uint64_t recordingToken() const { return token != nullptr ? token(bridgeClass, tokenSelector) : 0; }
+    void write(uint16_t kind, uint8_t phase, uint64_t correlation, uint64_t row,
+               int64_t first, int64_t second, int64_t third, uint64_t recordingToken) const {
+        if (record != nullptr) record(bridgeClass, recordSelector, kind, phase, correlation, row,
+                                     first, second, third, recordingToken);
+    }
+
+    uint64_t subjectForIdentifier(std::string const& identifier) const {
+        if (!isRecording() || identifier.size() != 36) return 0;
+        uint64_t high = 0, low = 0;
+        int digit = 0;
+        for (std::size_t i = 0; i < identifier.size(); ++i) {
+            char const c = identifier[i];
+            if (i == 8 || i == 13 || i == 18 || i == 23) {
+                if (c != '-') return 0;
+                continue;
+            }
+            int const nibble = c >= '0' && c <= '9' ? c - '0'
+                : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (nibble < 0) return 0;
+            auto& part = digit++ < 16 ? high : low;
+            part = (part << 4) | static_cast<uint64_t>(nibble);
+        }
+        return subject(bridgeClass, subjectSelector, high, low);
+    }
+};
+
+static LTPerformanceFlightBridge const& LTFlightBridge() {
+    static LTPerformanceFlightBridge const bridge;
+    return bridge;
+}
+
+struct LTPerformanceFlightInterval {
+    uint16_t kind;
+    uint64_t correlation;
+    uint64_t subject;
+    uint64_t token;
+    bool armed;
+    int64_t endValue1 = 0;
+    int64_t endValue2 = 0;
+
+    LTPerformanceFlightInterval(uint16_t kind, uint64_t correlation, uint64_t subject = 0,
+                               int64_t first = 0, int64_t second = 0)
+        : kind(kind), correlation(correlation), subject(subject), token(LTFlightBridge().recordingToken()), armed(token != 0) {
+        if (armed) LTFlightBridge().write(kind, 1, correlation, subject, first, second, 0, token);
+    }
+    ~LTPerformanceFlightInterval() {
+        if (armed && LTFlightBridge().recordingToken() == token) {
+            LTFlightBridge().write(kind, 2, correlation, subject, endValue1, endValue2, 0, token);
+        }
+    }
+    LTPerformanceFlightInterval(LTPerformanceFlightInterval const&) = delete;
+    LTPerformanceFlightInterval& operator=(LTPerformanceFlightInterval const&) = delete;
+};
+
 static void LTDiagnosticsLog(NSString *category, NSString *level, NSString *message, BOOL flush) {
     if (!LTDiagnosticsLoggingEnabled()) {
         return;
@@ -1151,6 +1240,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     std::map<std::string, lt::torrent_handle> _pendingRemovalHandlesByRecordID;
 #if DEBUG
     BOOL _isolatesNetworkForTesting;
+    uint64_t _performanceFlightCorrelationID;
     std::shared_ptr<std::atomic<bool>> _preadDiskIOConstructed;
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
@@ -1608,6 +1698,10 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 #if DEBUG
+- (void)setPerformanceFlightCorrelationID:(uint64_t)correlationID {
+    _performanceFlightCorrelationID = correlationID;
+}
+
 - (void)isolateNetworkForTesting {
     NSAssert(_session == nullptr, @"Test network isolation must be configured before boot");
     if (_session == nullptr) {
@@ -3453,6 +3547,10 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
+    #if DEBUG
+    LTPerformanceFlightInterval flightPoll(3, _performanceFlightCorrelationID, 0,
+        static_cast<int64_t>(_handlesByRecordID.size()));
+    #endif
     [self drainAlerts];
 
     uint64_t tickID = ++self->_snapshotTickCounter;
@@ -3477,12 +3575,22 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         }
 
         NSString *recordIdentifier = LTToNSString(entry.first);
+        #if DEBUG
+        std::optional<LTPerformanceFlightInterval> flightStatus;
+        if (flightPoll.armed && LTFlightBridge().recordingToken() == flightPoll.token) {
+            flightStatus.emplace(4, _performanceFlightCorrelationID,
+                LTFlightBridge().subjectForIdentifier(entry.first), static_cast<int64_t>(handleIndex));
+        }
+        #endif
         LTTorrentSnapshot *snapshot = [self snapshotFromHandle:entry.second
                                               recordIdentifier:recordIdentifier
                                               resumeDataStatus:nil
                                                         source:@"active"
                                                         tickID:tickID
                                                    handleIndex:handleIndex];
+        #if DEBUG
+        flightStatus.reset();
+        #endif
         auto runtimeStatus = snapshot.status;
         bool isSleeping = runtimeStatus == LTTorrentRuntimeStatusCompleted
             || runtimeStatus == LTTorrentRuntimeStatusStopped;
@@ -3509,6 +3617,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         },
         NO
     );
+
+    #if DEBUG
+    flightPoll.endValue1 = static_cast<int64_t>(snapshots.count);
+    flightPoll.endValue2 = static_cast<int64_t>(handleIndex);
+    #endif
 
     return snapshots;
 }

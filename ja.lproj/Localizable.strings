@@ -705,3 +705,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "必要なディスク容量を正確に見積もれませんでした";
 "disk_space.estimate_uncertain.message" = "ファイルがストレージのブロックを共有しているか、ディスクが使用量を報告していません。ダウンロードはできますが、完了前に空き容量が不足する可能性があります。";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "スクロールの記録を開始";
+"menu.debug.scroll_recording.stop_save" = "記録を停止して保存…";
+"menu.debug.scroll_recording.mark" = "この時点に印を付ける";
+"menu.debug.scroll_recording.save_last" = "前回の記録を保存…";
+"debug.scroll_recording.save_title" = "スクロールの記録を保存";
+"debug.scroll_recording.save" = "保存";
+"debug.scroll_recording.export_failed.title" = "記録を保存できませんでした";
+"debug.scroll_recording.export_failed.message" = "選択したフォルダの空き容量が不足しているか、書き込み権限がない可能性があります。記録はメモリに残っています。「デバッグ」メニューから別のフォルダに保存できます。";

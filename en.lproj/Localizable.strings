@@ -713,3 +713,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "Disk space could not be estimated precisely";
 "disk_space.estimate_uncertain.message" = "Files may share storage blocks, or the disk may not report their allocated size. You can download, but space may run out before completion.";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "Start Scroll Recording";
+"menu.debug.scroll_recording.stop_save" = "Stop and Save Recording…";
+"menu.debug.scroll_recording.mark" = "Mark This Moment";
+"menu.debug.scroll_recording.save_last" = "Save Last Recording…";
+"debug.scroll_recording.save_title" = "Save scroll recording";
+"debug.scroll_recording.save" = "Save";
+"debug.scroll_recording.export_failed.title" = "Couldn’t save the recording";
+"debug.scroll_recording.export_failed.message" = "The selected folder may be full or you may not have permission to write to it. The recording is still in memory — you can save it to another folder from the Debug menu.";

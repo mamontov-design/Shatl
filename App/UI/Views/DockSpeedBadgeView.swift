@@ -41,6 +41,13 @@ final class DockSpeedBadgeView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        let drawing = recorder.begin(.viewDraw, correlationID: PerformanceFlightContext.correlationID,
+            value1: Int64(PerformanceFlightRecorder.Component.dockView.rawValue),
+            value2: (state.download == nil ? 0 : 1) + (state.upload == nil ? 0 : 1))
+        defer { recorder.end(drawing, value1: Int64(PerformanceFlightRecorder.Component.dockView.rawValue)) }
+        #endif
         guard bounds.width > 0, bounds.height > 0 else { return }
         icon.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
 

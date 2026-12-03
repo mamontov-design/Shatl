@@ -713,3 +713,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "Der Speicherbedarf konnte nicht genau ermittelt werden";
 "disk_space.estimate_uncertain.message" = "Dateien können Speicherblöcke gemeinsam nutzen, oder das Laufwerk meldet ihren belegten Speicher nicht. Der Download ist möglich, aber der Speicherplatz könnte vor Abschluss ausgehen.";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "Aufzeichnung des Scrollens starten";
+"menu.debug.scroll_recording.stop_save" = "Aufzeichnung stoppen und sichern…";
+"menu.debug.scroll_recording.mark" = "Zeitpunkt markieren";
+"menu.debug.scroll_recording.save_last" = "Letzte Aufzeichnung sichern…";
+"debug.scroll_recording.save_title" = "Aufzeichnung des Scrollens sichern";
+"debug.scroll_recording.save" = "Sichern";
+"debug.scroll_recording.export_failed.title" = "Aufzeichnung konnte nicht gesichert werden";
+"debug.scroll_recording.export_failed.message" = "Möglicherweise ist der gewählte Ordner voll oder Sie haben keine Schreibrechte. Die Aufzeichnung bleibt im Speicher — Sie können sie über das Menü „Debug“ in einem anderen Ordner sichern.";

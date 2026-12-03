@@ -17,6 +17,14 @@ final class TorrentTransferSummaryModel: ObservableObject {
 
     func update(chips newChips: [BottomTransferChipPresentation]) {
         guard chips != newChips else { return }
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        if recorder.isRecording {
+            recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
+                value1: Int64(PerformanceFlightRecorder.Component.summaryModel.rawValue),
+                value2: Int64(chips.count), value3: Int64(newChips.count))
+        }
+        #endif
         chips = newChips
         visibility.update(hasChips: !newChips.isEmpty)
     }
@@ -32,6 +40,14 @@ final class TorrentTransferSummaryVisibilityModel: ObservableObject {
 
     func update(hasChips newValue: Bool) {
         guard hasChips != newValue else { return }
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        if recorder.isRecording {
+            recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
+                value1: Int64(PerformanceFlightRecorder.Component.summaryModel.rawValue),
+                value2: -1, value3: newValue ? 1 : 0)
+        }
+        #endif
         hasChips = newValue
     }
 }

@@ -713,3 +713,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "No se pudo calcular con precisión el espacio necesario";
 "disk_space.estimate_uncertain.message" = "Los archivos pueden compartir bloques o el disco no informa del espacio que ocupan. Puedes descargar, pero el espacio podría agotarse antes de terminar.";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "Iniciar grabación del desplazamiento";
+"menu.debug.scroll_recording.stop_save" = "Detener y guardar grabación…";
+"menu.debug.scroll_recording.mark" = "Marcar este momento";
+"menu.debug.scroll_recording.save_last" = "Guardar última grabación…";
+"debug.scroll_recording.save_title" = "Guardar grabación del desplazamiento";
+"debug.scroll_recording.save" = "Guardar";
+"debug.scroll_recording.export_failed.title" = "No se ha podido guardar la grabación";
+"debug.scroll_recording.export_failed.message" = "Es posible que la carpeta seleccionada esté llena o no tengas permiso para escribir en ella. La grabación sigue en la memoria: puedes guardarla en otra carpeta desde el menú «Depuración».";

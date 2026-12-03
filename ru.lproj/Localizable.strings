@@ -729,3 +729,13 @@
 /* Disk-space estimate certainty */
 "disk_space.estimate_uncertain.title" = "Не удалось точно оценить место на диске";
 "disk_space.estimate_uncertain.message" = "Файлы могут использовать общие блоки или диск не сообщает их занятый объём. Скачивание доступно, но места может не хватить до завершения.";
+
+/* In-memory scroll performance recording (Debug only). */
+"menu.debug.scroll_recording.start" = "Начать запись прокрутки";
+"menu.debug.scroll_recording.stop_save" = "Остановить и сохранить запись…";
+"menu.debug.scroll_recording.mark" = "Отметить момент";
+"menu.debug.scroll_recording.save_last" = "Сохранить последнюю запись…";
+"debug.scroll_recording.save_title" = "Сохранение записи прокрутки";
+"debug.scroll_recording.save" = "Сохранить";
+"debug.scroll_recording.export_failed.title" = "Не удалось сохранить запись";
+"debug.scroll_recording.export_failed.message" = "Возможно, в выбранной папке нет места или доступа на запись. Запись осталась в памяти — можно сохранить её в другую папку через меню «Отладка».";

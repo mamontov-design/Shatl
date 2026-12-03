@@ -533,6 +533,16 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot] {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightFetch = flightRecorder.begin(.engineFetch,
+            correlationID: PerformanceFlightContext.correlationID)
+        if let flightFetch { bridge.setPerformanceFlightCorrelationID(flightFetch.id) }
+        defer {
+            if flightFetch != nil { bridge.setPerformanceFlightCorrelationID(0) }
+            flightRecorder.end(flightFetch)
+        }
+        #endif
         let bridgeSnapshots: [LTTorrentSnapshot]
         do {
             bridgeSnapshots = try bridge.fetchActiveSnapshots()
@@ -540,6 +550,11 @@ actor LibtorrentEngine: TorrentEngine {
             throw mapBridgeError(error)
         }
 
+        #if DEBUG
+        let flightMapping = flightRecorder.begin(.snapshotMapping,
+            correlationID: flightFetch?.id ?? 0, value1: Int64(bridgeSnapshots.count))
+        defer { flightRecorder.end(flightMapping) }
+        #endif
         return bridgeSnapshots.compactMap(mapSnapshot)
     }
 

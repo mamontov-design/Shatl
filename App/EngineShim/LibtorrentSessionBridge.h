@@ -332,6 +332,9 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// Configure before boot; integration fixtures cannot discover external peers.
 - (void)isolateNetworkForTesting;
 
+/// Numeric parent span for the next existing snapshot poll; no engine queries.
+- (void)setPerformanceFlightCorrelationID:(uint64_t)correlationID;
+
 /// Passes a synthetic info dictionary through the real pending native handle.
 - (BOOL)supplyMagnetMetadataForInfoHash:(NSString *)infoHash data:(NSData *)metadata
     NS_SWIFT_NAME(supplyMagnetMetadataForTesting(infoHash:metadata:));

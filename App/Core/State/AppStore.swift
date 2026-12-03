@@ -1029,9 +1029,18 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private func refreshTorrentPresentations(_ changedRecords: [TorrentRecord]? = nil) {
         #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightRefresh = flightRecorder.begin(.rowRefresh,
+            correlationID: PerformanceFlightContext.correlationID,
+            value1: Int64(torrents.count), value2: Int64(changedRecords?.count ?? torrents.count))
+        let flightEvaluationsBefore = recordRowInputEvaluationCountForTesting
         let interval = configuredQueueJournal?.beginRowRefresh()
         let buildsBeforeRefresh = recordRowStateBuildCountForTesting
         defer {
+            flightRecorder.end(flightRefresh,
+                value1: Int64(recordRowInputEvaluationCountForTesting - flightEvaluationsBefore),
+                value2: Int64(recordRowStateBuildCountForTesting - buildsBeforeRefresh),
+                value3: Int64(torrents.count))
             if let interval {
                 configuredQueueJournal?.endRowRefresh(interval, total: torrents.count,
                     rebuilt: recordRowStateBuildCountForTesting - buildsBeforeRefresh)
@@ -3812,10 +3821,31 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func refreshActiveSnapshots() async {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightRequest = flightRecorder.begin(.runtimeRequest, value1: Int64(torrents.count))
+        defer { flightRecorder.end(flightRequest) }
+        #endif
         do {
+            #if DEBUG
+            if let flightRequest {
+                let snapshots = try await PerformanceFlightContext.$correlationID.withValue(flightRequest.id) {
+                    try await engine.fetchActiveSnapshots()
+                }
+                PerformanceFlightContext.$correlationID.withValue(flightRequest.id) {
+                    applySnapshots(snapshots)
+                    observeDownloadTaster(snapshots, at: ProcessInfo.processInfo.systemUptime)
+                }
+            } else {
+                let snapshots = try await engine.fetchActiveSnapshots()
+                applySnapshots(snapshots)
+                observeDownloadTaster(snapshots, at: ProcessInfo.processInfo.systemUptime)
+            }
+            #else
             let snapshots = try await engine.fetchActiveSnapshots()
             applySnapshots(snapshots)
             observeDownloadTaster(snapshots, at: ProcessInfo.processInfo.systemUptime)
+            #endif
             await detachSleepingHandlesIfNeeded()
         } catch {
             // A missing poll is unknown evidence. A live trial still reaches its timeout.
@@ -3836,6 +3866,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func applySnapshots(_ snapshots: [EngineTorrentSnapshot]) {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightApply = flightRecorder.begin(.snapshotApply,
+            correlationID: PerformanceFlightContext.correlationID,
+            value1: Int64(snapshots.count), value2: Int64(torrents.count))
+        defer { flightRecorder.end(flightApply) }
+        #endif
         // Identical snapshots still advance activity and publish due speeds
         // to the Dock and menu bar after their two-second interval.
         defer { dockSpeedBadges.refresh() }
@@ -5298,7 +5335,17 @@ extension AppStore {
             defer { queueTask = nil }
             while !Task.isCancelled, !isPreparingForTermination, transitioningTorrentIDs.isEmpty,
                   pendingTorrentAdditions.isEmpty, preferences.downloadQueueEnabled || drainingDisabledQueue {
+                #if DEBUG
+                let performed = await performNextQueueAction()
+                let flightRecorder = PerformanceFlightRecorder.shared
+                if flightRecorder.isRecording {
+                    flightRecorder.record(.tasterAction, correlationID: PerformanceFlightContext.correlationID,
+                        value1: 10, value2: performed ? 1 : 0)
+                }
+                guard performed else { break }
+                #else
                 guard await performNextQueueAction() else { break }
+                #endif
             }
         }
     }
@@ -5647,6 +5694,13 @@ extension AppStore {
               hasLoadedInitialSession, !didBootstrap || didCompleteRuntimeBootstrap,
               sessionLoadIssue == nil, sessionPersistenceIssue == nil, now - lastTasterTick >= (usesAdaptiveTaster ? 0.5 : 5) else { return }
         lastTasterTick = now
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightObserve = flightRecorder.begin(.tasterObserve,
+            correlationID: PerformanceFlightContext.correlationID,
+            value1: Int64(snapshots.count), value2: Int64(torrents.count))
+        defer { flightRecorder.end(flightObserve) }
+        #endif
         let occupied = torrents.filter(DownloadQueuePolicy.occupiesSlot)
         guard !occupied.isEmpty || tastingDownloadID != nil || !adaptiveInitial.isEmpty else { return }
         let waiting = DownloadQueuePolicy.waitingRecords(in: torrents)
@@ -5883,6 +5937,21 @@ extension AppStore {
         }
         guard !adaptiveActions.isEmpty else { return adaptiveInitial.isEmpty ? nil : false }
         let action = adaptiveActions.removeFirst()
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        if flightRecorder.isRecording {
+            let operation: Int64
+            switch action.operation {
+            case .start: operation = 1
+            case .cap: operation = 2
+            case .park: operation = 3
+            case .keep: operation = 4
+            }
+            flightRecorder.record(.tasterAction, correlationID: PerformanceFlightContext.correlationID,
+                subject: flightRecorder.subjectID(action.id), value1: operation,
+                value2: Int64(adaptiveActions.count))
+        }
+        #endif
         guard let limit, requestedQueueOverride == nil, regular == limit, failedQueueDetaches.isEmpty,
               tasterComparisonIsFresh, var record = torrentRecord(for: action.id) else { return true }
         let generation = tasterGeneration

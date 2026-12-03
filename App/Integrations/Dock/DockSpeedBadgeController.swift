@@ -72,6 +72,17 @@ final class DockSpeedBadgeController: ObservableObject {
         // Activity selects the menu-bar symbols; only visible speed plates
         // matter to the Dock. Checking alone must not redraw the Dock tile.
         guard shownState.download != state.download || shownState.upload != state.upload else { return }
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        if recorder.isRecording {
+            var changes: Int64 = 0
+            if shownState.download != state.download { changes |= 1 }
+            if shownState.upload != state.upload { changes |= 2 }
+            recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
+                value1: Int64(PerformanceFlightRecorder.Component.dockDisplay.rawValue), value2: changes,
+                value3: (state.download == nil ? 0 : 1) + (state.upload == nil ? 0 : 1))
+        }
+        #endif
         shownState = state
         display.show(state)
     }
@@ -136,6 +147,13 @@ final class MacDockSpeedBadgeDisplay: DockSpeedBadgeDisplaying {
     private var appearanceObservation: DockIconAppearanceObserver?
 
     func show(_ state: DockSpeedBadgeState) {
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        let drawing = recorder.begin(.viewDraw, correlationID: PerformanceFlightContext.correlationID,
+            value1: Int64(PerformanceFlightRecorder.Component.dockDisplay.rawValue),
+            value2: (state.download == nil ? 0 : 1) + (state.upload == nil ? 0 : 1))
+        defer { recorder.end(drawing, value1: Int64(PerformanceFlightRecorder.Component.dockDisplay.rawValue)) }
+        #endif
         let tile = NSApp.dockTile
         if state.isEmpty {
             tile.contentView = nil
@@ -144,6 +162,14 @@ final class MacDockSpeedBadgeDisplay: DockSpeedBadgeDisplaying {
         } else {
             let content = view ?? DockSpeedBadgeView(frame: NSRect(origin: .zero, size: tile.size))
             content.autoresizingMask = [.width, .height]
+            #if DEBUG
+            if recorder.isRecording {
+                recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
+                    value1: Int64(PerformanceFlightRecorder.Component.dockView.rawValue),
+                    value2: view == nil ? 1 : 0,
+                    value3: (state.download == nil ? 0 : 1) + (state.upload == nil ? 0 : 1))
+            }
+            #endif
             content.state = state
             view = content
             if tile.contentView !== content { tile.contentView = content }

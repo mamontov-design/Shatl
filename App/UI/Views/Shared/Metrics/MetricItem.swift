@@ -51,9 +51,28 @@ struct MetricItem: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
+        #if DEBUG
+        let flightRecorder = PerformanceFlightRecorder.shared
+        let flightSpan: PerformanceFlightRecorder.Span?
+        if flightRecorder.isRecording {
+            var flags: Int64 = 0
+            if isFolded { flags |= 1 }
+            if isAnalysis { flags |= 2 }
+            if isMuted { flags |= 4 }
+            if showsSpeedBadge { flags |= 8 }
+            if showsFoldMark { flags |= 16 }
+            if foldedDownloadSpeed != nil { flags |= 32 }
+            flightSpan = flightRecorder.begin(.viewBody,
+                correlationID: PerformanceFlightContext.correlationID,
+                value1: Int64(PerformanceFlightRecorder.Component.metricItem.rawValue), value2: flags)
+        } else {
+            flightSpan = nil
+        }
+        defer { flightRecorder.end(flightSpan) }
+        #endif
         let item = foldedDownloadSpeed?.displayItem(self.item, isFolded: isFolded) ?? self.item
         let usesSpeedAccessibility = isFolded && foldedDownloadSpeed != nil && (accessibilityEnabled || voiceOverEnabled)
-        HStack(spacing: 5) {
+        return HStack(spacing: 5) {
             if isFolded, showsFoldMark {
                 Image(systemName: "chevron.backward")
                     .shatlTypography(Typography.metricSemibold)

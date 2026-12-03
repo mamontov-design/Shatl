@@ -47,7 +47,19 @@ private struct BottomMetricItem: View {
     @Environment(\.shatlRollsMetricDigits) private var rollsDigits
 
     var body: some View {
-        HStack(spacing: 5) {
+        #if DEBUG
+        let recorder = PerformanceFlightRecorder.shared
+        let span: PerformanceFlightRecorder.Span?
+        if recorder.isRecording {
+            let flags: Int64 = item.number == nil ? 0 : (rollsDigits ? 1 : 0) | (reduceMotion ? 2 : 0)
+            span = recorder.begin(.viewBody,
+                value1: Int64(PerformanceFlightRecorder.Component.transferChip.rawValue), value2: flags)
+        } else {
+            span = nil
+        }
+        defer { recorder.end(span) }
+        #endif
+        return HStack(spacing: 5) {
             if let iconName = item.iconName {
                 Image(systemName: iconName)
                     .shatlTypography(Typography.metricIcon(iconName))

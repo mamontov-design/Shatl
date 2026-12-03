@@ -799,6 +799,162 @@ Also read the relevant component section before changing a shared token or anima
 
 Original-file tracing has additional restrictions in [original files](#original-files-and-payload-deletion).
 
+- `PerformanceFlightRecorder` and `ScrollHitchMonitor` provide an opt-in, Debug-only
+  scroll recording. In Debug → Start Scroll Recording, start a short capture,
+  reproduce the hitch for 15–30 seconds, then Stop and Save Recording. The main
+  window shows local `HH:mm:ss.SSS` while recording; supply the JSON and the times seen
+  in the screen video together. Mark This Moment (⌥⇧⌘M) adds an optional marker.
+  Canceling export or a write failure retains the last capture in memory; Save Last
+  Recording can export it again until the process exits or another capture replaces it.
+  At two minutes recording stops and retains the capture without opening a dialog.
+  Other text loggers are independent: leave them off for the first reproduction.
+  Their preference flags at capture start are recorded, not changed automatically.
+
+  The recorder keeps at most 120,000 numeric events in a preallocated ring. The hot
+  path does no text formatting, JSON encoding or file I/O; contention drops an event
+  instead of waiting on the recording lock. The export reports dropped/overwritten
+  event counts; the dropped count is a lower bound when producers contend for its
+  counter. An incomplete interval must never be presented as proof that no work
+  occurred. Export reordering, encoding and writing run off the main actor,
+  after capture has stopped. No torrent names, source URLs, UUIDs or paths enter
+  the recording; anonymous subject IDs are valid only within one capture.
+
+  Monotonic timestamps establish order and duration; the header and one-second
+  `clockAnchor` events map them to local wall time, including the time zone. The
+  fixed-width clock is an AppKit text field: the existing display callback updates
+  milliseconds while the formatter's second prefix is cached once a second.
+  A one-second fallback keeps time anchors alive when the list probe is absent;
+  no extra high-frequency timer is added. Time must not become published SwiftUI
+  state or rebuild the list. During a main-thread
+  stall its text can also stop: use the surrounding anchors when matching video.
+
+  Read evidence by boundary: runtime request → engine actor → native poll/status
+  → snapshot mapping → main-actor apply → row publication. Taster observation and
+  commands have their own markers. A long awaited span is elapsed time, not proof
+  of main-thread CPU use; each event includes the emitting thread and main-thread
+  flag. Display callback intervals, clip-view movement and main-run-loop activity
+  share that timeline. A callback gap is not a direct GPU/presented-frame measure;
+  coincident engine work alone does not establish causation. The numeric recorder
+  does not instrument every SwiftUI body/layout pass. A separate bounded system
+  stack profile supplements it as described below.
+
+  An explicit live Debug recording schedules one `/usr/bin/sample` child for the
+  app's own exact PID after eight seconds. It requests five seconds at a 10 ms
+  interval, without changing animations, appearance or the hosting-view overrides.
+  No profiler starts on an ordinary launch or under XCTest; Release has no runner.
+  Process launch, waiting, report reading and cleanup happen off the main actor.
+  Stopping before the scheduled start cancels it; stopping during profiling cancels
+  the owned child. Waiting for the child is limited to about 20 seconds, followed
+  by a short termination grace period. This is not a strict total-time guarantee
+  for stalled OS launch or filesystem calls; those operations stay off-main.
+
+  `sample` takes real call stacks inside AppKit/SwiftUI, including functions
+  between our own probes. It samples all target threads and includes waiting
+  stacks: its aggregated call tree is not an exclusive CPU profile or a per-frame
+  timeline. The system sampler briefly suspends its target at sampling points and
+  consumes resources itself. Compare both menu-bar controls with the same sampler
+  before assigning its additional delays to the application. `stackProfiler`
+  markers and supplemental monotonic start/end bounds identify the profiler's
+  job lifetime, including launch, symbol processing and report redaction; they do not pretend
+  to identify the exact first/last stack sample.
+
+  Export adds optional `stackProfile` to the same JSON, keeping the numeric
+  schema and old exports compatible. It retains the captured profile's task,
+  never a later recording's result. The report is bounded to 4 MiB; truncation,
+  cancellation, launch failures, process exit status and timeouts are explicit.
+  Absolute paths and personal process-header information are removed from the
+  report; function names, image names, UUIDs and offsets remain for analysis.
+  The native tool uses temporary report files, cleaned up after its exit; this
+  is independent of the numeric recorder's in-memory hot path. Saving awaits the
+  matching result asynchronously and performs JSON encoding/writing off-main.
+
+  Schema 2 adds comparison tables in `analysis`, computed only during export.
+  Each update window begins at the first snapshot-apply start for a retained
+  runtime request and ends at the next such boundary or capture end. The same
+  request's engine work normally precedes that boundary: `requestIntervals` follows
+  correlation IDs, while `overlappingIntervals` measures time intersections.
+  Both contain inclusive elapsed time; nested totals must not be added as CPU work.
+  Windows are grouped by late callbacks (more than 1.5 expected intervals),
+  without late callbacks, or insufficient display evidence. A late callback
+  interval crossing a boundary marks both affected windows, even though its
+  arrival is counted only in the later window. A no-late control
+  needs at least two callbacks and 80% interval coverage; hidden/unobserved time
+  must not be described as smooth scrolling. These groups are evidence for an
+  offline comparison, not a causal verdict or a count of frames shown by the GPU.
+
+  `rowChange` classifies progress, metric values/shape/width patterns, status title,
+  idle/behavior/selection/control/style and remaining row changes. It carries old
+  and new row-state flags; the export includes legends. Mask 0 in the older
+  `rowPublish` remains a comparison of only seven fields, not proof of a purely
+  numeric update. Classification reads stored values, never formats speed or
+  creates width-signature arrays. Folded speed has its own publication marker.
+  `speedPublish` separates the shared external-speed model, lower chips, Dock,
+  native menu-bar display. Component 9 keeps its historical `menuBarHost` name;
+  IDs 8 (`menuBarNumbers`) and 15 (`menuBarContent`) remain reserved for older
+  recordings, without current SwiftUI producers. Start metadata records the chosen speed
+  location, effective number animation, Reduce Motion, metrics/profile/queue
+  choices and card simplification; it does not change them.
+
+  `viewBody` times existing card/list/metric/chip bodies and escaping list
+  and geometry content builders. It adds no View wrappers, geometry readers,
+  observation dependencies, state, layout changes or animation suppression.
+  Generic MetricSet/MetricItem events identify their type but not a particular
+  row: no diagnostic environment is propagated through the tree. `rowReceive`
+  measures the existing row observer's state delivery. Older recordings can
+  include `viewLayout` calls to the former menu-bar hosting view; an entry did
+  not establish a changed frame or a rebuilt subtree. `viewDraw` measures
+  the owned Dock/native speed-display paths. Body construction is not full SwiftUI layout,
+  Core Animation commit, rendering, or onscreen presentation. Framework-internal
+  work and background engine CPU can remain outside these spans.
+
+  Current recordings identify the static native indicator with
+  `menuBarRenderer: nativeImage`, `menuBarNumberAnimation: none`,
+  `menuBarLayoutInstrumentation: none` and
+  `menuBarTemplateUpdates: fullImageWhenStateChanges`. The general
+  `rollsNumberChanges` preference still describes other consumers, not this item.
+  The previous `contentChangesOnly` variant and `SHATL_MENU_BAR_LAYOUT_PROBE`
+  flag describe historical hosting-view experiments; the flag no longer creates
+  a hosting view or re-enables its probe. The absence of `viewLayout` does not
+  mean there is no AppKit layout or system rendering work.
+  For a control, the existing window-only speed-display preference with the
+  Debug menu-bar preview disabled removes the item and retains the lower chips.
+
+  `mainThreadCPU` samples this thread's public THREAD_BASIC_INFO cumulative
+  user+system CPU time on the existing display-link callback. It creates no new
+  timer or thread, does not suspend/sample stacks, and uses the current pthread's
+  Mach name without obtaining extra port rights. Value 1 is CPU ns, value 2 is
+  sampling cost ns, and value 3 is the kernel result (0 success). Failed/invalid
+  samples are unknown, not zero CPU. Window CPU summaries expose the first/last
+  successful sample bounds and their observed interval, not an estimate for the
+  entire window; resets invalidate the delta, and ratios above physical bounds
+  are flagged. Keep the raw counters and sampling cost for observer-effect checks.
+
+  For the UI events, numeric values have these units:
+
+  | Kind | `value1` | `value2` | `value3` |
+  | --- | --- | --- | --- |
+  | `displayCallback` | Actual callback interval, ns | Expected display interval, ns | Gap flag: more than max(50 ms, 2.5 expected intervals) |
+  | `runLoop` | CFRunLoop activity mask | Active interval at beforeWaiting, ns; otherwise 0 | 0 |
+  | `scroll` | Vertical origin × 1,000 points | Vertical delta × 1,000 points | 0 |
+  | `clockAnchor` | Unix epoch, ms | UTC offset, seconds | 0 |
+  | `visibility` | Sampling active: 1 / inactive: 0 | 0 | 0 |
+
+  `rowRefresh` ends with evaluated/rebuilt/total row counts. `rowPublish.value1`
+  is a bit mask: status 1, queue wait 2, probe 4, behavior badge 8, expanded 16,
+  error 32, selection 64. `tasterAction.value1` identifies start 1, cap 2, park 3,
+  keep 4; 10 records an awaited queue-worker result (`value2`: continue 1 / stop 0).
+  Native poll/status events use spanID 0 and pair by thread, kind, correlation and
+  subject. Missing beginnings, endings or parents can reflect start/stop boundaries,
+  contention or ring wrap; treat their duration/cause as unknown.
+
+  The probe observes the existing scroll view without a card geometry pass, using
+  common run-loop modes during scrolling. It pauses while the window is hidden,
+  the app is inactive or the Mac sleeps, and resets cadence on visibility/screen
+  changes. No sampling runs before explicit start or after stop. XCTest hosts and
+  previews cannot start the shared live recorder; Release has no probe, clock,
+  native recording bridge or recording menu. Keep the plain VStack, existing
+  scroll driver, row targeting and engine behavior unchanged.
+
 - `TorrentTransitionDiagnostics` owns Debug operation contexts and the existing
   two/five-second watchdogs. AppStore supplies current state through a weak host;
   its command boundaries and the shared launch ID stay unchanged. Disk and upload

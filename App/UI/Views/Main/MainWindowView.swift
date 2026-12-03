@@ -222,6 +222,9 @@ struct MainWindowView: View {
             TransferRateLimitOverlay(model: store.transferRateLimitNotice,
                 automaticQuit: store.automaticQuit, isListVisible: allowsRateLimitBadge,
                 locale: store.preferences.localeOverride)
+            #if DEBUG
+            ScrollHitchClockOverlay()
+            #endif
         }
         // In light the list stands on a grey ground under the white cards;
         // the other stages, and every stage in dark, keep the system's
