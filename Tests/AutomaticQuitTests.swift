@@ -6,6 +6,135 @@ import XCTest
 
 @MainActor
 final class AutomaticQuitTests: XCTestCase {
+    func testEveryPendingManualRemovalPhaseBlocksExit() {
+        for phase in [TorrentRemovalOperation.Phase.requested, .deleting, .failed, .interrupted, .payloadDeleted] {
+            var record = makeTestRecord(status: .completed, progress: 1)
+            record.removalOperation = TorrentRemovalOperation(id: UUID(), phase: phase, deletesFiles: true)
+            XCTAssertTrue(AutomaticQuitCoordinator.blocksExit(record), "\(phase)")
+        }
+    }
+
+    func testCompletionDuringRemovalWaitsForItsFinalCommitWithOpenAndClosedWindows() async {
+        for isOpen in [true, false] {
+            let gate = QuitTickGate()
+            let coordinator = AutomaticQuitCoordinator(wait: { await gate.wait() })
+            coordinator.isWindowOpen = { isOpen }
+            var requests = 0
+            coordinator.requestQuit = { requests += 1 }
+            var removing = makeTestRecord(status: .completed, progress: 1)
+            let other = makeTestRecord(status: .downloading, progress: 0.5)
+            coordinator.synchronize(records: [removing, other], enabled: true, busy: false, completed: true)
+            // Explicit removal consumes the earlier completion, as other manual
+            // activity does. A later, independent completion must survive USB work.
+            coordinator.cancel()
+            removing.removalOperation = TorrentRemovalOperation(id: UUID(), phase: .deleting, deletesFiles: true)
+            coordinator.synchronize(records: [removing, other], enabled: true, busy: false, waitingForCleanup: true)
+            var finished = other
+            finished.progress = 1
+            finished.status = .completed
+            coordinator.synchronize(records: [removing, finished], enabled: true, busy: false, waitingForCleanup: true, completed: true)
+            await Task.yield()
+            XCTAssertEqual(requests, 0)
+            XCTAssertNil(coordinator.presentationID)
+            XCTAssertNil(coordinator.secondsRemaining)
+
+            // Files are gone, but until membership is committed this is still
+            // pending work; a failed final save must not permit automatic exit.
+            removing.removalOperation?.phase = .payloadDeleted
+            coordinator.synchronize(records: [removing, finished], enabled: true, busy: false)
+            await Task.yield()
+            XCTAssertEqual(requests, 0)
+            XCTAssertFalse(coordinator.canFinishQuit)
+            coordinator.synchronize(records: [finished], enabled: true, busy: false)
+            if isOpen {
+                XCTAssertEqual(coordinator.secondsRemaining, 10)
+                guard let presentationID = coordinator.presentationID else {
+                    XCTFail("The completed cleanup should reveal the deferred countdown")
+                    continue
+                }
+                coordinator.presentationDidAppear(id: presentationID)
+                for _ in 0..<10 { await gate.advanceWhenWaiting() }
+            }
+            let requested = await waitForCondition { requests == 1 }
+            XCTAssertTrue(requested)
+            coordinator.cancel()
+        }
+    }
+
+    func testCleanupSuspendsAnExistingCountdownWithoutConsumingCompletion() async throws {
+        let coordinator = AutomaticQuitCoordinator(wait: { try await Task.sleep(for: .milliseconds(50)) })
+        var requests = 0
+        coordinator.requestQuit = { requests += 1 }
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        let oldID = try XCTUnwrap(coordinator.presentationID)
+        coordinator.presentationDidAppear(id: oldID)
+        let ticked = await waitForCondition { coordinator.secondsRemaining == 9 }
+        XCTAssertTrue(ticked)
+        coordinator.synchronize(records: [], enabled: true, busy: false, waitingForCleanup: true)
+        XCTAssertNil(coordinator.presentationID)
+        XCTAssertNil(coordinator.secondsRemaining)
+        XCTAssertFalse(coordinator.canFinishQuit)
+        await Task.yield()
+        coordinator.presentationDidAppear(id: oldID)
+        XCTAssertEqual(requests, 0)
+        coordinator.synchronize(records: [], enabled: true, busy: false)
+        let newID = try XCTUnwrap(coordinator.presentationID)
+        XCTAssertNotEqual(oldID, newID)
+        XCTAssertEqual(coordinator.secondsRemaining, 10)
+        coordinator.presentationDidAppear(id: newID)
+        let requested = await waitForCondition { requests == 1 }
+        XCTAssertTrue(requested)
+    }
+
+    func testFailedCleanupKeepsTheCardAndCannotQuit() async {
+        let coordinator = AutomaticQuitCoordinator()
+        coordinator.isWindowOpen = { false }
+        var requests = 0
+        coordinator.requestQuit = { requests += 1 }
+        var record = makeTestRecord(status: .stopped)
+        record.removalOperation = TorrentRemovalOperation(id: UUID(), phase: .deleting, deletesFiles: true)
+        coordinator.synchronize(records: [record], enabled: true, busy: false, completed: true)
+        record.removalOperation?.phase = .failed
+        record.removalOperation?.failure = .partial
+        coordinator.synchronize(records: [record], enabled: true, busy: false)
+        await Task.yield()
+        XCTAssertEqual(requests, 0)
+        XCTAssertNil(coordinator.presentationID)
+        XCTAssertFalse(coordinator.canFinishQuit)
+    }
+
+    func testCleanupAloneNeverArmsExitAndExplicitCancelConsumesDeferredCompletion() async {
+        for explicitlyCancelled in [false, true] {
+            let coordinator = AutomaticQuitCoordinator()
+            coordinator.isWindowOpen = { false }
+            var requests = 0
+            coordinator.requestQuit = { requests += 1 }
+            coordinator.synchronize(records: [], enabled: true, busy: false, waitingForCleanup: true,
+                                    completed: explicitlyCancelled)
+            if explicitlyCancelled { coordinator.cancel() }
+            coordinator.synchronize(records: [], enabled: true, busy: false)
+            await Task.yield()
+            XCTAssertEqual(requests, 0)
+            XCTAssertFalse(coordinator.canFinishQuit)
+        }
+    }
+
+    func testAbortedAutomaticTerminationRetainsCleanupHoldForTheNextRequest() async {
+        let coordinator = AutomaticQuitCoordinator()
+        coordinator.isWindowOpen = { false }
+        var requests = 0
+        coordinator.requestQuit = { requests += 1 }
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        let first = await waitForCondition { requests == 1 }
+        XCTAssertTrue(first)
+        coordinator.synchronize(records: [], enabled: true, busy: false, waitingForCleanup: true)
+        XCTAssertFalse(coordinator.canFinishQuit)
+        coordinator.automaticTerminationDidCancel()
+        coordinator.synchronize(records: [], enabled: true, busy: false)
+        let resumed = await waitForCondition { requests == 2 }
+        XCTAssertTrue(resumed)
+    }
+
     func testIdleCancellationLeavesWindowQuietAndCancellingCountdownPublishes() {
         let coordinator = AutomaticQuitCoordinator()
         coordinator.requestQuit = { XCTFail("A cancelled countdown must not quit") }

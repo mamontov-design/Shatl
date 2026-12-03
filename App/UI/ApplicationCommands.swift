@@ -172,22 +172,25 @@ struct ApplicationCommands: Commands {
                 // Several downloads may both run and wait, so the menu
                 // offers both. ⌘. goes to what the toolbar's button would do.
                 Button {
+                    guard !selectionHasPendingRemoval else { return }
                     store.startSelectedTorrent()
                 } label: {
                     Label("torrent.action.start", systemImage: "play")
                 }
                 .keyboardShortcut(store.toolbarRunAction == .start ? KeyboardShortcut(".") : nil)
-                .disabled(!store.canStartSelectedTorrents)
+                .disabled(selectionHasPendingRemoval || !store.canStartSelectedTorrents)
 
                 Button {
+                    guard !selectionHasPendingRemoval else { return }
                     store.stopSelectedTorrent()
                 } label: {
                     Label("torrent.action.stop", systemImage: "stop")
                 }
                 .keyboardShortcut(store.toolbarRunAction == .stop ? KeyboardShortcut(".") : nil)
-                .disabled(!store.canStopSelectedTorrents)
+                .disabled(selectionHasPendingRemoval || !store.canStopSelectedTorrents)
             } else {
-                if QueueCommandPresentation.showsStartNow, let selectedTorrent, selectedTorrent.isWaitingInDownloadQueue
+                if QueueCommandPresentation.showsStartNow, let selectedTorrent, !selectedTorrent.hasPendingRemoval,
+                    selectedTorrent.isWaitingInDownloadQueue
                     || (selectedTorrent.id == store.tastingDownloadID && DownloadQueuePolicy.occupiesSlot(selectedTorrent)) {
                     Button {
                         store.startTorrentNow(id: selectedTorrent.id)
@@ -198,7 +201,7 @@ struct ApplicationCommands: Commands {
                 }
                 let startsSelection = store.toolbarRunAction == .start
                 Button {
-                    guard let selectedTorrentID else { return }
+                    guard !selectionHasPendingRemoval, let selectedTorrentID else { return }
                     store.toggleTorrentRunningState(id: selectedTorrentID)
                 } label: {
                     Label {
@@ -239,6 +242,10 @@ struct ApplicationCommands: Commands {
         store.selectedTorrentCount > 1
     }
 
+    private var selectionHasPendingRemoval: Bool {
+        TorrentSelectionActions.selectionHasPendingRemoval(in: store)
+    }
+
     private var selectedTorrentID: UUID? {
         store.selectedTorrentID
     }
@@ -258,11 +265,12 @@ struct ApplicationCommands: Commands {
     }
 
     private var isToggleRunningStateEnabled: Bool {
-        guard let selectedTorrentID else { return false }
+        guard !selectionHasPendingRemoval, let selectedTorrentID else { return false }
         return store.canToggleRunningState(for: selectedTorrentID)
     }
 
     private var isRemoveFromListEnabled: Bool {
+        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return store.isToolbarRemoveEnabled
         }
@@ -271,6 +279,7 @@ struct ApplicationCommands: Commands {
     }
 
     private var isRemoveWithFilesEnabled: Bool {
+        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return store.isToolbarRemoveEnabled && store.selectedTorrentsHaveOwnFiles
         }
@@ -280,6 +289,7 @@ struct ApplicationCommands: Commands {
 
     /// One download is opened at a time.
     private var isOpenEnabled: Bool {
+        guard !selectionHasPendingRemoval else { return false }
         guard selectedTorrent?.errorState == nil else { return false }
         return store.selectedTorrentNavigationAvailability.canOpen
     }
@@ -287,6 +297,7 @@ struct ApplicationCommands: Commands {
     /// Several are shown without asking each for its files first: the ones
     /// with nothing on disk yet are left out as Finder opens.
     private var isRevealEnabled: Bool {
+        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return true
         }

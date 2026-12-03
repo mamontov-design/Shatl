@@ -13,6 +13,18 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     var quitConfirmation: () async -> Bool = { true }
     var automaticQuitIsStillValid: () -> Bool = { false }
     var automaticQuitDidCancel: () -> Void = {}
+    /// An automatic request rejected by the save/revalidation flow can retain
+    /// its completion arm while manual cleanup still holds it open.
+    var automaticTerminationDidCancel: () -> Void = {}
+    /// Kept injectable so XCTest never terminates its host or launches a copy.
+    var terminateApplication: () -> Void = {
+        guard LaunchMode.current == .live else { return }
+        NSApp.terminate(nil)
+    }
+    var relaunchApplication: ([URL]) async -> Void = { urls in
+        guard LaunchMode.current == .live else { return }
+        await Relauncher.relaunch(with: urls)
+    }
     private var requestsAutomaticQuit = false
     private var automaticQuitRequestScheduled = false
     func requestAutomaticQuit() {
@@ -25,7 +37,25 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             // Additions/cancellation can arrive before this run-loop turn.
             guard !self.isPreparingForTermination, self.automaticQuitIsStillValid() else { return }
             self.requestsAutomaticQuit = true
-            NSApp.terminate(nil)
+            self.terminateApplication()
+        }
+    }
+    private var relaunchRequestScheduled = false
+
+    /// Uses the ordinary confirmation, durable save and shutdown path. The
+    /// explicit intent is installed only when the run-loop request is admitted.
+    func requestRelaunch() {
+        guard terminationHandler != nil, !relaunchRequestScheduled,
+              !isPreparingForTermination, !isLeaving else { return }
+        automaticQuitDidCancel()
+        relaunchRequestScheduled = true
+        TerminationRequestDispatcher.schedule { [weak self] in
+            guard let self else { return }
+            self.relaunchRequestScheduled = false
+            guard !self.isPreparingForTermination, !self.isLeaving else { return }
+            self.requestsAutomaticQuit = false
+            self.relaunchRequest.noteRestart()
+            self.terminateApplication()
         }
     }
     private var isPreparingForTermination = false
@@ -93,20 +123,22 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         let presenter = terminationFailurePresenter
         let confirmQuit = quitConfirmation
         Task { [weak self, weak sender] in
+            var sessionWasSaved = false
             let shouldTerminate = await TerminationFlow.resolve(
                 handler: terminationHandler,
                 source: source,
                 presenter: presenter,
                 confirmQuit: confirmQuit,
                 willFinish: { self?.leaveScreen() },
-                canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false }
+                canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false },
+                didPrepareSuccessfully: { sessionWasSaved = true }
             )
             self?.isPreparingForTermination = false
             if shouldTerminate {
-                await self?.relaunchIfRequested(after: source)
+                await self?.relaunchIfRequested(after: source, sessionWasSaved: sessionWasSaved)
             } else {
                 SingleInstance.setClosing(false)
-                if source == .automatic { self?.automaticQuitDidCancel() }
+                if source == .automatic { self?.automaticTerminationDidCancel() }
                 self?.deliverHeldOpens()
             }
             sender?.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -123,15 +155,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.prohibited)
     }
 
-    private func relaunchIfRequested(after source: TerminationRequestSource) async {
-        guard relaunchRequest.shouldRelaunch(after: source) else { return }
-        await Relauncher.relaunch(with: relaunchRequest.urls)
+    private func relaunchIfRequested(after source: TerminationRequestSource, sessionWasSaved: Bool) async {
+        guard relaunchRequest.shouldRelaunch(after: source, sessionWasSaved: sessionWasSaved) else { return }
+        await relaunchApplication(relaunchRequest.urls)
     }
 
     /// Opens held while the quit was undecided belong to this copy after all.
     private func deliverHeldOpens() {
-        let urls = relaunchRequest.urls
-        relaunchRequest = RelaunchRequest()
+        let urls = relaunchRequest.cancelTermination()
         guard !urls.isEmpty else { return }
         NSApp.activate(ignoringOtherApps: true)
         ExternalOpenRouter.shared.receive(urls: urls)

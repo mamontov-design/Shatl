@@ -94,6 +94,63 @@ nonisolated struct TorrentContentFileDescriptor: Equatable, Sendable {
     var fileIndex: Int
 }
 
+/// A durable release failure contains a known cause, independently of its
+/// localized presentation. Native diagnostics are never interface copy.
+nonisolated struct TorrentStorageReleaseFailure: Codable, Equatable, Sendable {
+    nonisolated enum Reason: String, Codable, Equatable, Sendable {
+        case engineShutDown, engineNotStarted, engineStartupFailed
+        /// Ambiguous older persisted records; never emit for a new failure.
+        case engineStopped, nativeRemovalFailed, confirmationFailed
+        case confirmationUnavailable, timedOut, unknown
+    }
+
+    nonisolated struct StartupFailure: Codable, Equatable, Sendable {
+        nonisolated enum ExceptionKind: String, Codable, Equatable, Sendable {
+            case memoryAllocation
+        }
+
+        nonisolated enum Stage: String, Codable, Equatable, Sendable {
+            case preparingSession, sessionConstruction, postConstructionSetup
+        }
+
+        nonisolated struct Cause: Codable, Equatable, Sendable {
+            var domain: String
+            var code: Int
+            var diagnosticDescription: String?
+        }
+
+        var stage: Stage
+        var domain: String?
+        var code: Int?
+        var diagnosticDescription: String?
+        var underlyingCauses: [Cause]
+        var underlyingChainTruncated: Bool
+        var exceptionKind: ExceptionKind?
+
+        init(stage: Stage, domain: String? = nil, code: Int? = nil, diagnosticDescription: String? = nil,
+             underlyingCauses: [Cause] = [], underlyingChainTruncated: Bool = false,
+             exceptionKind: ExceptionKind? = nil) {
+            self.stage = stage
+            self.domain = domain
+            self.code = code
+            self.diagnosticDescription = diagnosticDescription
+            self.underlyingCauses = underlyingCauses
+            self.underlyingChainTruncated = underlyingChainTruncated
+            self.exceptionKind = exceptionKind
+        }
+    }
+
+    var reason: Reason
+    var diagnosticDescription: String?
+    var startupFailure: StartupFailure?
+
+    init(reason: Reason, diagnosticDescription: String? = nil, startupFailure: StartupFailure? = nil) {
+        self.reason = reason
+        self.diagnosticDescription = diagnosticDescription
+        self.startupFailure = startupFailure
+    }
+}
+
 /// Keeps engine errors machine-readable.
 /// The UI must not expose raw libtorrent messages to users.
 nonisolated struct TorrentEngineError: Error, Equatable, Sendable {
@@ -114,12 +171,15 @@ nonisolated struct TorrentEngineError: Error, Equatable, Sendable {
     var torrentName: String?
     /// And its info hash, which finds that download in the list.
     var infoHash: String?
+    var storageReleaseFailure: TorrentStorageReleaseFailure?
 
-    init(kind: Kind, debugReason: String? = nil, torrentName: String? = nil, infoHash: String? = nil) {
+    init(kind: Kind, debugReason: String? = nil, torrentName: String? = nil, infoHash: String? = nil,
+         storageReleaseFailure: TorrentStorageReleaseFailure? = nil) {
         self.kind = kind
         self.debugReason = debugReason
         self.torrentName = torrentName
         self.infoHash = infoHash
+        self.storageReleaseFailure = storageReleaseFailure
     }
 
     static func normalized(from error: Error) -> TorrentEngineError {
@@ -171,6 +231,12 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Detaches the torrent and keeps its files: payload deletion belongs to
     /// `TorrentPayloadDeletionService`, never to the engine.
     func removeTorrent(id: UUID) async throws
+    /// Permanently detaches a task before payload deletion; a resume checkpoint
+    /// is unnecessary because the task and its service files are being removed.
+    func removeTorrentForDeletion(id: UUID) async throws
+    /// Forgets a task while retaining its payload. Production may prove that
+    /// no session ever owned the payload without starting a new session.
+    func removeTorrentFromList(id: UUID) async throws
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot]
     func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot]
     /// The open-file budget of the running engine; `nil` before boot.
@@ -194,6 +260,8 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    func removeTorrentForDeletion(id: UUID) async throws { try await removeTorrent(id: id) }
+    func removeTorrentFromList(id: UUID) async throws { try await removeTorrentForDeletion(id: id) }
     nonisolated func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }
     nonisolated func portMappingStatus() async -> EnginePortMappingStatus? { nil }

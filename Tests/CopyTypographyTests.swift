@@ -76,6 +76,10 @@ final class CopyTypographyTests: XCTestCase {
             "update_message.1_0_6.title",             // a note of thanks from the author
             "update_message.1_0_6.downloads",         // identifies the drop destination
             "settings.about.licenses.popover.gpl",    // the licence names the program
+            // Other apps may be closed first; identify which app to restart.
+            "torrent.removal.message.startupMemory",
+            "torrent.removal.message.startupSystemFileLimit",
+            "torrent.removal.message.startupResources",
             // ⌘Q over the add window: "Выйти" alone could mean the window.
             "add_torrent.quit.message.single.file",
             "add_torrent.quit.message.single.link",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
+import Darwin
 
 nonisolated enum SessionStoreStartupMode: Sendable {
     case requiresInitialLoad
@@ -31,6 +32,44 @@ nonisolated enum SessionSaveOutcome: Equatable, Sendable {
     case failed
 }
 
+/// Original persistence error facts; localized interface copy is kept separate.
+nonisolated struct SessionWriteFailure: Codable, Equatable, Sendable {
+    nonisolated struct Cause: Codable, Equatable, Sendable {
+        var domain: String
+        var code: Int
+        var diagnosticDescription: String
+    }
+
+    var domain: String
+    var code: Int
+    var diagnosticDescription: String
+    var underlyingCauses: [Cause]
+    var underlyingChainTruncated: Bool
+
+    init(domain: String, code: Int, diagnosticDescription: String,
+         underlyingCauses: [Cause] = [], underlyingChainTruncated: Bool = false) {
+        self.domain = domain
+        self.code = code
+        self.diagnosticDescription = diagnosticDescription
+        self.underlyingCauses = underlyingCauses
+        self.underlyingChainTruncated = underlyingChainTruncated
+    }
+}
+
+nonisolated struct SessionSaveResult: Equatable, Sendable {
+    var outcome: SessionSaveOutcome
+    var failure: SessionWriteFailure?
+
+    init(outcome: SessionSaveOutcome, failure: SessionWriteFailure? = nil) {
+        self.outcome = outcome
+        self.failure = failure
+    }
+
+    static let saved = Self(outcome: .saved)
+    static let failed = Self(outcome: .failed)
+    static let blocked = Self(outcome: .blocked)
+}
+
 nonisolated struct SessionAddLease: Equatable, Sendable {
     fileprivate let torrentID: UUID
     fileprivate let token: UUID
@@ -57,11 +96,13 @@ actor SessionStore {
     private var persistenceState: PersistenceState
     private var canonicalTorrentRecords: [SessionTorrentRecord]
     private var lastPersistedTorrentRecords: [SessionTorrentRecord]?
-    private var needsLegacyPreparationRetirement = false
+    private var needsSessionRewrite = false
     private var addLeaseTokensByTorrentID: [UUID: UUID] = [:]
     private var removalArtifactReservations: Set<UUID> = []
     private var removalBookmarkReservations: [UUID: UUID] = [:]
     private var isReconcilingArtifacts = false
+    private var capturesRemovalWriteFailure = false
+    private var capturedRemovalWriteFailure: SessionWriteFailure?
 
     init(
         directories: DataDirectories,
@@ -75,7 +116,7 @@ actor SessionStore {
             try Data(contentsOf: url)
         },
         writeSessionData: @escaping @Sendable (Data, URL) throws -> Void = { data, url in
-            try data.write(to: url, options: .atomic)
+            try SessionStore.writeDurably(data, to: url)
         }
     ) {
         self.directories = directories
@@ -94,6 +135,27 @@ actor SessionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         self.encoder = encoder
         self.decoder = JSONDecoder()
+    }
+
+    /// Atomic replacement alone can acknowledge data still held in volatile
+    /// caches. Flush both the committed file and its directory before allowing
+    /// subsequent destructive work. This runs on the store actor, never MainActor;
+    /// unchanged saves return before reaching the writer.
+    private nonisolated static func writeDurably(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: .atomic)
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }
+        let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(directory) }
+        guard fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard fsync(directory) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        // macOS fsync alone need not flush a device's own volatile cache. Do
+        // this after the directory flush so the rename is included as well.
+        guard fcntl(descriptor, F_FULLFSYNC) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     func load(expectsExistingSession: Bool = false) async -> SessionLoadResult {
@@ -165,12 +227,16 @@ actor SessionStore {
             let snapshot = try decoder.decode(SessionSnapshot.self, from: data)
             // Shatl never writes repeated IDs, but loading them would trap on
             // every launch instead of showing the blocked-load screen.
-            guard Self.hasUniqueIdentifiers(snapshot), let compatible = snapshot.retiringLegacyPreparation() else {
+            guard Self.hasUniqueIdentifiers(snapshot),
+                  let retired = snapshot.retiringLegacyPreparation(),
+                  let compatible = retired.normalizingRemovalOperationsOnLoad() else {
                 return register(.failure(.unreadable))
             }
             canonicalTorrentRecords = compatible.torrents
             lastPersistedTorrentRecords = snapshot.torrents
-            needsLegacyPreparationRetirement = snapshot.preparationJobs?.isEmpty == false
+            needsSessionRewrite = snapshot.schemaVersion != SessionSnapshot.currentSchemaVersion
+                || compatible.torrents != snapshot.torrents
+                || snapshot.preparationJobs?.isEmpty == false
                 || snapshot.torrents.contains { $0.payloadPreparation != nil || $0.downloadsWithoutReservation != nil }
             return register(.loaded(compatible))
         } catch {
@@ -252,7 +318,9 @@ actor SessionStore {
         var nextRecords = canonicalTorrentRecords
         for index in nextRecords.indices {
             guard let record = updatesByID[nextRecords[index].torrentID],
-                  record.attemptID == nextRecords[index].attemptID else {
+                  record.attemptID == nextRecords[index].attemptID,
+                  nextRecords[index].removalOperation == nil,
+                  record.removalOperation == nil else {
                 continue
             }
             nextRecords[index] = makeSessionRecord(from: record)
@@ -270,7 +338,8 @@ actor SessionStore {
         guard persistenceState == .writable else { return .blocked }
         guard let index = canonicalTorrentRecords.firstIndex(where: {
             $0.torrentID == record.id && $0.attemptID == expectedAttemptID
-        }) else {
+        }), canonicalTorrentRecords[index].removalOperation == nil,
+            record.removalOperation == nil else {
             return .failed
         }
 
@@ -289,6 +358,140 @@ actor SessionStore {
         return outcome
     }
 
+    /// Starts an explicit group removal in one session write. A failed write
+    /// leaves every member, operation and auxiliary artifact unchanged.
+    @discardableResult
+    func commitRemovalOperations(_ records: [TorrentRecord]) -> SessionSaveOutcome {
+        guard persistenceState == .writable else { return .blocked }
+        guard !records.isEmpty, Set(records.map(\.id)).count == records.count,
+              records.allSatisfy({ $0.removalOperation != nil }) else { return .failed }
+        let operations = records.compactMap(\.removalOperation)
+        guard Set(operations.map(\.id)).count == operations.count else { return .failed }
+        let existingOperationIDs = Set(canonicalTorrentRecords.compactMap { $0.removalOperation?.id })
+        guard existingOperationIDs.isDisjoint(with: operations.map(\.id)) else { return .failed }
+
+        var candidate = canonicalTorrentRecords
+        for record in records {
+            guard let index = candidate.firstIndex(where: { $0.torrentID == record.id }),
+                  candidate[index].removalOperation == nil,
+                  Self.matchesRemovalBinding(record, candidate[index]) else { return .failed }
+            candidate[index] = makeRemovalSessionRecord(from: record)
+        }
+        guard Self.hasUniqueRemovalManifestIDs(candidate) else { return .failed }
+        return persistCandidate(candidate)
+    }
+
+    func commitRemovalOperationsResult(_ records: [TorrentRecord]) -> SessionSaveResult {
+        removalSaveResult { commitRemovalOperations(records) }
+    }
+
+    /// Only this command may change an operation. Ordinary progress saves are
+    /// deliberately unable to create, clear, regress or replace removal intent.
+    /// A nil expected ID means the canonical record must have no operation yet.
+    @discardableResult
+    func commitRemovalOperation(
+        _ record: TorrentRecord,
+        expectedOperationID: UUID?
+    ) -> SessionSaveOutcome {
+        guard persistenceState == .writable else { return .blocked }
+        guard let operation = record.removalOperation,
+              let index = canonicalTorrentRecords.firstIndex(where: { $0.torrentID == record.id }),
+              Self.matchesRemovalBinding(record, canonicalTorrentRecords[index]),
+              canonicalTorrentRecords[index].removalOperation?.id == expectedOperationID,
+              expectedOperationID == nil || operation.id == expectedOperationID,
+              canonicalTorrentRecords[index].removalOperation?.phase != .payloadDeleted
+                || operation.phase == .payloadDeleted,
+              !canonicalTorrentRecords.contains(where: {
+                  $0.torrentID != record.id && $0.removalOperation?.id == operation.id
+              }) else { return .failed }
+        var candidate = canonicalTorrentRecords
+        candidate[index] = makeRemovalSessionRecord(from: record)
+        guard Self.hasUniqueRemovalManifestIDs(candidate) else { return .failed }
+        return persistCandidate(candidate)
+    }
+
+    func commitRemovalOperationResult(_ record: TorrentRecord, expectedOperationID: UUID?) -> SessionSaveResult {
+        removalSaveResult { commitRemovalOperation(record, expectedOperationID: expectedOperationID) }
+    }
+
+    private nonisolated static func hasUniqueRemovalManifestIDs(_ records: [SessionTorrentRecord]) -> Bool {
+        let manifestIDs = records.compactMap { $0.removalOperation?.manifestID }
+        return Set(manifestIDs).count == manifestIDs.count
+    }
+
+    /// Membership changes only after the matching operation has recorded that
+    /// its payload work finished. Artifacts remain reserved until finalization.
+    @discardableResult
+    func completeRemoval(torrentID: UUID, attemptID: UUID, operationID: UUID) -> SessionSaveOutcome {
+        guard persistenceState == .writable else { return .blocked }
+        guard let record = canonicalTorrentRecords.first(where: { $0.torrentID == torrentID }),
+              record.attemptID == attemptID,
+              record.removalOperation?.id == operationID,
+              record.removalOperation?.phase == .payloadDeleted else { return .failed }
+        return commitRemovalRecords(torrentIDs: [torrentID])
+    }
+
+    func completeRemovalResult(torrentID: UUID, attemptID: UUID, operationID: UUID) -> SessionSaveResult {
+        removalSaveResult { completeRemoval(torrentID: torrentID, attemptID: attemptID, operationID: operationID) }
+    }
+
+    /// These commands and their writer are synchronous on this actor. Pair the
+    /// exact error with its own result before another actor message can run.
+    private func removalSaveResult(_ save: () -> SessionSaveOutcome) -> SessionSaveResult {
+        capturedRemovalWriteFailure = nil
+        capturesRemovalWriteFailure = true
+        defer {
+            capturesRemovalWriteFailure = false
+            capturedRemovalWriteFailure = nil
+        }
+        let outcome = save()
+        return SessionSaveResult(outcome: outcome, failure: outcome == .failed ? capturedRemovalWriteFailure : nil)
+    }
+
+    private func captureRemovalWriteFailure(_ error: Error) {
+        guard capturesRemovalWriteFailure else { return }
+        let original = error as NSError
+        var current = original
+        var seen: Set<ObjectIdentifier> = [ObjectIdentifier(original)]
+        var causes: [SessionWriteFailure.Cause] = []
+        var truncated = false
+        while let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError {
+            guard causes.count < 4, seen.insert(ObjectIdentifier(underlying)).inserted else {
+                truncated = true
+                break
+            }
+            causes.append(.init(domain: underlying.domain, code: underlying.code,
+                                diagnosticDescription: underlying.localizedDescription))
+            current = underlying
+        }
+        capturedRemovalWriteFailure = SessionWriteFailure(
+            domain: original.domain, code: original.code, diagnosticDescription: original.localizedDescription,
+            underlyingCauses: causes, underlyingChainTruncated: truncated
+        )
+    }
+
+    private nonisolated static func matchesRemovalBinding(
+        _ record: TorrentRecord,
+        _ canonical: SessionTorrentRecord
+    ) -> Bool {
+        record.id == canonical.torrentID && record.attemptID == canonical.attemptID
+            && record.canonicalSavePath == canonical.canonicalSavePath
+            && record.bookmarkID == canonical.bookmarkID
+            && record.selectedFileIndices == canonical.selectedFileIndices
+            && TorrentPathSafety.normalizedRelativePaths(record.selectedFileRelativePaths)
+                == (canonical.selectedFileRelativePaths ?? [])
+    }
+
+    private func makeRemovalSessionRecord(from record: TorrentRecord) -> SessionTorrentRecord {
+        var persisted = makeSessionRecord(from: record)
+        persisted.status = .stopped
+        persisted.automaticRemovalPending = nil
+        persisted.downloadQueueOrder = nil
+        persisted.downloadTasterOrder = nil
+        persisted.downloadQueueOverride = nil
+        return persisted
+    }
+
     @discardableResult
     func commitRemoval(torrentID: UUID) -> SessionSaveOutcome {
         commitRemoval(torrentIDs: [torrentID])
@@ -297,6 +500,15 @@ actor SessionStore {
     @discardableResult
     func commitRemoval(torrentIDs: Set<UUID>) -> SessionSaveOutcome {
         guard persistenceState == .writable else { return .blocked }
+        // Legacy list-only/automatic paths cannot bypass a manual operation's
+        // release, file work and bound completion command.
+        guard !canonicalTorrentRecords.contains(where: {
+            torrentIDs.contains($0.torrentID) && $0.removalOperation != nil
+        }) else { return .failed }
+        return commitRemovalRecords(torrentIDs: torrentIDs)
+    }
+
+    private func commitRemovalRecords(torrentIDs: Set<UUID>) -> SessionSaveOutcome {
         let nextRecords = canonicalTorrentRecords.filter { !torrentIDs.contains($0.torrentID) }
         guard !torrentIDs.isEmpty,
               canonicalTorrentRecords.count - nextRecords.count == torrentIDs.count else {
@@ -383,7 +595,7 @@ actor SessionStore {
 
         // An unchanged commit touches nothing on disk.
         let snapshot = makeSnapshot(from: records)
-        if !forceWrite, !needsLegacyPreparationRetirement, snapshot.torrents == lastPersistedTorrentRecords {
+        if !forceWrite, !needsSessionRewrite, snapshot.torrents == lastPersistedTorrentRecords {
             canonicalTorrentRecords = records
             return .saved
         }
@@ -391,6 +603,7 @@ actor SessionStore {
         do {
             try directories.ensureSessionDirectories()
         } catch {
+            captureRemovalWriteFailure(error)
             return .failed
         }
 
@@ -399,9 +612,10 @@ actor SessionStore {
             try writeSessionData(data, directories.sessionSnapshotURL)
             canonicalTorrentRecords = records
             lastPersistedTorrentRecords = snapshot.torrents
-            needsLegacyPreparationRetirement = false
+            needsSessionRewrite = false
             return .saved
         } catch {
+            captureRemovalWriteFailure(error)
             return .failed
         }
     }
@@ -441,6 +655,7 @@ actor SessionStore {
             sequentialDownload: record.sequentialDownload,
             removesAfterDownload: record.removesAfterDownload,
             automaticRemovalPending: record.isAutomaticRemovalPending,
+            removalOperation: record.removalOperation,
             selectedFileIndices: record.selectedFileIndices,
             selectedFileRelativePaths: TorrentPathSafety.normalizedRelativePaths(record.selectedFileRelativePaths),
             selectedFileCount: record.selectedFileCount,
@@ -502,6 +717,7 @@ actor SessionStore {
             (directories.archivedTorrentsDirectoryURL, "torrent"),
             (directories.bookmarksDirectoryURL, "bookmark"),
             (directories.resumeDataDirectoryURL, "fastresume"),
+            (directories.deletionManifestsDirectoryURL, "bin"),
         ]
 
         for artifactDirectory in artifactDirectories {

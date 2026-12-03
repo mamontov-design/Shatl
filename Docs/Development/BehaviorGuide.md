@@ -625,6 +625,76 @@ The repository-wide deletion and durable-state invariants stay in [AGENTS.md](..
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
 Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
 
+- Manual removal goes through `TorrentRemovalCoordinator`. Commit the group's
+  intent atomically before engine work, retain its cards and hashes, confirm
+  release, capture/commit immutable file evidence, remove verified payload, and
+  only then commit membership removal and clear auxiliary state. A failed step
+  keeps the card and proof; neither a detach deadline nor a disappeared UI row
+  proves that files are no longer in use. The only in-progress caption is
+  “Удаляется…”. Ordinary card, selection and queue commands cannot mutate pending
+  records. Their native slot remains occupied until confirmed release publishes
+  a stopped record; slow deletion must not globally suspend other queue work.
+  New payload writes into the same folder or its ancestors/descendants are
+  refused until removal is resolved (including aliases); Save to list remains non-writing.
+  Claims resolve fresh stored bookmarks and verify the saved directory's numeric
+  file ID, persistent volume UUID and birth date; a replacement at the old path
+  grants no authority. Missing/unverifiable legacy proof refuses new writes
+  until the pending removal is resolved. Identity stays inside existing bookmark
+  data, without per-file session entries or extra sidecars; ordinary stale
+  resolution cannot silently rebind already saved proof to a different folder.
+  An addition already handed to the engine finishes its record handoff before
+  destructive conflict inspection. Actual file overlap with another download
+  refuses deletion. Failed inspection retains its source rather than claiming
+  observed overlap.
+
+  Session saves return their actual NSError alongside that same call's result;
+  startup, payload and secondary persistence evidence stay separate. Error copy
+  identifies confirmed sources, distinguishes app-state storage from payload,
+  and uses only snapshotted cached/path folder names, never a filesystem query
+  from error-row projection (including the first cold-cache presentation),
+  and combines bounded known causes with an explicit unknown remainder. No raw
+  diagnostic descriptions become UI text. Continue deletion, Finder, restart
+  and list-only removal are dedicated actions; normal Retry never resumes a
+  deletion. List-only recovery durably changes the mode before release and
+  leaves payload untouched. Recovery after relaunch requires user consent,
+  including a terminal membership-save retry, which never revisits payload.
+  Orphan-proof cleanup runs only after a successful initial session load and
+  retains referenced manifests, unknown entries, symlinks and directories.
+
+  `TorrentRemovalCoordinator` retains `TorrentStorageReleaseFailure` from the engine
+  in the durable operation's optional `releaseFailure`. New failures distinguish
+  explicit shutdown, a never-started engine, and failed startup. The old
+  `engineStopped` value remains readable as an ambiguous legacy value, never
+  reclassified as proof of shutdown. Native removal or confirmation failures,
+  unavailable confirmation, the legacy detach deadline and an unknown cause
+  remain distinct. The optional `startupFailure` retains the original startup
+  stage, genuine domain/code/description and bounded underlying causes; missing
+  evidence stays absent. Both Boost and standard C++ system errors retain their
+  actual category/code. An actual allocation exception is identified separately
+  by optional `exceptionKind`, without inventing a POSIX code or parsing its text.
+  Release wrappers and denied commands cannot overwrite
+  that original error. Explicit shutdown takes precedence as the current state,
+  while a successful startup retry clears obsolete startup evidence. Native
+  startup publishes a usable session only after construction and setup both
+  succeed; a failed setup cannot leave a half-created session marked ready.
+  Native diagnostic descriptions
+  are diagnostic evidence, never interface copy or a reason to infer a busy disk,
+  missing permissions, or another app holding a file. A retry keeps the last cause
+  until release succeeds; a secondary save failure must not erase it. Successful
+  release or benign absence clears it before payload work. Cancellation stays an
+  interruption, and permanent deletion has no detach deadline. Loading preserves
+  the cause without resuming work; older operations without this field still load.
+  `payloadFailure` holds at most eight validated cause groups and fixed counters,
+  never paths or a per-file list in the session. Keep original syscall/NSError
+  codes through proof creation, safety checks and partial deletion; access denial
+  is not proof corruption or an identity change. A failed conflict inspection
+  throws its real locator cause, with `relatedLocator` for another download;
+  only observed path/object overlap is reported as a conflict.
+  List-only release uses `removeTorrentFromList`: an authoritative never-published
+  native session may prove absence of owners without booting, but shutdown or a
+  published session must use actual release confirmation. Persist the immutable
+  removal mode before selecting that engine command.
+
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.
@@ -652,6 +722,22 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
+
+- Explicit restart uses ApplicationDelegate.requestRelaunch through the main
+  run loop and the ordinary quit confirmation, save and engine shutdown flow.
+  A cancelled quit consumes the restart request while returning held external
+  opens to the current copy. Quit-without-saving suppresses explicit restart;
+  external-open handoff keeps its existing semantics. Unit tests/previews have
+  inert default OS actions and the store callback is connected only in live mode.
+  The removal-card restart action uses this same live-only binding.
+
+- Manual quit interrupts new removal work synchronously, waits only for short
+  intent-acceptance/mode-save handoffs, and saves the durable unfinished operation;
+  it does not await release or a complete external-disk deletion. A kernel call
+  already in progress cannot be cancelled instantly. Returning from cancelled
+  quit leaves an accepted-but-not-started operation recoverable, never an inert
+  “Удаляется…” card. Automatic quit instead keeps its completion arm through
+  active cleanup, then rechecks eligibility. Failed/pending removals keep it open.
 
 - User notifications (`TorrentUserEventCoordinator` in `Core/Notifications`):
   owns duplicate suppression and unread completion, stopped-download and persistent-issue

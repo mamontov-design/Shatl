@@ -6,6 +6,11 @@ import Foundation
 /// Admission is decided before any engine action. The list is stored newest first.
 nonisolated enum DownloadQueuePolicy {
     static func occupiesSlot(_ record: TorrentRecord) -> Bool {
+        // The native handle can still be transferring until release is
+        // acknowledged. Pending intent alone does not create a vacant slot.
+        if record.hasPendingRemoval {
+            return record.status == .downloading || (record.status == .checking && record.lastKnownProgress < 1)
+        }
         guard !record.isWaitingInDownloadQueue, !record.isSavedForLater,
               !record.isAutomaticRemovalPending, record.errorState == nil else { return false }
         switch record.status {
@@ -23,12 +28,12 @@ nonisolated enum DownloadQueuePolicy {
 
     private static func waitingIndices(in records: [TorrentRecord]) -> [Int] {
         // Stable sorting breaks even duplicate durable ranks in order of addition.
-        records.indices.reversed().filter { records[$0].isWaitingInDownloadQueue }
+        records.indices.reversed().filter { records[$0].isWaitingInDownloadQueue && !records[$0].hasPendingRemoval }
             .sorted { (records[$0].downloadQueueOrder ?? 0) < (records[$1].downloadQueueOrder ?? 0) }
     }
 
     static func nextOrder(in records: [TorrentRecord]) -> Int64 {
-        let highest = records.compactMap { $0.downloadQueueOrder ?? $0.downloadTasterOrder }.max() ?? 0
+        let highest = records.compactMap { $0.hasPendingRemoval ? nil : ($0.downloadQueueOrder ?? $0.downloadTasterOrder) }.max() ?? 0
         return highest == .max ? .max : highest + 1
     }
 
@@ -39,6 +44,7 @@ nonisolated enum DownloadQueuePolicy {
 
     /// Keep downloaded bytes and their ownership when parking an existing download.
     static func enqueue(_ record: inout TorrentRecord, order: Int64) {
+        guard !record.hasPendingRemoval else { return }
         record.downloadQueueOrder = order
         record.downloadTasterOrder = nil
         record.isDownloadQueueOverride = false
@@ -56,6 +62,7 @@ nonisolated enum DownloadQueuePolicy {
     static func normalizedForRestore(_ records: [TorrentRecord], limit: Int?, liveProbeID: UUID? = nil) -> [TorrentRecord] {
         var result = records
         for index in result.indices {
+            guard !result[index].hasPendingRemoval else { continue }
             // After a crash the probe returns to its original rank before any handle is restored.
             // A concurrent manual stop, error or completion always wins.
             if let order = result[index].downloadTasterOrder, result[index].id != liveProbeID {
@@ -88,7 +95,7 @@ nonisolated enum DownloadQueuePolicy {
         // parking yet. This leaves room at either end for later user actions.
         let orderMargin = Int64(records.count) + 1
         if result.contains(where: { record in
-            guard let order = record.downloadQueueOrder else { return false }
+            guard !record.hasPendingRemoval, let order = record.downloadQueueOrder else { return false }
             return order >= Int64.max - orderMargin || order <= Int64.min + orderMargin
         }) {
             for (offset, index) in waitingIndices(in: result).enumerated() {
@@ -102,11 +109,13 @@ nonisolated enum DownloadQueuePolicy {
         // relaunch those metrics are empty and oldest admitted downloads win.
         let active = result.indices.reversed().filter { occupiesSlot(result[$0]) }
         if active.count <= capacity {
-            for index in active { result[index].isDownloadQueueOverride = false }
+            for index in active where !result[index].hasPendingRemoval { result[index].isDownloadQueueOverride = false }
             return result
         }
         let extra = active.first { result[$0].isDownloadQueueOverride }
-        let ordinary = active.filter { $0 != extra }.sorted { lhs, rhs in
+        let pendingOrdinaryCount = active.count { result[$0].hasPendingRemoval && $0 != extra }
+        let ordinaryCapacity = max(0, capacity - pendingOrdinaryCount)
+        let ordinary = active.filter { !result[$0].hasPendingRemoval && $0 != extra }.sorted { lhs, rhs in
             let left = result[lhs].metrics
             let right = result[rhs].metrics
             let leftNear = isNearCompletion(left)
@@ -114,8 +123,8 @@ nonisolated enum DownloadQueuePolicy {
             if leftNear != rightNear { return leftNear }
             return left.downloadSpeedBytesPerSecond > right.downloadSpeedBytesPerSecond
         }
-        let kept = Set(ordinary.prefix(capacity))
-        let deferred = active.filter { $0 != extra && !kept.contains($0) }
+        let kept = Set(ordinary.prefix(ordinaryCapacity))
+        let deferred = active.filter { !result[$0].hasPendingRemoval && $0 != extra && !kept.contains($0) }
         for index in ordinary { result[index].isDownloadQueueOverride = false }
 
         var order = nextOrder(in: result)

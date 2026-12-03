@@ -1726,13 +1726,378 @@ final class AppStoreTests: XCTestCase {
 
         await bundle.store.removeTorrent(id: record.id, policy: .removeFromListOnly)
 
-        let snapshot = await bundle.sessionStore.load().snapshot
+        let failedSnapshot = try JSONDecoder().decode(SessionSnapshot.self,
+            from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        XCTAssertEqual(failedSnapshot.torrents.map(\.torrentID), [record.id])
+        XCTAssertEqual(bundle.store.torrentRecord(for: record.id)?.removalOperation?.failure, .release)
+        XCTAssertEqual(bundle.store.rowState(for: record.id)?.errorState?.kind, .manualRemoval)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archiveURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bookmarkURL.path))
+
+        await engine.setRemoveError(nil)
+        bundle.store.continueTorrentRemoval(id: record.id)
+        let cleanupFinished = await waitForCondition {
+            bundle.store.torrentRecord(for: record.id) == nil
+                && !FileManager.default.fileExists(atPath: archiveURL.path)
+                && !FileManager.default.fileExists(atPath: bookmarkURL.path)
+        }
+        XCTAssertTrue(cleanupFinished)
+        let snapshot = try JSONDecoder().decode(SessionSnapshot.self,
+            from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
         XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.directories.sessionSnapshotURL.path))
-        XCTAssertTrue(try XCTUnwrap(snapshot).torrents.isEmpty)
+        XCTAssertTrue(snapshot.torrents.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: archiveURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: bookmarkURL.path))
         let removeCalls = await engine.recordedRemoveCalls()
-        XCTAssertEqual(removeCalls, [RemovedTorrentCall(id: record.id)])
+        XCTAssertEqual(removeCalls, [RemovedTorrentCall(id: record.id), RemovedTorrentCall(id: record.id)])
+    }
+
+    func testManualRemovalRetainsTheRecordHashAndFilesUntilEngineReleaseIsConfirmed() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        await engine.setInspectContents([.init(relativePath: "payload.bin", sizeBytes: 7, fileIndex: 0)])
+        let saveRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ManualRemovalReleaseGate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
+        let payloadURL = saveRoot.appendingPathComponent("payload.bin")
+        try Data("payload".utf8).write(to: payloadURL)
+        let record = makeTestRecord(infoHash: "manual-removal-gate-hash", savePath: saveRoot.path)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        addTeardownBlock {
+            await engine.releaseSuspendedRemoval()
+            try? FileManager.default.removeItem(at: saveRoot)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(initialSave, .saved)
+        let archiveURL = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archiveURL)
+        await bundle.bookmarkStore.saveBookmark(for: record.id, url: saveRoot)
+
+        let removal = Task { await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles) }
+        let enteredRelease = await waitForAsyncCondition {
+            await engine.recordedRemoveCalls().contains(.init(id: record.id))
+        }
+        XCTAssertTrue(enteredRelease)
+        XCTAssertEqual(bundle.store.torrentRecord(for: record.id)?.infoHash, record.infoHash)
+        XCTAssertEqual(bundle.store.torrentID(forInfoHash: record.infoHash), record.id)
+        XCTAssertNotNil(bundle.store.torrentRecord(for: record.id)?.removalOperation)
+        let acceptedSnapshot = try JSONDecoder().decode(SessionSnapshot.self,
+            from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        let acceptedRecord = try XCTUnwrap(acceptedSnapshot.torrents.first { $0.torrentID == record.id })
+        XCTAssertEqual(acceptedRecord.removalOperation?.id, bundle.store.torrentRecord(for: record.id)?.removalOperation?.id)
+        XCTAssertNotNil(acceptedRecord.removalOperation, "The intent must be durable before release starts")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: payloadURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archiveURL.path))
+        let source = AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:manual-removal-gate")
+        await engine.setInfoHash(try XCTUnwrap(record.infoHash), forSource: source.rawValue)
+        let draft = try await engine.prepareDraft(from: source, suggestedSavePath: saveRoot.path, stopAfterDownload: false)
+        XCTAssertTrue(bundle.store.addTorrentReviewRepeatsDownload(draft), "A second add must remain blocked during release")
+
+        await engine.releaseSuspendedRemoval()
+        await removal.value
+        let completed = await waitForCondition { bundle.store.torrentRecord(for: record.id) == nil }
+        XCTAssertTrue(completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: payloadURL.path))
+    }
+
+    func testFailedInitialManualRemovalBatchIntentDoesNotReleaseAnyEngineHandle() async throws {
+        let engine = FakeTorrentEngine()
+        let writer = ControllableSessionDataWriter()
+        let records = [makeTestRecord(infoHash: "batch-first"), makeTestRecord(infoHash: "batch-second")]
+        let bundle = makeTestStoreBundle(engine: engine, torrents: records,
+            sessionWriteData: { data, url in try writer.write(data, to: url) })
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        XCTAssertEqual(initialSave, .saved)
+        let initialData = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
+        writer.failNextWrite()
+
+        await bundle.store.removeTorrents(ids: records.map(\.id), policy: .removeFromListAndDeleteFiles)
+
+        XCTAssertEqual(bundle.store.torrents, records)
+        let releaseCalls = await engine.recordedRemoveCalls()
+        XCTAssertTrue(releaseCalls.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), initialData)
+    }
+
+    func testRemovingTheManualExtraDownloadKeepsItsPermissionUntilReleaseIsConfirmed() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        let ordinary = (0..<5).map { makeTestRecord(infoHash: "ordinary-\($0)") }
+        var extra = makeTestRecord(infoHash: "manual-extra")
+        extra.isDownloadQueueOverride = true
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        preferences.downloadQueueLimit = 5
+        let bundle = makeTestStoreBundle(engine: engine, torrents: ordinary + [extra], preferences: preferences)
+        addTeardownBlock {
+            await engine.releaseSuspendedRemoval()
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: ordinary + [extra])
+        XCTAssertEqual(initialSave, .saved)
+        let extraID = extra.id
+        let removal = Task { await bundle.store.removeTorrent(id: extraID) }
+        let releaseStarted = await waitForAsyncCondition {
+            await engine.recordedRemoveCalls().contains(.init(id: extraID))
+        }
+        XCTAssertTrue(releaseStarted)
+        XCTAssertEqual(bundle.store.torrentRecord(for: extraID)?.isDownloadQueueOverride, true,
+                       "The sixth native handle still owns the extra-download permission")
+        XCTAssertFalse(bundle.store.hasAvailableDownloadQueueOverride)
+        XCTAssertTrue(ordinary.allSatisfy { bundle.store.torrentRecord(for: $0.id)?.status == .downloading })
+        await engine.releaseSuspendedRemoval()
+        await removal.value
+        XCTAssertNil(bundle.store.torrentRecord(for: extraID))
+        XCTAssertTrue(bundle.store.hasAvailableDownloadQueueOverride)
+    }
+
+    func testRecoveredManualRemovalDoesNotRestoreReconcileOrDeleteBeforeConsent() async throws {
+        let engine = FakeTorrentEngine()
+        let saveRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RecoveredManualRemoval-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
+        let payloadURL = saveRoot.appendingPathComponent("test-file.bin")
+        try Data("partial payload".utf8).write(to: payloadURL)
+        var record = makeTestRecord(savePath: saveRoot.path)
+        record.removalOperation = .init(id: UUID(), phase: .requested, deletesFiles: true)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        addTeardownBlock {
+            _ = await bundle.store.prepareForTermination()
+            try? FileManager.default.removeItem(at: saveRoot)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(initialSave, .saved)
+        let archiveURL = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archiveURL)
+        await bundle.bookmarkStore.saveBookmark(for: record.id, url: saveRoot)
+
+        bundle.store.bootstrapRuntimeState()
+
+        let recovered = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            !bundle.store.isRestoringSession
+                && bundle.store.torrentRecord(for: record.id)?.removalOperation?.phase == .interrupted
+        }
+        XCTAssertTrue(recovered)
+        let row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        XCTAssertTrue(row.hasPendingRemoval)
+        XCTAssertFalse(row.isManualRemovalInProgress)
+        XCTAssertEqual(row.errorState?.recoveryOptions, [.continueRemoval, .forgetRemoval])
+        let restoreCalls = await engine.restoreSessionCallCount()
+        let releaseCalls = await engine.recordedRemoveCalls()
+        let reconciledIDs = await engine.recordedSleepingReconcileIDs()
+        XCTAssertEqual(restoreCalls, 0)
+        XCTAssertTrue(releaseCalls.isEmpty)
+        XCTAssertFalse(reconciledIDs.contains(record.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: payloadURL.path))
+    }
+
+    func testUserQuitDoesNotWaitForHeldManualRemovalRelease() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        let saveRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuitDuringManualRemoval-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
+        let payloadURL = saveRoot.appendingPathComponent("test-file.bin")
+        try Data("partial payload".utf8).write(to: payloadURL)
+        let record = makeTestRecord(savePath: saveRoot.path)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        addTeardownBlock {
+            await engine.releaseSuspendedRemoval()
+            try? FileManager.default.removeItem(at: saveRoot)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(initialSave, .saved)
+        let removal = Task { await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles) }
+        let enteredRelease = await waitForAsyncCondition {
+            await engine.recordedRemoveCalls().contains(.init(id: record.id))
+        }
+        XCTAssertTrue(enteredRelease)
+        var finishedQuit = false
+        let quit = Task {
+            let accepted = await bundle.store.prepareForTermination()
+            if accepted { await bundle.store.finishTermination(timeout: .milliseconds(100)) }
+            finishedQuit = true
+            return accepted
+        }
+        let quitFinishedBeforeRelease = await waitForCondition { finishedQuit }
+        XCTAssertTrue(quitFinishedBeforeRelease, "Closing must not wait for the slow storage-release barrier")
+        XCTAssertNotNil(bundle.store.torrentRecord(for: record.id)?.removalOperation)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: payloadURL.path))
+
+        await engine.releaseSuspendedRemoval()
+        let accepted = await quit.value
+        XCTAssertTrue(accepted)
+        await removal.value
+        XCTAssertEqual(bundle.store.torrentRecord(for: record.id)?.removalOperation?.phase, .interrupted)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: payloadURL.path))
+    }
+
+    func testRemovalDestinationClaimBlocksSameNestedAndSymlinkFoldersButNotUnrelatedAdds() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("RemovalDestinations-\(UUID().uuidString)")
+        let saveRoot = fixture.appendingPathComponent("Removing")
+        let nested = saveRoot.appendingPathComponent("Nested")
+        let alias = fixture.appendingPathComponent("Alias")
+        let unrelated = fixture.appendingPathComponent("Unrelated")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: saveRoot)
+        try Data("payload".utf8).write(to: saveRoot.appendingPathComponent("test-file.bin"))
+        let record = makeTestRecord(infoHash: "removing-destination", savePath: saveRoot.path)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        addTeardownBlock {
+            await engine.releaseSuspendedRemoval()
+            _ = await bundle.store.prepareForTermination()
+            try? FileManager.default.removeItem(at: fixture)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(saved, .saved)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive)
+        await bundle.bookmarkStore.saveBookmark(for: record.id, url: saveRoot)
+        let removal = Task { await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles) }
+        let held = await waitForAsyncCondition { await engine.recordedRemoveCalls().contains(.init(id: record.id)) }
+        XCTAssertTrue(held)
+
+        func submit(folder: URL, hash: String) {
+            bundle.store.currentAddTorrentDraft = AddTorrentDraft(
+                source: .init(kind: .torrentFile, rawValue: fixture.appendingPathComponent("source.torrent").path),
+                originalName: "Destination candidate", infoHash: hash, suggestedSavePath: folder.path,
+                alias: "", stopAfterDownload: false,
+                files: [.init(name: "test-file.bin", sizeBytes: 7, fileIndex: 0, isSelected: true)],
+                reviewState: .ready, errorState: nil)
+            bundle.store.confirmDraft()
+        }
+        for (index, folder) in [saveRoot, nested, alias].enumerated() {
+            submit(folder: folder, hash: "blocked-destination-\(index)")
+            let blocked = await waitForCondition {
+                bundle.store.currentAddTorrentDraft?.errorState?.kind == .pendingRemovalDestination
+            }
+            XCTAssertTrue(blocked, folder.path)
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.errorState?.message,
+                L10n.string("torrent.removal.message.destinationBlocked", localeOverride: bundle.store.preferences.localeOverride))
+            let addCalls = await engine.addCallCount()
+            XCTAssertEqual(addCalls, 0)
+            bundle.store.dismissModal()
+            bundle.store.addTorrentReviewWindowDidClose()
+        }
+        submit(folder: unrelated, hash: "unrelated-destination")
+        let unrelatedAdded = await waitForCondition {
+            bundle.store.torrents.contains { $0.infoHash == "unrelated-destination" }
+        }
+        XCTAssertTrue(unrelatedAdded)
+        let unrelatedAddCalls = await engine.addCallCount()
+        XCTAssertEqual(unrelatedAddCalls, 1)
+
+        await engine.releaseSuspendedRemoval()
+        await removal.value
+        XCTAssertNil(bundle.store.torrentRecord(for: record.id))
+        submit(folder: saveRoot, hash: "blocked-destination-0")
+        let retryAdded = await waitForCondition {
+            bundle.store.torrents.contains { $0.infoHash == "blocked-destination-0" }
+        }
+        XCTAssertTrue(retryAdded, "The destination must become available after confirmed cleanup")
+        let finalAddCalls = await engine.addCallCount()
+        XCTAssertEqual(finalAddCalls, 2)
+    }
+
+    func testQuitWaitsForRemovalAdmissionWriteButLeavesTheUnlaunchedOperationRecoverable() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        let writer = SuspendedRemovalAdmissionWriter()
+        let record = makeTestRecord(infoHash: "admission-quit-race")
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record], sessionWriteData: writer.write)
+        addTeardownBlock {
+            writer.release()
+            await engine.releaseSuspendedRemoval()
+            _ = await bundle.store.prepareForTermination()
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initialSave = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(initialSave, .saved)
+        writer.suspendNextWrite()
+        let removal = Task { await bundle.store.removeTorrent(id: record.id, policy: .removeFromListOnly) }
+        let writeHeld = await waitForCondition { writer.isHoldingWrite }
+        XCTAssertTrue(writeHeld)
+        var finishedQuit = false
+        let quit = Task {
+            let result = await bundle.store.prepareForTermination()
+            finishedQuit = true
+            return result
+        }
+        let preparing = await waitForCondition { !bundle.store.canAddTorrent }
+        XCTAssertTrue(preparing)
+        XCTAssertFalse(finishedQuit, "The final snapshot must wait for the already accepted admission")
+
+        writer.release()
+        let finishedAfterAdmission = await waitForCondition { finishedQuit }
+        XCTAssertTrue(finishedAfterAdmission)
+        if !finishedAfterAdmission { await engine.releaseSuspendedRemoval() }
+        let accepted = await quit.value
+        XCTAssertTrue(accepted)
+        await removal.value
+        let releaseCalls = await engine.recordedRemoveCalls()
+        XCTAssertTrue(releaseCalls.isEmpty, "A removal admitted while quitting must wait for renewed consent")
+        bundle.store.cancelTerminationPreparation()
+        let row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        XCTAssertTrue(row.hasPendingRemoval)
+        XCTAssertFalse(row.isManualRemovalInProgress)
+        XCTAssertEqual(row.errorState?.recoveryOptions, [.continueRemoval, .forgetRemoval])
+        let snapshot = try JSONDecoder().decode(SessionSnapshot.self,
+            from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        XCTAssertNotNil(snapshot.torrents.first?.removalOperation)
+    }
+
+    func testMissingRemovalBookmarkBlocksEvenAnUnrelatedDestinationWithoutTouchingPayload() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setRemovalSuspended(true)
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("UnknownRemovalDestination-\(UUID().uuidString)")
+        let oldRoot = fixture.appendingPathComponent("Old")
+        let unrelated = fixture.appendingPathComponent("Unrelated")
+        try FileManager.default.createDirectory(at: oldRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+        let payload = oldRoot.appendingPathComponent("test-file.bin")
+        let originalData = Data("untouched payload".utf8)
+        try originalData.write(to: payload)
+        let record = makeTestRecord(infoHash: "unresolved-claim", savePath: oldRoot.path)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        addTeardownBlock {
+            await engine.releaseSuspendedRemoval()
+            _ = await bundle.store.prepareForTermination()
+            try? FileManager.default.removeItem(at: fixture)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(saved, .saved)
+        let removal = Task { await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles) }
+        let held = await waitForAsyncCondition { await engine.recordedRemoveCalls().contains(.init(id: record.id)) }
+        XCTAssertTrue(held)
+        bundle.store.currentAddTorrentDraft = AddTorrentDraft(
+            source: .init(kind: .torrentFile, rawValue: fixture.appendingPathComponent("new.torrent").path),
+            originalName: "Unrelated download", infoHash: "unrelated-to-unresolved-claim", suggestedSavePath: unrelated.path,
+            alias: "", stopAfterDownload: false,
+            files: [.init(name: "new.bin", sizeBytes: 1, fileIndex: 0, isSelected: true)], reviewState: .ready, errorState: nil)
+        bundle.store.confirmDraft()
+        let blocked = await waitForCondition {
+            bundle.store.currentAddTorrentDraft?.errorState?.kind == .pendingRemovalDestination
+        }
+        XCTAssertTrue(blocked)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.errorState?.message,
+            L10n.string("torrent.removal.message.destinationUnknown", localeOverride: bundle.store.preferences.localeOverride))
+        let addCalls = await engine.addCallCount()
+        XCTAssertEqual(addCalls, 0)
+        XCTAssertEqual(try Data(contentsOf: payload), originalData)
+        XCTAssertNotNil(bundle.store.torrentRecord(for: record.id))
+        _ = await bundle.store.prepareForTermination()
+        await engine.releaseSuspendedRemoval()
+        await removal.value
+        XCTAssertEqual(try Data(contentsOf: payload), originalData)
     }
 
     func testRemoveTorrentForgetsTrackedFiles() async throws {
@@ -1983,20 +2348,14 @@ final class AppStoreTests: XCTestCase {
 
         await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles)
 
-        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        let retained = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        XCTAssertEqual(retained.removalOperation?.failure, .unavailable)
+        XCTAssertEqual(retained.removalOperation?.payloadFailure?.causes.first?.sourceReason, "archive-missing")
+        XCTAssertEqual(bundle.store.rowState(for: record.id)?.errorState?.kind, .manualRemoval)
         XCTAssertTrue(FileManager.default.fileExists(atPath: payloadFileURL.path))
-        XCTAssertEqual(
-            bundle.store.payloadDeletionAlert?.title,
-            L10n.string(
-                "payload_deletion.files_not_deleted.title",
-                localeOverride: bundle.store.preferences.localeOverride,
-                defaultValue: "Файлы не удалены"
-            )
-        )
-        // The download has left the list; the alert still knows where the
-        // files stayed.
-        let revealURL = try XCTUnwrap(bundle.store.payloadDeletionAlert?.revealURL)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: revealURL.path))
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        let bookmarkURL = bundle.directories.bookmarksDirectoryURL.appendingPathComponent("\(record.id.uuidString).bookmark")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bookmarkURL.path))
     }
 
     func testRemoveTorrentWithFilesShowsSafetyAlertAndPreservesReplacementDirectory() async throws {
@@ -2032,16 +2391,14 @@ final class AppStoreTests: XCTestCase {
 
         await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles)
 
-        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        let retained = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        XCTAssertEqual(retained.removalOperation?.failure, .manifest)
+        XCTAssertEqual(retained.removalOperation?.payloadFailure?.causes.first?.sourceReason, "unsafe-file")
+        XCTAssertEqual(bundle.store.rowState(for: record.id)?.errorState?.kind, .manualRemoval)
         XCTAssertTrue(FileManager.default.fileExists(atPath: victimURL.path))
-        XCTAssertEqual(
-            bundle.store.payloadDeletionAlert?.message,
-            L10n.string(
-                "payload_deletion.safety_refused.message",
-                localeOverride: bundle.store.preferences.localeOverride,
-                defaultValue: "Shatl удалил торрент из списка, но оставил файлы: путь или тип объекта больше не соответствует данным торрента."
-            )
-        )
+        XCTAssertEqual(try Data(contentsOf: victimURL), Data("personal data".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archiveURL.path))
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
     }
 
     func testRemoveTorrentWithFilesShowsCleanupAlertAndPreservesUnsafeSidecar() async throws {
@@ -2086,14 +2443,13 @@ final class AppStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: payloadURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecarURL.path))
         XCTAssertEqual(try Data(contentsOf: victimURL), Data("personal data".utf8))
-        XCTAssertEqual(
-            bundle.store.payloadDeletionAlert?.message,
-            L10n.string(
-                "payload_deletion.cleanup_failure.message",
-                localeOverride: bundle.store.preferences.localeOverride,
-                defaultValue: "Файлы торрента удалены, но Shatl оставил некоторые папки или служебные файлы, потому что их нельзя было безопасно очистить."
-            )
-        )
+        let retained = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        XCTAssertEqual(retained.removalOperation?.failure, .partial)
+        XCTAssertNotNil(retained.removalOperation?.manifestID)
+        XCTAssertGreaterThan(retained.removalOperation?.payloadFailure?.unsafeCleanupItemCount ?? 0, 0)
+        XCTAssertEqual(bundle.store.rowState(for: record.id)?.errorState?.kind, .manualRemoval)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archiveURL.path))
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
     }
 
     func testStartSelectedCompletedTorrentWithMissingContentAppliesPersistentIssue() async throws {
@@ -3735,5 +4091,54 @@ final class AppStoreTests: XCTestCase {
                 localeOverride: .system
             ).message
         )
+    }
+}
+
+/// A bounded synchronous writer gate exercises the SessionStore admission
+/// await without blocking MainActor or relying on a slow physical disk.
+private nonisolated final class SuspendedRemovalAdmissionWriter: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var suspendsNext = false
+    private var holding = false
+    private var released = false
+
+    var isHoldingWrite: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return holding
+    }
+
+    func suspendNextWrite() {
+        condition.lock()
+        suspendsNext = true
+        released = false
+        condition.unlock()
+    }
+
+    func release() {
+        condition.lock()
+        suspendsNext = false
+        released = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func write(_ data: Data, to url: URL) throws {
+        condition.lock()
+        if suspendsNext {
+            suspendsNext = false
+            holding = true
+            let deadline = Date().addingTimeInterval(3)
+            while !released {
+                guard condition.wait(until: deadline) else {
+                    holding = false
+                    condition.unlock()
+                    throw NSError(domain: "RemovalAdmissionFixture", code: 1)
+                }
+            }
+            holding = false
+        }
+        condition.unlock()
+        try data.write(to: url, options: .atomic)
     }
 }

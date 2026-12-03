@@ -20,6 +20,7 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var sequentialDownload: Bool? = nil
     var removesAfterDownload: Bool? = nil
     var automaticRemovalPending: Bool? = nil
+    var removalOperation: TorrentRemovalOperation? = nil
     var selectedFileIndices: [Int]
     var selectedFileRelativePaths: [String]? = nil
     var selectedFileCount: Int
@@ -60,12 +61,35 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
 /// Versions the session format from the start to support future migrations.
 nonisolated struct SessionSnapshot: Codable, Sendable {
     static let oldestSupportedSchemaVersion = 3
-    static let currentSchemaVersion = 6
+    static let currentSchemaVersion = 7
 
     var schemaVersion: Int
     var savedAt: Date
     var torrents: [SessionTorrentRecord]
     var preparationJobs: [LegacyPreparation]? = nil
+
+    /// A persisted removal never authorizes an unattended retry after relaunch.
+    /// Normalization is in memory only; the next accepted save records it.
+    func normalizingRemovalOperationsOnLoad() -> SessionSnapshot? {
+        let operations = torrents.compactMap(\.removalOperation)
+        guard operations.isEmpty || schemaVersion >= 7,
+              Set(operations.map(\.id)).count == operations.count else { return nil }
+        let manifests = operations.compactMap(\.manifestID)
+        guard Set(manifests).count == manifests.count else { return nil }
+        var next = self
+        for index in next.torrents.indices where next.torrents[index].removalOperation != nil {
+            if next.torrents[index].removalOperation?.phase == .requested
+                || next.torrents[index].removalOperation?.phase == .deleting {
+                next.torrents[index].removalOperation?.phase = .interrupted
+            }
+            next.torrents[index].status = .stopped
+            next.torrents[index].automaticRemovalPending = nil
+            next.torrents[index].downloadQueueOrder = nil
+            next.torrents[index].downloadTasterOrder = nil
+            next.torrents[index].downloadQueueOverride = nil
+        }
+        return next
+    }
 
     /// Decode only the binding and lifecycle information needed to retire old
     /// work. Receipts are never used as allocation proof or deletion authority.

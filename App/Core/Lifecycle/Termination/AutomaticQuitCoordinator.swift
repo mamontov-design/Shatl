@@ -16,6 +16,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     private var generation = 0
     private var armed = false
     private var eligible = false
+    private var isWaitingForCleanup = false
     private(set) var hasRequestedQuit = false
 
     init(wait: @escaping @Sendable () async throws -> Void = {
@@ -29,7 +30,12 @@ final class AutomaticQuitCoordinator: ObservableObject {
         if isSeeding != seeding { isSeeding = seeding }
         guard enabled, !busy else { cancel(); return }
         if completed { armed = true }
-        eligible = !waitingForCleanup && !records.contains(where: Self.blocksExit)
+        isWaitingForCleanup = waitingForCleanup || records.contains(where: \.hasPendingRemoval)
+        eligible = !isWaitingForCleanup && !records.contains(where: Self.blocksExit)
+        if isWaitingForCleanup {
+            suspendForCleanup()
+            return
+        }
         guard eligible else {
             // A new activity invalidates an already displayed countdown.
             if task != nil || presentationID != nil || hasRequestedQuit { cancel() }
@@ -79,9 +85,30 @@ final class AutomaticQuitCoordinator: ObservableObject {
         task = nil
         armed = false
         eligible = false
+        isWaitingForCleanup = false
         hasRequestedQuit = false
         if secondsRemaining != nil { secondsRemaining = nil }
         if presentationID != nil { presentationID = nil }
+    }
+
+    /// A cleanup hold defers the same completion instead of consuming it.
+    /// Explicit cancellation and new user activity still call `cancel()`.
+    private func suspendForCleanup() {
+        if hasRequestedQuit { armed = true }
+        guard task != nil || presentationID != nil || hasRequestedQuit else { return }
+        generation += 1
+        task?.cancel()
+        task = nil
+        hasRequestedQuit = false
+        if secondsRemaining != nil { secondsRemaining = nil }
+        if presentationID != nil { presentationID = nil }
+    }
+
+    /// Only the rejected automatic termination flow calls this. A user opening
+    /// files or cancelling a countdown must continue to use ordinary cancellation.
+    func automaticTerminationDidCancel() {
+        if isWaitingForCleanup { suspendForCleanup() }
+        else { cancel() }
     }
 
     var canFinishQuit: Bool { hasRequestedQuit && eligible }
@@ -89,7 +116,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     nonisolated static func blocksExit(_ record: TorrentRecord) -> Bool {
         record.errorState != nil || record.status == .error
             || record.status == .downloading || record.status == .checking
-            || record.isAutomaticRemovalPending || record.isWaitingInDownloadQueue
+            || record.isAutomaticRemovalPending || record.hasPendingRemoval || record.isWaitingInDownloadQueue
     }
 
     nonisolated static func finishedDownloading(previous: TorrentRecord, current: TorrentRecord) -> Bool {

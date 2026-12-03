@@ -289,8 +289,22 @@ actor FakeTorrentEngine {
         }
     }
 
+    private var suspendsRemoval = false
+    private var suspendedRemovals: [CheckedContinuation<Void, Never>] = []
+
+    func setRemovalSuspended(_ value: Bool) { suspendsRemoval = value }
+    func releaseSuspendedRemoval() {
+        suspendsRemoval = false
+        let continuations = suspendedRemovals
+        suspendedRemovals.removeAll()
+        for continuation in continuations { continuation.resume() }
+    }
+
     func removeTorrent(id: UUID) async throws {
         removeCallsValue.append(RemovedTorrentCall(id: id))
+        if suspendsRemoval {
+            await withCheckedContinuation { suspendedRemovals.append($0) }
+        }
         activeTorrentIDs.remove(id)
 
         if removeDelayNanoseconds > 0 {
@@ -321,8 +335,10 @@ actor FakeTorrentEngine {
         return nextSnapshots
     }
 
+    private var sleepingReconcileIDs: [UUID] = []
+    func recordedSleepingReconcileIDs() -> [UUID] { sleepingReconcileIDs }
     func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot] {
-        _ = records
+        sleepingReconcileIDs.append(contentsOf: records.map(\.id))
         return []
     }
 
@@ -709,7 +725,8 @@ func makeTestStoreBundle(
         bookmarkStore: bookmarkStore
     )
     let payloadDeletionService = TorrentPayloadDeletionService(
-        payloadLocator: payloadLocator
+        payloadLocator: payloadLocator,
+        manifestStore: TorrentPayloadDeletionManifestStore(directories: directories)
     )
     let diskIssueDetector = DiskIssueDetector(
         engine: engine,

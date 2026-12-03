@@ -10,17 +10,23 @@ actor LibtorrentEngine: TorrentEngine {
     private let bridgeErrorDomain = "mamontov.design.shatl.libtorrent"
     private let bridgeTorrentNameKey = "mamontov.design.shatl.libtorrent.torrent-name"
     private let bridgeInfoHashKey = "mamontov.design.shatl.libtorrent.info-hash"
+    private let bridgeStorageReleaseReasonKey = "mamontov.design.shatl.libtorrent.storage-release-reason"
+    private let bridgeStorageReleaseDiagnosticKey = "mamontov.design.shatl.libtorrent.storage-release-diagnostic"
+    private let bridgeStartupFailureKey = "mamontov.design.shatl.libtorrent.startup-failure"
     private let metadataTimeout: Duration
     private let metadataPollInterval: Duration
+    private let removalTimeout: Duration
 
     init(
         directories: DataDirectories,
         metadataTimeout: Duration = .seconds(40),
-        metadataPollInterval: Duration = .milliseconds(250)
+        metadataPollInterval: Duration = .milliseconds(250),
+        removalTimeout: Duration = .seconds(5)
     ) {
         bridge = LibtorrentSessionBridge(resumeDataDirectoryURL: directories.resumeDataDirectoryURL)
         self.metadataTimeout = metadataTimeout
         self.metadataPollInterval = metadataPollInterval
+        self.removalTimeout = removalTimeout
     }
 
     private enum BridgeErrorCode: Int {
@@ -380,6 +386,70 @@ actor LibtorrentEngine: TorrentEngine {
         bridge.isolateNetworkForTesting()
     }
 
+    func holdRemovalConfirmationForTesting(_ reached: @escaping @Sendable () -> Void) {
+        bridge.holdRemovalConfirmationForTesting(reached)
+    }
+
+    func releaseRemovalConfirmationForTesting() {
+        bridge.releaseRemovalConfirmationForTesting()
+    }
+
+    func observeRemovalConfirmationFinishedForTesting(_ finished: @escaping @Sendable () -> Void) {
+        bridge.observeRemovalConfirmationFinishedForTesting(finished)
+    }
+
+    func removalOperationCountForTesting() -> Int {
+        bridge.removalOperationCountForTesting()
+    }
+
+    func failNextRemovalRegistrationForTesting() {
+        bridge.failNextRemovalRegistrationForTesting()
+    }
+
+    func probeRemovalRegistrationForTesting(id: UUID) -> TorrentEngineError? {
+        bridge.probeRemovalRegistrationForTesting(id: id.uuidString).map(mapBridgeError)
+    }
+
+    func nativeRemovalRequestCountForTesting() -> Int {
+        bridge.nativeRemovalRequestCountForTesting()
+    }
+
+    func failNextRemovalForTesting(atConfirmation: Bool, diagnostic: String?) {
+        bridge.failNextRemovalForTesting(atConfirmation: atConfirmation, diagnostic: diagnostic)
+    }
+
+    func failNextBootForTesting(afterConstruction: Bool, errorCode: Int32) {
+        bridge.failNextBootForTesting(afterConstruction: afterConstruction, errorCode: errorCode)
+    }
+
+    func failNextBootForTesting(afterConstruction: Bool, originalError: NSError) {
+        bridge.failNextBootForTesting(afterConstruction: afterConstruction, originalError: originalError)
+    }
+
+    func failNextBootForTesting(afterConstruction: Bool, diagnostic: String?) {
+        bridge.failNextBootForTesting(afterConstruction: afterConstruction, diagnostic: diagnostic)
+    }
+
+    func failNextBootForTesting(afterConstruction: Bool, standardErrorCode: Int32) {
+        bridge.failNextBootForTesting(afterConstruction: afterConstruction, standardErrorCode: standardErrorCode)
+    }
+
+    func failNextBootMemoryAllocationForTesting(afterConstruction: Bool) {
+        bridge.failNextBootMemoryAllocationForTesting(afterConstruction: afterConstruction)
+    }
+
+    func bootIgnoringErrorForTesting() -> Bool { bridge.bootIgnoringErrorForTesting() }
+
+    func holdNativeRemovalTailForTesting(
+        id: UUID, release: DispatchSemaphore, reached: @escaping @Sendable () -> Void,
+        probeStarted: @escaping @Sendable () -> Void, probeFinished: @escaping @Sendable (Bool) -> Void
+    ) throws {
+        guard bridge.holdNativeRemovalTailForTesting(id: id.uuidString, release: release, reached: reached,
+                                                    probeStarted: probeStarted, probeFinished: probeFinished) else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "Native tail fixture could not be installed")
+        }
+    }
+
     func supplyMagnetMetadataForTesting(infoHash: String, metadata: Data) -> Bool {
         bridge.supplyMagnetMetadataForTesting(infoHash: infoHash, metadata: metadata)
     }
@@ -491,24 +561,53 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     func removeTorrent(id: UUID) async throws {
+        try await removeTorrent(id: id, checkpoint: true)
+    }
+
+    func removeTorrentForDeletion(id: UUID) async throws {
+        try await removeTorrent(id: id, checkpoint: false)
+    }
+
+    func removeTorrentFromList(id: UUID) async throws {
+        try Task.checkCancellation()
+        if bridge.hasNeverPublishedTorrentSession {
+            try Task.checkCancellation()
+            return
+        }
+        // A prior session, missing handle, or shutdown is not equivalent to
+        // never owning files. Existing owners still require the actual barrier.
+        try await removeTorrentForDeletion(id: id)
+    }
+
+    private func removeTorrent(id: UUID, checkpoint: Bool) async throws {
         DiskDiagnosticsLog.event(
             "engine.remove.begin",
             fields: ["torrent": id.uuidString]
         )
         do {
-            do { try bridge.removeTorrent(withIdentifier: id.uuidString) }
-            catch {
-                if !bridge.hasPendingRemoval(withIdentifier: id.uuidString) { throw error }
-            }
-            let deadline = ContinuousClock.now + .seconds(5)
-            while bridge.hasPendingRemoval(withIdentifier: id.uuidString) {
-                guard ContinuousClock.now < deadline else {
-                    throw TorrentEngineError(kind: .engineFailure, debugReason: "Payload I/O did not quiesce")
+            try Task.checkCancellation()
+            let token = try bridge.beginTorrentRemoval(withIdentifier: id.uuidString, checkpoint: checkpoint).uint64Value
+            defer { bridge.finishRemoval(withToken: token) }
+            let deadline = ContinuousClock.now + removalTimeout
+            while true {
+                try Task.checkCancellation()
+                let state = bridge.removalState(forToken: token)
+                if state == .released { break }
+                guard state == .pending else {
+                    if let failure = bridge.removalFailure(forToken: token) { throw mapBridgeError(failure) }
+                    throw TorrentEngineError(kind: .engineFailure, debugReason: "Native release confirmation is unavailable",
+                        storageReleaseFailure: .init(reason: .confirmationUnavailable))
+                }
+                guard !checkpoint || ContinuousClock.now < deadline else {
+                    let description = "Native storage release did not complete before the legacy detach deadline."
+                    throw TorrentEngineError(kind: .engineFailure, debugReason: description,
+                        storageReleaseFailure: .init(reason: .timedOut, diagnosticDescription: description))
                 }
                 // Yield the engine actor while storage finishes. In particular,
                 // termination/checkpointing must not queue behind a blocking wait.
                 try await Task.sleep(for: .milliseconds(50))
             }
+            try Task.checkCancellation()
             DiskDiagnosticsLog.event(
                 "engine.remove.end",
                 fields: [
@@ -517,6 +616,7 @@ actor LibtorrentEngine: TorrentEngine {
                 ]
             )
         } catch {
+            if error is CancellationError { throw error }
             let mappedError = mapBridgeError(error)
             let engineError = TorrentEngineError.normalized(from: mappedError)
             DiskDiagnosticsLog.event(
@@ -746,6 +846,7 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     private func mapBridgeError(_ error: Error) -> TorrentEngineError {
+        if let engineError = error as? TorrentEngineError { return engineError }
         let nsError = error as NSError
 
         guard nsError.domain == bridgeErrorDomain,
@@ -775,7 +876,18 @@ actor LibtorrentEngine: TorrentEngine {
         case .torrentNotFound:
             return TorrentEngineError(kind: .torrentNotFound, debugReason: nsError.localizedDescription)
         case .engineFailure:
-            return TorrentEngineError(kind: .engineFailure, debugReason: nsError.localizedDescription)
+            let startupFailure: TorrentStorageReleaseFailure.StartupFailure?
+            if let snapshot = nsError.userInfo[bridgeStartupFailureKey] as? [String: Any],
+               let data = try? JSONSerialization.data(withJSONObject: snapshot) {
+                startupFailure = try? JSONDecoder().decode(TorrentStorageReleaseFailure.StartupFailure.self, from: data)
+            } else { startupFailure = nil }
+            let releaseFailure = (nsError.userInfo[bridgeStorageReleaseReasonKey] as? String)
+                .flatMap(TorrentStorageReleaseFailure.Reason.init(rawValue:))
+                .map { TorrentStorageReleaseFailure(reason: $0,
+                    diagnosticDescription: nsError.userInfo[bridgeStorageReleaseDiagnosticKey] as? String,
+                    startupFailure: startupFailure) }
+            return TorrentEngineError(kind: .engineFailure, debugReason: nsError.localizedDescription,
+                                      storageReleaseFailure: releaseFailure)
         case .draftPreparationLost:
             return TorrentEngineError(kind: .draftPreparationLost, debugReason: nsError.localizedDescription)
         }

@@ -6,6 +6,56 @@ import XCTest
 
 @MainActor
 final class DownloadQueuePolicyTests: XCTestCase {
+    func testPendingRemovalIsExcludedFromWaitingRanksAndNormalizationNeverChangesItsIntent() {
+        var pending = makeTestRecord(status: .stopped)
+        pending.removalOperation = .init(id: UUID(), phase: .interrupted, deletesFiles: true)
+        pending.downloadQueueOrder = .max
+        pending.downloadTasterOrder = 90
+        pending.isDownloadQueueOverride = true
+        var waiting = makeTestRecord(status: .stopped)
+        waiting.downloadQueueOrder = 3
+        XCTAssertEqual(DownloadQueuePolicy.waitingRecords(in: [pending, waiting]).map(\.id), [waiting.id])
+        XCTAssertEqual(DownloadQueuePolicy.nextOrder(in: [pending, waiting]), 4)
+        let normalized = DownloadQueuePolicy.normalizedForRestore([pending, waiting], limit: 0)
+        XCTAssertEqual(normalized[0], pending)
+        XCTAssertEqual(normalized[1].downloadQueueOrder, 3)
+        var attempted = pending
+        DownloadQueuePolicy.enqueue(&attempted, order: 4)
+        XCTAssertEqual(attempted, pending)
+    }
+
+    func testActivePendingRemovalKeepsItsSlotUntilConfirmedReleaseAndCannotBeParked() {
+        var pending = makeTestRecord(status: .downloading)
+        pending.removalOperation = .init(id: UUID(), phase: .requested, deletesFiles: true)
+        pending.downloadTasterOrder = 8
+        let other = makeTestRecord(status: .downloading)
+        XCTAssertTrue(DownloadQueuePolicy.occupiesSlot(pending))
+        XCTAssertEqual(DownloadQueuePolicy.availableSlots(in: [pending], limit: 1), 0)
+        let normalized = DownloadQueuePolicy.normalizedForRestore([other, pending], limit: 1)
+        XCTAssertEqual(normalized[1], pending)
+        XCTAssertEqual(DownloadQueuePolicy.waitingRecords(in: normalized).map(\.id), [other.id])
+        XCTAssertEqual(normalized, DownloadQueuePolicy.normalizedForRestore(normalized, limit: 1))
+        pending.status = .checking
+        XCTAssertTrue(DownloadQueuePolicy.occupiesSlot(pending))
+        pending.lastKnownProgress = 1
+        XCTAssertFalse(DownloadQueuePolicy.occupiesSlot(pending), "A seed verification still stays outside the download limit")
+        pending.status = .stopped // The owner updates status after actual native release.
+        XCTAssertEqual(DownloadQueuePolicy.availableSlots(in: [pending], limit: 1), 1)
+    }
+
+    func testPendingExtraSlotDoesNotDisplaceTheExistingOrdinaryGroup() {
+        var pendingExtra = makeTestRecord(status: .downloading)
+        pendingExtra.removalOperation = .init(id: UUID(), phase: .deleting, deletesFiles: true)
+        pendingExtra.isDownloadQueueOverride = true
+        let first = makeTestRecord(status: .downloading)
+        let second = makeTestRecord(status: .downloading)
+        let normalized = DownloadQueuePolicy.normalizedForRestore([second, first, pendingExtra], limit: 2)
+        XCTAssertEqual(normalized[2], pendingExtra)
+        XCTAssertTrue(DownloadQueuePolicy.waitingRecords(in: normalized).isEmpty)
+        XCTAssertEqual(normalized.filter(DownloadQueuePolicy.occupiesSlot).count, 3)
+        XCTAssertEqual(DownloadQueuePolicy.availableSlots(in: normalized, limit: 2), 0)
+    }
+
     func testFIFOUsesOrderOfAdmissionAndExcludesManualStopsAndSavedRecords() {
         var first = makeTestRecord(status: .stopped)
         first.downloadQueueOrder = 4

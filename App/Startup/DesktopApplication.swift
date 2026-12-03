@@ -165,6 +165,9 @@ struct DesktopApplication: App {
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
                 .onAppear {
                     if LaunchMode.current == .live {
+                        store.revealRemainingRemovalFiles = { url in
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
                         dockSpeedBadges.connect(to: store)
                     }
                     appDelegate.terminationHandler = store
@@ -175,6 +178,14 @@ struct DesktopApplication: App {
                         store?.canFinishAutomaticQuit() ?? false
                     }
                     appDelegate.automaticQuitDidCancel = { [weak store = store] in store?.automaticQuit.cancel() }
+                    appDelegate.automaticTerminationDidCancel = { [weak store = store] in
+                        store?.automaticQuit.automaticTerminationDidCancel()
+                    }
+                    if LaunchMode.current == .live {
+                        store.requestApplicationRelaunch = { [weak appDelegate = appDelegate] in
+                            appDelegate?.requestRelaunch()
+                        }
+                    }
                     appDelegate.userAttentionHandler = store
                     appDelegate.terminationFailurePresenter = TerminationAlertPresenter { [weak store = store] in
                         store?.preferences.localeOverride ?? .system

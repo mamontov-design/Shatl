@@ -186,8 +186,10 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var groupCanStop = false
     var behavior = TorrentBehaviorPresentation()
     var holdsDepartingAnalysisBadge = false
-    var showsBehaviorBadge: Bool { behavior.isVisible || holdsDepartingAnalysisBadge }
+    var showsBehaviorBadge: Bool { !hasPendingRemoval && (behavior.isVisible || holdsDepartingAnalysisBadge) }
     var isAutomaticRemovalPending = false
+    var isManualRemovalInProgress = false
+    var hasPendingRemoval = false
     var stopAfterDownload = false
     var showsStopAfterDownloadSetting = false
     var canChangeStopAfterDownload = false
@@ -238,7 +240,7 @@ extension TorrentRowState {
     /// there, the one after a restart or before seeding alike: the card shows
     /// the progress it last knew, 100 %.
     var usesFinishedLayout: Bool {
-        guard errorState == nil, !isPendingAddition, !isAutomaticRemovalPending else { return false }
+        guard errorState == nil, !isPendingAddition, !isAutomaticRemovalPending, !hasPendingRemoval else { return false }
 
         return status.showsFinishedCard(at: progress)
     }

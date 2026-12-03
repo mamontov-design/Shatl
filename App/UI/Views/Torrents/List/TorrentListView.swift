@@ -153,6 +153,10 @@ struct TorrentListView: View {
                                     onCollapse: { store.collapseExpanded(for: torrentID) },
                                     onRecheckFolder: { store.recheckUnavailableFolder(id: torrentID) },
                                     onRetry: { store.retryAfterRuntimeError(id: torrentID) },
+                                    onContinueRemoval: { store.continueTorrentRemoval(id: torrentID) },
+                                    onRestartApplication: { store.requestRestartForTorrentRemoval(id: torrentID) },
+                                    onRevealRemainingFiles: { store.revealTorrentRemovalFiles(id: torrentID) },
+                                    onForgetRemoval: { store.forgetTorrentRemoval(id: torrentID) },
                                     resolveSavedSpaceStatus: {
                                         await store.savedDownloadSpaceStatus(for: torrentID)
                                     },
