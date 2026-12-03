@@ -63,8 +63,7 @@ struct RuntimeEnvironment {
             ),
             torrentPayloadLocator: payloadLocator,
             torrentPayloadDeletionService: TorrentPayloadDeletionService(
-                payloadLocator: payloadLocator,
-                manifestStore: TorrentPayloadDeletionManifestStore(directories: directories)
+                payloadLocator: payloadLocator
             ),
             externalOpenRouter: externalOpenRouter,
             userEventNotifier: MacTorrentUserEventNotifier(),

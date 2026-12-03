@@ -45,8 +45,7 @@ extension RuntimeEnvironment {
             ),
             torrentPayloadLocator: payloadLocator,
             torrentPayloadDeletionService: TorrentPayloadDeletionService(
-                payloadLocator: payloadLocator,
-                manifestStore: TorrentPayloadDeletionManifestStore(directories: directories)
+                payloadLocator: payloadLocator
             ),
             externalOpenRouter: ExternalOpenRouter(),
             userEventNotifier: nil,

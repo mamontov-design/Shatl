@@ -140,23 +140,6 @@ final class AddTorrentReviewModel: ObservableObject {
         }
     }
 
-    private var capacityReadTask: Task<DiskSpaceInfo?, Never>?
-    private var capacityReadID = UUID()
-
-    func readCapacity(at path: String, using read: @escaping @Sendable (String) async -> DiskSpaceInfo?) async -> DiskSpaceInfo? {
-        let id = UUID()
-        capacityReadID = id
-        let previous = capacityReadTask
-        _ = await previous?.value
-        guard !Task.isCancelled, capacityReadID == id else { return nil }
-        let task = Task { await read(path) }
-        capacityReadTask = task
-        let result = await task.value
-        guard !Task.isCancelled, capacityReadID == id else { return nil }
-        capacityReadTask = nil
-        return result
-    }
-
     var currentItemID: UUID? { currentItem?.id }
     var metadataProgress: Double { currentItem?.metadataProgress ?? 0 }
     var firstMetadataBlockAt: ContinuousClock.Instant? { currentItem?.firstMetadataBlockAt }

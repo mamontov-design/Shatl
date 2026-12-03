@@ -64,7 +64,7 @@ enum AddTorrentReviewLayout {
     /// and the room around it, so the two curves keep one gap.
     static let summaryCornerRadiusAboveMessage: CGFloat =
         MessageBlockPrimary.cornerRadius + summaryMessageInset
-    static let freeSpaceRefreshInterval = Duration.seconds(1)
+    static let freeSpaceRefreshInterval = Duration.seconds(2)
     static let filesVerticalPadding: CGFloat = 4
     /// A group's title, the gap under it and a metric plate.
     static let standardSummaryMetricsHeight: CGFloat = 44

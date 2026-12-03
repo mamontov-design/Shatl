@@ -1,11 +1,34 @@
 /*
 
-Copyright (c) 2017-2020, 2022, Arvid Norberg
+Copyright (c) 2017-2020, Arvid Norberg
 Copyright (c) 2017, Steven Siloti
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_PATH_HPP_INCLUDED
@@ -32,6 +55,10 @@ see LICENSE file.
 #define _GNU_SOURCE
 #endif
 
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 600
+#endif
+
 #include <unistd.h>
 #include <sys/uio.h>
 #include <fcntl.h>
@@ -45,15 +72,8 @@ see LICENSE file.
 #include "libtorrent/error_code.hpp"
 #include "libtorrent/assert.hpp"
 #include "libtorrent/time.hpp"
-#include "libtorrent/flags.hpp"
 
 namespace libtorrent {
-
-	using file_attributes_t = flags::bitfield_flag<std::uint32_t, struct file_attribute_tag>;
-	using file_status_flag_t = flags::bitfield_flag<std::uint32_t, struct file_status_flag_tag>;
-
-	// internal flags for stat_file
-	constexpr file_status_flag_t dont_follow_links = 0_bit;
 
 	struct file_status
 	{
@@ -61,24 +81,39 @@ namespace libtorrent {
 		std::uint64_t atime = 0;
 		std::uint64_t mtime = 0;
 		std::uint64_t ctime = 0;
-
-		static constexpr file_attributes_t directory = 0_bit;
-		static constexpr file_attributes_t hidden = 1_bit;
-		static constexpr file_attributes_t executable = 2_bit;
-		static constexpr file_attributes_t symlink = 3_bit;
-		file_attributes_t mode = file_attributes_t{};
+		enum {
+#if defined TORRENT_WINDOWS
+			fifo = 0x1000, // named pipe (fifo)
+			character_special = 0x2000,  // character special
+			directory = 0x4000,  // directory
+			regular_file = 0x8000  // regular
+#else
+			fifo = 0010000, // named pipe (fifo)
+			character_special = 0020000,  // character special
+			directory = 0040000,  // directory
+			block_special = 0060000,  // block special
+			regular_file = 0100000,  // regular
+			link = 0120000,  // symbolic link
+			socket = 0140000  // socket
+#endif
+		} modes_t;
+		int mode = 0;
 	};
 
+	// internal flags for stat_file
+	enum { dont_follow_links = 1 };
 	TORRENT_EXTRA_EXPORT void stat_file(std::string const& f, file_status* s
-		, error_code& ec, file_status_flag_t flags = {});
+		, error_code& ec, int flags = 0);
 	TORRENT_EXTRA_EXPORT void rename(std::string const& f
 		, std::string const& newf, error_code& ec);
 	TORRENT_EXTRA_EXPORT void create_directories(std::string const& f
 		, error_code& ec);
-	TORRENT_EXTRA_EXPORT void create_directory(std::string const& f, error_code& ec);
+	TORRENT_EXTRA_EXPORT void create_directory(std::string const& f
+		, error_code& ec);
+	TORRENT_EXTRA_EXPORT void remove_all(std::string const& f
+		, error_code& ec);
 	TORRENT_EXTRA_EXPORT void remove(std::string const& f, error_code& ec);
-	TORRENT_EXTRA_EXPORT bool exists(
-		std::string const& f, error_code& ec, file_status_flag_t flags = {});
+	TORRENT_EXTRA_EXPORT bool exists(std::string const& f, error_code& ec);
 	TORRENT_EXTRA_EXPORT bool is_directory(std::string const& f
 		, error_code& ec);
 

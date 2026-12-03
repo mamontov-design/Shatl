@@ -1,23 +1,44 @@
 /*
 
-Copyright (c) 2007, 2011, 2013-2021, Arvid Norberg
-Copyright (c) 2016, 2021, Alden Torres
+Copyright (c) 2007, 2011, 2013-2020, Arvid Norberg
+Copyright (c) 2016, Alden Torres
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_CHAINED_BUFFER_HPP_INCLUDED
 #define TORRENT_CHAINED_BUFFER_HPP_INCLUDED
 
 #include "libtorrent/config.hpp"
-#include "libtorrent/aux_/debug.hpp"
+#include "libtorrent/debug.hpp"
 #include "libtorrent/aux_/buffer.hpp"
 
 #include <deque>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "libtorrent/aux_/disable_warnings_push.hpp"
@@ -32,7 +53,8 @@ see LICENSE file.
 #define TORRENT_CPP98_DEQUE 0
 #endif
 
-namespace libtorrent::aux {
+namespace libtorrent {
+namespace aux {
 
 	// TODO: 2 this type should probably be renamed to send_buffer
 	struct TORRENT_EXTRA_EXPORT chained_buffer : private single_threaded
@@ -105,17 +127,11 @@ namespace libtorrent::aux {
 
 		void pop_front(int bytes_to_pop);
 
-		// Holder concept: provides char* data() const. If the holder
-		// also has a zero-arg size() (e.g. aux::buffer's malloc-usable
-		// rounded capacity, or a span's length), the trailing bytes
-		// beyond used_size are exposed as slack for subsequent
-		// send_buffer() calls to coalesce small messages into. Holders
-		// without size() (e.g. disk_buffer_holder, whose backing
-		// allocation may not be fully owned) suppress that piggybacking.
 		template <typename Holder>
 		void append_buffer(Holder buffer, int used_size)
 		{
 			TORRENT_ASSERT(is_single_thread());
+			TORRENT_ASSERT(int(buffer.size()) >= used_size);
 			m_vec.emplace_back();
 			buffer_t& b = m_vec.back();
 			init_buffer_entry<Holder>(b, std::move(buffer), used_size);
@@ -125,6 +141,7 @@ namespace libtorrent::aux {
 		void prepend_buffer(Holder buffer, int used_size)
 		{
 			TORRENT_ASSERT(is_single_thread());
+			TORRENT_ASSERT(int(buffer.size()) >= used_size);
 			m_vec.emplace_front();
 			buffer_t& b = m_vec.front();
 			init_buffer_entry<Holder>(b, std::move(buffer), used_size);
@@ -153,12 +170,6 @@ namespace libtorrent::aux {
 		~chained_buffer();
 
 	private:
-		template <typename T, typename = void>
-		struct has_size : std::false_type
-		{};
-		template <typename T>
-		struct has_size<T, std::void_t<decltype(std::declval<T const&>().size())>> : std::true_type
-		{};
 
 		template <typename Holder>
 		void init_buffer_entry(buffer_t& b, Holder buf, int used_size)
@@ -166,11 +177,7 @@ namespace libtorrent::aux {
 			static_assert(sizeof(Holder) <= sizeof(b.holder), "buffer holder too large");
 
 			b.buf = buf.data();
-			if constexpr (has_size<Holder>::value)
-				b.size = int(buf.size());
-			else
-				b.size = used_size;
-			TORRENT_ASSERT(b.size >= used_size);
+			b.size = static_cast<int>(buf.size());
 			b.used_size = used_size;
 
 #ifdef _MSC_VER
@@ -222,6 +229,7 @@ namespace libtorrent::aux {
 		bool m_destructed;
 #endif
 	};
+}
 }
 
 #endif

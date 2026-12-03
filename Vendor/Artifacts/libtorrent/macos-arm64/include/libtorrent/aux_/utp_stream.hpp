@@ -1,28 +1,52 @@
 /*
 
 Copyright (c) 2010-2021, Arvid Norberg
-Copyright (c) 2015-2018, 2020-2021, Alden Torres
+Copyright (c) 2015-2018, Alden Torres
 Copyright (c) 2017, Steven Siloti
 Copyright (c) 2020, Paul-Louis Ageneau
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_UTP_STREAM_HPP_INCLUDED
 #define TORRENT_UTP_STREAM_HPP_INCLUDED
 
-#include "libtorrent/aux_/udp_socket.hpp"
-#include "libtorrent/aux_/io_bytes.hpp"
+#include "libtorrent/udp_socket.hpp"
+#include "libtorrent/io.hpp"
 #include "libtorrent/aux_/packet_buffer.hpp"
 #include "libtorrent/error_code.hpp"
 #include "libtorrent/time.hpp"
 #include "libtorrent/close_reason.hpp"
 #include "libtorrent/aux_/timestamp_history.hpp"
-#include "libtorrent/aux_/sliding_average.hpp"
+#include "libtorrent/sliding_average.hpp"
 #include "libtorrent/address.hpp"
 #include "libtorrent/aux_/invariant_check.hpp"
+#include "libtorrent/aux_/storage_utils.hpp" // for iovec_t
 
 #include <functional>
 
@@ -32,9 +56,8 @@ see LICENSE file.
 #include "libtorrent/aux_/disable_warnings_pop.hpp"
 #endif
 
-namespace libtorrent::aux {
-
-	using iovec_t = span<char>;
+namespace libtorrent {
+namespace aux {
 
 #ifndef TORRENT_UTP_LOG_ENABLE
 	#define TORRENT_UTP_LOG 0
@@ -385,18 +408,21 @@ struct TORRENT_EXTRA_EXPORT utp_stream
 			return 0;
 		}
 
+#if TORRENT_USE_ASSERTS
 		size_t buf_size = 0;
+#endif
 
 		for (auto i = buffer_sequence_begin(buffers)
 			, end(buffer_sequence_end(buffers)); i != end; ++i)
 		{
-			if (i->size() == 0) continue;
 			add_write_buffer(i->data(), int(i->size()));
+#if TORRENT_USE_ASSERTS
 			buf_size += i->size();
+#endif
 		}
 		std::size_t ret = write_some(true);
 		TORRENT_ASSERT(ret <= buf_size);
-		if (ret == 0 && buf_size > 0)
+		if(ret == 0)
 		{
 			ec = boost::asio::error::would_block;
 			return 0;
@@ -1038,6 +1064,7 @@ private:
 	std::vector<packet*> m_needs_resend;
 };
 
+}
 }
 
 #endif

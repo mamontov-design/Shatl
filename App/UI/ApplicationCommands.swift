@@ -2,16 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import SwiftUI
-#if DEBUG
-import AppKit
-#endif
 
 struct ApplicationCommands: Commands {
     @ObservedObject var store: AppStore
     @ObservedObject var dockSpeedBadges: DockSpeedBadgeController
     @ObservedObject var menuBarSpeeds: MenuBarSpeedController
     #if DEBUG
-    @ObservedObject private var scrollCapture = ScrollHitchCaptureController.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -25,51 +21,6 @@ struct ApplicationCommands: Commands {
 
         #if DEBUG
         CommandMenu("settings.tab.debug") {
-            Button("menu.debug.scroll_recording.start") {
-                scrollCapture.start(metadata: [
-                    "textLog": String(store.preferences.isLoggingEnabled),
-                    "diskLog": String(store.preferences.isDiskDiagnosticsLoggingEnabled),
-                    "metricAnimationLog": String(store.preferences.isMetricAnimationDiagnosticsLoggingEnabled),
-                    "snapshotLog": String(store.preferences.isSnapshotDiagnosticsLoggingEnabled),
-                    "additionLog": String(store.preferences.isAddTorrentReviewDiagnosticsLoggingEnabled),
-                    "cardLayoutLog": String(store.preferences.isCardLayoutDiagnosticsLoggingEnabled),
-                    "tasterLog": String(store.preferences.isDownloadTasterDiagnosticsLoggingEnabled),
-                    "speedDisplayLocation": store.preferences.speedDisplayLocation.rawValue,
-                    "rollsNumberChanges": String(store.preferences.rollsNumberChanges),
-                    "reduceMotion": String(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion),
-                    "metricsMode": store.preferences.metricsMode.rawValue,
-                    "performanceProfile": store.preferences.performanceProfile.rawValue,
-                    "queueEnabled": String(store.preferences.downloadQueueEnabled),
-                    "queueLimit": String(store.preferences.downloadQueueLimit),
-                    "recordCount": String(store.torrents.count),
-                    "activeDownloadCount": String(CardSimplificationLevel.activeDownloadCount(in: store.torrents)),
-                    "cardSimplification": String(store.cardSimplification.rawValue),
-                    "dockPreview": String(dockSpeedBadges.isPreviewing),
-                    "menuBarPreview": String(menuBarSpeeds.isPreviewing),
-                    "menuBarLayoutInstrumentation": "none",
-                    "menuBarRenderer": "nativeImage",
-                    "menuBarNumberAnimation": "none",
-                    "menuBarTemplateUpdates": "fullImageWhenStateChanges",
-                    "clockFormat": "HH:mm:ss.SSS"
-                ])
-            }
-            .disabled(scrollCapture.isRecording || scrollCapture.isSaving)
-            Button("menu.debug.scroll_recording.stop_save") {
-                scrollCapture.stopAndSave(locale: store.preferences.localeOverride)
-            }
-            .disabled(!scrollCapture.isRecording)
-            Button("menu.debug.scroll_recording.mark") {
-                scrollCapture.mark()
-            }
-            .keyboardShortcut("m", modifiers: [.command, .option, .shift])
-            .disabled(!scrollCapture.isRecording)
-            Button("menu.debug.scroll_recording.save_last") {
-                scrollCapture.saveLast(locale: store.preferences.localeOverride)
-            }
-            .disabled(!scrollCapture.hasCapture || scrollCapture.isRecording || scrollCapture.isSaving)
-
-            Divider()
-
             Toggle("menu.debug.dock_speed_badges", isOn: Binding(
                 get: { dockSpeedBadges.isPreviewing },
                 set: { dockSpeedBadges.setPreviewing($0) }
@@ -81,9 +32,6 @@ struct ApplicationCommands: Commands {
 
             Button("menu.debug.message_block") {
                 openWindow(id: "debug-message-block")
-            }
-            Button("menu.debug.error_card") {
-                openWindow(id: "debug-error-card")
             }
 
             Button("menu.debug.show_onboarding") {
@@ -172,25 +120,22 @@ struct ApplicationCommands: Commands {
                 // Several downloads may both run and wait, so the menu
                 // offers both. ⌘. goes to what the toolbar's button would do.
                 Button {
-                    guard !selectionHasPendingRemoval else { return }
                     store.startSelectedTorrent()
                 } label: {
                     Label("torrent.action.start", systemImage: "play")
                 }
                 .keyboardShortcut(store.toolbarRunAction == .start ? KeyboardShortcut(".") : nil)
-                .disabled(selectionHasPendingRemoval || !store.canStartSelectedTorrents)
+                .disabled(!store.canStartSelectedTorrents)
 
                 Button {
-                    guard !selectionHasPendingRemoval else { return }
                     store.stopSelectedTorrent()
                 } label: {
                     Label("torrent.action.stop", systemImage: "stop")
                 }
                 .keyboardShortcut(store.toolbarRunAction == .stop ? KeyboardShortcut(".") : nil)
-                .disabled(selectionHasPendingRemoval || !store.canStopSelectedTorrents)
+                .disabled(!store.canStopSelectedTorrents)
             } else {
-                if QueueCommandPresentation.showsStartNow, let selectedTorrent, !selectedTorrent.hasPendingRemoval,
-                    selectedTorrent.isWaitingInDownloadQueue
+                if QueueCommandPresentation.showsStartNow, let selectedTorrent, selectedTorrent.isWaitingInDownloadQueue
                     || (selectedTorrent.id == store.tastingDownloadID && DownloadQueuePolicy.occupiesSlot(selectedTorrent)) {
                     Button {
                         store.startTorrentNow(id: selectedTorrent.id)
@@ -201,7 +146,7 @@ struct ApplicationCommands: Commands {
                 }
                 let startsSelection = store.toolbarRunAction == .start
                 Button {
-                    guard !selectionHasPendingRemoval, let selectedTorrentID else { return }
+                    guard let selectedTorrentID else { return }
                     store.toggleTorrentRunningState(id: selectedTorrentID)
                 } label: {
                     Label {
@@ -242,10 +187,6 @@ struct ApplicationCommands: Commands {
         store.selectedTorrentCount > 1
     }
 
-    private var selectionHasPendingRemoval: Bool {
-        TorrentSelectionActions.selectionHasPendingRemoval(in: store)
-    }
-
     private var selectedTorrentID: UUID? {
         store.selectedTorrentID
     }
@@ -265,12 +206,11 @@ struct ApplicationCommands: Commands {
     }
 
     private var isToggleRunningStateEnabled: Bool {
-        guard !selectionHasPendingRemoval, let selectedTorrentID else { return false }
+        guard let selectedTorrentID else { return false }
         return store.canToggleRunningState(for: selectedTorrentID)
     }
 
     private var isRemoveFromListEnabled: Bool {
-        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return store.isToolbarRemoveEnabled
         }
@@ -279,7 +219,6 @@ struct ApplicationCommands: Commands {
     }
 
     private var isRemoveWithFilesEnabled: Bool {
-        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return store.isToolbarRemoveEnabled && store.selectedTorrentsHaveOwnFiles
         }
@@ -289,7 +228,6 @@ struct ApplicationCommands: Commands {
 
     /// One download is opened at a time.
     private var isOpenEnabled: Bool {
-        guard !selectionHasPendingRemoval else { return false }
         guard selectedTorrent?.errorState == nil else { return false }
         return store.selectedTorrentNavigationAvailability.canOpen
     }
@@ -297,7 +235,6 @@ struct ApplicationCommands: Commands {
     /// Several are shown without asking each for its files first: the ones
     /// with nothing on disk yet are left out as Finder opens.
     private var isRevealEnabled: Bool {
-        guard !selectionHasPendingRemoval else { return false }
         if hasSeveralSelected {
             return true
         }

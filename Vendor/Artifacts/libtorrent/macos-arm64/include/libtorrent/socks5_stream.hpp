@@ -1,11 +1,34 @@
 /*
 
-Copyright (c) 2007, 2009-2010, 2014-2021, Arvid Norberg
-Copyright (c) 2020-2021, Alden Torres
+Copyright (c) 2007, 2009-2010, 2013-2020, Arvid Norberg
+Copyright (c) 2016, Alden Torres
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_SOCKS5_STREAM_HPP_INCLUDED
@@ -13,13 +36,13 @@ see LICENSE file.
 
 #include <functional>
 
-#include "libtorrent/aux_/proxy_base.hpp"
+#include "libtorrent/proxy_base.hpp"
 #include "libtorrent/address.hpp"
 #include "libtorrent/aux_/ip_helpers.hpp" // for is_ip_address
 #include "libtorrent/assert.hpp"
-#include "libtorrent/aux_/debug.hpp"
-#include "libtorrent/aux_/string_util.hpp" // for to_string
-#include "libtorrent/aux_/socket_io.hpp"
+#include "libtorrent/debug.hpp"
+#include "libtorrent/string_util.hpp" // for to_string
+#include "libtorrent/socket_io.hpp"
 
 namespace libtorrent {
 
@@ -70,7 +93,7 @@ inline boost::system::error_category& get_socks_category()
 { return socks_category(); }
 #endif
 
-class socks5_stream : public aux::proxy_base
+class socks5_stream : public proxy_base
 {
 public:
 
@@ -150,7 +173,7 @@ public:
 		// 4. send SOCKS command message
 
 		ADD_OUTSTANDING_ASYNC("socks5_stream::name_lookup");
-		m_resolver.async_resolve(m_hostname, aux::to_string(m_port).data(), aux::wrap_allocator(
+		m_resolver.async_resolve(m_hostname, to_string(m_port).data(), wrap_allocator(
 			[this](error_code const& ec, tcp::resolver::results_type ips, Handler hn) {
 				name_lookup(ec, std::move(ips), std::move(hn));
 			}, std::move(handler)));
@@ -176,7 +199,7 @@ private:
 		// TODO: we could bind the socket here, since we know what the
 		// target endpoint is of the proxy
 		ADD_OUTSTANDING_ASYNC("socks5_stream::connected");
-		m_sock.async_connect(i->endpoint(), aux::wrap_allocator(
+		m_sock.async_connect(i->endpoint(), wrap_allocator(
 			[this](error_code const& ec, Handler hn)
 			{ connected(ec, std::move(hn)); }, std::move(h)));
 	}
@@ -206,7 +229,7 @@ private:
 				write_uint8(2, p); // username/password
 			}
 			ADD_OUTSTANDING_ASYNC("socks5_stream::handshake1");
-			async_write(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+			async_write(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 				[this](error_code const& ec, std::size_t, Handler hn) {
 					handshake1(ec, std::move(hn));
 				}, std::move(h)));
@@ -229,7 +252,7 @@ private:
 
 		ADD_OUTSTANDING_ASYNC("socks5_stream::handshake2");
 		m_buffer.resize(2);
-		async_read(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+		async_read(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 			[this](error_code const& ec, std::size_t, Handler hn) {
 				handshake2(ec, std::move(hn));
 			}, std::move(h)));
@@ -277,7 +300,7 @@ private:
 			write_string(m_password, p);
 
 			ADD_OUTSTANDING_ASYNC("socks5_stream::handshake3");
-			async_write(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+			async_write(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 				[this](error_code const& ec, std::size_t const, Handler hn) {
 					handshake3(ec, std::move(hn));
 				}, std::move(h)));
@@ -297,7 +320,7 @@ private:
 
 		ADD_OUTSTANDING_ASYNC("socks5_stream::handshake4");
 		m_buffer.resize(2);
-		async_read(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+		async_read(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 			[this](error_code const& ec, std::size_t, Handler hn) {
 				handshake4(ec, std::move(hn));
 			}, std::move(h)));
@@ -394,7 +417,7 @@ private:
 		}
 
 		ADD_OUTSTANDING_ASYNC("socks5_stream::connect1");
-		async_write(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+		async_write(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 			[this](error_code const& ec, std::size_t, Handler hn) {
 				connect1(ec, std::move(hn));
 			}, std::move(h)));
@@ -412,7 +435,7 @@ private:
 			m_buffer.resize(8);
 
 		ADD_OUTSTANDING_ASYNC("socks5_stream::connect2");
-		async_read(m_sock, boost::asio::buffer(m_buffer), aux::wrap_allocator(
+		async_read(m_sock, boost::asio::buffer(m_buffer), wrap_allocator(
 			[this](error_code const& ec, std::size_t, Handler hn) {
 				connect2(ec, std::move(hn));
 			}, std::move(h)));
@@ -495,7 +518,7 @@ private:
 
 			ADD_OUTSTANDING_ASYNC("socks5_stream::connect3");
 			async_read(m_sock, boost::asio::buffer(&m_buffer[m_buffer.size() - extra_bytes], extra_bytes)
-				, aux::wrap_allocator([this](error_code const& ec, std::size_t, Handler hn) {
+				, wrap_allocator([this](error_code const& ec, std::size_t, Handler hn) {
 					connect3(ec, std::move(hn));
 				}, std::move(h)));
 		}

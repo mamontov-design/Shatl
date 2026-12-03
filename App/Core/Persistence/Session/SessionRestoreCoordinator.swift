@@ -35,9 +35,6 @@ actor SessionRestoreCoordinator {
         var fallbackStatusesByID: [UUID: TorrentStatus] = [:]
 
         for record in records {
-            // A manual removal is resumed only by an explicit user decision.
-            // Do not resolve its destination, inspect files or register a handle.
-            guard !record.hasPendingRemoval else { continue }
             // Already completed and awaiting list removal. Never restart its
             // engine handle (even if the last saved snapshot said seeding).
             guard !record.isAutomaticRemovalPending else { continue }

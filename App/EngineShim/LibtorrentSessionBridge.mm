@@ -3,12 +3,6 @@
 
 #import "LibtorrentSessionBridge.h"
 
-// Match the vendored build's disabled WebTorrent support and public type layout.
-#ifndef TORRENT_USE_RTC
-#define TORRENT_USE_RTC 0
-#endif
-static_assert(TORRENT_USE_RTC == 0, "The bridge must match libtorrent built without WebTorrent");
-
 #include <ifaddrs.h>
 #include <libproc.h>
 #include <netinet/in.h>
@@ -20,15 +14,11 @@ static_assert(TORRENT_USE_RTC == 0, "The bridge must match libtorrent built with
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <fstream>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <stdexcept>
-#include <system_error>
 #include <thread>
 #include <string>
 #include <unordered_map>
@@ -36,15 +26,15 @@ static_assert(TORRENT_USE_RTC == 0, "The bridge must match libtorrent built with
 
 #include "libtorrent/add_torrent_params.hpp"
 #include "libtorrent/alert_types.hpp"
+#include "libtorrent/bencode.hpp"
+#include "libtorrent/create_torrent.hpp"
 #include "libtorrent/download_priority.hpp"
+#include "libtorrent/entry.hpp"
 #include "libtorrent/file_storage.hpp"
 #include "libtorrent/hex.hpp"
 #include "libtorrent/magnet_uri.hpp"
-#include "libtorrent/load_torrent.hpp"
-#include "libtorrent/pread_disk_io.hpp"
 #include "libtorrent/read_resume_data.hpp"
 #include "libtorrent/session.hpp"
-#include "libtorrent/session_params.hpp"
 #include "libtorrent/ip_filter.hpp"
 #include "libtorrent/settings_pack.hpp"
 #include "libtorrent/torrent_flags.hpp"
@@ -52,190 +42,8 @@ static_assert(TORRENT_USE_RTC == 0, "The bridge must match libtorrent built with
 #include "libtorrent/torrent_info.hpp"
 #include "libtorrent/torrent_status.hpp"
 #include "libtorrent/write_resume_data.hpp"
-#if DEBUG
-#include "libtorrent/extensions.hpp"
-#endif
 
 namespace lt = libtorrent;
-
-static void LTWaitForNativeRemovalTail(lt::session_handle const& session) {
-    // A public, read-only network-thread round trip; this is not a pause.
-    (void)session.is_paused();
-}
-
-static std::string LTNativeReleaseDiagnostic(lt::system_error const& exception) {
-    auto const code = exception.code();
-    return std::string(exception.what()) + " [domain=" + code.category().name()
-        + ", code=" + std::to_string(code.value()) + "]";
-}
-
-static std::string LTNativeReleaseDiagnostic(std::system_error const& exception) {
-    auto const code = exception.code();
-    return std::string(exception.what()) + " [domain=" + code.category().name()
-        + ", code=" + std::to_string(code.value()) + "]";
-}
-
-#if DEBUG
-struct LTInjectedStartupNSError {
-    NSError *original;
-};
-
-struct LTRemovalInjectedFailure {
-    bool enabled = false;
-    std::optional<std::string> description;
-
-    void throwIfEnabled() {
-        if (!enabled) { return; }
-        enabled = false;
-        if (description) { throw std::runtime_error(*description); }
-        throw 1; // A non-standard exception has no diagnostic string to invent.
-    }
-};
-
-struct LTRemovalConfirmationGate {
-    std::mutex mutex;
-    std::condition_variable condition;
-    bool held = true;
-    dispatch_block_t reached;
-    dispatch_block_t finished;
-
-    explicit LTRemovalConfirmationGate(dispatch_block_t callback) : reached([callback copy]) {}
-
-    void arriveAndWait() {
-        dispatch_block_t callback;
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            callback = reached;
-            reached = nil;
-        }
-        if (callback) { callback(); }
-        std::unique_lock<std::mutex> lock(mutex);
-        condition.wait(lock, [this] { return !held; });
-    }
-
-    void release() {
-        { std::lock_guard<std::mutex> lock(mutex); held = false; }
-        condition.notify_all();
-    }
-
-    void notifyFinished() {
-        dispatch_block_t callback;
-        { std::lock_guard<std::mutex> lock(mutex); callback = finished; finished = nil; }
-        if (callback) { callback(); }
-    }
-};
-
-/// Only installed by an explicitly isolated test fixture. Holding the real
-/// removed-alert callout keeps call_job_handlers() ahead of its job destruction,
-/// so the test can prove that the production round trip waits for that tail.
-struct LTRemovalTailTestPlugin final : lt::plugin {
-    lt::torrent_handle handle;
-    lt::session_handle session;
-    dispatch_semaphore_t release;
-    dispatch_block_t reached;
-    dispatch_block_t probeStarted;
-    void (^probeFinished)(BOOL);
-    bool fired = false;
-
-    LTRemovalTailTestPlugin(lt::torrent_handle h, lt::session_handle s,
-                           dispatch_semaphore_t semaphore, dispatch_block_t onReached,
-                           dispatch_block_t onStarted, void (^onFinished)(BOOL))
-        : handle(h), session(s), release(semaphore), reached([onReached copy]),
-          probeStarted([onStarted copy]), probeFinished([onFinished copy]) {}
-
-    lt::feature_flags_t implemented_features() override { return alert_feature; }
-
-    void on_alert(lt::alert const* alert) override {
-        auto const* removed = lt::alert_cast<lt::torrent_removed_alert>(alert);
-        if (!removed || removed->handle != handle || fired) { return; }
-        fired = true;
-        auto const copiedSession = session;
-        dispatch_block_t started = probeStarted;
-        void (^finished)(BOOL) = probeFinished;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            if (started) { started(); }
-            BOOL success = YES;
-            try { LTWaitForNativeRemovalTail(copiedSession); }
-            catch (...) { success = NO; }
-            if (finished) { finished(success); }
-        });
-        if (reached) { reached(); }
-        dispatch_semaphore_wait(release, DISPATCH_TIME_FOREVER);
-    }
-};
-#endif
-
-struct LTRemovalOperation {
-    uint64_t token;
-    uint64_t sessionGeneration;
-    std::string recordID;
-    lt::torrent_handle handle;
-    lt::info_hash_t hashes;
-    std::atomic<NSInteger> state{LTTorrentRemovalStatePending};
-    // Worker diagnostics are guarded independently of actor-owned containers.
-    // Release/acquire on state publishes the terminal outcome; the lock also
-    // protects a read against retry or a late failure after session shutdown.
-    std::mutex failureMutex;
-    std::string failureReason;
-    std::optional<std::string> failureDiagnostic;
-    // These fields are only touched on the owning Swift engine actor.
-    std::size_t observers = 1;
-    bool removedAlertReceived = false;
-    bool barrierScheduled = false;
-#if DEBUG
-    std::shared_ptr<LTRemovalConfirmationGate> testGate;
-    LTRemovalInjectedFailure injectedFailure;
-#endif
-};
-
-static void LTScheduleRemovalBarrier(std::shared_ptr<LTRemovalOperation> operation,
-                                    lt::session_handle session, dispatch_queue_t queue) {
-    operation->barrierScheduled = true;
-    dispatch_async(queue, ^{
-        if (operation->state.load(std::memory_order_acquire) != LTTorrentRemovalStatePending) { return; }
-        NSInteger outcome = LTTorrentRemovalStateReleased;
-        std::string failureReason;
-        std::optional<std::string> failureDiagnostic;
-        try {
-            // 2.1.3/pread posts the removed alert inside call_job_handlers(),
-            // before freeing its stop job/storage. A synchronous read-only job
-            // on the same network thread cannot finish before that tail does.
-            // Never run this wait on the Swift engine actor.
-            LTWaitForNativeRemovalTail(session);
-#if DEBUG
-            if (operation->testGate) { operation->testGate->arriveAndWait(); }
-            operation->injectedFailure.throwIfEnabled();
-#endif
-        } catch (lt::system_error const& exception) {
-            outcome = LTTorrentRemovalStateFailed;
-            failureReason = "confirmationFailed";
-            failureDiagnostic = LTNativeReleaseDiagnostic(exception);
-        } catch (std::system_error const& exception) {
-            outcome = LTTorrentRemovalStateFailed;
-            failureReason = "confirmationFailed";
-            failureDiagnostic = LTNativeReleaseDiagnostic(exception);
-        } catch (std::exception const& exception) {
-            outcome = LTTorrentRemovalStateFailed;
-            failureReason = "confirmationFailed";
-            failureDiagnostic = exception.what();
-        } catch (...) {
-            outcome = LTTorrentRemovalStateFailed;
-            failureReason = "unknown";
-        }
-        if (outcome == LTTorrentRemovalStateFailed) {
-            std::lock_guard<std::mutex> lock(operation->failureMutex);
-            operation->failureReason = std::move(failureReason);
-            operation->failureDiagnostic = std::move(failureDiagnostic);
-        }
-        NSInteger pending = LTTorrentRemovalStatePending;
-        // Shutdown invalidates the operation first; late completions cannot
-        // turn interrupted work into successful release.
-        operation->state.compare_exchange_strong(pending, outcome, std::memory_order_release);
-#if DEBUG
-        if (operation->testGate) { operation->testGate->notifyFinished(); }
-#endif
-    });
-}
 
 static NSString * const ShatlLibtorrentErrorDomain = @"mamontov.design.shatl.libtorrent";
 
@@ -273,52 +81,6 @@ static NSError *LTMakeError(ShatlLibtorrentErrorCode code, NSString *message) {
     return [NSError errorWithDomain:ShatlLibtorrentErrorDomain
                                code:code
                            userInfo:@{NSLocalizedDescriptionKey: message}];
-}
-
-static NSError *LTMakeStorageReleaseError(NSString *reason, NSString *diagnostic) {
-    NSMutableDictionary *fields = [@{
-        @"mamontov.design.shatl.libtorrent.storage-release-reason": reason,
-        NSLocalizedDescriptionKey: diagnostic ?: @"Storage release failed without diagnostic details."
-    } mutableCopy];
-    if (diagnostic != nil) { fields[@"mamontov.design.shatl.libtorrent.storage-release-diagnostic"] = diagnostic; }
-    return [NSError errorWithDomain:ShatlLibtorrentErrorDomain
-                              code:ShatlLibtorrentErrorCodeEngineFailure userInfo:fields];
-}
-
-static NSDictionary *LTStartupFailureSnapshot(NSString *stage, NSError *original, NSString *diagnostic, NSString *exceptionKind) {
-    NSMutableDictionary *snapshot = [@{@"stage": stage} mutableCopy];
-    if (original) {
-        snapshot[@"domain"] = original.domain;
-        snapshot[@"code"] = @(original.code);
-        diagnostic = original.localizedDescription;
-    }
-    if (diagnostic) { snapshot[@"diagnosticDescription"] = diagnostic; }
-    if (exceptionKind) { snapshot[@"exceptionKind"] = exceptionKind; }
-    NSMutableArray *causes = [NSMutableArray array];
-    NSMutableSet *seen = [NSMutableSet set];
-    NSError *current = original;
-    if (current) { [seen addObject:[NSValue valueWithNonretainedObject:current]]; }
-    BOOL truncated = NO;
-    while (current) {
-        id underlying = current.userInfo[NSUnderlyingErrorKey];
-        if (![underlying isKindOfClass:NSError.class]) { break; }
-        NSValue *identity = [NSValue valueWithNonretainedObject:underlying];
-        if (causes.count == 4 || [seen containsObject:identity]) { truncated = YES; break; }
-        current = underlying;
-        [seen addObject:identity];
-        [causes addObject:@{@"domain": current.domain, @"code": @(current.code),
-                           @"diagnosticDescription": current.localizedDescription}];
-    }
-    snapshot[@"underlyingCauses"] = [causes copy];
-    snapshot[@"underlyingChainTruncated"] = @(truncated);
-    return [snapshot copy];
-}
-
-static NSError *LTErrorWithStartupFailure(NSError *error, NSDictionary *startupFailure) {
-    if (!startupFailure) { return error; }
-    NSMutableDictionary *fields = [error.userInfo mutableCopy];
-    fields[@"mamontov.design.shatl.libtorrent.startup-failure"] = startupFailure;
-    return [NSError errorWithDomain:error.domain code:error.code userInfo:fields];
 }
 
 /// Names the torrent already in the session, when its name is known, so the
@@ -481,95 +243,6 @@ static BOOL LTDiagnosticsLoggingEnabled(void) {
     static LTLoggingSwitch const loggingSwitch(@"ShatlDiagnosticsBridge");
     return loggingSwitch.value();
 }
-
-// Numeric-only flight recorder entry points. Resolve Objective-C dispatch once;
-// disabled polls perform one armed check and allocate no fields or timers.
-struct LTPerformanceFlightBridge {
-    using Recording = BOOL (*)(id, SEL);
-    using Token = uint64_t (*)(id, SEL);
-    using Subject = uint64_t (*)(id, SEL, uint64_t, uint64_t);
-    using Record = void (*)(id, SEL, uint16_t, uint8_t, uint64_t, uint64_t, int64_t, int64_t, int64_t, uint64_t);
-    Class bridgeClass = Nil;
-    SEL recordingSelector = nullptr;
-    SEL tokenSelector = nullptr;
-    SEL subjectSelector = nullptr;
-    SEL recordSelector = nullptr;
-    Recording recording = nullptr;
-    Token token = nullptr;
-    Subject subject = nullptr;
-    Record record = nullptr;
-
-    LTPerformanceFlightBridge() {
-        bridgeClass = NSClassFromString(@"ShatlDiagnosticsBridge");
-        recordingSelector = NSSelectorFromString(@"performanceRecordingEnabled");
-        tokenSelector = NSSelectorFromString(@"performanceRecordingToken");
-        subjectSelector = NSSelectorFromString(@"performanceSubjectWithHigh:low:");
-        recordSelector = NSSelectorFromString(@"recordPerformanceWithKind:phase:correlationID:subject:value1:value2:value3:recordingToken:");
-        if (bridgeClass != Nil && [bridgeClass respondsToSelector:recordingSelector]
-            && [bridgeClass respondsToSelector:tokenSelector]
-            && [bridgeClass respondsToSelector:subjectSelector] && [bridgeClass respondsToSelector:recordSelector]) {
-            recording = reinterpret_cast<Recording>([bridgeClass methodForSelector:recordingSelector]);
-            token = reinterpret_cast<Token>([bridgeClass methodForSelector:tokenSelector]);
-            subject = reinterpret_cast<Subject>([bridgeClass methodForSelector:subjectSelector]);
-            record = reinterpret_cast<Record>([bridgeClass methodForSelector:recordSelector]);
-        }
-    }
-
-    bool isRecording() const { return recording != nullptr && recording(bridgeClass, recordingSelector); }
-    uint64_t recordingToken() const { return token != nullptr ? token(bridgeClass, tokenSelector) : 0; }
-    void write(uint16_t kind, uint8_t phase, uint64_t correlation, uint64_t row,
-               int64_t first, int64_t second, int64_t third, uint64_t recordingToken) const {
-        if (record != nullptr) record(bridgeClass, recordSelector, kind, phase, correlation, row,
-                                     first, second, third, recordingToken);
-    }
-
-    uint64_t subjectForIdentifier(std::string const& identifier) const {
-        if (!isRecording() || identifier.size() != 36) return 0;
-        uint64_t high = 0, low = 0;
-        int digit = 0;
-        for (std::size_t i = 0; i < identifier.size(); ++i) {
-            char const c = identifier[i];
-            if (i == 8 || i == 13 || i == 18 || i == 23) {
-                if (c != '-') return 0;
-                continue;
-            }
-            int const nibble = c >= '0' && c <= '9' ? c - '0'
-                : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-            if (nibble < 0) return 0;
-            auto& part = digit++ < 16 ? high : low;
-            part = (part << 4) | static_cast<uint64_t>(nibble);
-        }
-        return subject(bridgeClass, subjectSelector, high, low);
-    }
-};
-
-static LTPerformanceFlightBridge const& LTFlightBridge() {
-    static LTPerformanceFlightBridge const bridge;
-    return bridge;
-}
-
-struct LTPerformanceFlightInterval {
-    uint16_t kind;
-    uint64_t correlation;
-    uint64_t subject;
-    uint64_t token;
-    bool armed;
-    int64_t endValue1 = 0;
-    int64_t endValue2 = 0;
-
-    LTPerformanceFlightInterval(uint16_t kind, uint64_t correlation, uint64_t subject = 0,
-                               int64_t first = 0, int64_t second = 0)
-        : kind(kind), correlation(correlation), subject(subject), token(LTFlightBridge().recordingToken()), armed(token != 0) {
-        if (armed) LTFlightBridge().write(kind, 1, correlation, subject, first, second, 0, token);
-    }
-    ~LTPerformanceFlightInterval() {
-        if (armed && LTFlightBridge().recordingToken() == token) {
-            LTFlightBridge().write(kind, 2, correlation, subject, endValue1, endValue2, 0, token);
-        }
-    }
-    LTPerformanceFlightInterval(LTPerformanceFlightInterval const&) = delete;
-    LTPerformanceFlightInterval& operator=(LTPerformanceFlightInterval const&) = delete;
-};
 
 static void LTDiagnosticsLog(NSString *category, NSString *level, NSString *message, BOOL flush) {
     if (!LTDiagnosticsLoggingEnabled()) {
@@ -1204,78 +877,6 @@ static lt::settings_pack LTMakeSessionSettingsPack(LTPerformanceProfile profile,
     return pack;
 }
 
-#if DEBUG
-static void LTIsolateNetworkForTesting(lt::settings_pack& pack) {
-    pack.set_bool(lt::settings_pack::enable_dht, false);
-    pack.set_bool(lt::settings_pack::enable_lsd, false);
-    pack.set_bool(lt::settings_pack::enable_upnp, false);
-    pack.set_bool(lt::settings_pack::enable_natpmp, false);
-    pack.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
-    pack.set_str(lt::settings_pack::outgoing_interfaces, "127.0.0.1");
-}
-#endif
-
-// A draft owns torrent metadata, not the transient runtime state of the
-// metadata-fetch handle. Moving these fields keeps the shared info dictionary
-// and available v2 hashes without retaining peers, counters or transfer flags.
-static lt::add_torrent_params LTMetadataOnlyParams(lt::add_torrent_params source) {
-    lt::add_torrent_params metadata;
-    metadata.ti = std::move(source.ti);
-    metadata.info_hashes = source.info_hashes;
-    metadata.name = std::move(source.name);
-    metadata.trackers = std::move(source.trackers);
-    metadata.tracker_tiers = std::move(source.tracker_tiers);
-    metadata.dht_nodes = std::move(source.dht_nodes);
-    metadata.url_seeds = std::move(source.url_seeds);
-    // libtorrent 2.1 no longer supports BEP 17 HTTP seeds. Do not reinterpret
-    // them as BEP 19 URL seeds; full parsed file metadata stays in the draft
-    // cache for lossless archive export.
-    metadata.merkle_trees = std::move(source.merkle_trees);
-    metadata.merkle_tree_mask = std::move(source.merkle_tree_mask);
-    metadata.verified_leaf_hashes = std::move(source.verified_leaf_hashes);
-    metadata.renamed_files = std::move(source.renamed_files);
-    metadata.comment = std::move(source.comment);
-    metadata.created_by = std::move(source.created_by);
-    metadata.creation_date = source.creation_date;
-    metadata.flags |= source.flags & lt::torrent_flags::i2p_torrent;
-    return metadata;
-}
-
-static lt::add_torrent_params LTLoadTorrentMetadata(NSString *path, lt::error_code& error) {
-    auto metadata = lt::load_torrent_file(LTToStdString(path), error, lt::load_torrent_limits{});
-    if (!error && !metadata.ti) {
-        error = lt::errors::torrent_missing_info;
-    }
-    return metadata;
-}
-
-static void LTApplyArchiveMetadata(lt::add_torrent_params& resumed,
-                                   lt::add_torrent_params const& metadata) {
-    resumed.ti = metadata.ti;
-    // read_resume_data records whether these lists were explicitly saved,
-    // including an empty list. Preserve that choice; older files without the
-    // fields used to obtain their fallback from the legacy torrent_info.
-    if (!(resumed.flags & lt::torrent_flags::deprecated_override_trackers)) {
-        resumed.trackers = metadata.trackers;
-        resumed.tracker_tiers = metadata.tracker_tiers;
-    }
-    if (!(resumed.flags & lt::torrent_flags::deprecated_override_web_seeds)) {
-        resumed.url_seeds = metadata.url_seeds;
-    }
-    if (resumed.merkle_trees.empty()) {
-        resumed.merkle_trees = metadata.merkle_trees;
-        resumed.merkle_tree_mask = metadata.merkle_tree_mask;
-        resumed.verified_leaf_hashes = metadata.verified_leaf_hashes;
-    }
-    for (auto const& rename : metadata.renamed_files) {
-        resumed.renamed_files.emplace(rename);
-    }
-    resumed.dht_nodes = metadata.dht_nodes;
-    resumed.comment = metadata.comment;
-    resumed.created_by = metadata.created_by;
-    resumed.creation_date = metadata.creation_date;
-}
-
 /// A temporary upload-mode torrent that exists only to receive magnet metadata.
 struct LTMagnetMetadataFetch {
     lt::torrent_handle handle;
@@ -1469,26 +1070,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
-    std::map<std::string, std::shared_ptr<LTRemovalOperation>> _removalsByRecordID;
-    std::map<uint64_t, std::shared_ptr<LTRemovalOperation>> _removalsByToken;
-    dispatch_queue_t _removalBarrierQueue;
-    uint64_t _sessionGeneration;
-    uint64_t _nextRemovalToken;
-    uint64_t _removalPruneCursor;
 #if DEBUG
-    BOOL _isolatesNetworkForTesting;
-    std::shared_ptr<LTRemovalConfirmationGate> _removalConfirmationGateForTesting;
-    LTRemovalInjectedFailure _removalRequestFailureForTesting;
-    LTRemovalInjectedFailure _removalConfirmationFailureForTesting;
-    BOOL _failNextRemovalRegistrationForTesting;
-    NSInteger _nativeRemovalRequestCountForTesting;
-    NSInteger _bootFailureStageForTesting;
-    int _bootFailureCodeForTesting;
-    NSInteger _bootFailureKindForTesting;
-    NSError *_bootFailureNSErrorForTesting;
-    NSString *_bootFailureDiagnosticForTesting;
-    uint64_t _performanceFlightCorrelationID;
-    std::shared_ptr<std::atomic<bool>> _preadDiskIOConstructed;
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
     std::unordered_map<std::string, LTMagnetMetadataFetch> _magnetMetadataFetchesByToken;
@@ -1497,9 +1079,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     // Metadata of prepared drafts, kept until Swift releases the draft after
     // closing Review or finishing the add. Each draft owns its entry, so a
     // Review and an add of the same source never drop each other's metadata.
-    // Keep the shared torrent_info together with top-level tracker, rename and
-    // v2 piece-layer metadata; torrent_info alone no longer contains all of it.
-    std::unordered_map<std::string, lt::add_torrent_params> _preparedTorrentParamsByDraftID;
+    // libtorrent provides magnet metadata through a weak/shared pointer to const
+    // torrent_info. Keep it as-is to avoid copying the heavy structure.
+    std::unordered_map<std::string, std::shared_ptr<const lt::torrent_info>> _preparedTorrentInfoByDraftID;
     std::unordered_map<std::string, bool> _stopAfterDownloadByRecordID;
     std::unordered_map<std::string, NSInteger> _lastSnapshotStatusByRecordID;
 #if DEBUG
@@ -1521,7 +1103,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     int _uploadRateLimit;
     int _initialOpenFileLimit;
     BOOL _isShutDown;
-    NSDictionary *_startupFailureSnapshot;
     uint64_t _snapshotTickCounter;
 }
 @end
@@ -1534,7 +1115,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         _resumeDataDirectoryURL = [resumeDataDirectoryURL copy];
         _performanceProfile = LTPerformanceProfileBalanced;
         _snapshotTickCounter = 0;
-        _removalBarrierQueue = dispatch_queue_create("mamontov.design.shatl.removal-barrier", DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }
@@ -1704,139 +1284,69 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     );
 }
 
-- (NSError *)engineUnavailableError {
-    NSString *reason;
-    NSString *diagnostic;
-    if (_isShutDown) {
-        reason = @"engineShutDown";
-        diagnostic = @"Session stopped explicitly before storage release was confirmed.";
-    } else if (_startupFailureSnapshot) {
-        reason = @"engineStartupFailed";
-        diagnostic = _startupFailureSnapshot[@"diagnosticDescription"];
-    } else {
-        reason = @"engineNotStarted";
-        diagnostic = @"Session has not been started.";
-    }
-    return LTErrorWithStartupFailure(LTMakeStorageReleaseError(reason, diagnostic), _startupFailureSnapshot);
-}
-
-- (BOOL)failStartupAtStage:(NSString *)stage originalError:(NSError *)original
-                diagnostic:(NSString *)diagnostic exceptionKind:(NSString *)exceptionKind
-                     error:(NSError * _Nullable __autoreleasing *)error {
-    // Capture the primary failure even when the caller passes error:nil. Later
-    // release attempts read this snapshot, never a secondary bridge wrapper.
-    _startupFailureSnapshot = LTStartupFailureSnapshot(stage, original, diagnostic, exceptionKind);
-    if (error) { *error = [self engineUnavailableError]; }
-    return NO;
-}
-
 - (BOOL)boot:(NSError * _Nullable __autoreleasing *)error {
-    // Explicit shutdown is terminal for this bridge, even if a member survived
-    // some future partial setup path. Only a new app instance may start again.
+    if (_session != nullptr) {
+        return YES;
+    }
+    // Commands arriving while the app quits must not start a new session.
     if (_isShutDown) {
-        if (error) { *error = [self engineUnavailableError]; }
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeSessionNotBooted, @"Сессия libtorrent уже остановлена.");
+        }
         return NO;
     }
-    if (_session) { return YES; }
 
-    std::unique_ptr<lt::session> candidate;
-    NSString *stage = @"preparingSession";
-    int configuredConnections = 0;
-    int configuredFilePool = 0;
-    try {
-        _initialOpenFileLimit = LTCurrentOpenFileLimit();
-        LTRaiseOpenFileLimit();
-        int const openFileLimit = LTCurrentOpenFileLimit();
+    _initialOpenFileLimit = LTCurrentOpenFileLimit();
+    LTRaiseOpenFileLimit();
+    int const openFileLimit = LTCurrentOpenFileLimit();
 #if DEBUG
-        _diagnosticAlertsEnabled = LTDiagnosticsLoggingEnabled();
-        _peerEventsWindowStartedAt = std::chrono::steady_clock::now();
+    _diagnosticAlertsEnabled = LTDiagnosticsLoggingEnabled();
+    _peerEventsWindowStartedAt = std::chrono::steady_clock::now();
 #endif
-        lt::settings_pack pack = LTMakeSessionSettingsPack(
-            _performanceProfile, openFileLimit, _portForwardingEnabled, LT_DIAGNOSTIC_ALERTS_ENABLED);
+    lt::settings_pack pack = LTMakeSessionSettingsPack(
+        _performanceProfile,
+        openFileLimit,
+        _portForwardingEnabled,
+        LT_DIAGNOSTIC_ALERTS_ENABLED
+    );
+
+    try {
         pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
         pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
-#if DEBUG
-        if (_isolatesNetworkForTesting) LTIsolateNetworkForTesting(pack);
-#endif
-        lt::session_params params(pack);
-#if DEBUG
-        if (_isolatesNetworkForTesting) {
-            params.ip_filter.add_rule(lt::make_address("0.0.0.0"), lt::make_address("255.255.255.255"), lt::ip_filter::blocked);
-            params.ip_filter.add_rule(lt::make_address("::"), lt::make_address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), lt::ip_filter::blocked);
-            params.ip_filter.add_rule(lt::make_address("127.0.0.0"), lt::make_address("127.255.255.255"), 0);
-            params.ip_filter.add_rule(lt::make_address("::1"), lt::make_address("::1"), 0);
-        }
-        _preadDiskIOConstructed = std::make_shared<std::atomic<bool>>(false);
-        params.disk_io_constructor = [constructed = _preadDiskIOConstructed](
-            lt::io_context& context, lt::settings_interface const& settings, lt::counters& counters) {
-            auto disk = lt::pread_disk_io_constructor(context, settings, counters);
-            constructed->store(true);
-            return disk;
-        };
-#else
-        params.disk_io_constructor = lt::pread_disk_io_constructor;
-#endif
-        configuredConnections = pack.get_int(lt::settings_pack::connections_limit);
-        configuredFilePool = pack.get_int(lt::settings_pack::file_pool_size);
-        stage = @"sessionConstruction";
-#if DEBUG
-        [self throwBootFailureForTestingAtStage:1];
-#endif
-        candidate = std::make_unique<lt::session>(std::move(params));
-        stage = @"postConstructionSetup";
-#if DEBUG
-        [self throwBootFailureForTestingAtStage:2];
-#endif
-        // Configure the candidate before publishing it. A thrown setup call
-        // destroys this local session; the next boot must perform a real retry.
+        _session = std::make_unique<lt::session>(pack);
+        // All peers, including LAN, share the session's bandwidth budget.
+        // Install before any torrent or metadata transfer can make connections.
         lt::ip_filter classes;
         classes.add_rule(lt::make_address("0.0.0.0"), lt::make_address("255.255.255.255"), 1);
         classes.add_rule(lt::make_address("::"), lt::make_address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), 1);
-        candidate->set_peer_class_filter(classes);
-        _session = std::move(candidate);
-        ++_sessionGeneration;
-        _startupFailureSnapshot = nil;
-#if DEBUG
-    } catch (LTInjectedStartupNSError const& failure) {
-        return [self failStartupAtStage:stage originalError:failure.original diagnostic:nil exceptionKind:nil error:error];
-#endif
-    } catch (lt::system_error const& exception) {
-        auto const code = exception.code();
-        NSError *original = [NSError errorWithDomain:LTToNSString(code.category().name()) code:code.value()
-            userInfo:@{NSLocalizedDescriptionKey: LTToNSString(exception.what())}];
-        return [self failStartupAtStage:stage originalError:original diagnostic:nil exceptionKind:nil error:error];
-    } catch (std::system_error const& exception) {
-        auto const code = exception.code();
-        NSError *original = [NSError errorWithDomain:LTToNSString(code.category().name()) code:code.value()
-            userInfo:@{NSLocalizedDescriptionKey: LTToNSString(exception.what())}];
-        return [self failStartupAtStage:stage originalError:original diagnostic:nil exceptionKind:nil error:error];
-    } catch (std::bad_alloc const& exception) {
-        return [self failStartupAtStage:stage originalError:nil diagnostic:LTToNSString(exception.what())
-                         exceptionKind:@"memoryAllocation" error:error];
+        _session->set_peer_class_filter(classes);
     } catch (std::exception const& exception) {
-        return [self failStartupAtStage:stage originalError:nil diagnostic:LTToNSString(exception.what()) exceptionKind:nil error:error];
-    } catch (...) {
-        return [self failStartupAtStage:stage originalError:nil diagnostic:nil exceptionKind:nil error:error];
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        }
+        return NO;
     }
-    if (_portForwardingEnabled) { _portMapping.startedAt = std::chrono::steady_clock::now(); }
+    if (_portForwardingEnabled) {
+        _portMapping.startedAt = std::chrono::steady_clock::now();
+    }
+
     if (LTDiagnosticsLoggingEnabled()) {
-        LTDiagnosticsLog(@"Bridge", @"INFO",
+        LTDiagnosticsLog(
+            @"Bridge",
+            @"INFO",
             [NSString stringWithFormat:@"phase=boot.open-file-limit initial=%d limit=%d connections=%d filePool=%d",
-                _initialOpenFileLimit, LTCurrentOpenFileLimit(), configuredConnections, configuredFilePool], YES);
+                _initialOpenFileLimit,
+                openFileLimit,
+                pack.get_int(lt::settings_pack::connections_limit),
+                pack.get_int(lt::settings_pack::file_pool_size)],
+            YES
+        );
     }
     return YES;
 }
 
 - (void)shutdownWithTimeout:(NSTimeInterval)timeout {
     _isShutDown = YES;
-    ++_sessionGeneration;
-    for (auto const& entry : _removalsByToken) {
-        entry.second->state.store(LTTorrentRemovalStateInterrupted, std::memory_order_release);
-    }
-    _removalsByRecordID.clear();
-    // Unknown tokens report Interrupted, never Released. Workers retain only
-    // their own state and cannot repopulate either actor-owned container.
-    _removalsByToken.clear();
     if (_session == nullptr) {
         return;
     }
@@ -1907,9 +1417,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             _portForwardingEnabled,
             LT_DIAGNOSTIC_ALERTS_ENABLED
         );
-#if DEBUG
-        if (_isolatesNetworkForTesting) LTIsolateNetworkForTesting(pack);
-#endif
         pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
         pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
         _session->apply_settings(pack);
@@ -1993,163 +1500,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 #if DEBUG
-- (void)holdRemovalConfirmationForTesting:(dispatch_block_t)reached {
-    NSAssert(_isolatesNetworkForTesting, @"Removal gates require an isolated fixture");
-    if (!_isolatesNetworkForTesting) { return; }
-    if (_removalConfirmationGateForTesting) { _removalConfirmationGateForTesting->release(); }
-    _removalConfirmationGateForTesting = std::make_shared<LTRemovalConfirmationGate>(reached);
-}
-
-- (void)releaseRemovalConfirmationForTesting {
-    if (_removalConfirmationGateForTesting) { _removalConfirmationGateForTesting->release(); }
-    _removalConfirmationGateForTesting.reset();
-}
-
-- (void)observeRemovalConfirmationFinishedForTesting:(dispatch_block_t)finished {
-    if (!_isolatesNetworkForTesting || !_removalConfirmationGateForTesting) { return; }
-    std::lock_guard<std::mutex> lock(_removalConfirmationGateForTesting->mutex);
-    _removalConfirmationGateForTesting->finished = [finished copy];
-}
-
-- (NSInteger)removalOperationCountForTesting {
-    return _isolatesNetworkForTesting ? static_cast<NSInteger>(_removalsByToken.size()) : -1;
-}
-
-- (void)failNextRemovalRegistrationForTesting {
-    if (_isolatesNetworkForTesting) { _failNextRemovalRegistrationForTesting = YES; }
-}
-
-- (NSError *)probeRemovalRegistrationForTestingWithIdentifier:(NSString *)recordIdentifier {
-    if (!_isolatesNetworkForTesting) { return LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"Fixture is not isolated."); }
-    try {
-        NSError *error = nil;
-        NSNumber *token = [self beginTorrentRemovalWithIdentifier:recordIdentifier checkpoint:NO error:&error];
-        if (token) { [self finishRemovalWithToken:token.unsignedLongLongValue]; }
-        return error;
-    } catch (std::exception const& exception) {
-        return [NSError errorWithDomain:@"mamontov.design.shatl.tests.escaped-native-exception" code:1
-            userInfo:@{NSLocalizedDescriptionKey: LTToNSString(exception.what())}];
-    } catch (...) {
-        return [NSError errorWithDomain:@"mamontov.design.shatl.tests.escaped-native-exception" code:2 userInfo:nil];
-    }
-}
-
-- (NSInteger)nativeRemovalRequestCountForTesting {
-    return _isolatesNetworkForTesting ? _nativeRemovalRequestCountForTesting : -1;
-}
-
-- (void)failNextRemovalForTestingAtConfirmation:(BOOL)confirmation diagnostic:(NSString *)diagnostic {
-    if (!_isolatesNetworkForTesting) { return; }
-    auto& failure = confirmation ? _removalConfirmationFailureForTesting : _removalRequestFailureForTesting;
-    failure.enabled = true;
-    failure.description = diagnostic ? std::optional<std::string>(LTToStdString(diagnostic)) : std::nullopt;
-}
-
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction errorCode:(int)errorCode {
-    if (!_isolatesNetworkForTesting || _session) { return; }
-    _bootFailureStageForTesting = afterConstruction ? 2 : 1;
-    _bootFailureCodeForTesting = errorCode;
-    _bootFailureKindForTesting = 1;
-}
-
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction originalError:(NSError *)originalError {
-    if (!_isolatesNetworkForTesting || _session) { return; }
-    _bootFailureStageForTesting = afterConstruction ? 2 : 1;
-    _bootFailureKindForTesting = 2;
-    _bootFailureNSErrorForTesting = originalError;
-}
-
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction diagnostic:(NSString *)diagnostic {
-    if (!_isolatesNetworkForTesting || _session) { return; }
-    _bootFailureStageForTesting = afterConstruction ? 2 : 1;
-    _bootFailureKindForTesting = diagnostic ? 3 : 4;
-    _bootFailureDiagnosticForTesting = diagnostic;
-}
-
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction standardErrorCode:(int)errorCode {
-    if (!_isolatesNetworkForTesting || _session) { return; }
-    _bootFailureStageForTesting = afterConstruction ? 2 : 1;
-    _bootFailureKindForTesting = 5;
-    _bootFailureCodeForTesting = errorCode;
-}
-
-- (void)failNextBootMemoryAllocationForTestingAfterConstruction:(BOOL)afterConstruction {
-    if (!_isolatesNetworkForTesting || _session) { return; }
-    _bootFailureStageForTesting = afterConstruction ? 2 : 1;
-    _bootFailureKindForTesting = 6;
-}
-
-- (void)throwBootFailureForTestingAtStage:(NSInteger)stage {
-    if (!_isolatesNetworkForTesting || _bootFailureStageForTesting != stage) { return; }
-    _bootFailureStageForTesting = 0;
-    switch (_bootFailureKindForTesting) {
-        case 2: {
-            NSError *original = _bootFailureNSErrorForTesting;
-            _bootFailureNSErrorForTesting = nil;
-            throw LTInjectedStartupNSError{original};
-        }
-        case 3: throw std::runtime_error(LTToStdString(_bootFailureDiagnosticForTesting));
-        case 4: throw 1;
-        case 5: throw std::system_error(std::error_code(_bootFailureCodeForTesting, std::generic_category()),
-                                       "Injected standard startup system failure");
-        case 6: throw std::bad_alloc();
-        default: throw lt::system_error(lt::error_code(_bootFailureCodeForTesting, lt::generic_category()),
-            stage == 1 ? "Injected session construction failure" : "Injected post-construction setup failure");
-    }
-}
-
-- (BOOL)bootIgnoringErrorForTesting {
-    return _isolatesNetworkForTesting && [self boot:nil];
-}
-
-- (BOOL)holdNativeRemovalTailForTestingWithIdentifier:(NSString *)identifier
-                                             release:(dispatch_semaphore_t)release
-                                             reached:(dispatch_block_t)reached
-                                        probeStarted:(dispatch_block_t)probeStarted
-                                       probeFinished:(void (^)(BOOL))probeFinished {
-    if (!_isolatesNetworkForTesting || !_session) { return NO; }
-    auto const iterator = _handlesByRecordID.find(LTToStdString(identifier));
-    if (iterator == _handlesByRecordID.end()) { return NO; }
-    try {
-        _session->add_extension(std::make_shared<LTRemovalTailTestPlugin>(
-            iterator->second, *_session, release, reached, probeStarted, probeFinished));
-        // Complete registration before the fixture begins its removal.
-        LTWaitForNativeRemovalTail(*_session);
-        return YES;
-    } catch (...) { return NO; }
-}
-
-- (void)setPerformanceFlightCorrelationID:(uint64_t)correlationID {
-    _performanceFlightCorrelationID = correlationID;
-}
-
-- (void)isolateNetworkForTesting {
-    NSAssert(_session == nullptr, @"Test network isolation must be configured before boot");
-    if (_session == nullptr) {
-        _isolatesNetworkForTesting = YES;
-        _portForwardingEnabled = NO;
-        _portMapping = LTPortMappingSummary();
-    }
-}
-
-- (nullable NSString *)diskIOBackendForTesting {
-    if (_session == nullptr) return nil;
-    return _preadDiskIOConstructed && _preadDiskIOConstructed->load() ? @"pread" : @"uninitialized";
-}
-
-- (BOOL)supplyMagnetMetadataForInfoHash:(NSString *)infoHash data:(NSData *)metadata {
-    for (auto const& entry : _magnetMetadataFetchesByToken) {
-        auto const& fetch = entry.second;
-        if (fetch.isSuperseded || !fetch.handle.is_valid()
-            || ![LTInfoHashString(fetch.infoHashes) isEqualToString:infoHash]) {
-            continue;
-        }
-        return fetch.handle.set_metadata(lt::span<char const>(
-            static_cast<char const *>(metadata.bytes), metadata.length));
-    }
-    return NO;
-}
-
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier {
     auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
     if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
@@ -2179,9 +1529,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (BOOL)applyPortForwarding:(BOOL)enabled error:(NSError * _Nullable __autoreleasing *)error {
-#if DEBUG
-    if (_isolatesNetworkForTesting) enabled = NO;
-#endif
     if (enabled == _portForwardingEnabled) {
         return YES;
     }
@@ -2213,9 +1560,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (BOOL)restartPortMappingCheck:(NSError * _Nullable __autoreleasing *)error {
-#if DEBUG
-    if (_isolatesNetworkForTesting) return YES;
-#endif
     if (!_portForwardingEnabled || _session == nullptr) {
         return YES;
     }
@@ -2440,30 +1784,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return pending;
     }
 
-    lt::add_torrent_params metadata;
-    try {
-        // Capture top-level trackers, file renames and available v2 hashes before
-        // removing the temporary handle. No disk flush or resume-file write.
-        metadata = LTMetadataOnlyParams(fetch.handle.get_resume_data(lt::torrent_handle::save_info_dict));
-    } catch (std::exception const& exception) {
-        [self removeMagnetMetadataFetchWithKey:key];
-        if (error != nullptr) {
-            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
-        }
-        return nil;
-    }
-    if (!metadata.ti) {
-        [self removeMagnetMetadataFetchWithKey:key];
-        if (error != nullptr) {
-            *error = LTMakeError(ShatlLibtorrentErrorCodeDraftPreparationLost,
-                                 @"Черновик торрента потерян и требует повторной подготовки.");
-        }
-        return nil;
-    }
-    self->_preparedTorrentParamsByDraftID[fetch.draftIdentifier] = std::move(metadata);
-    LTPreparedDraft *preparedDraft = [self makePreparedDraftFromParams:
-                                        self->_preparedTorrentParamsByDraftID.at(fetch.draftIdentifier)
-                                                   suggestedSavePath:suggestedSavePath];
+    self->_preparedTorrentInfoByDraftID[fetch.draftIdentifier] = torrentInfo;
+    LTPreparedDraft *preparedDraft = [self makePreparedDraftFromTorrentInfo:torrentInfo
+                                                          suggestedSavePath:suggestedSavePath];
 
     if (status.num_complete >= 0) { preparedDraft.trackerSeeds = @(status.num_complete); }
     if (status.num_incomplete >= 0) { preparedDraft.trackerLeechers = @(status.num_incomplete); }
@@ -2538,8 +1861,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                    suggestedSavePath:(NSString *)suggestedSavePath
                                                error:(NSError * _Nullable __autoreleasing *)error {
     lt::error_code ec;
-    lt::add_torrent_params metadata = LTLoadTorrentMetadata(path, ec);
-    auto const torrentInfo = metadata.ti;
+    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(path), ec);
     if (ec) {
         if (error != nullptr) {
             *error = LTMakeErrorFromCode(ShatlLibtorrentErrorCodeInvalidTorrentFile, ec, @"Torrent-файл не прошёл валидацию.");
@@ -2555,17 +1877,14 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    auto const key = LTToStdString(draftIdentifier);
-    self->_preparedTorrentParamsByDraftID[key] = std::move(metadata);
-    return [self makePreparedDraftFromParams:self->_preparedTorrentParamsByDraftID.at(key)
-                          suggestedSavePath:suggestedSavePath];
+    self->_preparedTorrentInfoByDraftID[LTToStdString(draftIdentifier)] = torrentInfo;
+    return [self makePreparedDraftFromTorrentInfo:torrentInfo suggestedSavePath:suggestedSavePath];
 }
 
 - (NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
                                                       error:(NSError * _Nullable __autoreleasing *)error {
     lt::error_code ec;
-    lt::add_torrent_params metadata = LTLoadTorrentMetadata(torrentFilePath, ec);
-    auto const torrentInfo = metadata.ti;
+    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
     if (ec) {
         if (error != nullptr) {
             *error = LTMakeErrorFromCode(
@@ -2577,15 +1896,12 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->layout();
-    lt::renamed_files renames;
-    renames.import_filenames(fileStorage, metadata.renamed_files);
-    lt::filenames const fileNames(fileStorage, renames);
+    lt::file_storage const& fileStorage = torrentInfo->files();
     NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
 
     for (int index = 0; index < fileStorage.num_files(); ++index) {
         lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileNames.file_path(fileIndex));
+        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
         long long fileSize = fileStorage.file_size(fileIndex);
 
         [files addObject:[[LTPreparedFile alloc] initWithName:filePath
@@ -2596,18 +1912,14 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     return files;
 }
 
-- (LTPreparedDraft *)makePreparedDraftFromParams:(lt::add_torrent_params const&)metadata
-                             suggestedSavePath:(NSString *)suggestedSavePath {
-    auto const& torrentInfo = metadata.ti;
+- (LTPreparedDraft *)makePreparedDraftFromTorrentInfo:(std::shared_ptr<const lt::torrent_info>)torrentInfo
+                                    suggestedSavePath:(NSString *)suggestedSavePath {
     NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
-    lt::file_storage const& fileStorage = torrentInfo->layout();
-    lt::renamed_files renames;
-    renames.import_filenames(fileStorage, metadata.renamed_files);
-    lt::filenames const fileNames(fileStorage, renames);
+    lt::file_storage const& fileStorage = torrentInfo->files();
 
     for (int index = 0; index < fileStorage.num_files(); ++index) {
         lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileNames.file_path(fileIndex));
+        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
         long long fileSize = fileStorage.file_size(fileIndex);
 
         [files addObject:[[LTPreparedFile alloc] initWithName:filePath
@@ -2650,8 +1962,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         YES
     );
 
-    auto cachedInfoIterator = self->_preparedTorrentParamsByDraftID.find(LTToStdString(draftIdentifier));
-    if (cachedInfoIterator == self->_preparedTorrentParamsByDraftID.end()) {
+    auto cachedInfoIterator = self->_preparedTorrentInfoByDraftID.find(LTToStdString(draftIdentifier));
+    if (cachedInfoIterator == self->_preparedTorrentInfoByDraftID.end()) {
         LT_BRIDGE_LOG(@"add.draft-missing", recordIdentifier, nil, YES);
         if (error != nullptr) {
             *error = LTMakeError(
@@ -2662,11 +1974,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    auto const& torrentInfo = cachedInfoIterator->second.ti;
-    if ([self hasUnreleasedRemovalForIdentifier:recordIdentifier hashes:torrentInfo->info_hashes()]) {
-        if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"Previous torrent storage is still being released."); }
-        return nil;
-    }
+    std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
     lt::sha1_hash bestHash = torrentInfo->info_hashes().get_best();
     [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     if (self->_session->find_torrent(bestHash).is_valid()) {
@@ -2677,7 +1985,10 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    lt::add_torrent_params params = LTMetadataOnlyParams(cachedInfoIterator->second);
+    lt::add_torrent_params params;
+    // add_torrent_params expects a non-const shared_ptr, while this torrent_info is
+    // already treated as immutable. Remove const only at the libtorrent boundary.
+    params.ti = std::const_pointer_cast<lt::torrent_info>(torrentInfo);
     params.save_path = LTToStdString(normalizedSavePath);
     params.storage_mode = lt::storage_mode_sparse;
     params.flags &= ~lt::torrent_flags::paused;
@@ -2691,7 +2002,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         params.flags &= ~lt::torrent_flags::sequential_download;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->layout();
+    lt::file_storage const& fileStorage = torrentInfo->files();
     params.file_priorities.reserve(fileStorage.num_files());
 
     if (selectedFileIndices.count == 0) {
@@ -2741,7 +2052,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    self->_removalsByRecordID.erase(LTToStdString(recordIdentifier));
     self->_handlesByRecordID[LTToStdString(recordIdentifier)] = handle;
     self->_stopAfterDownloadByRecordID[LTToStdString(recordIdentifier)] = stopAfterDownload;
 
@@ -2779,8 +2089,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 - (BOOL)exportPreparedTorrentWithDraftIdentifier:(NSString *)draftIdentifier
                                  destinationPath:(NSString *)destinationPath
                                            error:(NSError * _Nullable __autoreleasing *)error {
-    auto cachedInfoIterator = self->_preparedTorrentParamsByDraftID.find(LTToStdString(draftIdentifier));
-    if (cachedInfoIterator == self->_preparedTorrentParamsByDraftID.end()) {
+    auto cachedInfoIterator = self->_preparedTorrentInfoByDraftID.find(LTToStdString(draftIdentifier));
+    if (cachedInfoIterator == self->_preparedTorrentInfoByDraftID.end()) {
         if (error != nullptr) {
             *error = LTMakeError(
                 ShatlLibtorrentErrorCodeDraftPreparationLost,
@@ -2790,18 +2100,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return NO;
     }
 
+    std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
+    lt::create_torrent creator(*torrentInfo);
+    lt::entry torrentEntry = creator.generate();
     std::vector<char> encodedData;
-    try {
-        // Magnet metadata can legitimately lack v2 piece layers until payload
-        // hashes arrive. Preserve every available layer from file preparation.
-        encodedData = lt::write_torrent_file_buf(cachedInfoIterator->second,
-            lt::write_flags::allow_missing_piece_layer | lt::write_flags::include_dht_nodes);
-    } catch (std::exception const& exception) {
-        if (error != nullptr) {
-            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
-        }
-        return NO;
-    }
+    lt::bencode(std::back_inserter(encodedData), torrentEntry);
 
     NSString *normalizedDestinationPath = [destinationPath stringByStandardizingPath];
     NSURL *destinationURL = [NSURL fileURLWithPath:normalizedDestinationPath];
@@ -2836,11 +2139,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (void)releasePreparedDraftWithIdentifier:(NSString *)draftIdentifier {
-    self->_preparedTorrentParamsByDraftID.erase(LTToStdString(draftIdentifier));
+    self->_preparedTorrentInfoByDraftID.erase(LTToStdString(draftIdentifier));
 }
 
 - (NSInteger)preparedDraftCount {
-    return static_cast<NSInteger>(self->_preparedTorrentParamsByDraftID.size());
+    return static_cast<NSInteger>(self->_preparedTorrentInfoByDraftID.size());
 }
 
 - (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
@@ -2890,8 +2193,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     lt::error_code ec;
-    lt::add_torrent_params metadata = LTLoadTorrentMetadata(torrentFilePath, ec);
-    auto const torrentInfo = metadata.ti;
+    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
     if (ec) {
         LT_BRIDGE_LOG(
             @"restore.archive-invalid",
@@ -2909,12 +2211,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    if ([self hasUnreleasedRemovalForIdentifier:recordIdentifier hashes:torrentInfo->info_hashes()]) {
-        if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"Previous torrent storage is still being released."); }
-        return nil;
-    }
     NSString *normalizedSavePath = [suggestedSavePath stringByStandardizingPath];
-    lt::add_torrent_params params = std::move(metadata);
+    lt::add_torrent_params params;
+    params.ti = torrentInfo;
     params.save_path = LTToStdString(normalizedSavePath);
     params.storage_mode = lt::storage_mode_sparse;
     params.flags &= ~lt::torrent_flags::auto_managed;
@@ -2931,7 +2230,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             lt::error_code resumeError;
             lt::add_torrent_params resumed = lt::read_resume_data(data, resumeError);
             if (!resumeError) {
-                LTApplyArchiveMetadata(resumed, params);
+                resumed.ti = torrentInfo;
                 resumed.save_path = LTToStdString(normalizedSavePath);
                 resumed.storage_mode = lt::storage_mode_sparse;
                 resumed.flags &= ~lt::torrent_flags::auto_managed;
@@ -2974,7 +2273,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         params.flags |= lt::torrent_flags::paused;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->layout();
+    lt::file_storage const& fileStorage = torrentInfo->files();
 
     if (selectedFileIndices.count == 0) {
         LT_BRIDGE_LOG(@"restore.invalid-selection", recordIdentifier, nil, YES);
@@ -3025,7 +2324,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     auto key = LTToStdString(recordIdentifier);
-    self->_removalsByRecordID.erase(key);
     self->_handlesByRecordID[key] = handle;
     self->_stopAfterDownloadByRecordID[key] = stopAfterDownload;
 
@@ -3324,218 +2622,44 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable __autoreleasing *)error {
-    NSNumber *token = [self beginTorrentRemovalWithIdentifier:recordIdentifier checkpoint:YES error:error];
-    if (!token) { return NO; }
-    [self finishRemovalWithToken:token.unsignedLongLongValue];
+    auto startedAt = std::chrono::steady_clock::now();
+    LT_BRIDGE_LOG(@"remove.begin", recordIdentifier, nil, YES);
+    auto key = LTToStdString(recordIdentifier);
+    auto iterator = self->_handlesByRecordID.find(key);
+    if (iterator == self->_handlesByRecordID.end() || !iterator->second.is_valid()) {
+        LT_BRIDGE_LOG(@"remove.not-found", recordIdentifier, nil, YES);
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeTorrentNotFound, @"Торрент не найден в активной сессии.");
+        }
+        return NO;
+    }
+
+    [self saveResumeDataForHandle:iterator->second recordIdentifier:recordIdentifier];
+
+    LT_BRIDGE_LOG(@"remove.session-call", recordIdentifier, nil, YES);
+    // No `delete_files`: libtorrent never deletes payload in Shatl.
+    self->_session->remove_torrent(iterator->second);
+    self->_handlesByRecordID.erase(iterator);
+    self->_stopAfterDownloadByRecordID.erase(key);
+    self->_lastSnapshotStatusByRecordID.erase(key);
+#if DEBUG
+    self->_lastSwarmByRecordID.erase(key);
+#endif
+    self->_lastFileErrorByRecordID.erase(key);
+    self->_writeErrorStopByRecordID.erase(key);
+    LT_BRIDGE_LOG(
+        @"remove.end",
+        recordIdentifier,
+        @{ @"totalMs": LTMillisecondsString(startedAt) },
+        YES
+    );
     return YES;
-}
-
-- (NSNumber *)beginTorrentRemovalWithIdentifier:(NSString *)recordIdentifier
-                                     checkpoint:(BOOL)checkpoint
-                                          error:(NSError * _Nullable __autoreleasing *)error {
-    // Retrying a reclaimed token can allocate just like a first registration.
-    // Keep both paths, including identifier conversion, inside the C++ boundary.
-    try {
-        [self pruneFinishedRemovalOperations];
-        auto const key = LTToStdString(recordIdentifier);
-        if (!_session || _isShutDown) {
-            if (error) { *error = [self engineUnavailableError]; }
-            return nil;
-        }
-        if (auto const existing = _removalsByRecordID.find(key); existing != _removalsByRecordID.end()) {
-            auto const& operation = existing->second;
-            auto state = operation->state.load(std::memory_order_acquire);
-            if (operation->sessionGeneration != _sessionGeneration || state == LTTorrentRemovalStateInterrupted) {
-                if (error) { *error = LTMakeStorageReleaseError(@"confirmationUnavailable", @"The original session no longer owns this release operation."); }
-                return nil;
-            }
-            if (state == LTTorrentRemovalStateFailed && operation->removedAlertReceived) {
-                {
-                    std::lock_guard<std::mutex> lock(operation->failureMutex);
-                    operation->failureReason.clear();
-                    operation->failureDiagnostic.reset();
-                }
-                operation->state.store(LTTorrentRemovalStatePending, std::memory_order_release);
-                LTScheduleRemovalBarrier(operation, *_session, _removalBarrierQueue);
-            }
-            // A cancelled waiter may have relinquished its completed token. Keep
-            // record-level release evidence until a retry acknowledges it or a new
-            // native attempt replaces the record; never turn proof into NotFound.
-#if DEBUG
-            if (_failNextRemovalRegistrationForTesting && _removalsByToken.find(operation->token) == _removalsByToken.end()) {
-                _failNextRemovalRegistrationForTesting = NO;
-                throw std::bad_alloc();
-            }
-#endif
-            _removalsByToken[operation->token] = operation;
-            ++operation->observers;
-            return @(operation->token);
-        }
-        auto iterator = _handlesByRecordID.find(key);
-        if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
-            if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeTorrentNotFound, @"Торрент не найден в активной сессии."); }
-            return nil;
-        }
-        if (checkpoint) { [self saveResumeDataForHandle:iterator->second recordIdentifier:recordIdentifier]; }
-#if DEBUG
-        _removalRequestFailureForTesting.throwIfEnabled();
-#endif
-        auto operation = std::make_shared<LTRemovalOperation>();
-        operation->token = ++_nextRemovalToken;
-        operation->sessionGeneration = _sessionGeneration;
-        operation->recordID = key;
-        operation->handle = iterator->second;
-        operation->hashes = iterator->second.info_hashes();
-#if DEBUG
-        operation->testGate = _removalConfirmationGateForTesting;
-        operation->injectedFailure = std::move(_removalConfirmationFailureForTesting);
-        _removalConfirmationFailureForTesting = {};
-#endif
-        // Both indexes must exist before the asynchronous native request can
-        // invalidate its handle. An allocation failure must not leave a removed
-        // owner with no release evidence and later masquerade as NotFound.
-        NSNumber *token = @(operation->token);
-        try {
-            _removalsByRecordID[key] = operation;
-#if DEBUG
-            if (_failNextRemovalRegistrationForTesting) {
-                _failNextRemovalRegistrationForTesting = NO;
-                throw std::bad_alloc();
-            }
-#endif
-            _removalsByToken[operation->token] = operation;
-            // No delete_files: the secure payload service remains the only
-            // owner of deletion. Retain this exact handle until release is proven.
-#if DEBUG
-            if (_isolatesNetworkForTesting) { ++_nativeRemovalRequestCountForTesting; }
-#endif
-            _session->remove_torrent(iterator->second);
-        } catch (...) {
-            auto const recordEntry = _removalsByRecordID.find(key);
-            if (recordEntry != _removalsByRecordID.end() && recordEntry->second == operation) {
-                _removalsByRecordID.erase(recordEntry);
-            }
-            auto const tokenEntry = _removalsByToken.find(operation->token);
-            if (tokenEntry != _removalsByToken.end() && tokenEntry->second == operation) {
-                _removalsByToken.erase(tokenEntry);
-            }
-            throw;
-        }
-        _handlesByRecordID.erase(iterator);
-        _stopAfterDownloadByRecordID.erase(key);
-        _lastSnapshotStatusByRecordID.erase(key);
-#if DEBUG
-        _lastSwarmByRecordID.erase(key);
-#endif
-        _lastFileErrorByRecordID.erase(key);
-        _writeErrorStopByRecordID.erase(key);
-        return token;
-    } catch (lt::system_error const& exception) {
-        if (error) { *error = LTMakeStorageReleaseError(@"nativeRemovalFailed", LTToNSString(LTNativeReleaseDiagnostic(exception))); }
-        return nil;
-    } catch (std::system_error const& exception) {
-        if (error) { *error = LTMakeStorageReleaseError(@"nativeRemovalFailed", LTToNSString(LTNativeReleaseDiagnostic(exception))); }
-        return nil;
-    } catch (std::exception const& exception) {
-        if (error) { *error = LTMakeStorageReleaseError(@"nativeRemovalFailed", LTToNSString(exception.what())); }
-        return nil;
-    } catch (...) {
-        if (error) { *error = LTMakeStorageReleaseError(@"unknown", nil); }
-        return nil;
-    }
-}
-
-- (LTTorrentRemovalState)removalStateForToken:(uint64_t)token {
-    if (_session) { [self drainAlerts]; }
-    auto const iterator = _removalsByToken.find(token);
-    if (iterator == _removalsByToken.end()) { return LTTorrentRemovalStateInterrupted; }
-    auto const& operation = iterator->second;
-    if (operation->sessionGeneration != _sessionGeneration || _isShutDown) { return LTTorrentRemovalStateInterrupted; }
-    return static_cast<LTTorrentRemovalState>(operation->state.load(std::memory_order_acquire));
-}
-
-- (NSError *)removalFailureForToken:(uint64_t)token {
-    if (!_session || _isShutDown) {
-        return [self engineUnavailableError];
-    }
-    auto const iterator = _removalsByToken.find(token);
-    if (iterator == _removalsByToken.end()) {
-        return LTMakeStorageReleaseError(@"confirmationUnavailable", @"Native release confirmation is no longer available.");
-    }
-    auto const& operation = iterator->second;
-    if (operation->sessionGeneration != _sessionGeneration
-        || operation->state.load(std::memory_order_acquire) == LTTorrentRemovalStateInterrupted) {
-        return LTMakeStorageReleaseError(@"confirmationUnavailable", @"The original session no longer owns this release operation.");
-    }
-    if (operation->state.load(std::memory_order_acquire) != LTTorrentRemovalStateFailed) { return nil; }
-    std::lock_guard<std::mutex> lock(operation->failureMutex);
-    NSString *reason = operation->failureReason.empty() ? @"unknown" : LTToNSString(operation->failureReason);
-    NSString *diagnostic = operation->failureDiagnostic ? LTToNSString(*operation->failureDiagnostic) : nil;
-    return LTMakeStorageReleaseError(reason, diagnostic);
-}
-
-- (void)finishRemovalWithToken:(uint64_t)token {
-    auto iterator = _removalsByToken.find(token);
-    if (iterator == _removalsByToken.end()) { return; }
-    auto operation = iterator->second;
-    if (operation->observers > 0) { --operation->observers; }
-    auto const state = operation->state.load(std::memory_order_acquire);
-    if (operation->observers != 0 || state == LTTorrentRemovalStatePending || state == LTTorrentRemovalStateFailed) { return; }
-    auto const entry = _removalsByRecordID.find(operation->recordID);
-    if (entry != _removalsByRecordID.end() && entry->second == operation) { _removalsByRecordID.erase(entry); }
-    _removalsByToken.erase(iterator);
-}
-
-- (void)pruneFinishedRemovalOperations {
-    // An abandoned waiter leaves its safety fence intact while native work is
-    // pending. Reclaim a bounded number once that worker actually finishes;
-    // this runs on existing actor entries, never on the native worker or timer.
-    auto const budget = std::min<std::size_t>(8, _removalsByToken.size());
-    for (std::size_t count = 0; count < budget && !_removalsByToken.empty(); ++count) {
-        auto iterator = _removalsByToken.upper_bound(_removalPruneCursor);
-        if (iterator == _removalsByToken.end()) { iterator = _removalsByToken.begin(); }
-        _removalPruneCursor = iterator->first;
-        auto const operation = iterator->second;
-        auto const state = operation->state.load(std::memory_order_acquire);
-        if (operation->observers != 0 || (state != LTTorrentRemovalStateReleased && state != LTTorrentRemovalStateInterrupted)) { continue; }
-        // The record index retains confirmed-release evidence for an existing
-        // durable removal retry. Successful acknowledgement or replacement
-        // removes that last owner; no abandoned token accumulates in this map.
-        _removalsByToken.erase(iterator);
-    }
-}
-
-- (BOOL)hasPendingRemovalWithIdentifier:(NSString *)recordIdentifier {
-    if (_session) { [self drainAlerts]; }
-    auto const iterator = _removalsByRecordID.find(LTToStdString(recordIdentifier));
-    return iterator != _removalsByRecordID.end()
-        && iterator->second->state.load(std::memory_order_acquire) == LTTorrentRemovalStatePending;
-}
-
-- (BOOL)hasNeverPublishedTorrentSession {
-    // A failed boot's local candidate is destroyed before boot returns to its
-    // owning actor. A published session increments this generation permanently;
-    // explicit shutdown may still own an asynchronous proxy and is never proof.
-    return !_isShutDown && !_session && _sessionGeneration == 0
-        && _handlesByRecordID.empty() && _removalsByRecordID.empty() && _removalsByToken.empty()
-        && _magnetMetadataFetchesByToken.empty() && _queueTrackerHints.empty();
-}
-
-- (BOOL)hasUnreleasedRemovalForIdentifier:(NSString *)identifier hashes:(lt::info_hash_t const&)hashes {
-    [self pruneFinishedRemovalOperations];
-    auto const key = LTToStdString(identifier);
-    for (auto const& [record, operation] : _removalsByRecordID) {
-        if (operation->state.load(std::memory_order_acquire) == LTTorrentRemovalStateReleased) { continue; }
-        if (record == key || LTInfoHashesOverlap(operation->hashes, hashes)) { return YES; }
-    }
-    return NO;
 }
 
 /// Reads the alerts nothing else waits for: router answers while port
 /// forwarding is on, diagnostics while the log is on. Keeps the alert mask in
 /// step with the log, which can be switched on while the session runs.
 - (void)drainAlerts {
-    [self pruneFinishedRemovalOperations];
 #if DEBUG
     BOOL const diagnostics = LTDiagnosticsLoggingEnabled();
     if (diagnostics != _diagnosticAlertsEnabled) {
@@ -3570,15 +2694,13 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     if (!_session || _queueTrackerHints.size() >= 2 || _queueTrackerHints.contains(key)) { return NO; }
 
     lt::error_code ec;
-    lt::add_torrent_params const metadata = LTLoadTorrentMetadata(path, ec);
-    if (ec || _session->find_torrent(metadata.ti->info_hashes().get_best()).is_valid()) { return NO; }
-    auto const& infoHashes = metadata.ti->info_hashes();
+    lt::torrent_info const info(LTToStdString(path), ec);
+    if (ec || _session->find_torrent(info.info_hashes().get_best()).is_valid()) { return NO; }
 
     auto const now = std::chrono::steady_clock::now();
     std::erase_if(_queueTrackerCooldowns, [now](auto const& entry) { return entry.second <= now; });
-    for (std::size_t trackerIndex = 0; trackerIndex < metadata.trackers.size(); ++trackerIndex) {
-        auto const& tracker = metadata.trackers[trackerIndex];
-        NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker)];
+    for (auto const& tracker : info.trackers()) {
+        NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker.url)];
         NSString *scheme = url.scheme.lowercaseString;
         if (!([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"udp"])
             || !url.host.length) { continue; }
@@ -3589,11 +2711,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         if (busy) { continue; }
 
         lt::add_torrent_params params;
-        params.info_hashes = infoHashes;
-        params.trackers = {tracker};
-        if (!metadata.tracker_tiers.empty()) {
-            params.tracker_tiers = {metadata.tracker_tiers[std::min(trackerIndex, metadata.tracker_tiers.size() - 1)]};
-        }
+        params.info_hashes = info.info_hashes();
+        params.trackers = {tracker.url};
         params.save_path = LTToStdString(_resumeDataDirectoryURL.path);
         params.flags &= ~lt::torrent_flags::auto_managed;
         params.flags |= lt::torrent_flags::paused | lt::torrent_flags::upload_mode
@@ -3601,7 +2720,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             | lt::torrent_flags::disable_pex | lt::torrent_flags::duplicate_is_error;
         auto const handle = _session->add_torrent(params, ec);
         if (ec || !handle.is_valid()) { return NO; }
-        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, infoHashes, host});
+        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, info.info_hashes(), host});
         // Also applies after cancellation/timeout. Do not hammer a shared
         // tracker when a batch contains hundreds of different torrents.
         _queueTrackerCooldowns[host] = now + std::chrono::seconds(60);
@@ -3651,18 +2770,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 
 - (void)noteAlerts:(std::vector<lt::alert *> const&)alerts {
-    // The removed alert ends payload jobs, but the native completion handler
-    // can still own storage/partfile cleanup. Confirm that tail separately.
-    for (lt::alert *alert : alerts) {
-        if (auto *removed = lt::alert_cast<lt::torrent_removed_alert>(alert)) {
-            for (auto const& [record, operation] : _removalsByRecordID) {
-                if (operation->handle != removed->handle || operation->sessionGeneration != _sessionGeneration
-                    || operation->barrierScheduled) { continue; }
-                operation->removedAlertReceived = true;
-                LTScheduleRemovalBarrier(operation, *_session, _removalBarrierQueue);
-            }
-        }
-    }
     [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
     [self notePortMappingAlerts:alerts];
@@ -4149,10 +3256,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
-    #if DEBUG
-    LTPerformanceFlightInterval flightPoll(3, _performanceFlightCorrelationID, 0,
-        static_cast<int64_t>(_handlesByRecordID.size()));
-    #endif
     [self drainAlerts];
 
     uint64_t tickID = ++self->_snapshotTickCounter;
@@ -4177,22 +3280,12 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         }
 
         NSString *recordIdentifier = LTToNSString(entry.first);
-        #if DEBUG
-        std::optional<LTPerformanceFlightInterval> flightStatus;
-        if (flightPoll.armed && LTFlightBridge().recordingToken() == flightPoll.token) {
-            flightStatus.emplace(4, _performanceFlightCorrelationID,
-                LTFlightBridge().subjectForIdentifier(entry.first), static_cast<int64_t>(handleIndex));
-        }
-        #endif
         LTTorrentSnapshot *snapshot = [self snapshotFromHandle:entry.second
                                               recordIdentifier:recordIdentifier
                                               resumeDataStatus:nil
                                                         source:@"active"
                                                         tickID:tickID
                                                    handleIndex:handleIndex];
-        #if DEBUG
-        flightStatus.reset();
-        #endif
         auto runtimeStatus = snapshot.status;
         bool isSleeping = runtimeStatus == LTTorrentRuntimeStatusCompleted
             || runtimeStatus == LTTorrentRuntimeStatusStopped;
@@ -4219,11 +3312,6 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         },
         NO
     );
-
-    #if DEBUG
-    flightPoll.endValue1 = static_cast<int64_t>(snapshots.count);
-    flightPoll.endValue2 = static_cast<int64_t>(handleIndex);
-    #endif
 
     return snapshots;
 }

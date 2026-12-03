@@ -12,28 +12,6 @@ import XCTest
 /// anew on every change the store publishes.
 @MainActor
 final class AddTorrentReviewModelTests: XCTestCase {
-    func testRapidCapacityRequestsAreSerializedAndOnlyNewestCanPublish() async {
-        let review = AddTorrentReviewModel(engine: FakeTorrentEngine())
-        let probe = CapacityReadProbe()
-        let first = Task { await review.readCapacity(at: "first") { await probe.read($0) } }
-        let didStart = await waitForAsyncCondition { await probe.paths().count == 1 }
-        XCTAssertTrue(didStart)
-        let middle = Task { await review.readCapacity(at: "middle") { await probe.read($0) } }
-        await Task.yield()
-        let newest = Task { await review.readCapacity(at: "newest") { await probe.read($0) } }
-        await Task.yield()
-        middle.cancel()
-        await probe.release()
-        let firstValue = await first.value
-        let middleValue = await middle.value
-        let newestValue = await newest.value
-        XCTAssertNil(firstValue)
-        XCTAssertNil(middleValue)
-        XCTAssertEqual(newestValue?.volumeName, "newest")
-        let paths = await probe.paths()
-        XCTAssertEqual(paths, ["first", "newest"])
-    }
-
     func testEditingTheDraftReachesTheAddWindowAlone() async throws {
         let bundle = makeBundle(engine: FakeTorrentEngine())
 
@@ -139,16 +117,4 @@ private final class PublicationCounts {
     func cancel() {
         observations.forEach { $0.cancel() }
     }
-}
-
-private actor CapacityReadProbe {
-    private var requested: [String] = []
-    private var firstRead: CheckedContinuation<Void, Never>?
-    func read(_ path: String) async -> DiskSpaceInfo? {
-        requested.append(path)
-        if requested.count == 1 { await withCheckedContinuation { firstRead = $0 } }
-        return .init(availableBytes: 100, volumeName: path)
-    }
-    func paths() -> [String] { requested }
-    func release() { firstRead?.resume(); firstRead = nil }
 }

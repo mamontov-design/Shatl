@@ -30,6 +30,7 @@ nonisolated struct SystemDiskSpaceReader: DiskSpaceReading {
     private static func read(atPath path: String) -> DiskSpaceInfo? {
         let url = URL(fileURLWithPath: path, isDirectory: true)
         let keys: Set<URLResourceKey> = [
+            .volumeAvailableCapacityForImportantUsageKey,
             .volumeAvailableCapacityKey,
             .volumeLocalizedNameKey,
             .volumeURLKey,
@@ -39,10 +40,12 @@ nonisolated struct SystemDiskSpaceReader: DiskSpaceReading {
             return nil
         }
 
-        // Report actual available bytes, without adding purgeable space or
-        // subtracting promises for other downloads.
+        // Free space as Finder counts it, with what macOS clears by itself
+        // when room is needed: the number a person checks the warning
+        // against. A disk that does not report it gives its plain free space.
+        let importantCapacity = values.volumeAvailableCapacityForImportantUsage ?? 0
         return DiskSpaceInfo(
-            availableBytes: Int64(plainCapacity),
+            availableBytes: importantCapacity > 0 ? importantCapacity : Int64(plainCapacity),
             volumeName: values.volumeLocalizedName ?? "",
             volumeURL: values.volume
         )

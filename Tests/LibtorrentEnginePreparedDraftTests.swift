@@ -60,31 +60,6 @@ final class LibtorrentEnginePreparedDraftTests: XCTestCase {
         XCTAssertEqual(remainingCount, 0)
     }
 
-    func testExportRetainsTrackersAndWebSeeds() async throws {
-        let tracker = "http://127.0.0.1:1/announce"
-        let webSeed = "http://127.0.0.1:1/payload.bin"
-        let fixture = try EngineFixture.make(named: "DraftSources", announceURL: tracker, webSeedURL: webSeed)
-        let engine = LibtorrentEngine(directories: fixture.directories)
-        await engine.isolateNetworkForTesting()
-        addTeardownBlock { await engine.shutdown(); fixture.remove() }
-
-        let draft = try await prepare(fixture, in: engine)
-        let archiveURL = fixture.rootURL.appendingPathComponent("exported.torrent")
-        try await engine.exportPreparedTorrent(draftID: draft.id, to: archiveURL.path)
-        let archive = try Data(contentsOf: archiveURL)
-        XCTAssertNotNil(archive.range(of: Data(tracker.utf8)), "Export lost the tracker outside the info dictionary")
-        XCTAssertNotNil(archive.range(of: Data(webSeed.utf8)), "Export lost the web seed outside the info dictionary")
-        let reopened = try await engine.prepareDraft(
-            from: .init(kind: .torrentFile, rawValue: archiveURL.path),
-            suggestedSavePath: fixture.entry.suggestedSavePath,
-            stopAfterDownload: false
-        )
-        XCTAssertEqual(reopened.infoHash, draft.infoHash)
-        XCTAssertEqual(reopened.files.map(\.name), draft.files.map(\.name))
-        XCTAssertEqual(reopened.files.map(\.fileIndex), draft.files.map(\.fileIndex))
-        XCTAssertEqual(reopened.files.map(\.sizeBytes), draft.files.map(\.sizeBytes))
-    }
-
     /// Opening a torrent the session already has fails as a duplicate that
     /// names it, so the add window can say which download it is.
     func testDuplicateNamesTheTorrentAlreadyInTheSession() async throws {

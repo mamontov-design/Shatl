@@ -6,8 +6,31 @@ Copyright (c) 2017, AllSeeingEyeTolledEweSew
 Copyright (c) 2018, Steven Siloti
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_TORRENT_STATUS_HPP_INCLUDED
@@ -32,7 +55,7 @@ namespace libtorrent {
 #include "libtorrent/aux_/disable_deprecation_warnings_push.hpp"
 #endif
 
-TORRENT_VERSION_NAMESPACE_4
+TORRENT_VERSION_NAMESPACE_3
 
 	// holds a snapshot of the status of a torrent, as queried by
 	// torrent_handle::status().
@@ -126,20 +149,20 @@ TORRENT_VERSION_NAMESPACE_4
 		// special values for error_file to describe which file or component
 		// encountered the error (``errc``).
 		// the error did not occur on a file
-		static inline constexpr file_index_t error_file_none{-1};
+		static constexpr file_index_t error_file_none{-1};
 
 		// the error occurred setting up the SSL context
-		static inline constexpr file_index_t error_file_ssl_ctx{-3};
+		static constexpr file_index_t error_file_ssl_ctx{-3};
 
 		// the error occurred while loading the metadata for the torrent
-		static inline constexpr file_index_t error_file_metadata{-4};
+		static constexpr file_index_t error_file_metadata{-4};
 
 		// there was a serious error reported in this torrent. The error code
 		// or a torrent log alert may provide more information.
-		static inline constexpr file_index_t error_file_exception{-5};
+		static constexpr file_index_t error_file_exception{-5};
 
 		// the error occurred with the partfile
-		static inline constexpr file_index_t error_file_partfile{-6};
+		static constexpr file_index_t error_file_partfile{-6};
 
 		// the path to the directory where this torrent's files are stored.
 		// It's typically the path as was given to async_add_torrent() or
@@ -384,11 +407,6 @@ TORRENT_VERSION_NAMESPACE_4
 		// the set limit of number of connections for this torrent.
 		int connections_limit = 0;
 
-		// the upload and download rate limits for this torrent, in bytes per
-		// second. A value of -1 means unlimited.
-		int upload_limit = -1;
-		int download_limit = -1;
-
 		// the number of peers in this torrent that are waiting for more
 		// bandwidth quota from the torrent rate limiter. This can determine if
 		// the rate you get from this torrent is bound by the torrents limit or
@@ -445,17 +463,10 @@ TORRENT_VERSION_NAMESPACE_4
 		// the main state the torrent is in. See torrent_status::state_t.
 		state_t state = checking_resume_data;
 
-#if TORRENT_ABI_VERSION < 4
 		// true if this torrent has unsaved changes
 		// to its download state and statistics since the last resume data
 		// was saved.
-		TORRENT_DEPRECATED bool need_save_resume = false;
-#endif
-
-		// These are the flags indicating which aspects of this torrent have
-		// changed since the last time resume data was saved. See
-		// torrent_handle::save_resume_data().
-		resume_data_flags_t need_save_resume_data;
+		bool need_save_resume = false;
 
 #if TORRENT_ABI_VERSION == 1
 		// true if the session global IP filter applies
@@ -575,14 +586,9 @@ TORRENT_VERSION_NAMESPACE_4
 		// reflects several of the torrent's flags. For more
 		// information, see ``torrent_handle::flags()``.
 		torrent_flags_t flags{};
-
-		// contains a mapping of any files that have been renamed in this
-		// torrent. It can act as an overlay over file_storage (which is
-		// immutable).
-		struct renamed_files renamed_files;
 	};
 
-TORRENT_VERSION_NAMESPACE_4_END
+TORRENT_VERSION_NAMESPACE_3_END
 } // namespace libtorrent
 
 namespace std {

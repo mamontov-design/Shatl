@@ -26,13 +26,6 @@ typedef NS_ENUM(NSInteger, LTPerformanceProfile) {
     LTPerformanceProfileMaximum = 2,
 };
 
-typedef NS_ENUM(NSInteger, LTTorrentRemovalState) {
-    LTTorrentRemovalStatePending = 0,
-    LTTorrentRemovalStateReleased = 1,
-    LTTorrentRemovalStateInterrupted = 2,
-    LTTorrentRemovalStateFailed = 3,
-};
-
 typedef NS_ENUM(NSInteger, LTPortMappingState) {
     /// Port forwarding is off.
     LTPortMappingStateOff = 0,
@@ -336,57 +329,6 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (void)finishQueueTrackerHintForToken:(NSString *)token;
 
 #if DEBUG
-/// Configure before boot; integration fixtures cannot discover external peers.
-- (void)isolateNetworkForTesting;
-
-/// Controlled completion gate; accepted only by an explicitly isolated fixture.
-- (void)holdRemovalConfirmationForTesting:(dispatch_block_t)reached
-    NS_SWIFT_NAME(holdRemovalConfirmationForTesting(_:));
-- (void)releaseRemovalConfirmationForTesting;
-- (void)observeRemovalConfirmationFinishedForTesting:(dispatch_block_t)finished
-    NS_SWIFT_NAME(observeRemovalConfirmationFinishedForTesting(_:));
-- (NSInteger)removalOperationCountForTesting NS_SWIFT_NAME(removalOperationCountForTesting());
-/// Throws an actual allocation exception between the two operation indexes.
-- (void)failNextRemovalRegistrationForTesting;
-/// Contains an escaped C++ exception outside the production boundary so a
-/// regression fails without unwinding through Swift or terminating XCTest.
-- (nullable NSError *)probeRemovalRegistrationForTestingWithIdentifier:(NSString *)recordIdentifier
-    NS_SWIFT_NAME(probeRemovalRegistrationForTesting(id:));
-- (NSInteger)nativeRemovalRequestCountForTesting NS_SWIFT_NAME(nativeRemovalRequestCountForTesting());
-/// One-shot fixture failure. A nil diagnostic represents a non-standard exception.
-- (void)failNextRemovalForTestingAtConfirmation:(BOOL)confirmation diagnostic:(nullable NSString *)diagnostic
-    NS_SWIFT_NAME(failNextRemovalForTesting(atConfirmation:diagnostic:));
-/// Throws an actual system_error once at an isolated fixture's boot boundary.
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction errorCode:(int)errorCode
-    NS_SWIFT_NAME(failNextBootForTesting(afterConstruction:errorCode:));
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction originalError:(NSError *)originalError
-    NS_SWIFT_NAME(failNextBootForTesting(afterConstruction:originalError:));
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction diagnostic:(nullable NSString *)diagnostic
-    NS_SWIFT_NAME(failNextBootForTesting(afterConstruction:diagnostic:));
-- (void)failNextBootForTestingAfterConstruction:(BOOL)afterConstruction standardErrorCode:(int)errorCode
-    NS_SWIFT_NAME(failNextBootForTesting(afterConstruction:standardErrorCode:));
-- (void)failNextBootMemoryAllocationForTestingAfterConstruction:(BOOL)afterConstruction
-    NS_SWIFT_NAME(failNextBootMemoryAllocationForTesting(afterConstruction:));
-- (BOOL)bootIgnoringErrorForTesting;
-/// Holds an actual native removed-alert callback before its completion job is
-/// destroyed. The semaphore must be released independently of the engine actor.
-- (BOOL)holdNativeRemovalTailForTestingWithIdentifier:(NSString *)identifier
-                                             release:(dispatch_semaphore_t)release
-                                             reached:(dispatch_block_t)reached
-                                        probeStarted:(dispatch_block_t)probeStarted
-                                       probeFinished:(void (^)(BOOL))probeFinished
-    NS_SWIFT_NAME(holdNativeRemovalTailForTesting(id:release:reached:probeStarted:probeFinished:));
-
-/// Numeric parent span for the next existing snapshot poll; no engine queries.
-- (void)setPerformanceFlightCorrelationID:(uint64_t)correlationID;
-
-/// Passes a synthetic info dictionary through the real pending native handle.
-- (BOOL)supplyMagnetMetadataForInfoHash:(NSString *)infoHash data:(NSData *)metadata
-    NS_SWIFT_NAME(supplyMagnetMetadataForTesting(infoHash:metadata:));
-
-/// Observes the actual disk constructor; nil without a running session.
-@property (nonatomic, readonly, nullable) NSString *diskIOBackendForTesting;
-
 /// Reads the actual engine flag for integration tests; nil for an unknown torrent.
 - (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier;
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier;
@@ -526,22 +468,6 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// never to libtorrent.
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable * _Nullable)error;
-
-/// Begins/reuses one exact-handle release. A token succeeds only after the
-/// removed alert and a subsequent native network-thread round trip complete.
-- (nullable NSNumber *)beginTorrentRemovalWithIdentifier:(NSString *)recordIdentifier
-                                             checkpoint:(BOOL)checkpoint
-                                                  error:(NSError * _Nullable * _Nullable)error;
-- (LTTorrentRemovalState)removalStateForToken:(uint64_t)token;
-/// Retains the native cause/diagnostics for a terminal failure, not UI copy.
-- (nullable NSError *)removalFailureForToken:(uint64_t)token;
-- (void)finishRemovalWithToken:(uint64_t)token;
-
-- (BOOL)hasPendingRemovalWithIdentifier:(NSString *)recordIdentifier;
-
-/// Authoritative owner state, not an inference from an error or missing token.
-/// A fully rolled-back startup never published any payload-owning session.
-@property (nonatomic, readonly) BOOL hasNeverPublishedTorrentSession;
 
 - (nullable NSArray<LTTorrentSnapshot *> *)fetchActiveSnapshots:(NSError * _Nullable * _Nullable)error;
 

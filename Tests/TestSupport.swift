@@ -289,22 +289,8 @@ actor FakeTorrentEngine {
         }
     }
 
-    private var suspendsRemoval = false
-    private var suspendedRemovals: [CheckedContinuation<Void, Never>] = []
-
-    func setRemovalSuspended(_ value: Bool) { suspendsRemoval = value }
-    func releaseSuspendedRemoval() {
-        suspendsRemoval = false
-        let continuations = suspendedRemovals
-        suspendedRemovals.removeAll()
-        for continuation in continuations { continuation.resume() }
-    }
-
     func removeTorrent(id: UUID) async throws {
         removeCallsValue.append(RemovedTorrentCall(id: id))
-        if suspendsRemoval {
-            await withCheckedContinuation { suspendedRemovals.append($0) }
-        }
         activeTorrentIDs.remove(id)
 
         if removeDelayNanoseconds > 0 {
@@ -335,10 +321,8 @@ actor FakeTorrentEngine {
         return nextSnapshots
     }
 
-    private var sleepingReconcileIDs: [UUID] = []
-    func recordedSleepingReconcileIDs() -> [UUID] { sleepingReconcileIDs }
     func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot] {
-        sleepingReconcileIDs.append(contentsOf: records.map(\.id))
+        _ = records
         return []
     }
 
@@ -644,14 +628,6 @@ final class FakeDiskSpaceReader: DiskSpaceReading, @unchecked Sendable {
     }
 }
 
-/// Unit fixtures explicitly supply logical estimates; native estimation has
-/// separate real-filesystem regressions and never probes fixture/user paths.
-nonisolated struct FakeTorrentDiskSpaceEstimator: TorrentDiskSpaceEstimating {
-    func estimate(saveURL: URL, files: [TorrentContentFileDescriptor]?, fallbackBytes: Int64) async -> TorrentDiskSpaceEstimator.Estimate {
-        .init(additionalBytes: max(0, fallbackBytes))
-    }
-}
-
 struct TestStoreBundle {
     var rootURL: URL
     var directories: DataDirectories
@@ -681,7 +657,6 @@ func makeTestStoreBundle(
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
     diskSpaceReader: (any DiskSpaceReading)? = nil,
-    diskSpaceEstimator: any TorrentDiskSpaceEstimating = FakeTorrentDiskSpaceEstimator(),
     sessionStoreStartupMode: SessionStoreStartupMode = .alreadyInitialized,
     sessionReadData: @escaping @Sendable (URL) async throws -> Data = { url in
         try Data(contentsOf: url)
@@ -725,8 +700,7 @@ func makeTestStoreBundle(
         bookmarkStore: bookmarkStore
     )
     let payloadDeletionService = TorrentPayloadDeletionService(
-        payloadLocator: payloadLocator,
-        manifestStore: TorrentPayloadDeletionManifestStore(directories: directories)
+        payloadLocator: payloadLocator
     )
     let diskIssueDetector = DiskIssueDetector(
         engine: engine,
@@ -752,7 +726,6 @@ func makeTestStoreBundle(
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
         diskSpaceReader: diskSpaceReader ?? SystemDiskSpaceReader(),
-        diskSpaceEstimator: diskSpaceEstimator,
         torrents: torrents,
         preferences: preferences,
         hasLoadedInitialSession: sessionStoreStartupMode == .alreadyInitialized,
@@ -790,7 +763,6 @@ func makeTestStoreBundle(
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
     diskSpaceReader: (any DiskSpaceReading)? = nil,
-    diskSpaceEstimator: any TorrentDiskSpaceEstimating = FakeTorrentDiskSpaceEstimator(),
     sessionStoreStartupMode: SessionStoreStartupMode = .alreadyInitialized,
     sessionReadData: @escaping @Sendable (URL) async throws -> Data = { url in
         try Data(contentsOf: url)
@@ -818,7 +790,6 @@ func makeTestStoreBundle(
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
         diskSpaceReader: diskSpaceReader,
-        diskSpaceEstimator: diskSpaceEstimator,
         sessionStoreStartupMode: sessionStoreStartupMode,
         sessionReadData: sessionReadData,
         sessionWriteData: sessionWriteData,

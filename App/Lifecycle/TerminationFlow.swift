@@ -66,15 +66,13 @@ enum TerminationFlow {
         presenter: any TerminationFailurePresenting,
         confirmQuit: () async -> Bool = { true },
         willFinish: () -> Void = {},
-        canFinishAutomaticQuit: () -> Bool = { true },
-        didPrepareSuccessfully: () -> Void = {}
+        canFinishAutomaticQuit: () -> Bool = { true }
     ) async -> Bool {
         if source == .user, await !confirmQuit() {
             return false
         }
         if source == .automatic, !canFinishAutomaticQuit() { return false }
-        let shouldTerminate = await decide(handler: handler, source: source, presenter: presenter,
-                                          didPrepareSuccessfully: didPrepareSuccessfully)
+        let shouldTerminate = await decide(handler: handler, source: source, presenter: presenter)
         if shouldTerminate {
             if source == .automatic, !canFinishAutomaticQuit() {
                 handler.cancelTerminationPreparation()
@@ -89,12 +87,10 @@ enum TerminationFlow {
     private static func decide(
         handler: any TerminationPreparing,
         source: TerminationRequestSource,
-        presenter: any TerminationFailurePresenting,
-        didPrepareSuccessfully: () -> Void
+        presenter: any TerminationFailurePresenting
     ) async -> Bool {
         while true {
             if await handler.prepareForTermination() {
-                didPrepareSuccessfully()
                 return true
             }
 

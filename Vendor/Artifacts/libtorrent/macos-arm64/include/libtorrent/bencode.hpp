@@ -1,12 +1,35 @@
 /*
 
-Copyright (c) 2003-2005, 2007-2009, 2012-2021, Arvid Norberg
-Copyright (c) 2016, 2020, Alden Torres
+Copyright (c) 2003-2005, 2007-2009, 2012-2019, Arvid Norberg
+Copyright (c) 2016, Alden Torres
 Copyright (c) 2019, Amir Abrams
 All rights reserved.
 
-You may use, distribute and modify this code under the terms of the BSD license,
-see LICENSE file.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 */
 
 #ifndef TORRENT_BENCODE_HPP_INCLUDED
@@ -37,8 +60,8 @@ see LICENSE file.
 #include "libtorrent/config.hpp"
 #include "libtorrent/entry.hpp"
 #include "libtorrent/assert.hpp"
-#include "libtorrent/aux_/io_bytes.hpp" // for write_string
-#include "libtorrent/aux_/string_util.hpp" // for is_digit
+#include "libtorrent/io.hpp" // for write_string
+#include "libtorrent/string_util.hpp" // for is_digit
 
 namespace libtorrent {
 
@@ -114,70 +137,61 @@ namespace aux {
 		}
 	}
 
-	template <typename OutIt>
-	struct bencode_visitor
+	template<class OutIt>
+	int bencode_recursive(OutIt& out, const entry& e)
 	{
-		OutIt& out;
-
-		int operator()(entry::integer_type i)
+		int ret = 0;
+		switch(e.type())
 		{
+		case entry::int_t:
 			write_char(out, 'i');
-			int const ret = write_integer(out, i);
+			ret += write_integer(out, e.integer());
 			write_char(out, 'e');
-			return ret + 2;
-		}
-
-		int operator()(entry::string_type const& str)
-		{
-			int ret = write_integer(out, str.length());
+			ret += 2;
+			break;
+		case entry::string_t:
+			ret += write_integer(out, e.string().length());
 			write_char(out, ':');
-			ret += write_string(str, out);
-			return ret + 1;
-		}
-
-		int operator()(entry::list_type const& l)
-		{
+			ret += write_string(e.string(), out);
+			ret += 1;
+			break;
+		case entry::list_t:
 			write_char(out, 'l');
-			int ret = 2;
-			for (auto const& i : l)
-				ret += std::visit(*this, static_cast<entry::variant_type const&>(i));
+			for (auto const& i : e.list())
+				ret += bencode_recursive(out, i);
 			write_char(out, 'e');
-			return ret;
-		}
-
-		int operator()(entry::dictionary_type const& d)
-		{
+			ret += 2;
+			break;
+		case entry::dictionary_t:
 			write_char(out, 'd');
-			int ret = 2;
-			for (auto const& i : d)
+			for (auto const& i : e.dict())
 			{
 				// write key
 				ret += write_integer(out, i.first.length());
 				write_char(out, ':');
 				ret += write_string(i.first, out);
 				// write value
-				ret += std::visit(*this, static_cast<entry::variant_type const&>(i.second));
+				ret += bencode_recursive(out, i.second);
 				ret += 1;
 			}
 			write_char(out, 'e');
-			return ret;
-		}
+			ret += 2;
+			break;
+		case entry::preformatted_t:
+			std::copy(e.preformatted().begin(), e.preformatted().end(), out);
+			ret += static_cast<int>(e.preformatted().size());
+			break;
+		case entry::undefined_t:
 
-		int operator()(entry::preformatted_type const& pre)
-		{
-			std::copy(pre.begin(), pre.end(), out);
-			return static_cast<int>(pre.size());
-		}
-
-		int operator()(entry::uninitialized_type const&)
-		{
 			// empty string
 			write_char(out, '0');
 			write_char(out, ':');
-			return 2;
-		}
-	};
 
+			ret += 2;
+			break;
+		}
+		return ret;
+	}
 #if TORRENT_ABI_VERSION == 1
 	template<class InIt>
 	void bdecode_recursive(InIt& in, InIt end, entry& ret, bool& err, int depth)
@@ -191,6 +205,9 @@ namespace aux {
 		if (in == end)
 		{
 			err = true;
+#if TORRENT_USE_ASSERTS
+			ret.m_type_queried = false;
+#endif
 			return;
 		}
 		switch (*in)
@@ -208,6 +225,9 @@ namespace aux {
 			ret = entry(entry::int_t);
 			char* end_pointer;
 			ret.integer() = std::strtoll(val.c_str(), &end_pointer, 10);
+#if TORRENT_USE_ASSERTS
+			ret.m_type_queried = false;
+#endif
 			if (end_pointer == val.c_str())
 			{
 				err = true;
@@ -221,11 +241,6 @@ namespace aux {
 		case 'l':
 			ret = entry(entry::list_t);
 			++in; // 'l'
-			if (in == end)
-			{
-				err = true;
-				return;
-			}
 			while (*in != 'e')
 			{
 				ret.list().emplace_back();
@@ -233,14 +248,23 @@ namespace aux {
 				bdecode_recursive(in, end, e, err, depth + 1);
 				if (err)
 				{
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
 					return;
 				}
 				if (in == end)
 				{
 					err = true;
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
 					return;
 				}
 			}
+#if TORRENT_USE_ASSERTS
+			ret.m_type_queried = false;
+#endif
 			TORRENT_ASSERT(*in == 'e');
 			++in; // 'e'
 			break;
@@ -250,25 +274,38 @@ namespace aux {
 		case 'd':
 			ret = entry(entry::dictionary_t);
 			++in; // 'd'
-			if (in == end)
-			{
-				err = true;
-				return;
-			}
 			while (*in != 'e')
 			{
 				entry key;
 				bdecode_recursive(in, end, key, err, depth + 1);
-				if (err || key.type() != entry::string_t) return;
+				if (err || key.type() != entry::string_t)
+				{
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
+					return;
+				}
 				entry& e = ret[key.string()];
 				bdecode_recursive(in, end, e, err, depth + 1);
-				if (err) return;
+				if (err)
+				{
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
+					return;
+				}
 				if (in == end)
 				{
 					err = true;
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
 					return;
 				}
 			}
+#if TORRENT_USE_ASSERTS
+			ret.m_type_queried = false;
+#endif
 			TORRENT_ASSERT(*in == 'e');
 			++in; // 'e'
 			break;
@@ -280,37 +317,48 @@ namespace aux {
 			if (is_digit(char(*in)))
 			{
 				std::string len_s = read_until(in, end, ':', err);
-				if (err) return;
-				TORRENT_ASSERT(*in == ':');
-				++in; // ':'
-				auto const len = aux::parse_decimal(len_s);
-				if (!len || *len < 0)
+				if (err)
 				{
-					err = true;
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
 					return;
 				}
+				TORRENT_ASSERT(*in == ':');
+				++in; // ':'
+				int len = atoi(len_s.c_str());
 				ret = entry(entry::string_t);
-				read_string(in, end, *len, ret.string(), err);
-				if (err) return;
+				read_string(in, end, len, ret.string(), err);
+				if (err)
+				{
+#if TORRENT_USE_ASSERTS
+					ret.m_type_queried = false;
+#endif
+					return;
+				}
 			}
 			else
 			{
 				err = true;
+#if TORRENT_USE_ASSERTS
+				ret.m_type_queried = false;
+#endif
 				return;
 			}
+#if TORRENT_USE_ASSERTS
+			ret.m_type_queried = false;
+#endif
 		}
 	}
 #endif // TORRENT_ABI_VERSION
 }
 
-	// The ``bencode()`` function has two overloads that serializes a tree
-	// structure of entry objects into a bencoded, flat, buffer.
-	// The entry class is the internal representation of the bencoded data.
+	// This function will encode data to bencoded form.
 	//
-	// The simplest overload simply takes an entry object and returns a vector
-	// with the serialized data.
-	//
-	// The second overload encode it into the ``OutIt`` iterator.
+	// The entry_ class is the internal representation of the bencoded data
+	// and it can be used to retrieve information, an entry_ can also be build by
+	// the program and given to ``bencode()`` to encode it into the ``OutIt``
+	// iterator.
 	//
 	// ``OutIt`` is an OutputIterator_. It's a template and usually
 	// instantiated as ostream_iterator_ or back_insert_iterator_. This
@@ -323,10 +371,9 @@ namespace aux {
 	// .. _OutputIterator:  https://en.cppreference.com/w/cpp/named_req/OutputIterator
 	// .. _ostream_iterator: https://en.cppreference.com/w/cpp/iterator/ostream_iterator
 	// .. _back_insert_iterator: https://en.cppreference.com/w/cpp/iterator/back_insert_iterator
-	TORRENT_EXPORT std::vector<char> bencode(entry const& e);
 	template<class OutIt> int bencode(OutIt out, const entry& e)
 	{
-		return std::visit(aux::bencode_visitor<OutIt>{out}, static_cast<entry::variant_type const&>(e));
+		return aux::bencode_recursive(out, e);
 	}
 
 #if TORRENT_ABI_VERSION == 1
@@ -337,6 +384,7 @@ namespace aux {
 		entry e;
 		bool err = false;
 		aux::bdecode_recursive(start, end, e, err, 0);
+		TORRENT_ASSERT(e.m_type_queried == false);
 		if (err) return entry();
 		return e;
 	}

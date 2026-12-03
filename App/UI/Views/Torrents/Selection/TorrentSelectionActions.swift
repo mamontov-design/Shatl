@@ -8,18 +8,9 @@ import Foundation
 /// do with the selected downloads, one or several.
 @MainActor
 enum TorrentSelectionActions {
-    static func selectionHasPendingRemoval(in store: AppStore) -> Bool {
-        store.selection.ids.contains { store.torrentRecord(for: $0)?.hasPendingRemoval == true }
-    }
-
-    private static func hasPendingRemoval(ids: [UUID], in store: AppStore) -> Bool {
-        ids.contains { store.torrentRecord(for: $0)?.hasPendingRemoval == true }
-    }
-
     /// The toolbar's trash button and Delete in the list: asks how to remove
     /// what is selected, then removes it.
     static func presentRemovalChoice(in store: AppStore) {
-        guard !selectionHasPendingRemoval(in: store) else { return }
         let localeOverride = store.preferences.localeOverride
 
         // Downloads saved to the list have no files to choose about: they
@@ -36,14 +27,12 @@ enum TorrentSelectionActions {
             let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
             guard !ids.isEmpty else { return }
             Task {
-                guard !hasPendingRemoval(ids: ids, in: store) else { return }
                 guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
                     forSeveral: ids.count,
                     localeOverride: localeOverride
                 ) else {
                     return
                 }
-                guard !hasPendingRemoval(ids: ids, in: store) else { return }
                 await store.removeTorrents(ids: ids, policy: policy)
             }
             return
@@ -56,10 +45,9 @@ enum TorrentSelectionActions {
             return
         }
 
-        guard let record = store.selectedTorrent, !record.isAutomaticallyRemoving, !record.hasPendingRemoval else { return }
+        guard let record = store.selectedTorrent, !record.isAutomaticallyRemoving else { return }
 
         Task {
-            guard store.torrentRecord(for: record.id)?.hasPendingRemoval != true else { return }
             guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
                 for: record,
                 allowsDeleteWithFiles: record.errorState == nil,
@@ -68,7 +56,6 @@ enum TorrentSelectionActions {
                 return
             }
 
-            guard store.torrentRecord(for: record.id)?.hasPendingRemoval != true else { return }
             await store.removeTorrent(id: record.id, policy: policy)
         }
     }
@@ -76,12 +63,10 @@ enum TorrentSelectionActions {
     /// "Удалить из списка": files stay on disk, so only a download still
     /// being added is asked about first.
     static func removeFromList(in store: AppStore) {
-        guard !selectionHasPendingRemoval(in: store) else { return }
         if store.selectedTorrentCount > 1 {
             let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
             guard !ids.isEmpty else { return }
             Task {
-                guard !hasPendingRemoval(ids: ids, in: store) else { return }
                 await store.removeTorrents(ids: ids, policy: .removeFromListOnly)
             }
             return
@@ -94,9 +79,8 @@ enum TorrentSelectionActions {
     /// The same for one download, selected or not: a card's own menu and the
     /// button of a card with an error.
     static func removeFromList(id: UUID, in store: AppStore) {
-        guard store.torrentRecord(for: id)?.hasPendingRemoval != true, store.canRemoveFromList(for: id) else { return }
+        guard store.canRemoveFromList(for: id) else { return }
         Task {
-            guard store.torrentRecord(for: id)?.hasPendingRemoval != true else { return }
             if let shortDisplayName = store.pendingAdditionShortDisplayName(for: id) {
                 guard await TorrentRemovalDialogPresenter.confirmCancelPendingAddition(
                     named: shortDisplayName,
@@ -107,7 +91,6 @@ enum TorrentSelectionActions {
                 if store.isPendingAddition(id: id) {
                     store.cancelPendingAddition(id: id)
                 } else {
-                    guard store.torrentRecord(for: id)?.hasPendingRemoval != true else { return }
                     await store.removeTorrent(id: id, policy: .removeFromListOnly)
                 }
                 return
@@ -118,19 +101,16 @@ enum TorrentSelectionActions {
 
     /// "Удалить вместе с файлами": always asks first.
     static func removeWithFiles(in store: AppStore) {
-        guard !selectionHasPendingRemoval(in: store) else { return }
         if store.selectedTorrentCount > 1 {
             let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
             guard !ids.isEmpty else { return }
             Task {
-                guard !hasPendingRemoval(ids: ids, in: store) else { return }
                 guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
                     forSeveral: ids.count,
                     localeOverride: store.preferences.localeOverride
                 ) else {
                     return
                 }
-                guard !hasPendingRemoval(ids: ids, in: store) else { return }
                 await store.removeTorrents(ids: ids, policy: .removeFromListAndDeleteFiles)
             }
             return
@@ -141,9 +121,9 @@ enum TorrentSelectionActions {
     }
 
     static func removeWithFiles(id: UUID, in store: AppStore) {
-        guard store.torrentRecord(for: id)?.hasPendingRemoval != true, store.canRemoveWithFiles(for: id) else { return }
+        guard store.canRemoveWithFiles(for: id) else { return }
         Task {
-            guard let record = store.torrentRecord(for: id), !record.hasPendingRemoval else { return }
+            guard let record = store.torrentRecord(for: id) else { return }
             guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
                 for: record,
                 localeOverride: store.preferences.localeOverride
@@ -151,20 +131,17 @@ enum TorrentSelectionActions {
                 return
             }
 
-            guard store.torrentRecord(for: id)?.hasPendingRemoval != true else { return }
             await store.removeTorrent(id: id, policy: .removeFromListAndDeleteFiles)
         }
     }
 
     /// One download is opened at a time.
     static func open(in store: AppStore) {
-        guard !selectionHasPendingRemoval(in: store) else { return }
         guard let selectedTorrentID = store.selectedTorrentID else { return }
         open(id: selectedTorrentID, in: store)
     }
 
     static func open(id: UUID, in store: AppStore) {
-        guard store.torrentRecord(for: id)?.hasPendingRemoval != true else { return }
         Task {
             guard let location = await store.primaryLocation(for: id) else { return }
             TorrentFileNavigationPresenter.open(location)
@@ -174,7 +151,6 @@ enum TorrentSelectionActions {
     /// Finder selects the files of every selected download that has any; it
     /// opens a window for each folder they are in.
     static func revealInFinder(in store: AppStore) {
-        guard !selectionHasPendingRemoval(in: store) else { return }
         if store.selectedTorrentCount > 1 {
             Task {
                 let urls = await store.selectedTorrentRevealURLs()
@@ -192,7 +168,6 @@ enum TorrentSelectionActions {
     }
 
     static func revealInFinder(id: UUID, in store: AppStore) {
-        guard store.torrentRecord(for: id)?.hasPendingRemoval != true else { return }
         Task {
             guard let location = await store.primaryLocation(for: id) else { return }
             TorrentFileNavigationPresenter.revealInFinder(location)

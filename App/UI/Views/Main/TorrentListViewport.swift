@@ -39,13 +39,7 @@ struct TorrentTransferSummaryLayer: View {
     @ObservedObject var model: TorrentTransferSummaryModel
 
     var body: some View {
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        let body = recorder.begin(.viewBody, correlationID: PerformanceFlightContext.correlationID,
-            value1: Int64(PerformanceFlightRecorder.Component.summaryLayer.rawValue), value2: Int64(model.chips.count))
-        defer { recorder.end(body, value1: Int64(PerformanceFlightRecorder.Component.summaryLayer.rawValue)) }
-        #endif
-        return HStack(alignment: .bottom) {
+        HStack(alignment: .bottom) {
             if let downloadChip = model.chips.first(where: { $0.kind == .download }) {
                 TransferSpeedChip(item: downloadChip.item)
                     .transition(Motion.appearFromTop)

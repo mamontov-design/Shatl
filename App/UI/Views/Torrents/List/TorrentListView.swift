@@ -52,25 +52,13 @@ struct TorrentListView: View {
     }
 
     var body: some View {
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        let span = recorder.begin(.viewBody, value1: Int64(PerformanceFlightRecorder.Component.list.rawValue),
-                                  value2: Int64(store.torrents.count))
-        defer { recorder.end(span) }
-        #endif
         // A plain stack, not a lazy one: every card is built once and scrolling
         // moves finished layers. A lazy stack builds and lays out cards as they
         // scroll in, and on a short list the start of every scroll jerked.
         // The list scrolls to a download when asked, for "Show in List" in
         // the add window.
-        return ScrollViewReader { scrollProxy in
-            #if DEBUG
-            let recorder = PerformanceFlightRecorder.shared
-            let contentSpan = recorder.begin(.viewBody,
-                value1: Int64(PerformanceFlightRecorder.Component.listContent.rawValue))
-            defer { recorder.end(contentSpan) }
-            #endif
-            return ScrollView {
+        ScrollViewReader { scrollProxy in
+            ScrollView {
                 VStack(spacing: 8) {
                     if showsUpdateMessage {
                         UpdateNoticeView(fillsWidth: true)
@@ -80,12 +68,6 @@ struct TorrentListView: View {
 
                     ForEach(visibleTorrentIDs, id: \.self) { torrentID in
                         if let rowModel = store.torrentRowPresentationModel(for: torrentID) {
-                            #if DEBUG
-                            let rowRecorder = PerformanceFlightRecorder.shared
-                            let rowBuilder = rowRecorder.begin(.viewBody,
-                                subject: rowRecorder.subjectID(torrentID),
-                                value1: Int64(PerformanceFlightRecorder.Component.listRowBuilder.rawValue))
-                            #endif
                             TorrentRowPresentationObserver(model: rowModel) { row in
                                 TorrentCardView(
                                     row: row,
@@ -153,10 +135,6 @@ struct TorrentListView: View {
                                     onCollapse: { store.collapseExpanded(for: torrentID) },
                                     onRecheckFolder: { store.recheckUnavailableFolder(id: torrentID) },
                                     onRetry: { store.retryAfterRuntimeError(id: torrentID) },
-                                    onContinueRemoval: { store.continueTorrentRemoval(id: torrentID) },
-                                    onRestartApplication: { store.requestRestartForTorrentRemoval(id: torrentID) },
-                                    onRevealRemainingFiles: { store.revealTorrentRemovalFiles(id: torrentID) },
-                                    onForgetRemoval: { store.forgetTorrentRemoval(id: torrentID) },
                                     resolveSavedSpaceStatus: {
                                         await store.savedDownloadSpaceStatus(for: torrentID)
                                     },
@@ -184,9 +162,6 @@ struct TorrentListView: View {
                             }
                             .geometryGroup()
                             .transition(Motion.cardListItem)
-                            #if DEBUG
-                            let _ = rowRecorder.end(rowBuilder)
-                            #endif
                         }
                     }
                 }
@@ -221,11 +196,6 @@ struct TorrentListView: View {
                     TorrentListScrollAnchor(driver: scrollDriver, speedometer: scrollSpeedometer)
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
-                    #if DEBUG
-                    ScrollHitchMonitorProbe()
-                        .frame(width: 0, height: 0)
-                        .accessibilityHidden(true)
-                    #endif
                 }
                 .coordinateSpace(.named(Self.contentSpace))
             }
@@ -480,24 +450,9 @@ struct TorrentRowPresentationObserver<Content: View>: View {
     }
 
     var body: some View {
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        let span = recorder.begin(.viewBody,
-            subject: recorder.subjectID(model.id),
-            value1: Int64(PerformanceFlightRecorder.Component.rowObserver.rawValue))
-        defer { recorder.end(span) }
-        #endif
-        return content(displayedState)
+        content(displayedState)
             .onReceive(model.$state) { next in
                 guard displayedState != next else { return }
-                #if DEBUG
-                let recorder = PerformanceFlightRecorder.shared
-                let delivery = recorder.begin(.rowReceive,
-                    correlationID: PerformanceFlightContext.correlationID,
-                    subject: recorder.subjectID(model.id),
-                    value1: Int64(PerformanceFlightRecorder.Component.rowObserver.rawValue))
-                defer { recorder.end(delivery) }
-                #endif
                 // The transaction must include the row's parent layout, not only
                 // expanded content or error block: siblings move with its height.
                 // Published snapshots need their own transaction even when the

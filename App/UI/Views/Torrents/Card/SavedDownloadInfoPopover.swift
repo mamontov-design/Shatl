@@ -60,8 +60,6 @@ struct SavedDownloadInfoPopover: View {
         localeOverride: LocaleOverride
     ) -> String {
         switch status {
-        case let .known(check) where check.isEstimateCertain == false:
-            L10n.string("disk_space.estimate_uncertain.message", localeOverride: localeOverride)
         case let .known(check) where check.fits:
             // Numbers help while room is missing; once it is there, the
             // answer alone is enough.

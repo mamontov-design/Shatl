@@ -3,30 +3,6 @@
 
 import Foundation
 
-/// The compact durable lifecycle of one explicit removal. File identities and
-/// per-file outcomes belong to its separately controlled manifest, not session.json.
-nonisolated struct TorrentRemovalOperation: Codable, Equatable, Sendable {
-    nonisolated enum Phase: String, Codable, Sendable {
-        case requested, deleting, failed, interrupted, payloadDeleted
-    }
-
-    nonisolated enum Failure: String, Codable, Sendable {
-        case release, unavailable, unsafe, partial, persistence, manifest, conflict
-    }
-
-    var id: UUID
-    var phase: Phase
-    var deletesFiles: Bool
-    var failure: Failure? = nil
-    var manifestID: UUID? = nil
-    /// Retained across retries and secondary save failures until release succeeds.
-    /// Presentation uses the reason; native diagnostic text is never UI copy.
-    var releaseFailure: TorrentStorageReleaseFailure? = nil
-    /// Bounded cause groups and counts for the last payload attempt, never file lists.
-    var payloadFailure: TorrentPayloadDeletionFailureSummary? = nil
-    var persistenceFailure: SessionWriteFailure? = nil
-}
-
 /// The primary torrent domain record stored by AppStore.
 nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var id: UUID
@@ -55,16 +31,8 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var sequentialDownload = false
     var removesAfterDownload = false
     var isAutomaticRemovalPending = false
-    var removalOperation: TorrentRemovalOperation? = nil
-    var hasPendingRemoval: Bool { removalOperation != nil }
-    var isRemovalInProgress: Bool {
-        removalOperation.map {
-            $0.phase == .requested || $0.phase == .deleting
-                || ($0.phase == .payloadDeleted && $0.failure == nil)
-        } ?? false
-    }
     var isAutomaticallyRemoving: Bool {
-        isAutomaticRemovalPending && !hasPendingRemoval && errorState == nil && !isSavedForLater
+        isAutomaticRemovalPending && errorState == nil && !isSavedForLater
     }
     /// Put into the list from the add window when the disk had no room for
     /// it, and not started since. The card shows it as "Сохранена" instead of

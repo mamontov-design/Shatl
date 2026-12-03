@@ -16,7 +16,6 @@
 #include <thread>
 #include <set>
 #include <chrono>
-#include <cstdint>
 namespace lt = libtorrent;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
@@ -41,8 +40,7 @@ lt::settings_pack settings() {
     p.set_int(lt::settings_pack::mixed_mode_algorithm, lt::settings_pack::prefer_tcp);
     p.set_int(lt::settings_pack::disk_write_mode, lt::settings_pack::always_pwrite);
     p.set_int(lt::settings_pack::alert_mask,
-        static_cast<int>(static_cast<std::uint32_t>(
-            lt::alert_category::piece_progress | lt::alert_category::error | lt::alert_category::status)));
+        int(lt::alert_category::piece_progress | lt::alert_category::error | lt::alert_category::status));
     return p;
 }
 int main(int argc, char** argv) try {
@@ -57,9 +55,9 @@ int main(int argc, char** argv) try {
         payload.write(block.data(), block.size());
     }
     payload.close();
-    std::vector<lt::create_file_entry> files;
-    files.emplace_back("payload.bin", int64_t(size)*count);
-    lt::create_torrent creator(std::move(files), size, lt::create_torrent::v1_only);
+    lt::file_storage files;
+    files.add_file("payload.bin", int64_t(size)*count);
+    lt::create_torrent creator(files, size, lt::create_torrent::v1_only);
     lt::set_piece_hashes(creator, (root/"seed").string());
     std::vector<char> encoded;
     lt::bencode(std::back_inserter(encoded), creator.generate());

@@ -3,6 +3,6 @@ libdir=${prefix}/lib
 
 Name: libtorrent
 Description: Bittorrent library
-Version: 2.1.3
+Version: 2.0.14
 Libs: -L${libdir} -ltorrent-rasterbar -L/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/openssl/macos-arm64/lib -framework CoreFoundation -framework SystemConfiguration -lssl -lcrypto
-Cflags: -fexceptions -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/libtorrent/macos-arm64/include -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/openssl/macos-arm64/include -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/boost/include -DBOOST_ASIO_NO_DEPRECATED -DBOOST_SYSTEM_USE_UTF8 -DTORRENT_ABI_VERSION=2 -DTORRENT_USE_RTC=0 -DTORRENT_USE_OPENSSL -DTORRENT_USE_LIBCRYPTO -DTORRENT_SSL_PEERS -DOPENSSL_NO_SSL2 -DOPENSSL_NO_SSL3 -DOPENSSL_NO_TLS1 -DOPENSSL_NO_TLS1_1 -DOPENSSL_NO_DTLS1
+Cflags: -fexceptions -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/libtorrent/macos-arm64/include -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/openssl/macos-arm64/include -I/Users/mamontovdesign/Developer/Shatl/Vendor/Artifacts/boost/include -DBOOST_ASIO_ENABLE_CANCELIO -DBOOST_ASIO_NO_DEPRECATED -DTORRENT_USE_OPENSSL -DTORRENT_USE_LIBCRYPTO -DTORRENT_SSL_PEERS -DOPENSSL_NO_SSL2 -DOPENSSL_NO_SSL3 -DOPENSSL_NO_TLS1 -DOPENSSL_NO_TLS1_1 -DOPENSSL_NO_DTLS1

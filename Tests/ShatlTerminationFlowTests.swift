@@ -111,7 +111,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
     /// closes its connections behind it for up to two seconds.
     func testDecidedQuitLeavesTheScreenBeforeTheEngineStops() async {
         var events: [String] = []
-        let handler = ScriptedTerminationHandler(results: [true], onFinish: { events.append("engine stopped") })
+        let handler = ScriptedTerminationHandler(results: [true]) { events.append("engine stopped") }
         let presenter = ScriptedFailurePresenter(choices: [])
 
         let shouldTerminate = await TerminationFlow.resolve(
@@ -237,111 +237,6 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(TerminationRequestSource(quitReason: OSType(kAEQuitApplication)), .user)
     }
 
-    func testExplicitRestartWaitsForConfirmationSaveAndShutdown() async {
-        var events: [String] = []
-        var request = RelaunchRequest()
-        request.noteRestart()
-        let handler = ScriptedTerminationHandler(results: [true],
-            onPrepare: { events.append("save") }, onFinish: { events.append("shutdown") })
-        var saved = false
-        let accepted = await TerminationFlow.resolve(handler: handler, source: .user,
-            presenter: ScriptedFailurePresenter(choices: []),
-            confirmQuit: { events.append("confirm"); return true },
-            willFinish: { events.append("leave") }, didPrepareSuccessfully: { saved = true })
-        if accepted, request.shouldRelaunch(after: .user, sessionWasSaved: saved) { events.append("launch") }
-        XCTAssertTrue(accepted)
-        XCTAssertTrue(saved)
-        XCTAssertEqual(events, ["confirm", "save", "leave", "shutdown", "launch"])
-        XCTAssertFalse(request.shouldRelaunch(after: .system))
-    }
-
-    func testCancellingRestartClearsIntentButReturnsExternalOpens() async {
-        let torrent = URL(fileURLWithPath: "/tmp/during-restart.torrent")
-        var request = RelaunchRequest()
-        request.noteRestart()
-        request.note([torrent])
-        let handler = ScriptedTerminationHandler(results: [true])
-        let accepted = await TerminationFlow.resolve(handler: handler, source: .user,
-            presenter: ScriptedFailurePresenter(choices: []), confirmQuit: { false })
-        XCTAssertFalse(accepted)
-        XCTAssertEqual(request.cancelTermination(), [torrent])
-        XCTAssertFalse(request.shouldRelaunch(after: .user), "A later ordinary quit must not restart")
-        XCTAssertTrue(request.urls.isEmpty)
-        XCTAssertEqual(handler.callCount, 0)
-        XCTAssertEqual(handler.finishCount, 0)
-    }
-
-    func testExplicitRestartDoesNotRelaunchAfterQuitWithoutSaving() async {
-        var request = RelaunchRequest()
-        request.noteRestart()
-        var saved = false
-        let handler = ScriptedTerminationHandler(results: [false])
-        let accepted = await TerminationFlow.resolve(handler: handler, source: .user,
-            presenter: ScriptedFailurePresenter(choices: [.quitWithoutSaving]),
-            didPrepareSuccessfully: { saved = true })
-        XCTAssertTrue(accepted, "The user's decision to quit is still honored")
-        XCTAssertFalse(saved)
-        XCTAssertFalse(request.shouldRelaunch(after: .user, sessionWasSaved: saved))
-        XCTAssertEqual(handler.finishCount, 1)
-    }
-
-    func testHeldOpenStillRelaunchesAfterQuitWithoutSaving() async {
-        var request = RelaunchRequest()
-        request.noteRestart()
-        request.note([URL(fileURLWithPath: "/tmp/external-during-restart.torrent")])
-        var saved = false
-        let accepted = await TerminationFlow.resolve(handler: ScriptedTerminationHandler(results: [false]), source: .user,
-            presenter: ScriptedFailurePresenter(choices: [.quitWithoutSaving]),
-            didPrepareSuccessfully: { saved = true })
-        XCTAssertTrue(accepted)
-        XCTAssertFalse(saved)
-        XCTAssertTrue(request.shouldRelaunch(after: .user, sessionWasSaved: saved),
-                      "An external open keeps its existing handoff behavior")
-    }
-
-    func testRestartAfterSuccessfulSaveRetryRetainsTheExplicitIntent() async {
-        var request = RelaunchRequest()
-        request.noteRestart()
-        var preparationCallbacks = 0
-        let handler = ScriptedTerminationHandler(results: [false, true])
-        let accepted = await TerminationFlow.resolve(handler: handler, source: .user,
-            presenter: ScriptedFailurePresenter(choices: [.retry]),
-            didPrepareSuccessfully: { preparationCallbacks += 1 })
-        XCTAssertTrue(accepted)
-        XCTAssertEqual(preparationCallbacks, 1)
-        XCTAssertTrue(request.shouldRelaunch(after: .user, sessionWasSaved: preparationCallbacks == 1))
-        XCTAssertEqual(handler.finishCount, 1)
-    }
-
-    func testFailedRestartSaveAndReturnToAppClearIntent() async {
-        var request = RelaunchRequest()
-        request.noteRestart()
-        let handler = ScriptedTerminationHandler(results: [false])
-        let accepted = await TerminationFlow.resolve(handler: handler, source: .user,
-            presenter: ScriptedFailurePresenter(choices: [.returnToApp]))
-        XCTAssertFalse(accepted)
-        XCTAssertEqual(request.cancelTermination(), [])
-        XCTAssertFalse(request.shouldRelaunch(after: .user))
-        XCTAssertEqual(handler.finishCount, 0)
-    }
-
-    func testRestartRequestIsDispatchedOnceOutsideTheCallingTask() async {
-        let delegate = ApplicationDelegate()
-        let handler = ScriptedTerminationHandler(results: [true])
-        delegate.terminationHandler = handler
-        var calls = 0
-        await withCheckedContinuation { continuation in
-            delegate.terminateApplication = {
-                calls += 1
-                continuation.resume()
-            }
-            delegate.requestRelaunch()
-            delegate.requestRelaunch()
-            XCTAssertEqual(calls, 0, "AppKit termination must enter from the main run loop")
-        }
-        XCTAssertEqual(calls, 1)
-    }
-
     func testQuitWithoutSavingLeavesLastCommittedSessionUntouched() async throws {
         let engine = FakeTorrentEngine()
         let writer = ControllableSessionDataWriter()
@@ -382,22 +277,19 @@ final class ShatlTerminationFlowTests: XCTestCase {
 
 private final class ScriptedTerminationHandler: TerminationPreparing {
     private var results: [Bool]
-    private let onPrepare: () -> Void
     private let onFinish: () -> Void
     private(set) var callCount = 0
     private(set) var finishCount = 0
     private(set) var cancelCount = 0
     func cancelTerminationPreparation() { cancelCount += 1 }
 
-    init(results: [Bool], onPrepare: @escaping () -> Void = {}, onFinish: @escaping () -> Void = {}) {
+    init(results: [Bool], onFinish: @escaping () -> Void = {}) {
         self.results = results
-        self.onPrepare = onPrepare
         self.onFinish = onFinish
     }
 
     func prepareForTermination() async -> Bool {
         callCount += 1
-        onPrepare()
         return results.isEmpty ? true : results.removeFirst()
     }
 

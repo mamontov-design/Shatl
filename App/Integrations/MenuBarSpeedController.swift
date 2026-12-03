@@ -68,13 +68,6 @@ final class MenuBarSpeedController: ObservableObject {
         enabled = enabled || isPreviewing
         #endif
         guard enabled else {
-            #if DEBUG
-            let recorder = PerformanceFlightRecorder.shared
-            if shownState != nil, recorder.isRecording {
-                recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
-                    value1: Int64(PerformanceFlightRecorder.Component.menuBarHost.rawValue), value2: 16, value3: 0)
-            }
-            #endif
             if shownState != nil { display.hide() }
             shownState = nil
             return
@@ -89,18 +82,6 @@ final class MenuBarSpeedController: ObservableObject {
         #endif
         let state = MenuBarSpeedState(speeds: speeds, locale: locale)
         guard state != shownState else { return }
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        if recorder.isRecording {
-            var changes: Int64 = 0
-            if shownState?.download.value != state.download.value { changes |= 1 }
-            if shownState?.upload.value != state.upload.value { changes |= 2 }
-            if shownState?.locale != state.locale { changes |= 4 }
-            if shownState == nil { changes |= 8 }
-            recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
-                value1: Int64(PerformanceFlightRecorder.Component.menuBarHost.rawValue), value2: changes, value3: 2)
-        }
-        #endif
         shownState = state
         display.show(state)
     }
@@ -209,12 +190,6 @@ final class MacMenuBarSpeedDisplay: NSObject, MenuBarSpeedDisplaying, NSMenuDele
     }
 
     func show(_ state: MenuBarSpeedState) {
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        let drawing = recorder.begin(.viewDraw, correlationID: PerformanceFlightContext.correlationID,
-            value1: Int64(PerformanceFlightRecorder.Component.menuBarHost.rawValue), value2: 2)
-        defer { recorder.end(drawing, value1: Int64(PerformanceFlightRecorder.Component.menuBarHost.rawValue)) }
-        #endif
         installItemIfNeeded()
         guard let button = statusItem?.button else { return }
         render(state, on: button, height: NSStatusBar.system.thickness)

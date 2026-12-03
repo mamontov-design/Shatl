@@ -73,30 +73,6 @@ final class SavedDownloadTests: XCTestCase {
         return try XCTUnwrap(JSONDecoder().decode(SessionSnapshot.self, from: data).torrents.first)
     }
 
-    func testStartingAnAllocatedSavedFileDoesNotDemandItsSizeAgain() async throws {
-        let engine = FakeTorrentEngine()
-        let estimator = TorrentDiskSpaceEstimator(observe: { _, _ in .allocated(2_000_000_000) })
-        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: FakeDiskSpaceReader(availableBytes: 100_000_000), diskSpaceEstimator: estimator)
-        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        let path = bundle.rootURL.appendingPathComponent("Downloads")
-        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
-        var draft = makeDraft(savePath: path.path)
-        draft.files = [.init(name: "payload.bin", sizeBytes: 2_000_000_000, fileIndex: 0, isSelected: true)]
-        bundle.store.currentAddTorrentDraft = draft
-        bundle.store.saveDraftToList(byChoice: true)
-        let saved = await waitForCondition { bundle.store.torrents.count == 1 }
-        XCTAssertTrue(saved)
-        let id = try XCTUnwrap(bundle.store.torrents.first?.id)
-        let status = await bundle.store.savedDownloadSpaceStatus(for: id)
-        guard case .known(let check) = status else { return XCTFail("Expected a measured disk estimate") }
-        XCTAssertEqual(check.neededBytes, 0)
-        XCTAssertTrue(check.fits)
-        bundle.store.toggleTorrentRunningState(id: id)
-        let started = await waitForCondition { bundle.store.torrentRecord(for: id)?.status == .downloading }
-        XCTAssertTrue(started)
-        XCTAssertNil(bundle.store.torrentRecord(for: id)?.errorState)
-    }
-
     func testSavingToListSkipsTheEngineAndKeepsTheDownloadStopped() async throws {
         let fixture = try makeFixture()
         let id = try await saveDraft(in: fixture)

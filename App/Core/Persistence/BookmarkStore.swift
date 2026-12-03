@@ -9,12 +9,6 @@ actor BookmarkStore {
     private let directories: DataDirectories
     private let fileManager: FileManager
     private var activeScopedURLs: [UUID: URL] = [:]
-    // Public bookmark properties, carried inside the existing bookmark bytes.
-    // The opaque fileResourceIdentifier is deliberately not used: Foundation
-    // documents it as nonpersistent across system restarts.
-    private let identityKeys: Set<URLResourceKey> = [
-        .fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey, .isDirectoryKey
-    ]
 
     init(directories: DataDirectories, fileManager: FileManager = .default) {
         self.directories = directories
@@ -25,7 +19,11 @@ actor BookmarkStore {
         do {
             try directories.ensureSessionDirectories()
             clearActiveScopedURL(for: torrentID)
-            let bookmarkData = try refreshedBookmarkData(for: url)
+            let bookmarkData = try url.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
 
             try bookmarkData.write(to: bookmarkURL(for: torrentID), options: .atomic)
         } catch {
@@ -38,12 +36,7 @@ actor BookmarkStore {
         do {
             try directories.ensureSessionDirectories()
             clearActiveScopedURL(for: torrentID)
-            // The picker currently supplies bookmarks without explicit resource
-            // keys. At this initial save only, retain the selected object's
-            // identity. A stale or unresolvable bookmark is kept unchanged; a
-            // later strict read must never recapture an unproven replacement.
-            let storedData = identityBearingInitialBookmark(data) ?? data
-            try storedData.write(to: bookmarkURL(for: torrentID), options: .atomic)
+            try data.write(to: bookmarkURL(for: torrentID), options: .atomic)
         } catch {
             // A bookmark is an additional reliability layer. If saving it fails,
             // session restoration can still try the canonical path.
@@ -58,11 +51,7 @@ actor BookmarkStore {
     /// counts as unreachable, as one on a disk that is off: the download
     /// says its folder is unavailable, and finds it again once it is put
     /// back.
-    func resolveURL(for torrentID: UUID, fallbackPath: String, requiresStoredBookmark: Bool = false) async -> URL? {
-        // A destructive pending claim must follow its durable bookmark, not a
-        // cached pathname that may now name a replacement folder. Missing or
-        // unreadable authority cannot become fallback-path authority.
-        if requiresStoredBookmark { clearActiveScopedURL(for: torrentID) }
+    func resolveURL(for torrentID: UUID, fallbackPath: String) async -> URL? {
         if let activeURL = activeScopedURLs[torrentID] {
             guard !Self.isInTrash(activeURL) else { return nil }
             return fileManager.fileExists(atPath: activeURL.path) ? activeURL : nil
@@ -85,18 +74,8 @@ actor BookmarkStore {
                     return nil
                 }
 
-                let identityMatches = matchesStoredIdentity(data, resolvedURL: resolvedURL)
-                if requiresStoredBookmark && !identityMatches {
-                    resolvedURL.stopAccessingSecurityScopedResource()
-                    return nil
-                }
-
-                // Bookmark resolution may choose a replacement at the old
-                // pathname. Never overwrite the original proof with that
-                // replacement, even during an ordinary (nondestructive) read.
-                let hasStoredIdentity = URL.resourceValues(forKeys: identityKeys, fromBookmarkData: data)?.fileIdentifier != nil
-                if isStale && (identityMatches || !hasStoredIdentity) {
-                    try? refreshedBookmarkData(for: resolvedURL, includingIdentity: identityMatches)
+                if isStale {
+                    try? refreshedBookmarkData(for: resolvedURL)
                         .write(to: bookmarkURL(for: torrentID), options: .atomic)
                 }
 
@@ -114,7 +93,6 @@ actor BookmarkStore {
             return nil
         }
 
-        guard !requiresStoredBookmark else { return nil }
         let fallbackURL = URL(fileURLWithPath: fallbackPath)
         guard !Self.isInTrash(fallbackURL) else { return nil }
         return fileManager.fileExists(atPath: fallbackURL.path) ? fallbackURL : nil
@@ -129,13 +107,12 @@ actor BookmarkStore {
 
     /// Resolves the bookmark again instead of trusting the path kept since the
     /// last access: a disk plugged back in, or a folder renamed in Finder,
-    /// is found where it is now. Used by explicit "check again" and action-time
-    /// deletion-claim checks; the latter require the stored bookmark.
-    func resolveFreshURL(for torrentID: UUID, fallbackPath: String, requiresStoredBookmark: Bool = false) async -> URL? {
+    /// is found where it is now. Only for an explicit "check again".
+    func resolveFreshURL(for torrentID: UUID, fallbackPath: String) async -> URL? {
         if let activeURL = activeScopedURLs.removeValue(forKey: torrentID) {
             activeURL.stopAccessingSecurityScopedResource()
         }
-        return await resolveURL(for: torrentID, fallbackPath: fallbackPath, requiresStoredBookmark: requiresStoredBookmark)
+        return await resolveURL(for: torrentID, fallbackPath: fallbackPath)
     }
 
     func removeBookmark(for torrentID: UUID) async {
@@ -185,39 +162,10 @@ actor BookmarkStore {
         }
     }
 
-    private func identityBearingInitialBookmark(_ data: Data) -> Data? {
-        var isStale = false
-        guard let url = try? URL(resolvingBookmarkData: data,
-                                options: [.withoutUI, .withSecurityScope],
-                                relativeTo: nil, bookmarkDataIsStale: &isStale),
-              !isStale, !Self.isInTrash(url),
-              url.startAccessingSecurityScopedResource() else { return nil }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try? refreshedBookmarkData(for: url)
-    }
-
-    private func matchesStoredIdentity(_ data: Data, resolvedURL: URL) -> Bool {
-        var currentURL = resolvedURL
-        currentURL.removeAllCachedResourceValues()
-        guard let saved = URL.resourceValues(forKeys: identityKeys, fromBookmarkData: data),
-              let savedFileID = saved.fileIdentifier,
-              let savedVolume = saved.volumeUUIDString, !savedVolume.isEmpty,
-              let savedBirth = saved.creationDate, saved.isDirectory == true,
-              let current = try? currentURL.resourceValues(forKeys: identityKeys),
-              current.isDirectory == true else { return false }
-        // Some filesystems change their numeric IDs after remounting or do not
-        // expose these properties. That produces refusal, never path authority.
-        return current.fileIdentifier == savedFileID
-            && current.volumeUUIDString == savedVolume
-            && current.creationDate == savedBirth
-    }
-
-    private func refreshedBookmarkData(for url: URL, includingIdentity: Bool = true) throws -> Data {
-        var currentURL = url
-        currentURL.removeAllCachedResourceValues()
-        return try currentURL.bookmarkData(
+    private func refreshedBookmarkData(for url: URL) throws -> Data {
+        try url.bookmarkData(
             options: [.withSecurityScope],
-            includingResourceValuesForKeys: includingIdentity ? identityKeys : nil,
+            includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
     }

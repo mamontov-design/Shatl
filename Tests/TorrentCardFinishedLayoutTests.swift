@@ -116,22 +116,6 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         }
     }
 
-    func testManualRemovalRetainsFullLayoutAndItsOwnStatusIdentity() throws {
-        let record = makeTestRecord(status: .completed, progress: 1)
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
-        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
-        row.hasPendingRemoval = true
-        row.isManualRemovalInProgress = true
-        XCTAssertFalse(row.usesFinishedLayout)
-        XCTAssertFalse(row.showsBehaviorBadge)
-        let card = TorrentCardView(row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
-            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
-            onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
-        XCTAssertEqual(card.statusPresentationKey, "manual-removal")
-        XCTAssertFalse(row.isAutomaticRemovalPending)
-    }
-
     func testAFailedOrPendingCardKeepsTheFullLayout() throws {
         let record = makeTestRecord(status: .completed, progress: 1)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])

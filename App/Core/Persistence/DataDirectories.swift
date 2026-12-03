@@ -56,10 +56,6 @@ nonisolated struct DataDirectories: Sendable {
         sessionDirectoryURL.appendingPathComponent("ResumeData", isDirectory: true)
     }
 
-    nonisolated var deletionManifestsDirectoryURL: URL {
-        sessionDirectoryURL.appendingPathComponent("DeletionManifests", isDirectory: true)
-    }
-
     nonisolated var telemetryDirectoryURL: URL {
         applicationSupportURL.appendingPathComponent("Telemetry", isDirectory: true)
     }

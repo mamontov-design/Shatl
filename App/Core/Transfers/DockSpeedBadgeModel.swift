@@ -86,22 +86,6 @@ final class DockSpeedBadgeModel {
             return
         }
         lastPublishedAt = now
-        #if DEBUG
-        let recorder = PerformanceFlightRecorder.shared
-        if recorder.isRecording {
-            var changes: Int64 = 0
-            if state.download?.number != next.download?.number { changes |= 1 }
-            if state.download?.unit != next.download?.unit { changes |= 2 }
-            if state.upload?.number != next.upload?.number { changes |= 4 }
-            if state.upload?.unit != next.upload?.unit { changes |= 8 }
-            if (state.download == nil) != (next.download == nil) { changes |= 16 }
-            if (state.upload == nil) != (next.upload == nil) { changes |= 32 }
-            if immediately { changes |= 64 }
-            recorder.record(.speedPublish, correlationID: PerformanceFlightContext.correlationID,
-                value1: Int64(PerformanceFlightRecorder.Component.sharedSpeedModel.rawValue), value2: changes,
-                value3: (next.download == nil ? 0 : 1) + (next.upload == nil ? 0 : 1))
-        }
-        #endif
         state = next
     }
 

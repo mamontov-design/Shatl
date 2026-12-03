@@ -10,10 +10,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-LIBTORRENT_VERSION="2.1.3"
+LIBTORRENT_VERSION="2.0.14"
 LIBTORRENT_ARCHIVE_NAME="libtorrent-rasterbar-${LIBTORRENT_VERSION}.tar.gz"
 LIBTORRENT_SOURCE_URL="https://github.com/arvidn/libtorrent/releases/download/v${LIBTORRENT_VERSION}/${LIBTORRENT_ARCHIVE_NAME}"
-LIBTORRENT_ARCHIVE_SHA256="de05681acc564651211b4351af7d633a7a225587f0604611d657729dec299ae6"
+LIBTORRENT_ARCHIVE_SHA256="1b0b21b9755b5fbec23ca9ba2d2d10434ecb6711c39f37f5fc9d5aa25cf369c9"
 
 SOURCE_ARCHIVE_PATH="${ROOT_DIR}/Vendor/Sources/${LIBTORRENT_ARCHIVE_NAME}"
 SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src"
@@ -130,7 +130,6 @@ configure_and_build() {
     -G Ninja \
     -DCMAKE_MAKE_PROGRAM="${ninja_bin}" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_CXX_STANDARD=20 \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_DIR}" \
@@ -140,7 +139,6 @@ configure_and_build() {
     -Dbuild_tests=OFF \
     -Dbuild_examples=OFF \
     -Dbuild_tools=OFF \
-    -Dwebtorrent=OFF \
     -DOPENSSL_ROOT_DIR="${OPENSSL_INSTALL_DIR}" \
     -DOPENSSL_USE_STATIC_LIBS=TRUE \
     -DBOOST_INCLUDEDIR="${BOOST_INCLUDE_DIR}" \
@@ -166,8 +164,6 @@ Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
 - Source: ${LIBTORRENT_SOURCE_URL}
 - Source SHA-256: ${LIBTORRENT_ARCHIVE_SHA256}
 - Linkage: static
-- C++ standard: 20
-- WebTorrent: disabled
 - Artifact: \`Vendor/Artifacts/libtorrent/macos-arm64/lib/libtorrent-rasterbar.a\`
 
 ## OpenSSL

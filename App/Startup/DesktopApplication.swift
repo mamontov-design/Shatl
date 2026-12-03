@@ -111,19 +111,6 @@ struct DesktopApplication: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
         .defaultSize(width: 520, height: 700)
-
-        Window("menu.debug.error_card", id: "debug-error-card") {
-            TorrentErrorCardDebugView()
-                .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
-                .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
-                .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
-                .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-        }
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-        .commandsRemoved()
-        .defaultSize(width: 440, height: 480)
-        .windowResizability(.contentMinSize)
         #endif
 
         Settings {
@@ -165,27 +152,16 @@ struct DesktopApplication: App {
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
                 .onAppear {
                     if LaunchMode.current == .live {
-                        store.revealRemainingRemovalFiles = { url in
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                        }
                         dockSpeedBadges.connect(to: store)
                     }
                     appDelegate.terminationHandler = store
-                    store.automaticQuit.requestQuit = { [weak appDelegate = appDelegate] in
+                    store.automaticQuit.requestQuit = { [weak appDelegate] in
                         appDelegate?.requestAutomaticQuit()
                     }
-                    appDelegate.automaticQuitIsStillValid = { [weak store = store] in
+                    appDelegate.automaticQuitIsStillValid = { [weak store] in
                         store?.canFinishAutomaticQuit() ?? false
                     }
-                    appDelegate.automaticQuitDidCancel = { [weak store = store] in store?.automaticQuit.cancel() }
-                    appDelegate.automaticTerminationDidCancel = { [weak store = store] in
-                        store?.automaticQuit.automaticTerminationDidCancel()
-                    }
-                    if LaunchMode.current == .live {
-                        store.requestApplicationRelaunch = { [weak appDelegate = appDelegate] in
-                            appDelegate?.requestRelaunch()
-                        }
-                    }
+                    appDelegate.automaticQuitDidCancel = { [weak store] in store?.automaticQuit.cancel() }
                     appDelegate.userAttentionHandler = store
                     appDelegate.terminationFailurePresenter = TerminationAlertPresenter { [weak store = store] in
                         store?.preferences.localeOverride ?? .system

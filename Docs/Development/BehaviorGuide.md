@@ -43,16 +43,6 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Finished rows retain their adaptive HStack. Demos omit budgets for controls
   unavailable there. Measure actual text height/alignment for each typography
   profile; do not add a geometry-to-State feedback loop for title sizing.
-  Error recovery actions fit their complete labels against the actual card
-  width. When the horizontal row does not fit, show a full-width vertical
-  stack with a text removal button; widening restores the row and its compact
-  removal icon when there are three or more actions. Keep the existing labels,
-  action order, busy states and animated button-width changes.
-  Debug → Test Error Card Buttons opens the isolated, resizable
-  TorrentErrorCardDebugView beside the existing card previews. It renders the
-  real card with long localized recovery labels, defaults to English and
-  offers all seven languages. Its buttons never reach AppStore, the engine
-  or files; the scene and label override are compiled only in Debug.
 
 - Individual behavior badge (`TorrentBehaviorPresentation`, `TorrentBehaviorBadge`):
   the download card's title row, in expanded and compact layouts. Compare current
@@ -522,50 +512,18 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   The automatic-removal explanation uses the colored app accent or selected
   system accent while enabled, and secondary text while disabled; not error red.
 
-- Downloads use gradual allocation; addition, Start, restore and taster admission
-  never preallocate or zero-fill the whole selected payload. The add window's
-  actual macOS free capacity refreshes once per second only while visible.
-  Changing destination/item, adding drafts and reopening request a fresh reading.
-  Reads are serialized/coalesced and cancelled results cannot publish.
-- The native session uses libtorrent 2.1.3 with the explicit multithreaded
-  `pread_disk_io_constructor`, including draft metadata and restored tasks.
-  Keep sparse storage, manual Start/Stop, transfer budgets and write-error
-  propagation. A file's logical length is not proof of physical reservation;
-  this backend can still extend files to their final logical size. Changing
-  the backend alone does not establish that HFS+/USB close delays are fixed.
-  Integration tests observe the actual constructor in Debug, restore native
-  2.0.14 resume data and verify partial writes through an offline recheck.
-- Native draft metadata uses the 2.1 load/layout/export APIs. Keep the parsed
-  tracker tiers, renamed filenames and v2 hash trees together with the shared
-  info dictionary in the one per-draft cache. File enumeration uses the renamed
-  filename view and preserves native indices, including padding entries.
-  Export preserves the info dictionary and available piece layers; v2 magnet
-  metadata may legitimately lack piece layers before downloading. A fresh add
-  must not inherit runtime flags, peers or counters from its metadata-fetch
-  handle. Resume fallback preserves explicitly saved empty source lists.
-- `TorrentDiskSpaceEstimator` reads selected file attributes off the main actor
-  on window/selection changes and immediately before addition or Start/admission.
-  It never reads payload contents, creates files or recursively walks folders.
-  The 1 Hz runtime/capacity loops must not trigger these file inspections.
-  Existing data-fork allocation is credited once, bounded by selected file sizes;
-  downloading progress is not subtracted again. HFS+/exFAT and exclusive APFS
-  allocation can be assessed; shared/compressed/unsafe/unsupported/unreachable
-  objects remain uncertain. An uncertain estimate warns and permits downloading,
-  never makes a false hard refusal or changes the actual free-capacity display.
-- `PromisedDiskSpaceScope.additionReview` includes active/checking, automatic
-  waiting tasks and confirmed pending additions, once each. `activeTransfers`
-  at admission excludes other waiting records. Manual stops and saved tasks
-  release their estimates. Observations are scoped to attempt IDs; they are not
-  reservations or another durable ledger. Confirm rechecks the current disk.
-- Session format 6 remains readable along with 3–5 after the preparation
-  experiment is retired. Legacy preparation bindings are validated on load;
-  unfinished/failed/cancelled work is stopped and removed from automatic queue
-  intent, preserving payload, archives, bookmarks and existing persistent issues.
-  Prepared/finished tasks remain ordinary tasks. Loading writes nothing; the
-  next accepted save retires legacy preparation metadata. No migration allocates,
-  deletes or hashes payload files. Runtime-only preparation errors are not revived.
-- Adaptive error-card action rows and their Debug preview remain independent of
-  disk preparation. There is no live reservation button or processing gear badge.
+- Add-window disk estimate (`PromisedDiskSpaceScope`): additionReview counts
+  remaining selected bytes of downloading/checking records and stopped records
+  with automatic queue intent, plus confirmed pending additions including queued
+  ones. Saved-for-later, manual stops, finished/seeding and failed waiting records
+  do not reserve space. Queue admission explicitly uses activeTransfers, excluding
+  other waiting records; manual start keeps its existing rule. Do not merge the
+  scopes: an overcommitted queue must not reject its first fitting download just
+  because other downloads are waiting. Folder discovery and summation use the
+  same scope, matching volumes across different folders. Pending IDs count once.
+  Review observes queued folders as well as active ones. Probe start/return must
+  not add/drop the candidate's whole estimate. The visible free-space number stays
+  the system value; this estimate affects the shortfall message and Download button.
 
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
   (default for new downloads), and unfinished cards’ context menus. Group menus
@@ -625,76 +583,6 @@ The repository-wide deletion and durable-state invariants stay in [AGENTS.md](..
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
 Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
 
-- Manual removal goes through `TorrentRemovalCoordinator`. Commit the group's
-  intent atomically before engine work, retain its cards and hashes, confirm
-  release, capture/commit immutable file evidence, remove verified payload, and
-  only then commit membership removal and clear auxiliary state. A failed step
-  keeps the card and proof; neither a detach deadline nor a disappeared UI row
-  proves that files are no longer in use. The only in-progress caption is
-  “Удаляется…”. Ordinary card, selection and queue commands cannot mutate pending
-  records. Their native slot remains occupied until confirmed release publishes
-  a stopped record; slow deletion must not globally suspend other queue work.
-  New payload writes into the same folder or its ancestors/descendants are
-  refused until removal is resolved (including aliases); Save to list remains non-writing.
-  Claims resolve fresh stored bookmarks and verify the saved directory's numeric
-  file ID, persistent volume UUID and birth date; a replacement at the old path
-  grants no authority. Missing/unverifiable legacy proof refuses new writes
-  until the pending removal is resolved. Identity stays inside existing bookmark
-  data, without per-file session entries or extra sidecars; ordinary stale
-  resolution cannot silently rebind already saved proof to a different folder.
-  An addition already handed to the engine finishes its record handoff before
-  destructive conflict inspection. Actual file overlap with another download
-  refuses deletion. Failed inspection retains its source rather than claiming
-  observed overlap.
-
-  Session saves return their actual NSError alongside that same call's result;
-  startup, payload and secondary persistence evidence stay separate. Error copy
-  identifies confirmed sources, distinguishes app-state storage from payload,
-  and uses only snapshotted cached/path folder names, never a filesystem query
-  from error-row projection (including the first cold-cache presentation),
-  and combines bounded known causes with an explicit unknown remainder. No raw
-  diagnostic descriptions become UI text. Continue deletion, Finder, restart
-  and list-only removal are dedicated actions; normal Retry never resumes a
-  deletion. List-only recovery durably changes the mode before release and
-  leaves payload untouched. Recovery after relaunch requires user consent,
-  including a terminal membership-save retry, which never revisits payload.
-  Orphan-proof cleanup runs only after a successful initial session load and
-  retains referenced manifests, unknown entries, symlinks and directories.
-
-  `TorrentRemovalCoordinator` retains `TorrentStorageReleaseFailure` from the engine
-  in the durable operation's optional `releaseFailure`. New failures distinguish
-  explicit shutdown, a never-started engine, and failed startup. The old
-  `engineStopped` value remains readable as an ambiguous legacy value, never
-  reclassified as proof of shutdown. Native removal or confirmation failures,
-  unavailable confirmation, the legacy detach deadline and an unknown cause
-  remain distinct. The optional `startupFailure` retains the original startup
-  stage, genuine domain/code/description and bounded underlying causes; missing
-  evidence stays absent. Both Boost and standard C++ system errors retain their
-  actual category/code. An actual allocation exception is identified separately
-  by optional `exceptionKind`, without inventing a POSIX code or parsing its text.
-  Release wrappers and denied commands cannot overwrite
-  that original error. Explicit shutdown takes precedence as the current state,
-  while a successful startup retry clears obsolete startup evidence. Native
-  startup publishes a usable session only after construction and setup both
-  succeed; a failed setup cannot leave a half-created session marked ready.
-  Native diagnostic descriptions
-  are diagnostic evidence, never interface copy or a reason to infer a busy disk,
-  missing permissions, or another app holding a file. A retry keeps the last cause
-  until release succeeds; a secondary save failure must not erase it. Successful
-  release or benign absence clears it before payload work. Cancellation stays an
-  interruption, and permanent deletion has no detach deadline. Loading preserves
-  the cause without resuming work; older operations without this field still load.
-  `payloadFailure` holds at most eight validated cause groups and fixed counters,
-  never paths or a per-file list in the session. Keep original syscall/NSError
-  codes through proof creation, safety checks and partial deletion; access denial
-  is not proof corruption or an identity change. A failed conflict inspection
-  throws its real locator cause, with `relatedLocator` for another download;
-  only observed path/object overlap is reported as a conflict.
-  List-only release uses `removeTorrentFromList`: an authoritative never-published
-  native session may prove absence of owners without booting, but shutdown or a
-  published session must use actual release confirmation. Persist the immutable
-  removal mode before selecting that engine command.
-
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.
@@ -722,22 +610,6 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
-
-- Explicit restart uses ApplicationDelegate.requestRelaunch through the main
-  run loop and the ordinary quit confirmation, save and engine shutdown flow.
-  A cancelled quit consumes the restart request while returning held external
-  opens to the current copy. Quit-without-saving suppresses explicit restart;
-  external-open handoff keeps its existing semantics. Unit tests/previews have
-  inert default OS actions and the store callback is connected only in live mode.
-  The removal-card restart action uses this same live-only binding.
-
-- Manual quit interrupts new removal work synchronously, waits only for short
-  intent-acceptance/mode-save handoffs, and saves the durable unfinished operation;
-  it does not await release or a complete external-disk deletion. A kernel call
-  already in progress cannot be cancelled instantly. Returning from cancelled
-  quit leaves an accepted-but-not-started operation recoverable, never an inert
-  “Удаляется…” card. Automatic quit instead keeps its completion arm through
-  active cleanup, then rechecks eligibility. Failed/pending removals keep it open.
 
 - User notifications (`TorrentUserEventCoordinator` in `Core/Notifications`):
   owns duplicate suppression and unread completion, stopped-download and persistent-issue
@@ -884,162 +756,6 @@ Also read the relevant component section before changing a shared token or anima
 ## Telemetry and diagnostics
 
 Original-file tracing has additional restrictions in [original files](#original-files-and-payload-deletion).
-
-- `PerformanceFlightRecorder` and `ScrollHitchMonitor` provide an opt-in, Debug-only
-  scroll recording. In Debug → Start Scroll Recording, start a short capture,
-  reproduce the hitch for 15–30 seconds, then Stop and Save Recording. The main
-  window shows local `HH:mm:ss.SSS` while recording; supply the JSON and the times seen
-  in the screen video together. Mark This Moment (⌥⇧⌘M) adds an optional marker.
-  Canceling export or a write failure retains the last capture in memory; Save Last
-  Recording can export it again until the process exits or another capture replaces it.
-  At two minutes recording stops and retains the capture without opening a dialog.
-  Other text loggers are independent: leave them off for the first reproduction.
-  Their preference flags at capture start are recorded, not changed automatically.
-
-  The recorder keeps at most 120,000 numeric events in a preallocated ring. The hot
-  path does no text formatting, JSON encoding or file I/O; contention drops an event
-  instead of waiting on the recording lock. The export reports dropped/overwritten
-  event counts; the dropped count is a lower bound when producers contend for its
-  counter. An incomplete interval must never be presented as proof that no work
-  occurred. Export reordering, encoding and writing run off the main actor,
-  after capture has stopped. No torrent names, source URLs, UUIDs or paths enter
-  the recording; anonymous subject IDs are valid only within one capture.
-
-  Monotonic timestamps establish order and duration; the header and one-second
-  `clockAnchor` events map them to local wall time, including the time zone. The
-  fixed-width clock is an AppKit text field: the existing display callback updates
-  milliseconds while the formatter's second prefix is cached once a second.
-  A one-second fallback keeps time anchors alive when the list probe is absent;
-  no extra high-frequency timer is added. Time must not become published SwiftUI
-  state or rebuild the list. During a main-thread
-  stall its text can also stop: use the surrounding anchors when matching video.
-
-  Read evidence by boundary: runtime request → engine actor → native poll/status
-  → snapshot mapping → main-actor apply → row publication. Taster observation and
-  commands have their own markers. A long awaited span is elapsed time, not proof
-  of main-thread CPU use; each event includes the emitting thread and main-thread
-  flag. Display callback intervals, clip-view movement and main-run-loop activity
-  share that timeline. A callback gap is not a direct GPU/presented-frame measure;
-  coincident engine work alone does not establish causation. The numeric recorder
-  does not instrument every SwiftUI body/layout pass. A separate bounded system
-  stack profile supplements it as described below.
-
-  An explicit live Debug recording schedules one `/usr/bin/sample` child for the
-  app's own exact PID after eight seconds. It requests five seconds at a 10 ms
-  interval, without changing animations, appearance or the hosting-view overrides.
-  No profiler starts on an ordinary launch or under XCTest; Release has no runner.
-  Process launch, waiting, report reading and cleanup happen off the main actor.
-  Stopping before the scheduled start cancels it; stopping during profiling cancels
-  the owned child. Waiting for the child is limited to about 20 seconds, followed
-  by a short termination grace period. This is not a strict total-time guarantee
-  for stalled OS launch or filesystem calls; those operations stay off-main.
-
-  `sample` takes real call stacks inside AppKit/SwiftUI, including functions
-  between our own probes. It samples all target threads and includes waiting
-  stacks: its aggregated call tree is not an exclusive CPU profile or a per-frame
-  timeline. The system sampler briefly suspends its target at sampling points and
-  consumes resources itself. Compare both menu-bar controls with the same sampler
-  before assigning its additional delays to the application. `stackProfiler`
-  markers and supplemental monotonic start/end bounds identify the profiler's
-  job lifetime, including launch, symbol processing and report redaction; they do not pretend
-  to identify the exact first/last stack sample.
-
-  Export adds optional `stackProfile` to the same JSON, keeping the numeric
-  schema and old exports compatible. It retains the captured profile's task,
-  never a later recording's result. The report is bounded to 4 MiB; truncation,
-  cancellation, launch failures, process exit status and timeouts are explicit.
-  Absolute paths and personal process-header information are removed from the
-  report; function names, image names, UUIDs and offsets remain for analysis.
-  The native tool uses temporary report files, cleaned up after its exit; this
-  is independent of the numeric recorder's in-memory hot path. Saving awaits the
-  matching result asynchronously and performs JSON encoding/writing off-main.
-
-  Schema 2 adds comparison tables in `analysis`, computed only during export.
-  Each update window begins at the first snapshot-apply start for a retained
-  runtime request and ends at the next such boundary or capture end. The same
-  request's engine work normally precedes that boundary: `requestIntervals` follows
-  correlation IDs, while `overlappingIntervals` measures time intersections.
-  Both contain inclusive elapsed time; nested totals must not be added as CPU work.
-  Windows are grouped by late callbacks (more than 1.5 expected intervals),
-  without late callbacks, or insufficient display evidence. A late callback
-  interval crossing a boundary marks both affected windows, even though its
-  arrival is counted only in the later window. A no-late control
-  needs at least two callbacks and 80% interval coverage; hidden/unobserved time
-  must not be described as smooth scrolling. These groups are evidence for an
-  offline comparison, not a causal verdict or a count of frames shown by the GPU.
-
-  `rowChange` classifies progress, metric values/shape/width patterns, status title,
-  idle/behavior/selection/control/style and remaining row changes. It carries old
-  and new row-state flags; the export includes legends. Mask 0 in the older
-  `rowPublish` remains a comparison of only seven fields, not proof of a purely
-  numeric update. Classification reads stored values, never formats speed or
-  creates width-signature arrays. Folded speed has its own publication marker.
-  `speedPublish` separates the shared external-speed model, lower chips, Dock,
-  native menu-bar display. Component 9 keeps its historical `menuBarHost` name;
-  IDs 8 (`menuBarNumbers`) and 15 (`menuBarContent`) remain reserved for older
-  recordings, without current SwiftUI producers. Start metadata records the chosen speed
-  location, effective number animation, Reduce Motion, metrics/profile/queue
-  choices and card simplification; it does not change them.
-
-  `viewBody` times existing card/list/metric/chip bodies and escaping list
-  and geometry content builders. It adds no View wrappers, geometry readers,
-  observation dependencies, state, layout changes or animation suppression.
-  Generic MetricSet/MetricItem events identify their type but not a particular
-  row: no diagnostic environment is propagated through the tree. `rowReceive`
-  measures the existing row observer's state delivery. Older recordings can
-  include `viewLayout` calls to the former menu-bar hosting view; an entry did
-  not establish a changed frame or a rebuilt subtree. `viewDraw` measures
-  the owned Dock/native speed-display paths. Body construction is not full SwiftUI layout,
-  Core Animation commit, rendering, or onscreen presentation. Framework-internal
-  work and background engine CPU can remain outside these spans.
-
-  Current recordings identify the static native indicator with
-  `menuBarRenderer: nativeImage`, `menuBarNumberAnimation: none`,
-  `menuBarLayoutInstrumentation: none` and
-  `menuBarTemplateUpdates: fullImageWhenStateChanges`. The general
-  `rollsNumberChanges` preference still describes other consumers, not this item.
-  The previous `contentChangesOnly` variant and `SHATL_MENU_BAR_LAYOUT_PROBE`
-  flag describe historical hosting-view experiments; the flag no longer creates
-  a hosting view or re-enables its probe. The absence of `viewLayout` does not
-  mean there is no AppKit layout or system rendering work.
-  For a control, the existing window-only speed-display preference with the
-  Debug menu-bar preview disabled removes the item and retains the lower chips.
-
-  `mainThreadCPU` samples this thread's public THREAD_BASIC_INFO cumulative
-  user+system CPU time on the existing display-link callback. It creates no new
-  timer or thread, does not suspend/sample stacks, and uses the current pthread's
-  Mach name without obtaining extra port rights. Value 1 is CPU ns, value 2 is
-  sampling cost ns, and value 3 is the kernel result (0 success). Failed/invalid
-  samples are unknown, not zero CPU. Window CPU summaries expose the first/last
-  successful sample bounds and their observed interval, not an estimate for the
-  entire window; resets invalidate the delta, and ratios above physical bounds
-  are flagged. Keep the raw counters and sampling cost for observer-effect checks.
-
-  For the UI events, numeric values have these units:
-
-  | Kind | `value1` | `value2` | `value3` |
-  | --- | --- | --- | --- |
-  | `displayCallback` | Actual callback interval, ns | Expected display interval, ns | Gap flag: more than max(50 ms, 2.5 expected intervals) |
-  | `runLoop` | CFRunLoop activity mask | Active interval at beforeWaiting, ns; otherwise 0 | 0 |
-  | `scroll` | Vertical origin × 1,000 points | Vertical delta × 1,000 points | 0 |
-  | `clockAnchor` | Unix epoch, ms | UTC offset, seconds | 0 |
-  | `visibility` | Sampling active: 1 / inactive: 0 | 0 | 0 |
-
-  `rowRefresh` ends with evaluated/rebuilt/total row counts. `rowPublish.value1`
-  is a bit mask: status 1, queue wait 2, probe 4, behavior badge 8, expanded 16,
-  error 32, selection 64. `tasterAction.value1` identifies start 1, cap 2, park 3,
-  keep 4; 10 records an awaited queue-worker result (`value2`: continue 1 / stop 0).
-  Native poll/status events use spanID 0 and pair by thread, kind, correlation and
-  subject. Missing beginnings, endings or parents can reflect start/stop boundaries,
-  contention or ring wrap; treat their duration/cause as unknown.
-
-  The probe observes the existing scroll view without a card geometry pass, using
-  common run-loop modes during scrolling. It pauses while the window is hidden,
-  the app is inactive or the Mac sleeps, and resets cadence on visibility/screen
-  changes. No sampling runs before explicit start or after stop. XCTest hosts and
-  previews cannot start the shared live recorder; Release has no probe, clock,
-  native recording bridge or recording menu. Keep the plain VStack, existing
-  scroll driver, row targeting and engine behavior unchanged.
 
 - `TorrentTransitionDiagnostics` owns Debug operation contexts and the existing
   two/five-second watchdogs. AppStore supplies current state through a weak host;

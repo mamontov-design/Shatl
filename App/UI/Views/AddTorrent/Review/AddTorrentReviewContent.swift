@@ -67,8 +67,6 @@ struct AddTorrentReviewContent: View {
     @State private var sameDiskFolders: Set<String> = []
     /// The low-space message's height as laid out: the summary's plate grows
     /// by it, and the file list leaves as much room under its last row.
-    @State private var draftSpaceEstimate: TorrentDiskSpaceEstimator.Estimate?
-    @State private var promisedSpaceEstimates: [UUID: TorrentDiskSpaceEstimator.Estimate] = [:]
     @State private var summaryMessageHeight: CGFloat = 0
     #if DEBUG
     @State private var addTorrentDiagnosticsState = AddTorrentReviewDiagnosticsState()
@@ -366,7 +364,7 @@ struct AddTorrentReviewContent: View {
         .onChange(of: typographyProfile) { _, _ in
             rebuildFilePresentation()
         }
-        .task(id: "\(visibleSavePath ?? "")/\(review.currentItemID?.uuidString ?? "")/\(review.count)") {
+        .task(id: visibleSavePath) {
             // Free space is read again every few seconds while the window is
             // open: the low-space message leaves by itself once room appears.
             // One question to the system per read, off the main thread.
@@ -377,17 +375,6 @@ struct AddTorrentReviewContent: View {
                 await refreshAvailableCapacity(at: path)
                 try? await Task.sleep(for: AddTorrentReviewLayout.freeSpaceRefreshInterval)
             }
-        }
-        .task(id: "\(visibleSavePath ?? "")/\(review.currentItemID?.uuidString ?? "")/\(draft?.fileSelectionRevision ?? 0)/\(sameDiskFolders.sorted())/\(store.diskSpaceEstimateRevision)") {
-            draftSpaceEstimate = nil
-            promisedSpaceEstimates = [:]
-            guard let path = visibleSavePath, let draft, draft.canConfirmDownload else { return }
-            let estimate = await store.estimateAdditionalDiskSpace(for: draft)
-            guard !Task.isCancelled else { return }
-            let observations = await store.diskSpaceEstimates(inFolders: sameDiskFolders.union([PromisedDiskSpace.folderKey(path)]), for: .additionReview)
-            guard !Task.isCancelled else { return }
-            draftSpaceEstimate = estimate
-            promisedSpaceEstimates = observations
         }
         .onChange(of: availableCapacity, initial: true) { _, capacity in
             followFreeSpace(capacity)
@@ -1247,28 +1234,19 @@ struct AddTorrentReviewContent: View {
         guard areSettingsControlsEnabled, case let .available(info) = availableCapacity else {
             return nil
         }
-        guard let estimate = draftSpaceEstimate, estimate.isCertain,
-              promisedSpaceEstimates.values.allSatisfy(\.isCertain) else { return nil }
-        return DiskSpaceCheck.shortfall(neededBytes: estimate.additionalBytes, promisedBytes: promisedBytes, on: info)
+        return DiskSpaceCheck.shortfall(neededBytes: neededBytes, promisedBytes: promisedBytes, on: info)
     }
 
     /// Remaining bytes of active and automatically queued downloads on this disk.
     /// Read on every redraw; a manual stop releases its estimate at once.
     private var promisedBytes: Int64 {
         guard let path = visibleSavePath else { return 0 }
-        return store.promisedBytes(inFolders: sameDiskFolders.union([PromisedDiskSpace.folderKey(path)]), for: .additionReview, estimates: promisedSpaceEstimates)
+        return store.promisedBytes(inFolders: sameDiskFolders.union([PromisedDiskSpace.folderKey(path)]), for: .additionReview)
     }
 
     /// What stands in the way of "Скачать", said in the summary.
     private var summaryMessage: AddTorrentSummaryMessage? {
-        lowSpaceMessage ?? folderUnavailableMessage ?? uncertainSpaceMessage
-    }
-
-    private var uncertainSpaceMessage: AddTorrentSummaryMessage? {
-        guard areSettingsControlsEnabled, draftSpaceEstimate?.isCertain == false
-            || promisedSpaceEstimates.values.contains(where: { !$0.isCertain }) else { return nil }
-        return .init(title: L10n.string("disk_space.estimate_uncertain.title", localeOverride: store.preferences.localeOverride),
-                     paragraphs: [L10n.string("disk_space.estimate_uncertain.message", localeOverride: store.preferences.localeOverride)])
+        lowSpaceMessage ?? folderUnavailableMessage
     }
 
     /// The folder to save to cannot be reached: its disk gives no answer,
@@ -1780,8 +1758,7 @@ struct AddTorrentReviewContent: View {
             return
         }
 
-        let capacityStore = store
-        let info = await review.readCapacity(at: path) { await capacityStore.diskSpace(atPath: $0) }
+        let info = await store.diskSpace(atPath: path)
         guard !Task.isCancelled else { return }
         let folders = await store.promisedFolders(onDiskOf: path, volumeURL: info?.volumeURL, for: .additionReview)
 
