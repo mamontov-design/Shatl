@@ -5,6 +5,282 @@ import Foundation
 import XCTest
 @testable import Shatl
 
+actor AllocationTestDisk {
+    let isHFSPlus: Bool
+    var available: Int64
+    var allocated: Int64?
+    var availableAfterReadingFiles: Int64?
+    private var afterObservation: (@Sendable () async -> Void)?
+    private(set) var observedFiles: [[TorrentContentFileDescriptor]] = []
+
+    init(available: Int64, allocated: Int64?, isHFSPlus: Bool = true, availableAfterReadingFiles: Int64? = nil) {
+        self.available = available
+        self.allocated = allocated
+        self.isHFSPlus = isHFSPlus
+        self.availableAfterReadingFiles = availableAfterReadingFiles
+    }
+
+    func diskSpace(atPath path: String) async -> DiskSpaceInfo? {
+        DiskSpaceInfo(availableBytes: available, volumeName: "Test", volumeURL: URL(fileURLWithPath: "/"),
+                      isHFSPlus: isHFSPlus, volumeDevice: isHFSPlus ? 1 : nil)
+    }
+
+    func allocatedPayloadBytes(for files: [TorrentContentFileDescriptor], at root: URL) async -> [DiskPayloadAllocation]? {
+        observedFiles.append(files)
+        if let availableAfterReadingFiles { available = availableAfterReadingFiles }
+        if let action = afterObservation {
+            afterObservation = nil
+            await action()
+        }
+        guard let allocated else { return nil }
+        return files.map { .init(bytes: min(allocated, $0.sizeBytes), device: 1, inode: 42 + UInt64($0.fileIndex)) }
+    }
+
+    func setAllocation(_ bytes: Int64) {
+        allocated = bytes
+    }
+
+    func setAvailable(_ bytes: Int64) {
+        available = bytes
+    }
+
+    func afterNextObservation(_ action: @escaping @Sendable () async -> Void) {
+        afterObservation = action
+    }
+}
+
+extension AllocationTestDisk: DiskSpaceReading {}
+
+@MainActor
+final class HFSPlusDiskSpaceTests: XCTestCase {
+    private func fixture(disk: AllocationTestDisk, engine: FakeTorrentEngine = FakeTorrentEngine()) async throws -> (TestStoreBundle, TorrentRecord) {
+        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = "test-file.bin"
+        try Data(repeating: 0, count: 1_024).write(to: folder.appendingPathComponent(file))
+        var active = makeTestRecord(savePath: folder.path, selectedFileRelativePaths: [file], progress: 0.25,
+                                    materializedSelectionFootprint: .init(selectedFileCount: 1, materializedOrdinals: [0]))
+        active.metrics.selectedBytes = 1_024
+        active.metrics.totalBytes = 1_024
+        let archive = try await bundle.archiveStore.destinationURL(for: active.id)
+        let metadata = "d4:infod6:lengthi1024e4:name13:test-file.bin12:piece lengthi16384e6:pieces20:01234567890123456789ee"
+        try Data(metadata.utf8).write(to: archive)
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [active])
+        XCTAssertEqual(saved, .saved)
+        bundle.store.torrents = [active]
+        return (bundle, active)
+    }
+
+    private func admitNextDownload(in bundle: TestStoreBundle, beside active: TorrentRecord) async throws -> DiskSpaceCheck {
+        var waiting = makeTestRecord(savePath: active.canonicalSavePath, status: .stopped, progress: 0)
+        waiting.downloadQueueOrder = 1
+        waiting.hasUnstartedQueuePayload = true
+        waiting.metrics.selectedBytes = 512
+        bundle.store.torrents.append(waiting)
+        let result = await bundle.store.diskSpaceCheck(neededBytes: 512, savePath: active.canonicalSavePath, admitting: waiting.id)
+        return try XCTUnwrap(result)
+    }
+
+    func testAdmissionDoesNotPromiseSpaceAlreadyAllocatedToAnActiveDownload() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let (bundle, active) = try await fixture(disk: disk)
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        XCTAssertTrue(check.fits)
+        XCTAssertEqual(check.availableBytes, 512)
+        XCTAssertEqual(check.promisedBytes ?? 0, 0)
+    }
+
+    func testLastCapacityReadPreservesARealShortfallDuringAllocation() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024, availableAfterReadingFiles: 511)
+        let (bundle, active) = try await fixture(disk: disk)
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        XCTAssertEqual(check.availableBytes, 511)
+        XCTAssertEqual(check.promisedBytes ?? 0, 0)
+        XCTAssertFalse(check.fits)
+    }
+
+    func testHFSPlusAdmissionThatAlreadyFitsDoesNotReadPayloadFiles() async throws {
+        let disk = AllocationTestDisk(available: 1_280, allocated: 1_024)
+        let (bundle, active) = try await fixture(disk: disk)
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        XCTAssertTrue(check.fits)
+        let observed = await disk.observedFiles
+        XCTAssertTrue(observed.isEmpty)
+    }
+
+    func testAllocationOnAnotherFileSystemDoesNotReduceTheEstimate() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024, isHFSPlus: false)
+        let (bundle, active) = try await fixture(disk: disk)
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        XCTAssertFalse(check.fits)
+        XCTAssertEqual(check.promisedBytes, 768)
+        let files = await disk.observedFiles
+        XCTAssertTrue(files.isEmpty)
+    }
+
+    func testUnknownAllocationPreservesTheExistingShortfall() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: nil)
+        let (bundle, active) = try await fixture(disk: disk)
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        XCTAssertFalse(check.fits)
+        XCTAssertEqual(check.promisedBytes, 768)
+    }
+
+    func testPreviouslyStartedQueueCandidateRechecksItsOwnAllocationOnRetry() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 256)
+        let engine = FakeTorrentEngine()
+        let (bundle, record) = try await fixture(disk: disk, engine: engine)
+        var parked = record
+        parked.status = .stopped
+        parked.downloadQueueOrder = 1
+        bundle.store.torrents = [parked]
+        bundle.store.setDownloadQueueEnabled(true)
+        await bundle.store.waitForDownloadQueueForTesting()
+        let failure = try XCTUnwrap(bundle.store.torrentRecord(for: parked.id)?.runtimeErrorState?.spaceCheck)
+        XCTAssertEqual(failure.neededBytes, 768)
+        XCTAssertEqual(failure.availableBytes, 512)
+        await disk.setAllocation(1_024)
+        bundle.store.retryAfterRuntimeError(id: parked.id)
+        let started = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
+            await engine.restoreSessionCallCount() == 1
+        }
+        let observations = await disk.observedFiles
+        XCTAssertTrue(started, "Checks: \(observations.count), final record: \(String(describing: bundle.store.torrentRecord(for: parked.id)))")
+        let entries = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(entries.map(\.torrentID), [parked.id])
+        XCTAssertTrue(try XCTUnwrap(entries.first).usesResumeData)
+        XCTAssertGreaterThanOrEqual(observations.count, 2)
+        XCTAssertNil(bundle.store.torrentRecord(for: parked.id)?.errorState)
+    }
+
+    func testFreshQueueCandidateCannotUseAFileAlreadyAtItsDestination() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let (bundle, record) = try await fixture(disk: disk)
+        var fresh = record
+        fresh.status = .stopped
+        fresh.progress = 0
+        fresh.lastKnownProgress = 0
+        fresh.downloadQueueOrder = 1
+        fresh.hasUnstartedQueuePayload = true
+        bundle.store.torrents = [fresh]
+        bundle.store.setDownloadQueueEnabled(true)
+        await bundle.store.waitForDownloadQueueForTesting()
+        let failure = try XCTUnwrap(bundle.store.torrentRecord(for: fresh.id)?.runtimeErrorState?.spaceCheck)
+        XCTAssertEqual(failure.neededBytes, 1_024)
+        let observed = await disk.observedFiles
+        XCTAssertTrue(observed.isEmpty)
+    }
+
+    func testCandidateReplacedDuringAdmissionKeepsItsNewQueuePosition() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let engine = FakeTorrentEngine()
+        let (bundle, record) = try await fixture(disk: disk, engine: engine)
+        var parked = record
+        DownloadQueuePolicy.enqueue(&parked, order: 1)
+        bundle.store.torrents = [parked]
+        let nextAttempt = UUID()
+        await disk.afterNextObservation { @MainActor in
+            var replacement = record
+            replacement.attemptID = nextAttempt
+            replacement.hasUnstartedQueuePayload = true
+            replacement.progress = 0
+            replacement.lastKnownProgress = 0
+            DownloadQueuePolicy.enqueue(&replacement, order: 7)
+            bundle.store.torrents = [replacement]
+        }
+        bundle.store.setDownloadQueueEnabled(true)
+        await bundle.store.waitForDownloadQueueForTesting()
+        let current = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        XCTAssertEqual(current.attemptID, nextAttempt)
+        XCTAssertEqual(current.downloadQueueOrder, 7)
+        XCTAssertNil(current.errorState)
+        let restored = await engine.recordedRestoreSessionEntries()
+        XCTAssertTrue(restored.isEmpty)
+    }
+
+    func testReviewMeasuresOnlyTheSelectedFilesOfAParkedDownload() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let engine = FakeTorrentEngine()
+        let (bundle, record) = try await fixture(disk: disk, engine: engine)
+        let selected: [TorrentContentFileDescriptor] = [
+            .init(relativePath: "series/one", sizeBytes: 768, fileIndex: 1),
+            .init(relativePath: "series/two", sizeBytes: 256, fileIndex: 2),
+        ]
+        let folder = URL(fileURLWithPath: record.canonicalSavePath).appendingPathComponent("series", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let root = URL(fileURLWithPath: record.canonicalSavePath)
+        for file in selected {
+            try Data(repeating: 0, count: Int(file.sizeBytes)).write(to: root.appendingPathComponent(file.relativePath))
+        }
+        await engine.setInspectContents([
+            .init(relativePath: "series/ignored", sizeBytes: 1_024, fileIndex: 0),
+        ] + selected)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        let metadata = "d4:infod5:filesld6:lengthi1024e4:pathl7:ignoredeed6:lengthi768e4:pathl3:oneeed6:lengthi256e4:pathl3:twoeee4:name6:series12:piece lengthi16384e6:pieces20:01234567890123456789ee"
+        try Data(metadata.utf8).write(to: archive)
+        var parked = record
+        parked.status = .stopped
+        parked.downloadQueueOrder = 1
+        parked.selectedFileIndices = [1, 2]
+        parked.selectedFileRelativePaths = selected.map(\.relativePath)
+        parked.selectedFileCount = 2
+        parked.totalFileCount = 3
+        parked.materializedSelectionFootprint = .init(selectedFileCount: 2, materializedOrdinals: [0, 1])
+        parked.metrics.totalBytes = 2_048
+        bundle.store.torrents = [parked]
+        let initial = await disk.diskSpace(atPath: parked.canonicalSavePath)
+        let result = await bundle.store.refinedDiskSpaceCheck(neededBytes: 512, savePath: parked.canonicalSavePath,
+            initialDisk: try XCTUnwrap(initial), scope: .additionReview)
+        XCTAssertTrue(try XCTUnwrap(result).fits)
+        let observations = await disk.observedFiles
+        XCTAssertEqual(observations, [selected])
+    }
+
+    func testReviewCannotCreditTheSameAllocatedFileTwice() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let (bundle, first) = try await fixture(disk: disk)
+        var second = first
+        second.id = UUID()
+        second.attemptID = UUID()
+        second.infoHash = "second-torrent"
+        second.status = .stopped
+        second.downloadQueueOrder = 1
+        let original = try await bundle.archiveStore.destinationURL(for: first.id)
+        let copy = try await bundle.archiveStore.destinationURL(for: second.id)
+        try FileManager.default.copyItem(at: original, to: copy)
+        bundle.store.torrents.append(second)
+        let initial = await disk.diskSpace(atPath: first.canonicalSavePath)
+        let result = await bundle.store.refinedDiskSpaceCheck(neededBytes: 512, savePath: first.canonicalSavePath,
+            initialDisk: try XCTUnwrap(initial), scope: .additionReview)
+        let check = try XCTUnwrap(result)
+        XCTAssertFalse(check.fits)
+        XCTAssertGreaterThanOrEqual(check.promisedBytes ?? 0, 768)
+    }
+
+    func testReviewDropsAllocationFromAnAttemptReplacedDuringTheRead() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let (bundle, first) = try await fixture(disk: disk)
+        await disk.afterNextObservation { @MainActor in
+            var replacement = first
+            replacement.attemptID = UUID()
+            replacement.progress = 0
+            replacement.lastKnownProgress = 0
+            replacement.status = .stopped
+            replacement.downloadQueueOrder = 1
+            replacement.hasUnstartedQueuePayload = true
+            replacement.materializedSelectionFootprint = nil
+            bundle.store.torrents = [replacement]
+        }
+        let initial = await disk.diskSpace(atPath: first.canonicalSavePath)
+        let result = await bundle.store.refinedDiskSpaceCheck(neededBytes: 512, savePath: first.canonicalSavePath,
+            initialDisk: try XCTUnwrap(initial), scope: .additionReview)
+        XCTAssertNotEqual(result?.fits, true)
+        XCTAssertNotEqual(bundle.store.torrents.first?.attemptID, first.attemptID)
+    }
+}
+
 /// A download that does not fit on its disk is named with what it lacks, and
 /// the numbers in one sentence agree with each other.
 final class DiskSpaceCheckTests: XCTestCase {

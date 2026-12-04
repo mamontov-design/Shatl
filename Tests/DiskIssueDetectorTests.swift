@@ -7,6 +7,73 @@ import XCTest
 
 @MainActor
 final class DiskIssueDetectorTests: XCTestCase {
+    func testOtherVolumesKeepTheirSystemCapacityWithoutPayloadAllocationCredit() async throws {
+        let folder = FileManager.default.temporaryDirectory
+        let type = try folder.resourceValues(forKeys: [.volumeTypeNameKey]).volumeTypeName
+        try XCTSkipIf(type == "hfs", "This test needs a filesystem other than HFS+.")
+        let reader = SystemDiskSpaceReader()
+        let capacity = await reader.diskSpace(atPath: folder.path)
+        XCTAssertEqual(capacity?.isHFSPlus, false)
+        XCTAssertNil(capacity?.volumeDevice)
+        let missing = TorrentContentFileDescriptor(relativePath: UUID().uuidString, sizeBytes: 4096, fileIndex: 0)
+        let allocation = await reader.allocatedPayloadBytes(for: [missing], at: folder)
+        XCTAssertNil(allocation)
+    }
+
+    func testReadsDataForkAllocationOnAnIsolatedHFSPlusVolume() async throws {
+        guard let path = ProcessInfo.processInfo.environment["SHATL_TEST_HFS_DIRECTORY"] else {
+            throw XCTSkip("Set SHATL_TEST_HFS_DIRECTORY to the mount point of a disposable HFS+ image.")
+        }
+        let mount = URL(fileURLWithPath: path, isDirectory: true)
+        let reader = SystemDiskSpaceReader()
+        let volume = await reader.diskSpace(atPath: path)
+        XCTAssertEqual(volume?.isHFSPlus, true)
+        let device = try XCTUnwrap(volume?.volumeDevice)
+        guard volume?.isHFSPlus == true else { return }
+
+        let root = mount.appendingPathComponent("ShatlAllocation-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("partial")
+        let fileSize: Int64 = 4 * 1024 * 1024
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(fileSize))
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: Data(repeating: 42, count: 4096))
+        try handle.synchronize()
+        let selected = TorrentContentFileDescriptor(relativePath: "partial", sizeBytes: fileSize, fileIndex: 0)
+        let missing = TorrentContentFileDescriptor(relativePath: "absent", sizeBytes: fileSize, fileIndex: 1)
+        let results = await reader.allocatedPayloadBytes(for: [selected, missing], at: root)
+        XCTAssertEqual(results?.map(\.bytes), [fileSize, 0])
+        XCTAssertEqual(results?.first?.device, device)
+        XCTAssertNotEqual(results?.first?.inode, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("absent").path))
+
+        // Resource-fork blocks cannot cover a write to the payload's data fork.
+        var larger = selected
+        larger.sizeBytes = 2 * fileSize
+        let beforeResourceFork = await reader.allocatedPayloadBytes(for: [larger], at: root)
+        XCTAssertEqual(beforeResourceFork?.first?.bytes, fileSize)
+        let resourceFork = file.appendingPathComponent("..namedfork/rsrc")
+        try Data(repeating: 11, count: 128 * 1024).write(to: resourceFork)
+        let withResourceFork = await reader.allocatedPayloadBytes(for: [larger], at: root)
+        XCTAssertEqual(withResourceFork, beforeResourceFork)
+
+        let symlink = root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: file)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("alias"), withDestinationURL: root)
+        for unsafePath in ["link", "alias/partial", "../partial", "partial/..namedfork/rsrc"] {
+            let unsafe = TorrentContentFileDescriptor(relativePath: unsafePath, sizeBytes: fileSize, fileIndex: 0)
+            let result = await reader.allocatedPayloadBytes(for: [unsafe], at: root)
+            XCTAssertNil(result, unsafePath)
+        }
+        try FileManager.default.linkItem(at: file, to: root.appendingPathComponent("hardlink"))
+        let linked = await reader.allocatedPayloadBytes(for: [selected], at: root)
+        XCTAssertNil(linked)
+    }
+
     func testUnstartedQueueChecksItsFolderWithoutClaimingFilesFromIt() async throws {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)

@@ -46,8 +46,37 @@ private struct AddTorrentReviewHeldStage: ViewModifier, Animatable {
 
 private enum AddTorrentAvailableCapacity: Equatable {
     case loading
-    case available(DiskSpaceInfo)
+    case available(DiskSpaceInfo, path: String)
     case unavailable
+}
+
+private struct AddTorrentSpaceReview: Equatable {
+    let draftID: UUID
+    let selectionRevision: UInt64
+    let neededBytes: Int64
+    let path: String
+    let volumeURL: URL?
+    let volumeDevice: UInt64?
+    let folders: Set<String>
+    let members: [PromisedDiskSpace.Member]
+}
+
+private struct AddTorrentSpaceReviewTask: Equatable {
+    let review: AddTorrentSpaceReview
+    let confirmsDownload: Bool
+}
+
+private struct AddTorrentMeasuredSpace {
+    let review: AddTorrentSpaceReview
+    let check: DiskSpaceCheck?
+    let availableBytes: Int64
+    let provisionalPromisedBytes: Int64
+
+    func needsRefresh(on disk: DiskSpaceInfo, promised: Int64) -> Bool {
+        guard disk.availableBytes != availableBytes || promised != provisionalPromisedBytes else { return false }
+        guard let check, check.fits else { return true }
+        return DiskSpaceCheck.shortfall(neededBytes: review.neededBytes, promisedBytes: check.promisedBytes ?? 0, on: disk) != nil
+    }
 }
 
 struct AddTorrentReviewContent: View {
@@ -61,6 +90,8 @@ struct AddTorrentReviewContent: View {
     @State private var searchExpandedFolderIDs: Set<String> = []
     @State private var pinnedFolderID: String?
     @State private var availableCapacity: AddTorrentAvailableCapacity = .loading
+    @State private var measuredSpace: AddTorrentMeasuredSpace?
+    @State private var downloadAwaitingSpace: AddTorrentSpaceReview?
     @State private var windowShowsReview = false
     /// The folders of downloads writing to the disk the files go to; what
     /// they will still write is counted beside the free space.
@@ -181,6 +212,9 @@ struct AddTorrentReviewContent: View {
     @State private var windowFocus = AddTorrentReviewWindowFocus()
 
     var body: some View {
+        let spaceTask = spaceReview.map {
+            AddTorrentSpaceReviewTask(review: $0, confirmsDownload: downloadAwaitingSpace == $0)
+        }
         // One stage at a time, each over the whole window and sharing
         // nothing with the next, so nothing is carried from one into the
         // other: one dissolves as the other comes. The animation sits on
@@ -294,6 +328,8 @@ struct AddTorrentReviewContent: View {
             }
         }
         .onDisappear {
+            downloadAwaitingSpace = nil
+            measuredSpace = nil
             waitingMessageTask?.cancel()
             confirmationTask?.cancel()
             stageTask?.cancel()
@@ -379,10 +415,14 @@ struct AddTorrentReviewContent: View {
         .onChange(of: availableCapacity, initial: true) { _, capacity in
             followFreeSpace(capacity)
         }
+        .task(id: spaceTask) {
+            await refineSpace(for: spaceTask)
+        }
         .task(id: visibleSavePath == nil ? nil : store.promisedDownloadFolders(for: .additionReview)) {
             // A download started or queued in another folder of the same disk counts
             // at once, not at the next read of the free space.
-            guard let path = visibleSavePath, case let .available(info) = availableCapacity else { return }
+            guard let path = visibleSavePath, case let .available(info, measuredPath) = availableCapacity,
+                  path == measuredPath else { return }
             await refreshSameDiskFolders(at: path, volumeURL: info.volumeURL)
         }
     }
@@ -1203,7 +1243,7 @@ struct AddTorrentReviewContent: View {
                 guard !Task.isCancelled else { return }
                 shownFreeSpace = .reading
             }
-        case let .available(info):
+        case let .available(info, _):
             shownFreeSpace = .available(info.availableBytes)
         case .unavailable:
             shownFreeSpace = .unavailable
@@ -1218,23 +1258,102 @@ struct AddTorrentReviewContent: View {
             : summaryMessageHeight + AddTorrentReviewLayout.summaryMessageGap
     }
 
-    /// The selected files do not fit on the disk they are to be saved to.
-    /// The button decides by the download on screen, always.
-    private var spaceShortfall: DiskSpaceCheck? {
-        spaceShortfall(neededBytes: filePresentation.selectedBytes)
-    }
-
-    /// The same for the numbers the summary shows: the message belongs to
-    /// the summary and waits with it while the arrows run.
+    /// The summary waits for the arrows to settle; the button always follows
+    /// the selection on screen.
     private var shownSpaceShortfall: DiskSpaceCheck? {
-        spaceShortfall(neededBytes: summaryCounts.selectedBytes)
+        let promised = promisedBytes
+        return spaceShortfall(neededBytes: summaryCounts.selectedBytes, promised: promised, review: spaceReview(promised: promised))
     }
 
-    private func spaceShortfall(neededBytes: Int64) -> DiskSpaceCheck? {
-        guard areSettingsControlsEnabled, case let .available(info) = availableCapacity else {
+    private func spaceShortfall(neededBytes: Int64, promised: Int64, review: AddTorrentSpaceReview?) -> DiskSpaceCheck? {
+        guard areSettingsControlsEnabled, case let .available(info, path) = availableCapacity,
+              visibleSavePath == path else {
             return nil
         }
-        return DiskSpaceCheck.shortfall(neededBytes: neededBytes, promisedBytes: promisedBytes, on: info)
+        if let review {
+            guard let measuredSpace, measuredSpace.review == review else { return nil }
+            if let check = measuredSpace.check {
+                // The next measurement (or a click) checks a new deficit before
+                // the button offers to save this draft to the list.
+                if check.fits && neededBytes == review.neededBytes { return nil }
+                return DiskSpaceCheck.shortfall(neededBytes: neededBytes, promisedBytes: check.promisedBytes ?? 0, on: info)
+            }
+        }
+        return DiskSpaceCheck.shortfall(neededBytes: neededBytes, promisedBytes: promised, on: info)
+    }
+
+    /// Free space and progress still update live. Only a provisional shortage or
+    /// a changed selection or set of transfers starts a new allocation lookup.
+    private var spaceReview: AddTorrentSpaceReview? {
+        spaceReview(promised: promisedBytes)
+    }
+
+    private func spaceReview(promised: @autoclosure () -> Int64) -> AddTorrentSpaceReview? {
+        guard areSettingsControlsEnabled, let draft = review.draft,
+              case let .available(info, path) = availableCapacity, info.isHFSPlus,
+              path == visibleSavePath, filePresentation.selectedBytes > 0 else { return nil }
+        let bytes = promised()
+        guard bytes > 0,
+              DiskSpaceCheck.shortfall(neededBytes: filePresentation.selectedBytes, promisedBytes: bytes, on: info) != nil
+        else { return nil }
+        return AddTorrentSpaceReview(
+            draftID: draft.id,
+            selectionRevision: draft.fileSelectionRevision,
+            neededBytes: filePresentation.selectedBytes,
+            path: path,
+            volumeURL: info.volumeURL,
+            volumeDevice: info.volumeDevice,
+            folders: sameDiskFolders,
+            members: store.diskSpaceReviewRevision
+        )
+    }
+
+    private func refineSpace(for task: AddTorrentSpaceReviewTask?) async {
+        guard !Task.isCancelled else { return }
+        guard let task else {
+            measuredSpace = nil
+            downloadAwaitingSpace = nil
+            return
+        }
+        let request = task.review
+        if !task.confirmsDownload { downloadAwaitingSpace = nil }
+        while !Task.isCancelled, spaceReview == request, case let .available(info, path) = availableCapacity {
+            var disk = info
+            if task.confirmsDownload {
+                let fresh = await store.diskSpace(atPath: path)
+                guard !Task.isCancelled, spaceReview == request else { return }
+                guard let fresh, fresh.isHFSPlus, fresh.volumeURL == request.volumeURL,
+                      fresh.volumeDevice == request.volumeDevice else {
+                    availableCapacity = fresh.map { .available($0, path: path) } ?? .unavailable
+                    downloadAwaitingSpace = nil
+                    return
+                }
+                disk = fresh
+            }
+            if task.confirmsDownload || measuredSpace?.review != request || measuredSpace?.needsRefresh(on: disk, promised: promisedBytes) == true {
+                let check = await store.refinedDiskSpaceCheck(
+                    neededBytes: request.neededBytes,
+                    savePath: path,
+                    initialDisk: disk,
+                    scope: .additionReview
+                )
+                guard !Task.isCancelled, spaceReview == request else { return }
+                if let check {
+                    disk.availableBytes = check.availableBytes
+                    availableCapacity = .available(disk, path: path)
+                }
+                measuredSpace = AddTorrentMeasuredSpace(review: request, check: check, availableBytes: disk.availableBytes,
+                                                        provisionalPromisedBytes: promisedBytes)
+            }
+            if task.confirmsDownload {
+                downloadAwaitingSpace = nil
+                if measuredSpace?.check?.fits == true { store.confirmDraft() }
+                return
+            }
+            // The two-second free-space poll stays cheap. Give changing disk and
+            // transfer sizes time to settle before reconsidering a visible deficit.
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        }
     }
 
     /// Remaining bytes of active and automatically queued downloads on this disk.
@@ -1694,8 +1813,11 @@ struct AddTorrentReviewContent: View {
     /// saves it to the list instead of starting it, so the window is never a
     /// dead end.
     private var confirmButton: some View {
+        let promised = promisedBytes
+        let request = spaceReview(promised: promised)
+        let isCheckingSpace = request != nil && (measuredSpace?.review != request || downloadAwaitingSpace == request)
         let confirmation = AddTorrentConfirmation.decide(
-            lacksSpace: spaceShortfall != nil,
+            lacksSpace: spaceShortfall(neededBytes: filePresentation.selectedBytes, promised: promised, review: request) != nil,
             folderIsUnavailable: isFolderUnavailable
         )
         let savesToList = confirmation != .download
@@ -1706,13 +1828,17 @@ struct AddTorrentReviewContent: View {
                 defaultValue: savesToList ? "Сохранить в список" : "Скачать"
             ),
             role: .borderedColored,
-            isDisabled: !areSettingsControlsEnabled || filePresentation.selectedFileCount == 0
+            isDisabled: !areSettingsControlsEnabled || filePresentation.selectedFileCount == 0 || isCheckingSpace
         ) {
             isAliasFocused = false
             windowFocus.release()
             switch confirmation {
             case .download:
-                store.confirmDraft()
+                if let request {
+                    downloadAwaitingSpace = request
+                } else {
+                    store.confirmDraft()
+                }
             case let .saveToList(byChoice):
                 store.saveDraftToList(byChoice: byChoice)
             }
@@ -1763,7 +1889,7 @@ struct AddTorrentReviewContent: View {
         let folders = await store.promisedFolders(onDiskOf: path, volumeURL: info?.volumeURL, for: .additionReview)
 
         guard !Task.isCancelled else { return }
-        availableCapacity = info.map(AddTorrentAvailableCapacity.available) ?? .unavailable
+        availableCapacity = info.map { .available($0, path: savePath) } ?? .unavailable
         sameDiskFolders = folders
     }
 

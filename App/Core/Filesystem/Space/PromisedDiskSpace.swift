@@ -23,6 +23,27 @@ nonisolated enum PromisedDiskSpaceScope {
 
 /// Remaining selected bytes, beside the actual free space reported by macOS.
 nonisolated enum PromisedDiskSpace {
+    /// A change of attempt, destination, or ownership invalidates a physical
+    /// measurement. Progress can change while reading the same files.
+    struct Member: Equatable {
+        let id: UUID
+        let attemptID: UUID
+        let folder: String
+        let ownsPayload: Bool
+
+        init(_ record: TorrentRecord) {
+            self.init(id: record.id, attemptID: record.attemptID, folder: record.canonicalSavePath,
+                      ownsPayload: !record.isSavedForLater && !record.hasUnstartedQueuePayload)
+        }
+
+        init(id: UUID, attemptID: UUID, folder: String, ownsPayload: Bool) {
+            self.id = id
+            self.attemptID = attemptID
+            self.folder = folder
+            self.ownsPayload = ownsPayload
+        }
+    }
+
     /// Existing active-transfer rule for admission: downloading or checking.
     /// Waiting queue entries are included separately by the review scope;
     /// saved-for-later downloads never promise space.

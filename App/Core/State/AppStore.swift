@@ -1837,17 +1837,18 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     /// Remaining bytes in `folders`. A manual stop clears queue intent and
     /// releases its estimate; temporary queue parking retains it for review.
-    func promisedBytes(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding excludedID: UUID? = nil) -> Int64 {
+    func promisedBytes(inFolders folders: Set<String>, for scope: PromisedDiskSpaceScope, excluding excludedID: UUID? = nil,
+                       measuredRemainders: [UUID: Int64] = [:]) -> Int64 {
         let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
         var bytes: Int64 = 0
         for record in torrents
         where record.id != excludedID && !pendingIDs.contains(record.id)
             && scope.includes(record)
             && folders.contains(PromisedDiskSpace.folderKey(record.canonicalSavePath)) {
-            bytes += PromisedDiskSpace.remainingBytes(of: record) + debugExtraPromisedBytes
+            bytes += (measuredRemainders[record.id] ?? PromisedDiskSpace.remainingBytes(of: record)) + debugExtraPromisedBytes
         }
         for addition in pendingTorrentAdditions
-        where scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
+        where addition.id != excludedID && scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder)
             && folders.contains(PromisedDiskSpace.folderKey(addition.draft.suggestedSavePath)) {
             bytes += addition.draft.selectedBytes + debugExtraPromisedBytes
         }
@@ -1881,18 +1882,116 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Whether `neededBytes` fit on the disk of `savePath`.
     func diskSpaceCheck(neededBytes: Int64, savePath: String, admitting queuedID: UUID? = nil) async -> DiskSpaceCheck? {
         guard let info = await diskSpace(atPath: savePath) else { return nil }
-        var promised: Int64?
-        if let queuedID {
-            let folders = await promisedFolders(onDiskOf: savePath, volumeURL: info.volumeURL, for: .activeTransfers)
-            let otherBytes = promisedBytes(inFolders: folders, for: .activeTransfers, excluding: queuedID)
-            if otherBytes > 0 { promised = otherBytes }
+        return await refinedDiskSpaceCheck(neededBytes: neededBytes, savePath: savePath, initialDisk: info,
+                                           scope: .activeTransfers, candidate: queuedID.flatMap(torrentRecord(for:)))
+    }
+
+    var diskSpaceReviewRevision: [PromisedDiskSpace.Member] { diskSpaceMembers(for: .additionReview) }
+
+    private func diskSpaceMembers(for scope: PromisedDiskSpaceScope) -> [PromisedDiskSpace.Member] {
+        let pendingIDs = Set(pendingTorrentAdditions.map(\.id))
+        var members = torrents.compactMap { record in
+            !pendingIDs.contains(record.id) && scope.includes(record) ? PromisedDiskSpace.Member(record) : nil
         }
-        return DiskSpaceCheck(
-            neededBytes: neededBytes,
-            availableBytes: info.availableBytes,
-            volumeName: info.volumeName,
-            promisedBytes: promised
-        )
+        for addition in pendingTorrentAdditions where scope.includesPending(savesToList: addition.savesToList, queueOrder: addition.queueOrder) {
+            members.append(.init(id: addition.id, attemptID: addition.attemptID, folder: addition.draft.suggestedSavePath, ownsPayload: false))
+        }
+        return members
+    }
+
+    /// On HFS+ opening a file to write one piece can already consume its
+    /// final size. Refine a provisional deficit for this action only.
+    func refinedDiskSpaceCheck(neededBytes: Int64, savePath: String, initialDisk: DiskSpaceInfo,
+                               scope: PromisedDiskSpaceScope, candidate: TorrentRecord? = nil) async -> DiskSpaceCheck? {
+        if scope == .activeTransfers && candidate == nil {
+            // A manually started saved download checks only its own selected size.
+            return DiskSpaceCheck(neededBytes: neededBytes, availableBytes: initialDisk.availableBytes, volumeName: initialDisk.volumeName)
+        }
+        var disk = initialDisk
+        while !Task.isCancelled {
+            let members = disk.isHFSPlus ? diskSpaceMembers(for: scope) : []
+            let folders = await promisedFolders(onDiskOf: savePath, volumeURL: disk.volumeURL, for: scope)
+            if disk.isHFSPlus && diskSpaceMembers(for: scope) != members { continue }
+            func check(_ remainders: [UUID: Int64]) -> DiskSpaceCheck {
+                let promised = promisedBytes(inFolders: folders, for: scope, excluding: candidate?.id, measuredRemainders: remainders)
+                return DiskSpaceCheck(neededBytes: candidate.flatMap { remainders[$0.id] } ?? neededBytes,
+                                      availableBytes: disk.availableBytes, volumeName: disk.volumeName,
+                                      promisedBytes: promised > 0 ? promised : nil)
+            }
+
+            let initial = check([:])
+            guard disk.isHFSPlus, !initial.fits else { return initial }
+            var owners = members.filter { $0.id != candidate?.id && $0.ownsPayload && folders.contains(PromisedDiskSpace.folderKey($0.folder)) }
+            if let candidate, PromisedDiskSpace.Member(candidate).ownsPayload {
+                owners.append(PromisedDiskSpace.Member(candidate))
+            }
+            guard !owners.isEmpty else { return initial }
+            let remainders = await measuredDiskRemainders(for: owners, device: disk.volumeDevice,
+                                                          candidateID: candidate?.id, savePath: savePath)
+            // A write during inspection may already have lowered free space.
+            guard let fresh = await diskSpace(atPath: savePath), !Task.isCancelled else { return nil }
+            guard fresh.isHFSPlus, fresh.volumeURL == disk.volumeURL, fresh.volumeDevice == disk.volumeDevice else { return nil }
+            disk = fresh
+            if let candidate {
+                guard let live = torrentRecord(for: candidate.id),
+                      PromisedDiskSpace.Member(live) == PromisedDiskSpace.Member(candidate) else { return nil }
+            }
+            if diskSpaceMembers(for: scope) == members { return check(remainders) }
+        }
+        return nil
+    }
+
+    @concurrent
+    private nonisolated func measuredDiskRemainders(for owners: [PromisedDiskSpace.Member], device: UInt64?,
+                                                    candidateID: UUID?, savePath: String) async -> [UUID: Int64] {
+        var remainders: [UUID: Int64] = [:]
+        var seenInodes: [UInt64: Set<UInt64>] = [:]
+        for owner in owners {
+            if Task.isCancelled { break }
+            let path = owner.id == candidateID ? savePath : owner.folder
+            guard let record = await torrentRecord(for: owner.id), PromisedDiskSpace.Member(record) == owner,
+                  let root = await bookmarkStore.resolveURL(for: record.bookmarkID, fallbackPath: owner.folder),
+                  PromisedDiskSpace.folderKey(root.path) == PromisedDiskSpace.folderKey(path),
+                  let files = await selectedDiskSpaceFiles(for: record),
+                  let allocations = await diskSpaceReader.allocatedPayloadBytes(for: files, at: root),
+                  allocations.count == files.count,
+                  allocations.allSatisfy({ $0.bytes == 0 || device == nil || $0.device == device })
+            else { continue }
+            var remaining = record.metrics.selectedBytes
+            for (file, allocation) in zip(files, allocations) where allocation.bytes > 0 {
+                // Two torrents can name the same file even without a hard link.
+                if seenInodes[allocation.device, default: []].insert(allocation.inode).inserted {
+                    remaining -= min(allocation.bytes, file.sizeBytes)
+                }
+            }
+            remainders[owner.id] = remaining
+        }
+        return remainders
+    }
+
+    @concurrent
+    private nonisolated func selectedDiskSpaceFiles(for record: TorrentRecord) async -> [TorrentContentFileDescriptor]? {
+        let indices = record.selectedFileIndices
+        guard record.metrics.selectedBytes >= 0, !indices.isEmpty, indices.count == record.selectedFileCount else { return nil }
+        if indices.count == 1, record.selectedFileRelativePaths.count == 1 {
+            guard indices[0] >= 0 && indices[0] < record.totalFileCount else { return nil }
+            return [.init(relativePath: record.selectedFileRelativePaths[0], sizeBytes: record.metrics.selectedBytes, fileIndex: indices[0])]
+        }
+        guard let url = await archivedRestoreURL(for: record),
+              let files = try? await engine.inspectTorrentContents(at: url.path) else { return nil }
+        var wanted = Set(indices)
+        guard wanted.count == indices.count else { return nil }
+        var remaining = record.metrics.selectedBytes
+        var selected: [TorrentContentFileDescriptor] = []
+        for file in files where wanted.remove(file.fileIndex) != nil {
+            guard file.sizeBytes >= 0, file.sizeBytes <= remaining else { return nil }
+            remaining -= file.sizeBytes
+            selected.append(file)
+        }
+        guard wanted.isEmpty, remaining == 0,
+              record.selectedFileRelativePaths.isEmpty || Set(selected.map(\.relativePath)) == Set(record.selectedFileRelativePaths)
+        else { return nil }
+        return selected
     }
 
     /// What the "i" of a saved download shows: whether it can start now.
@@ -1932,19 +2031,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return true
         }
 
-        guard let check = await diskSpaceCheck(
-            neededBytes: neededBytes,
-            savePath: checkedPath,
-            admitting: record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload ? record.id : nil
-        ), !check.fits else {
-            return true
-        }
-
-        if let index = torrents.firstIndex(where: { $0.id == record.id }) {
-            detachedTorrentIDs.insert(record.id)
-            torrents[index].status = .error
-            torrents[index].runtimeErrorState = ErrorCatalog.notEnoughSpaceError(check)
-        }
+        guard let disk = await diskSpace(atPath: checkedPath) else { return true }
+        let candidate = record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload ? record : nil
+        guard let check = await refinedDiskSpaceCheck(neededBytes: neededBytes, savePath: checkedPath, initialDisk: disk,
+                                                      scope: .activeTransfers, candidate: candidate),
+              let index = torrentIndex(for: record.id), PromisedDiskSpace.Member(torrents[index]) == PromisedDiskSpace.Member(record),
+              torrents[index].downloadQueueOrder == record.downloadQueueOrder else { return false }
+        guard !check.fits else { return true }
+        detachedTorrentIDs.insert(record.id)
+        torrents[index].status = .error
+        torrents[index].runtimeErrorState = ErrorCatalog.notEnoughSpaceError(check)
         return false
     }
 
@@ -5406,7 +5502,11 @@ extension AppStore {
         applyValidationResult(validation, to: id, forProbe: isProbe)
         guard validation.issue == nil, await confirmsRoomForSavedDownload(record) else {
             if adaptive != nil { interrupted = "diskValidationFailed" }
-            if let index = torrentIndex(for: id) { torrents[index].downloadQueueOrder = nil }
+            // A superseded measurement leaves the current attempt's queue intent intact.
+            guard let index = torrentIndex(for: id), torrents[index].attemptID == record.attemptID,
+                  torrents[index].downloadQueueOrder == record.downloadQueueOrder,
+                  torrents[index].errorState != nil else { return false }
+            torrents[index].downloadQueueOrder = nil
             await persistCriticalState()
             logQueueDecision(.startFailed, id: id)
             return true

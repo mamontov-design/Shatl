@@ -63,6 +63,48 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         XCTAssertTrue(resumed, "The free space should refresh as soon as the window comes back")
     }
 
+    func testHFSReviewRechecksDownloadAndOffersSaveIfTheVolumeFilled() async throws {
+        let engine = FakeTorrentEngine()
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(repeating: 0, count: 1_024).write(to: folder.appendingPathComponent("active.bin"))
+        var active = makeTestRecord(savePath: folder.path, selectedFileRelativePaths: ["active.bin"], progress: 0.25)
+        active.metrics.selectedBytes = 1_024
+        active.metrics.totalBytes = 1_024
+        bundle.store.torrents = [active]
+        var draft = makeDraft()
+        draft.suggestedSavePath = folder.path
+        draft.files[0].sizeBytes = 512
+        bundle.store.currentAddTorrentDraft = draft
+
+        let hosted = makeWindow(store: bundle.store)
+        hosted.window.modelsUncoveredDisplay = true
+        defer { hosted.window.close() }
+        hosted.window.orderFrontRegardless()
+        hosted.window.makeKey()
+        let measured = await waitForAsyncCondition { await disk.observedFiles.count > 0 }
+        XCTAssertTrue(measured)
+        try await Task.sleep(for: .milliseconds(150))
+        await disk.afterNextObservation { await disk.setAvailable(511) }
+        let confirm = NSPoint(x: hosted.hosting.bounds.width - 35, y: 26)
+        try click(at: confirm, in: hosted.window)
+        let rechecked = await waitForAsyncCondition { await disk.observedFiles.count > 1 }
+        XCTAssertTrue(rechecked, "The first click should confirm Download with a fresh measurement")
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, draft.id)
+        XCTAssertEqual(bundle.store.torrents.map(\.id), [active.id])
+        try await Task.sleep(for: .milliseconds(150))
+        try click(at: confirm, in: hosted.window)
+        let saved = await waitForCondition {
+            bundle.store.torrents.contains { $0.infoHash == draft.infoHash && $0.isSavedForLater && !$0.isSavedByChoice }
+        }
+        XCTAssertTrue(saved, "After the capacity drop the same button should save the draft for lack of room")
+        let starts = await engine.addCallCount()
+        XCTAssertEqual(starts, 0)
+    }
+
     private struct HostedWindow {
         let window: ReviewTestWindow
         let hosting: NSView
@@ -258,19 +300,23 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertTrue(hosted.window.isVisible)
         let point = NSPoint(x: hosted.hosting.bounds.width - 125, y: 26)
+        try click(at: point, in: hosted.window)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(hosted.window.isVisible,
+                       "The fading cover must let the first Cancel click reach the ready review")
+    }
+
+    private func click(at point: NSPoint, in window: NSWindow) throws {
         for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: kind, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: hosted.window.windowNumber, context: nil,
+                windowNumber: window.windowNumber, context: nil,
                 eventNumber: 1, clickCount: 1,
                 pressure: kind == .leftMouseDown ? 1 : 0
             ))
-            hosted.window.sendEvent(event)
+            window.sendEvent(event)
         }
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertFalse(hosted.window.isVisible,
-                       "The fading cover must let the first Cancel click reach the ready review")
     }
 
     func testSettingsLabelsStayInTheWindowsOwnViewAsTheFilesAppear() async throws {
