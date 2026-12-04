@@ -586,6 +586,43 @@ final class DownloadTasterModelTests: XCTestCase {
         XCTAssertEqual(f.tick(), .begin(incumbent: f.incumbent, candidate: f.challenger))
     }
 
+    func testVacancyCannotBypassStorageClosureEvenWhenAllCandidatesAreCooling() {
+        var f = Fixture()
+        f.reachIdleProbe()
+        f.model.cancelProbe()
+        let cooling = Candidate(id: f.challenger, fifoOrder: 1)
+        let alternative = Candidate(id: UUID(), fifoOrder: 2)
+        let now = Double(f.time)
+        XCTAssertNil(f.model.nextAdmission(from: [cooling], now: now, closingIDs: [cooling.id]))
+        XCTAssertEqual(f.model.nextAdmission(from: [cooling, alternative], now: now, closingIDs: [cooling.id]), alternative.id)
+        XCTAssertEqual(f.model.nextAdmission(from: [cooling], now: now), cooling.id)
+    }
+
+    func testClosedCandidatesKeepVacancyHistoryWithoutConsumingAFairnessTurn() {
+        let tried = Candidate(id: UUID(), fifoOrder: 1, seeds: 64)
+        let fresh = Candidate(id: UUID(), fifoOrder: 2)
+        let waiting = [tried, fresh]
+        var model = DownloadTasterModel()
+        for t in 0..<3 {
+            XCTAssertEqual(model.nextAdmission(from: waiting, now: Double(t), closingIDs: [fresh.id]), tried.id)
+        }
+        XCTAssertNil(model.nextAdmission(from: waiting, now: 3, closingIDs: [tried.id, fresh.id]))
+        XCTAssertEqual(model.nextAdmission(from: waiting, now: 4), fresh.id)
+    }
+
+    func testPreparingAVacancyAdmissionOnlyCountsWhenConfirmed() {
+        let oldest = Candidate(id: UUID(), fifoOrder: 1)
+        let popular = Candidate(id: UUID(), fifoOrder: 2, seeds: 64)
+        let waiting = [oldest, popular]
+        var model = DownloadTasterModel()
+        XCTAssertEqual(model.nextAdmission(from: waiting, now: 0), popular.id)
+        XCTAssertEqual(model.nextAdmission(from: waiting, now: 1), popular.id)
+        XCTAssertEqual(model.peekNextAdmission(from: waiting, now: 2), popular.id)
+        XCTAssertEqual(model.peekNextAdmission(from: waiting, now: 3), popular.id)
+        model.confirmAdmission(popular.id, at: 3)
+        XCTAssertEqual(model.peekNextAdmission(from: waiting, now: 4), oldest.id)
+    }
+
     func testHintShortlistReachesPastEightForCooldownAndFairnessWithoutUsingTheTurn() {
         var f = Fixture()
         f.reachIdleProbe()

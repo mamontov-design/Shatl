@@ -105,6 +105,7 @@ nonisolated struct TorrentEngineError: Error, Equatable, Sendable {
         case metadataTimeout
         case draftPreparationLost
         case torrentNotFound
+        case previousInstanceClosing
         case engineFailure
     }
 
@@ -160,6 +161,8 @@ nonisolated protocol TorrentEngine: Sendable {
         recordID: UUID,
         attemptID: UUID
     ) async throws -> TorrentRecord
+    /// Returns the attached entries, skipping cards whose previous handle is still closing.
+    /// If every requested entry is closing, throws `previousInstanceClosing`.
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot]
     /// Updates an attached handle; detached downloads use their saved rule on restore.
     func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot?
@@ -171,6 +174,8 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Detaches the torrent and keeps its files: payload deletion belongs to
     /// `TorrentPayloadDeletionService`, never to the engine.
     func removeTorrent(id: UUID) async throws
+    /// Detached cards whose old engine instance still lives in this session.
+    func closingTorrentIDs() async -> Set<UUID>
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot]
     func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot]
     /// The open-file budget of the running engine; `nil` before boot.
@@ -194,6 +199,7 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    nonisolated func closingTorrentIDs() async -> Set<UUID> { [] }
     nonisolated func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }
     nonisolated func portMappingStatus() async -> EnginePortMappingStatus? { nil }

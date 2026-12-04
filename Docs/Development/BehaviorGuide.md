@@ -434,7 +434,7 @@ updates on disappearance and reset from saved preferences on appearance.
 Also read [cards and scrolling](#download-cards-and-selection), [add-window disk estimates](#add-window-and-download-choices),
 and [automatic actions](#automatic-actions-and-lifecycle) before changing queue integration in AppStore.
 
-- Settings → Behavior enables the download queue and adaptive taster v18 in live
+- Settings → Behavior enables the download queue and adaptive taster v19 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
@@ -451,6 +451,14 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
   wait 2/4/6/8/10 minutes. Model changes and
   manual evidence live in the internal Shatl Download Taster reference.
+
+- After detach, the bridge tracks the old libtorrent handle by the card’s record
+  ID. While that handle is valid, the card keeps its queue rank and the scheduler
+  can choose another eligible candidate for a probe or an ordinary vacancy.
+  Waiting for the handle costs no fairness turn or retry penalty. Once it expires,
+  the same card can start again under the usual admission and cooldown rules.
+  This check identifies a previous attachment of the same card in the current
+  engine session. The operating system controls the final writeback to the volume.
 
 - When one analysis badge left, AppKit remeasured the scrolling document to
   update the main window's size constraints. Only one card changed, and the

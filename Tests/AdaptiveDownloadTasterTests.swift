@@ -225,14 +225,15 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     }
 
     /// Real policy entry point, with a full idle group and space for four scouts.
-    private func rankedWave(_ waiting: [Candidate], model initial: AdaptiveDownloadTaster, startingAt start: Int = 0)
+    private func rankedWave(_ waiting: [Candidate], model initial: AdaptiveDownloadTaster, startingAt start: Int = 0,
+                            closingIDs: Set<UUID> = [])
         -> [AdaptiveDownloadTaster.Action] {
         var model = initial
         let active = (0..<5).map { _ in
             AdaptiveDownloadTaster.Input(id: UUID(), bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
         }
         for t in start..<(start + 20) {
-            _ = model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced)
+            _ = model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced, closingIDs: closingIDs)
         }
         var starts: [AdaptiveDownloadTaster.Action] = []
         for tick in 0..<8 {
@@ -241,9 +242,11 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                 AdaptiveDownloadTaster.Input(id: $0, bytes: 0, remaining: 1_000_000, connected: false, canYield: false)
             }
             let eligible = waiting.filter { model.probes[$0.id] == nil }
-            let actions = model.observe(at: t, active: active + running, waiting: eligible, limit: 5, profile: .balanced)
+            let actions = model.observe(at: t, active: active + running, waiting: eligible, limit: 5, profile: .balanced,
+                                        closingIDs: closingIDs)
             let new = actions.filter { $0.operation == .start }
-            XCTAssertEqual(new.count, tick.isMultiple(of: 2) && starts.count < min(4, waiting.count) ? 1 : 0)
+            let available = waiting.count { !closingIDs.contains($0.id) }
+            XCTAssertEqual(new.count, tick.isMultiple(of: 2) && starts.count < min(4, available) ? 1 : 0)
             for action in actions { model.acknowledge(action, at: t) }
             starts += new
         }
@@ -271,6 +274,43 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         let waiting = [10, 200, 2].enumerated().map { i, n in Candidate(id: UUID(), fifoOrder: Int64(i), peers: n) }
         let model = AdaptiveDownloadTaster()
         XCTAssertEqual(rankedWave(waiting, model: model).map(\.id), [waiting[1].id, waiting[0].id, waiting[2].id])
+    }
+
+    func testClosingCandidateDoesNotTakeRankedOrFairnessOpportunity() {
+        let waiting = [999, 0, 1, 5, 16, 64].enumerated().map { index, seeds in
+            Candidate(id: UUID(), fifoOrder: Int64(index), seeds: seeds)
+        }
+        let wave = rankedWave(waiting, model: AdaptiveDownloadTaster(), closingIDs: [waiting[0].id])
+        XCTAssertEqual(wave.map(\.id), [5, 4, 3, 1].map { waiting[$0].id })
+        XCTAssertEqual(wave.compactMap { $0.selection?.fairness }, [false, false, false, true])
+    }
+
+    func testProbeRetryRequiresBothStorageReleaseAndCooldown() {
+        for releaseAt in [110, 210] {
+            var model = AdaptiveDownloadTaster()
+            let regular = AdaptiveDownloadTaster.Input(id: UUID(), bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
+            let candidate = Candidate(id: UUID(), fifoOrder: 1)
+            var starts: [Int] = []
+            var reasons: [AdaptiveDownloadTaster.Reason] = []
+            for t in 0...max(200, releaseAt) {
+                let running = model.probes[candidate.id] != nil
+                let active = running ? [regular, .init(id: candidate.id, bytes: 0, remaining: 1_000_000,
+                                                       connected: false, canYield: false)] : [regular]
+                let closing = t > 80 && t < releaseAt
+                let actions = model.observe(at: Double(t), active: active, waiting: running ? [] : [candidate],
+                                            limit: 1, profile: .balanced, closingIDs: closing ? [candidate.id] : [])
+                if t > 80 && t < max(200, releaseAt) { XCTAssertEqual(model.searchState?.eligible, 0) }
+                for action in actions {
+                    if action.operation == .start {
+                        starts.append(t)
+                        reasons.append(action.reason)
+                    }
+                    model.acknowledge(action, at: Double(t))
+                }
+            }
+            XCTAssertEqual(starts, [20, max(200, releaseAt)])
+            XCTAssertEqual(reasons, [.freshCandidate, .retryCandidate])
+        }
     }
 
     func testRecentPayloadPrecedesSwarmSizeAndExpires() {

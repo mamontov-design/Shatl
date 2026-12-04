@@ -155,14 +155,14 @@ final class SequentialDownloadTests: XCTestCase {
             let initial = await engine.sequentialDownloadForTesting(id: record.id)
             XCTAssertEqual(initial, enabled)
             // Removal is the real Stop path: checkpoint and detach, retaining payload.
-            try await engine.removeTorrent(id: record.id)
+            try await fixture.detachAndWaitForRelease(from: engine)
             XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
             var entry = fixture.entry
             entry.sequentialDownload = enabled
             _ = try await engine.restoreSession([entry])
             let restarted = await engine.sequentialDownloadForTesting(id: record.id)
             XCTAssertEqual(restarted, enabled)
-            try await engine.removeTorrent(id: record.id)
+            try await fixture.detachAndWaitForRelease(from: engine)
             // Deliberately contradictory resume data must not override session.json.
             entry.sequentialDownload = !enabled
             _ = try await engine.restoreSession([entry])

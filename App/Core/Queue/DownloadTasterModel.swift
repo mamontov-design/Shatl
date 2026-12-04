@@ -331,16 +331,21 @@ nonisolated struct DownloadTasterModel {
         observationReason = .probeCancelled
     }
 
-    /// A real vacancy always gets a candidate. When every waiting download
-    /// is cooling after a trial, cooling cannot leave that slot empty.
-    mutating func nextAdmission(from waiting: [Candidate], now: TimeInterval) -> UUID? {
+    /// A vacancy can admit a cooling download once its previous storage has closed.
+    mutating func nextAdmission(from waiting: [Candidate], now: TimeInterval, closingIDs: Set<UUID> = []) -> UUID? {
+        guard let id = peekNextAdmission(from: waiting, now: now, closingIDs: closingIDs) else { return nil }
+        confirmAdmission(id, at: now)
+        return id
+    }
+
+    /// A delayed admission keeps its fairness turn until the caller confirms the start.
+    mutating func peekNextAdmission(from waiting: [Candidate], now: TimeInterval, closingIDs: Set<UUID> = []) -> UUID? {
         guard !waiting.isEmpty, now.isFinite else { return nil }
         pruneMemory(waiting: waiting)
         let fairness = turns == 3
-        guard let next = choose(waiting, now: now, activeIDs: [], fairness: fairness)
-            ?? choose(waiting, now: now, activeIDs: [], fairness: fairness, allowsCooling: true) else { return nil }
-        recordOpportunity(next.id, now: now)
-        return next.id
+        let next = choose(waiting, now: now, activeIDs: closingIDs, fairness: fairness)
+            ?? choose(waiting, now: now, activeIDs: closingIDs, fairness: fairness, allowsCooling: true)
+        return next?.id
     }
 
     /// Tracker requests follow the next eligible cohort. On a fairness turn
@@ -532,7 +537,7 @@ nonisolated struct DownloadTasterModel {
             let downloadLimit = capacity > 0 ? Int(max(1024, min(Double(maximum), capacity * 0.05))) : maximum
             bandwidth = .limited(downloadLimit, releaseRequestedAt: nil)
         }
-        recordOpportunity(next.id, now: now)
+        confirmAdmission(next.id, at: now)
         confirmedExchangeAt = nil
         lastWinningPair = nil
         releasedOpportunity = nil
@@ -715,7 +720,7 @@ nonisolated struct DownloadTasterModel {
         probe?.hasTriedParallelDiscovery = true
         probe?.bandwidth = .limited(perProbeLimit, releaseRequestedAt: nil)
         if referenceProfile == .maximum { hasWidenedNovaSearch = true }
-        recordOpportunity(secondary, now: now)
+        confirmAdmission(secondary, at: now)
     }
 
     /// Called after the losing handle has left. The survivor keeps its connection and
@@ -789,7 +794,7 @@ nonisolated struct DownloadTasterModel {
         memory = memory.filter { waitingIDs.contains($0.key) || history[$0.key] != nil }
     }
 
-    private mutating func recordOpportunity(_ id: UUID, now: TimeInterval) {
+    mutating func confirmAdmission(_ id: UUID, at now: TimeInterval) {
         turns = (turns + 1) % 4
         memory[id, default: CandidateMemory()].lastOpportunity = now
     }

@@ -48,6 +48,8 @@ actor FakeTorrentEngine {
     private var removeCallsValue: [RemovedTorrentCall] = []
     private var removeError: TorrentEngineError?
     private var removeDelayNanoseconds: UInt64 = 0
+    private var closingIDs: Set<UUID> = []
+    private var becomesClosingOnRestore: UUID?
     private var recheckCallIDsValue: [UUID] = []
     private var inspectContentsValue: [TorrentContentFileDescriptor] = [
         TorrentContentFileDescriptor(relativePath: "test-file.bin", sizeBytes: 1_024, fileIndex: 0),
@@ -56,6 +58,8 @@ actor FakeTorrentEngine {
     private var shutdownCallCountValue = 0
     private var hangsOnShutdown = false
     private var restoreDelayNanoseconds: UInt64 = 0
+    private var suspendsNextRestore = false
+    private var restoreContinuation: CheckedContinuation<Void, Never>?
     private var probeLimitClears: [UUID] = []
     private var probeLimitAssignments: [UUID: Int] = [:]
     private var clearProbeLimitError: TorrentEngineError?
@@ -215,18 +219,30 @@ actor FakeTorrentEngine {
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot] {
         restoreSessionCallCountValue += 1
         restoreSessionEntriesValue.append(contentsOf: entries)
+        if suspendsNextRestore {
+            suspendsNextRestore = false
+            await withCheckedContinuation { restoreContinuation = $0 }
+        }
         if restoreDelayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: restoreDelayNanoseconds)
+        }
+        if let id = becomesClosingOnRestore, entries.contains(where: { $0.torrentID == id }) {
+            becomesClosingOnRestore = nil
+            closingIDs.insert(id)
         }
         if !restoreSessionErrors.isEmpty {
             throw restoreSessionErrors.removeFirst()
         }
 
-        for entry in entries {
+        let attachable = entries.filter { !closingIDs.contains($0.torrentID) }
+        if !entries.isEmpty && attachable.isEmpty {
+            throw TorrentEngineError(kind: .previousInstanceClosing)
+        }
+        for entry in attachable {
             activeTorrentIDs.insert(entry.torrentID)
         }
 
-        return entries.map {
+        return attachable.map {
             if let snapshot = restoreSnapshotsByTorrentID[$0.torrentID] {
                 return snapshot
             }
@@ -243,6 +259,14 @@ actor FakeTorrentEngine {
 
     func setRestoreDelay(nanoseconds: UInt64) {
         restoreDelayNanoseconds = nanoseconds
+    }
+
+    func setNextRestoreSuspended(_ suspended: Bool) {
+        suspendsNextRestore = suspended
+        if !suspended {
+            restoreContinuation?.resume()
+            restoreContinuation = nil
+        }
     }
 
     func setClearProbeDownloadLimitError(_ error: TorrentEngineError?) {
@@ -438,6 +462,18 @@ actor FakeTorrentEngine {
 
     func setRemoveDelay(nanoseconds: UInt64) async {
         removeDelayNanoseconds = nanoseconds
+    }
+
+    func setClosingTorrentIDs(_ ids: Set<UUID>) {
+        closingIDs = ids
+    }
+
+    func closingTorrentIDs() async -> Set<UUID> {
+        closingIDs
+    }
+
+    func becomeClosingOnNextRestore(id: UUID) {
+        becomesClosingOnRestore = id
     }
 
     func setInspectContents(_ contents: [TorrentContentFileDescriptor]) async {

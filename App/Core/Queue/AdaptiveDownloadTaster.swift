@@ -6,7 +6,7 @@ import Foundation
 /// The store serializes these commands with ordinary admissions. Each stage starts only
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
-    static let policyVersion = 18
+    static let policyVersion = 19
     static let probeStartInterval: TimeInterval = 1
     static let discovery = 1024
     static let entry = Int(TransferSpeedLevel.walk.threshold)
@@ -196,7 +196,7 @@ nonisolated struct AdaptiveDownloadTaster {
 
     mutating func observe(
         at t: Double, active: [Input], waiting: [DownloadTasterModel.Candidate],
-        limit: Int, profile: PerformanceProfile, downloadLimit: Int = 0
+        limit: Int, profile: PerformanceProfile, downloadLimit: Int = 0, closingIDs: Set<UUID> = []
     ) -> [Action] {
         guard t.isFinite, previousTime.map({ t > $0 }) ?? true else { return [] }
         previousTime = t
@@ -279,7 +279,9 @@ nonisolated struct AdaptiveDownloadTaster {
         let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || !probes.isEmpty)
         let width = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
         let atProfileLimit = downloadLimit > 0 && latest.values.reduce(0, +) >= 0.99 * Double(downloadLimit)
-        let eligible = waiting.filter { retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil }
+        let eligible = waiting.filter {
+            !closingIDs.contains($0.id) && retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil
+        }
         searchState = SearchState(
             width: width, weak: weakCount, walkers: targets.count { (latest[$0.id] ?? 0) >= Double(Self.entry) },
             fastTransfer: fastTransfer, eligible: eligible.count,

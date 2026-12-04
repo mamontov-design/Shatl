@@ -56,6 +56,7 @@ typedef NS_ENUM(NSInteger, ShatlLibtorrentErrorCode) {
     ShatlLibtorrentErrorCodeTorrentNotFound = 6,
     ShatlLibtorrentErrorCodeEngineFailure = 7,
     ShatlLibtorrentErrorCodeDraftPreparationLost = 8,
+    ShatlLibtorrentErrorCodePreviousInstanceClosing = 9,
 };
 
 static lt::status_flags_t LTMinimalStatusQueryFlags();
@@ -1070,6 +1071,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
+    // torrent_handle is weak. The last disk job may outlive remove_torrent().
+    std::map<std::string, lt::torrent_handle> _closingHandlesByRecordID;
 #if DEBUG
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
@@ -1361,6 +1364,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     lt::session_proxy proxy = _session->abort();
     _session.reset();
     _handlesByRecordID.clear();
+    _closingHandlesByRecordID.clear();
     _magnetMetadataFetchesByToken.clear();
     _queueTrackerHints.clear();
     _queueTrackerCooldowns.clear();
@@ -1975,6 +1979,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 
     std::shared_ptr<const lt::torrent_info> torrentInfo = cachedInfoIterator->second;
+    if (![self canAttachRecordIdentifier:recordIdentifier error:error]) { return nil; }
     lt::sha1_hash bestHash = torrentInfo->info_hashes().get_best();
     [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     if (self->_session->find_torrent(bestHash).is_valid()) {
@@ -2305,6 +2310,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     params.download_limit = probeDownloadLimit;
     // Resume data brings the limit it was saved with; the profile's holds.
     params.max_connections = LTConnectionsPerTorrent(self->_performanceProfile);
+    if (![self canAttachRecordIdentifier:recordIdentifier error:error]) { return nil; }
     [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
     lt::torrent_handle handle = self->_session->add_torrent(params, ec);
     if (ec || !handle.is_valid()) {
@@ -2620,6 +2626,32 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     return results;
 }
 
+- (void)pruneClosingHandles {
+    std::erase_if(_closingHandlesByRecordID, [](auto const& entry) {
+        if (entry.second.is_valid()) { return false; }
+        LT_BRIDGE_LOG(@"remove.instance-released", LTToNSString(entry.first), nil, NO);
+        return true;
+    });
+}
+
+- (NSArray<NSString *> *)closingTorrentIdentifiers {
+    [self pruneClosingHandles];
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray arrayWithCapacity:_closingHandlesByRecordID.size()];
+    for (auto const& entry : _closingHandlesByRecordID) {
+        [identifiers addObject:LTToNSString(entry.first)];
+    }
+    return identifiers;
+}
+
+- (BOOL)canAttachRecordIdentifier:(NSString *)recordIdentifier error:(NSError **)error {
+    [self pruneClosingHandles];
+    if (!_closingHandlesByRecordID.contains(LTToStdString(recordIdentifier))) { return YES; }
+    if (error != nullptr) {
+        *error = LTMakeError(ShatlLibtorrentErrorCodePreviousInstanceClosing, @"previous-instance-closing");
+    }
+    return NO;
+}
+
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable __autoreleasing *)error {
     auto startedAt = std::chrono::steady_clock::now();
@@ -2638,7 +2670,16 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
     LT_BRIDGE_LOG(@"remove.session-call", recordIdentifier, nil, YES);
     // No `delete_files`: libtorrent never deletes payload in Shatl.
-    self->_session->remove_torrent(iterator->second);
+    _closingHandlesByRecordID.emplace(key, iterator->second);
+    try {
+        self->_session->remove_torrent(iterator->second);
+    } catch (std::exception const& exception) {
+        _closingHandlesByRecordID.erase(key);
+        if (error != nullptr) {
+            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        }
+        return NO;
+    }
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
     self->_lastSnapshotStatusByRecordID.erase(key);
@@ -3256,6 +3297,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return nil;
     }
 
+    [self pruneClosingHandles];
     [self drainAlerts];
 
     uint64_t tickID = ++self->_snapshotTickCounter;

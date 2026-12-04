@@ -3,6 +3,7 @@
 
 import CryptoKit
 import Foundation
+import XCTest
 @testable import Shatl
 
 /// A generated torrent with its payload in a temporary folder, for tests that
@@ -22,6 +23,20 @@ struct EngineFixture {
     /// The same torrent as a magnet link without trackers.
     var magnetSource: AddTorrentSource {
         AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:\(infoHashHex)&dn=payload.bin")
+    }
+
+    func detachAndWaitForRelease(
+        from engine: LibtorrentEngine,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        let id = torrentID
+        try await engine.removeTorrent(id: id)
+        let released = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            let closing = await engine.closingTorrentIDs()
+            return !closing.contains(id)
+        }
+        XCTAssertTrue(released, "The previous native handle is still alive", file: file, line: line)
     }
 
     /// `announceURL` adds a tracker; without it no peers are contacted.

@@ -21,7 +21,7 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         XCTAssertEqual(checkpoints, [EngineResumeCheckpointResult(id: fixture.torrentID, status: .saved)])
         XCTAssertFalse(try Data(contentsOf: fixture.resumeDataURL).isEmpty)
 
-        try await engine.removeTorrent(id: fixture.torrentID)
+        try await fixture.detachAndWaitForRelease(from: engine)
         let secondRestore = try await engine.restoreSession([fixture.entry])
 
         XCTAssertEqual(secondRestore.first?.resumeDataStatus, .loaded)
@@ -46,7 +46,7 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         try await engine.setProbeDownloadLimit(id: fixture.torrentID, bytesPerSecond: 16_384)
         let reapplied = await engine.downloadLimitForTesting(id: fixture.torrentID)
         XCTAssertEqual(reapplied, 16_384)
-        try await engine.removeTorrent(id: fixture.torrentID)
+        try await fixture.detachAndWaitForRelease(from: engine)
         let ordinary = try await engine.restoreSession([fixture.entry])
         XCTAssertEqual(ordinary.first?.resumeDataStatus, .loaded)
         let restored = await engine.downloadLimitForTesting(id: fixture.torrentID)
@@ -65,7 +65,7 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         let engine = LibtorrentEngine(directories: fixture.directories)
         addTeardownBlock { await engine.shutdown(); fixture.remove() }
         _ = try await engine.restoreSession([fixture.entry])
-        try await engine.removeTorrent(id: fixture.torrentID)
+        try await fixture.detachAndWaitForRelease(from: engine)
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
         var fresh = fixture.entry
         fresh.attemptID = UUID()

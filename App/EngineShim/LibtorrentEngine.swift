@@ -32,6 +32,7 @@ actor LibtorrentEngine: TorrentEngine {
         case torrentNotFound = 6
         case engineFailure = 7
         case draftPreparationLost = 8
+        case previousInstanceClosing = 9
     }
 
     func boot() async throws {
@@ -387,6 +388,7 @@ actor LibtorrentEngine: TorrentEngine {
 
     func restoreSession(_ entries: [SessionRestoreEntry]) async throws -> [EngineTorrentSnapshot] {
         var snapshots: [EngineTorrentSnapshot] = []
+        var closingCount = 0
 
         for entry in entries {
             let probeLimit = try nativeProbeDownloadLimit(entry.probeDownloadLimit)
@@ -407,10 +409,15 @@ actor LibtorrentEngine: TorrentEngine {
                     snapshots.append(mapped)
                 }
             } catch {
-                throw mapBridgeError(error)
+                let engineError = mapBridgeError(error)
+                guard engineError.kind == .previousInstanceClosing else { throw engineError }
+                closingCount += 1
             }
         }
 
+        if closingCount > 0 && closingCount == entries.count {
+            throw TorrentEngineError(kind: .previousInstanceClosing)
+        }
         return snapshots
     }
 
@@ -506,6 +513,10 @@ actor LibtorrentEngine: TorrentEngine {
             )
             throw mappedError
         }
+    }
+
+    func closingTorrentIDs() async -> Set<UUID> {
+        Set(bridge.closingTorrentIdentifiers().compactMap(UUID.init(uuidString:)))
     }
 
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot] {
@@ -735,6 +746,8 @@ actor LibtorrentEngine: TorrentEngine {
             return TorrentEngineError(kind: .metadataTimeout, debugReason: nsError.localizedDescription)
         case .torrentNotFound:
             return TorrentEngineError(kind: .torrentNotFound, debugReason: nsError.localizedDescription)
+        case .previousInstanceClosing:
+            return TorrentEngineError(kind: .previousInstanceClosing)
         case .engineFailure:
             return TorrentEngineError(kind: .engineFailure, debugReason: nsError.localizedDescription)
         case .draftPreparationLost:

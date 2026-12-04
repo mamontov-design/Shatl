@@ -213,7 +213,7 @@ enum ErrorCatalog {
                 titleAmongSeveral: titleAmongSeveral("add_torrent.error.not_found.title.several")
             )
 
-        case .engineFailure, .notImplemented:
+        case .engineFailure, .notImplemented, .previousInstanceClosing:
             var failure = genericAddFlowFailure(source: source, localeOverride: localeOverride)
             failure.titleAmongSeveral = titleAmongSeveral("add_torrent.error.generic.title.several")
             return failure

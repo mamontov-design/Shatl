@@ -3070,6 +3070,101 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(restoreEntries.first?.selectedFileIndices, record.selectedFileIndices)
     }
 
+    func testRedownloadRestartsFreshAttemptWhenPreviousInstanceCloses() async throws {
+        let (bundle, engine, waiting) = try await redownloadWhileClosing(queueEnabled: false)
+        let rejected = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(rejected.map(\.attemptID), [waiting.attemptID])
+
+        await engine.setClosingTorrentIDs([])
+        await bundle.store.refreshActiveSnapshotsForTesting()
+        await bundle.store.waitForDownloadQueueForTesting()
+
+        let running = try XCTUnwrap(bundle.store.torrentRecord(for: waiting.id))
+        XCTAssertEqual(running.attemptID, waiting.attemptID)
+        XCTAssertEqual(running.status, .downloading)
+        XCTAssertNil(running.downloadQueueOrder)
+        XCTAssertNil(running.errorState)
+        XCTAssertFalse(running.hasUnstartedQueuePayload)
+        let entries = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(entries.map(\.attemptID), [waiting.attemptID, waiting.attemptID])
+        for entry in entries {
+            XCTAssertFalse(entry.usesResumeData)
+            XCTAssertEqual(entry.selectedFileIndices, waiting.selectedFileIndices)
+            XCTAssertEqual(URL(fileURLWithPath: entry.suggestedSavePath).resolvingSymlinksInPath(),
+                           URL(fileURLWithPath: waiting.canonicalSavePath).resolvingSymlinksInPath())
+        }
+    }
+
+    func testStopCancelsRedownloadWhilePreviousInstanceCloses() async throws {
+        let (bundle, engine, waiting) = try await redownloadWhileClosing(queueEnabled: true)
+        bundle.store.stopTorrent(id: waiting.id)
+        let stopped = await waitForCondition {
+            bundle.store.torrentRecord(for: waiting.id)?.downloadQueueOrder == nil
+                && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(stopped)
+        await engine.setClosingTorrentIDs([])
+        await bundle.store.refreshActiveSnapshotsForTesting()
+        await bundle.store.waitForDownloadQueueForTesting()
+
+        let entries = await engine.recordedRestoreSessionEntries()
+        XCTAssertTrue(entries.isEmpty)
+        let saved = await bundle.sessionStore.load().snapshot?.torrents.first
+        XCTAssertEqual(saved?.attemptID, waiting.attemptID)
+        XCTAssertEqual(saved?.status, .stopped)
+        XCTAssertEqual(saved?.hasUnstartedQueuePayload, true)
+        XCTAssertNil(saved?.downloadQueueOrder)
+    }
+
+    private func redownloadWhileClosing(queueEnabled: Bool) async throws -> (TestStoreBundle, FakeTorrentEngine, TorrentRecord) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destination = root.appendingPathComponent("New", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
+                                           statusBeforeIssue: .downloading, debugReason: nil)
+        var record = makeTestRecord(savePath: root.path, status: .error, progress: 0.42, persistentIssue: issue)
+        record.resumeCheckpointProgress = record.progress
+        record.resumeCheckpointedAt = .now
+        let engine = FakeTorrentEngine()
+        await engine.setClosingTorrentIDs([record.id])
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = queueEnabled
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record], preferences: preferences)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive)
+        await bundle.bookmarkStore.saveBookmark(for: record.id, url: root)
+        let resume = bundle.directories.resumeDataDirectoryURL.appendingPathComponent("\(record.id.uuidString).fastresume")
+        try Data("old attempt".utf8).write(to: resume)
+
+        bundle.store.redownloadTorrent(id: record.id, toSaveLocation: destination, bookmarkData: nil)
+        let deferred = await waitForCondition {
+            bundle.store.torrentRecord(for: record.id)?.isWaitingInDownloadQueue == true
+                && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(deferred)
+        await bundle.store.waitForDownloadQueueForTesting()
+        let waiting = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        let savedSnapshot = await bundle.sessionStore.load().snapshot
+        let saved = try XCTUnwrap(savedSnapshot?.torrents.first)
+        XCTAssertNotEqual(waiting.attemptID, record.attemptID)
+        XCTAssertEqual(saved.attemptID, waiting.attemptID)
+        XCTAssertEqual(saved.downloadQueueOrder, waiting.downloadQueueOrder)
+        XCTAssertEqual(saved.status, .stopped)
+        XCTAssertEqual(saved.progress, 0)
+        XCTAssertEqual(saved.canonicalSavePath, destination.path)
+        XCTAssertEqual(saved.hasUnstartedQueuePayload, true)
+        XCTAssertNil(saved.resumeCheckpointProgress)
+        XCTAssertNil(saved.resumeCheckpointedAt)
+        XCTAssertNil(waiting.errorState)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: resume.path))
+        let bookmarkID = try XCTUnwrap(saved.destinationBookmarkID)
+        let resolved = await bundle.bookmarkStore.resolveURL(for: bookmarkID, fallbackPath: saved.canonicalSavePath)
+        XCTAssertEqual(resolved?.resolvingSymlinksInPath().path, destination.resolvingSymlinksInPath().path)
+        return (bundle, engine, waiting)
+    }
+
     func testRedownloadCommitFailureRollsBackEngineAndPreservesOldAttempt() async throws {
         let engine = FakeTorrentEngine()
         let writer = ControllableSessionDataWriter()

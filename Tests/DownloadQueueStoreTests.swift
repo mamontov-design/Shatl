@@ -55,6 +55,246 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertTrue(bundle.store.torrentRecord(for: records[7].id)?.isWaitingInDownloadQueue == true)
     }
 
+    func testRegularVacancySkipsClosingOwnerWithoutLosingItsQueueRank() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 2)
+        let store = bundle.store
+        let first = records[1], second = records[2]
+        await engine.setClosingTorrentIDs([first.id])
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.stopTorrent(id: records[0].id)
+
+        let admittedSecond = await waitForCondition {
+            store.torrentRecord(for: second.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(admittedSecond)
+        let waiting = try XCTUnwrap(store.torrentRecord(for: first.id))
+        XCTAssertEqual(waiting.downloadQueueOrder, first.downloadQueueOrder)
+        XCTAssertNil(waiting.errorState)
+        let attempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempts.map(\.torrentID), [second.id])
+
+        await engine.setClosingTorrentIDs([])
+        store.stopTorrent(id: second.id)
+        let admittedFirst = await waitForCondition {
+            store.torrentRecord(for: first.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(admittedFirst)
+        let finalAttempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(finalAttempts.map(\.torrentID), [second.id, first.id])
+    }
+
+    func testDisablingQueueDrainsOtherOwnersAndStopCancelsDeferredStart() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 2)
+        let store = bundle.store
+        let first = records[1], second = records[2]
+        await engine.setClosingTorrentIDs([first.id])
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.setDownloadQueueEnabled(false)
+        let drainedSecond = await waitForCondition {
+            store.torrentRecord(for: second.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+
+        XCTAssertTrue(drainedSecond)
+        XCTAssertEqual(store.torrentRecord(for: first.id)?.downloadQueueOrder, first.downloadQueueOrder)
+        store.stopTorrent(id: first.id)
+        let cancelled = await waitForCondition {
+            store.torrentRecord(for: first.id)?.downloadQueueOrder == nil && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(cancelled)
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: first.id)?.status, .stopped)
+        let attempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempts.map(\.torrentID), [second.id])
+    }
+
+    func testClosingManualOverrideSurvivesWhileAnotherOwnerFillsTheRegularSlot() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 2)
+        let store = bundle.store
+        let first = records[1], second = records[2]
+        await engine.setClosingTorrentIDs([first.id])
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertTrue(store.canStartTorrentNow(id: first.id))
+        store.startTorrentNow(id: first.id)
+        store.stopTorrent(id: records[0].id)
+        let filledVacancy = await waitForCondition {
+            store.torrentRecord(for: second.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(filledVacancy)
+        XCTAssertEqual(store.torrentRecord(for: first.id)?.downloadQueueOrder, first.downloadQueueOrder)
+        XCTAssertFalse(store.torrentRecord(for: second.id)?.isDownloadQueueOverride == true)
+
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        let startedManually = await waitForCondition {
+            store.torrentRecord(for: first.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(startedManually)
+        XCTAssertTrue(store.torrentRecord(for: first.id)?.isDownloadQueueOverride == true)
+        let attempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempts.map(\.torrentID), [second.id, first.id])
+    }
+
+    func testToolbarStopCancelsLateDeferredManualStartWithQueueOff() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 0)
+        let store = bundle.store
+        let id = records[0].id
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        store.selectTorrent(id: id)
+        store.stopSelectedTorrent()
+        let stopped = await waitForCondition {
+            store.torrentRecord(for: id)?.status == .stopped && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(stopped)
+
+        await engine.becomeClosingOnNextRestore(id: id)
+        store.startSelectedTorrent()
+        let deferred = await waitForCondition {
+            store.torrentRecord(for: id)?.isWaitingInDownloadQueue == true && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(deferred)
+        store.stopSelectedTorrent()
+        let cancelled = await waitForCondition {
+            store.torrentRecord(for: id)?.downloadQueueOrder == nil && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(cancelled)
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: id)?.status, .stopped)
+        XCTAssertNil(store.torrentRecord(for: id)?.errorState)
+        let attempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempts.map(\.torrentID), [id])
+    }
+
+    func testFinishedManualStartAfterExpiryKeepsSeedingChoiceWithQueueOff() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 0)
+        let store = bundle.store
+        var seed = records[0]
+        seed.status = .seeding
+        seed.progress = 1
+        seed.lastKnownProgress = 1
+        seed.seedingChoiceSource = .addition
+        seed.selectedFileRelativePaths = ["payload.bin"]
+        store.torrents[0] = seed
+        let file = URL(fileURLWithPath: seed.canonicalSavePath).appendingPathComponent("payload.bin")
+        try Data(repeating: 0, count: 1_024).write(to: file)
+        await engine.setInspectContents([.init(relativePath: "payload.bin", sizeBytes: 1_024, fileIndex: 0)])
+        await engine.setRestoreSnapshot(.init(id: seed.id, status: .seeding, progress: 1,
+            metrics: TorrentMetrics(), errorState: nil), for: seed.id)
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        store.selectTorrent(id: seed.id)
+        store.stopSelectedTorrent()
+        let stopped = await waitForCondition {
+            store.torrentRecord(for: seed.id)?.status == .completed && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(stopped)
+
+        await engine.becomeClosingOnNextRestore(id: seed.id)
+        store.startSelectedTorrent()
+        let deferred = await waitForCondition {
+            store.torrentRecord(for: seed.id)?.downloadQueueOrder != nil && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(deferred)
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        let resumed = await waitForCondition {
+            store.torrentRecord(for: seed.id)?.status == .seeding && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(store.torrentRecord(for: seed.id)?.seedingChoiceSource, .manualStart)
+        let saved = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(saved?.torrents.first { $0.torrentID == seed.id }?.seedingChoiceSource, .manualStart)
+        let attempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempts.map(\.torrentID), [seed.id, seed.id])
+    }
+
+    func testOrdinaryAdmissionKeepsItsDurableWaitingRankUntilEngineAttachment() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+        let active = records[0], candidate = records[1]
+        let payload = URL(fileURLWithPath: active.canonicalSavePath).appendingPathComponent("test-file.bin")
+        try Data(repeating: 0, count: 512).write(to: payload)
+        await engine.becomeClosingOnNextRestore(id: candidate.id)
+        await engine.setNextRestoreSuspended(true)
+        bundle.store.setDownloadQueueLimit(10)
+        let entered = await waitForAsyncCondition {
+            await engine.recordedRestoreSessionEntries().contains { $0.torrentID == candidate.id }
+        }
+        XCTAssertTrue(entered)
+        let beforeReply = Result { try Data(contentsOf: bundle.directories.sessionSnapshotURL) }
+        await engine.setNextRestoreSuspended(false)
+        await bundle.store.waitForDownloadQueueForTesting()
+
+        let bytes = try beforeReply.get()
+        let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: bytes)
+        let saved = try XCTUnwrap(snapshot.torrents.first { $0.torrentID == candidate.id })
+        XCTAssertEqual(saved.status, .stopped)
+        XCTAssertEqual(saved.downloadQueueOrder, candidate.downloadQueueOrder)
+        XCTAssertNil(saved.downloadTasterOrder)
+        XCTAssertEqual(saved.attemptID, candidate.attemptID)
+
+        // Boot the captured session with its only ordinary slot occupied.
+        let relaunchedEngine = FakeTorrentEngine()
+        var preferences = bundle.store.preferences
+        preferences.downloadQueueLimit = 1
+        let relaunch = makeTestStoreBundle(engine: relaunchedEngine, preferences: preferences,
+                                           sessionStoreStartupMode: .requiresInitialLoad)
+        defer { try? FileManager.default.removeItem(at: relaunch.rootURL) }
+        for record in records {
+            let archived = try await bundle.archiveStore.destinationURL(for: record.id)
+            let destination = try await relaunch.archiveStore.destinationURL(for: record.id)
+            try FileManager.default.copyItem(at: archived, to: destination)
+        }
+        try bytes.write(to: relaunch.directories.sessionSnapshotURL, options: .atomic)
+        relaunch.store.bootstrapRuntimeState()
+        let recovered = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            relaunch.store.torrents.count == records.count && !relaunch.store.isRestoringSession
+        }
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(relaunch.store.torrentRecord(for: candidate.id)?.downloadQueueOrder, candidate.downloadQueueOrder)
+        let starts = await relaunchedEngine.recordedRestoreSessionEntries()
+        XCTAssertEqual(starts.map(\.torrentID), [active.id])
+        _ = await relaunch.store.prepareForTermination()
+    }
+
+    func testLateClosingRestoreRollsBackOnlyItsAdmissionAndRetriesAfterExpiry() async throws {
+        let (bundle, engine, records) = try await fixture(active: 0, waiting: 2)
+        let store = bundle.store
+        let first = records[0], second = records[1]
+        await engine.becomeClosingOnNextRestore(id: first.id)
+        store.setDownloadQueueLimit(10)
+        let admittedSecond = await waitForCondition {
+            store.torrentRecord(for: second.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(admittedSecond)
+        let pending = try XCTUnwrap(store.torrentRecord(for: first.id))
+        XCTAssertEqual(pending.status, .stopped)
+        XCTAssertNil(pending.errorState)
+        XCTAssertEqual(pending.downloadQueueOrder, first.downloadQueueOrder)
+        let saved = await bundle.sessionStore.load().snapshot
+        let durable = try XCTUnwrap(saved?.torrents.first { $0.torrentID == first.id })
+        XCTAssertEqual(durable.downloadQueueOrder, first.downloadQueueOrder)
+        XCTAssertEqual(durable.status, .stopped)
+        let attemptsWhileClosing = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attemptsWhileClosing.map(\.torrentID), [first.id, second.id])
+
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        let resumed = await waitForCondition {
+            store.torrentRecord(for: first.id)?.status == .downloading && store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(resumed)
+        let finalAttempts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(finalAttempts.map(\.torrentID), [first.id, second.id, first.id])
+        XCTAssertEqual(store.torrentRecord(for: first.id)?.attemptID, first.attemptID)
+    }
+
     func testAutomaticAdmissionDoesNotReserveSpaceForTheRestOfTheQueue() async throws {
         let gigabyte: Int64 = 1_000_000_000
         let (bundle, engine, records) = try await fixture(active: 1, waiting: 2,
@@ -91,6 +331,51 @@ final class DownloadQueueStoreTests: XCTestCase {
     }
 
     #if DEBUG
+    func testProbeRefusedAtRestoreKeepsItsRankAndCanScoutAgainAfterExpiry() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let journal = DownloadQueueJournal(directory: nil, diagnosticsDirectory: directory)
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1, journal: journal)
+        let store = bundle.store
+        let candidate = records[1]
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.preferences.isDownloadTasterDiagnosticsLoggingEnabled = true
+        await engine.becomeClosingOnNextRestore(id: candidate.id)
+        let origin = ProcessInfo.processInfo.systemUptime - 20
+        for second in 0...20 {
+            store.observeDownloadTasterForTesting([transfer(records[0], rate: 600_000, seconds: second)],
+                at: origin + Double(second))
+            await store.waitForDownloadQueueForTesting()
+        }
+
+        let waiting = try XCTUnwrap(store.torrentRecord(for: candidate.id))
+        XCTAssertEqual(waiting.downloadQueueOrder, candidate.downloadQueueOrder)
+        XCTAssertNil(waiting.downloadTasterOrder)
+        XCTAssertNil(waiting.errorState)
+        let attempted = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(attempted.map(\.torrentID), [candidate.id])
+        journal.flushForTests()
+        let data = try Data(contentsOf: directory.appendingPathComponent("Shatl Download Taster.jsonl"))
+        let events = try data.split(separator: 10).map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0)) as? [String: Any])
+        }
+        XCTAssertTrue(events.contains { $0["reason"] as? String == "probePreparing" })
+        XCTAssertFalse(events.contains { $0["reason"] as? String == "probeStarted" })
+
+        await engine.setClosingTorrentIDs([])
+        await store.refreshActiveSnapshotsForTesting()
+        for second in 21...40 {
+            store.observeDownloadTasterForTesting([transfer(records[0], rate: 600_000, seconds: second)],
+                at: origin + Double(second))
+            await store.waitForDownloadQueueForTesting()
+            if store.torrentRecord(for: candidate.id)?.downloadTasterOrder != nil { break }
+        }
+        XCTAssertEqual(store.torrentRecord(for: candidate.id)?.downloadTasterOrder, candidate.downloadQueueOrder)
+        let retried = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(retried.map(\.torrentID), [candidate.id, candidate.id])
+    }
+
     func testDebugSwitchRecordsWhyAPeerlessSoloProbeReturnedEarly() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
@@ -221,15 +506,22 @@ final class DownloadQueueStoreTests: XCTestCase {
                 if store.torrentRecord(for: candidate)?.downloadTasterOrder != nil { break }
             }
         }
-        let entering = await waitForCondition {
-            store.torrentRecord(for: candidate)?.downloadTasterOrder != nil && store.transitioningTorrentIDs.contains(candidate)
+        let entering = await waitForAsyncCondition {
+            await engine.recordedRestoreSessionEntries().contains { $0.torrentID == candidate }
         }
         XCTAssertTrue(entering)
+        XCTAssertTrue(store.transitioningTorrentIDs.contains(candidate))
+        XCTAssertEqual(store.torrentRecord(for: candidate)?.downloadQueueOrder, records[1].downloadQueueOrder)
+        XCTAssertNil(store.torrentRecord(for: candidate)?.downloadTasterOrder)
         XCTAssertFalse(store.isToolbarRemoveEnabled)
         XCTAssertFalse(store.isToolbarStartStopEnabled)
         XCTAssertGreaterThan(publications, 0)
         let duringAdmission = publications
+        let saved = await bundle.sessionStore.load().snapshot
+        let durable = try XCTUnwrap(saved?.torrents.first { $0.torrentID == candidate })
+        XCTAssertEqual(durable.downloadTasterOrder ?? durable.downloadQueueOrder, records[1].downloadQueueOrder)
         await admission.value
+        XCTAssertEqual(store.torrentRecord(for: candidate)?.downloadTasterOrder, records[1].downloadQueueOrder)
         XCTAssertEqual(store.selectedTorrentID, candidate)
         XCTAssertTrue(store.isToolbarRemoveEnabled)
         XCTAssertTrue(store.isToolbarStartStopEnabled)
@@ -1247,17 +1539,20 @@ extension DownloadQueueStoreTests {
 extension DownloadQueueStoreTests {
     func testProbeBadgeAppearsWhileTheEngineIsStillStarting() async throws {
         let (bundle, engine, records) = try await legacyFixture(active: 5, waiting: 1)
-        await engine.setRestoreDelay(nanoseconds: 350_000_000)
+        await engine.setNextRestoreSuspended(true)
         for second in stride(from: 0, through: 60, by: 5) {
             let batch = twoIdleDownloads(records, active: 0...4, at: second)
             bundle.store.observeDownloadTasterForTesting(batch, at: Double(second))
         }
         let candidate = records[5].id
-        let beforeEngineReturn = await waitForCondition {
-            bundle.store.tastingDownloadID == candidate && bundle.store.transitioningTorrentIDs.contains(candidate)
+        let beforeEngineReturn = await waitForAsyncCondition {
+            await engine.recordedRestoreSessionEntries().contains { $0.torrentID == candidate }
         }
+        let preparingRow = bundle.store.rowState(for: candidate)
+        XCTAssertTrue(bundle.store.transitioningTorrentIDs.contains(candidate))
+        await engine.setNextRestoreSuspended(false)
         XCTAssertTrue(beforeEngineReturn)
-        let row = try XCTUnwrap(bundle.store.rowState(for: candidate))
+        let row = try XCTUnwrap(preparingRow)
         XCTAssertTrue(row.showsSpeedProbe)
         XCTAssertTrue(row.isWaitingInDownloadQueue)
         await bundle.store.waitForDownloadQueueForTesting()
