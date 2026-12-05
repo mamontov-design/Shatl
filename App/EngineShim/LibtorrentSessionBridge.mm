@@ -531,8 +531,11 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
 static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::file_storage const& files) {
     for (auto const file : files.file_range()) {
         auto const size = files.file_size(file);
-        if (size == 0 || files.pad_file_at(file)
-            || params.file_priorities[static_cast<std::size_t>(file)] == lt::dont_download) {
+        auto const index = static_cast<std::size_t>(file);
+        auto const omittedPriority = LTFlagEnabled(params.flags, lt::torrent_flags::default_dont_download)
+            ? lt::dont_download : lt::default_priority;
+        auto const priority = index < params.file_priorities.size() ? params.file_priorities[index] : omittedPriority;
+        if (size == 0 || files.pad_file_at(file) || priority == lt::dont_download) {
             continue;
         }
         // v1 selections can share a boundary piece with an unselected file.
@@ -1090,6 +1093,16 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 }
 #endif
 
+// All access is serialized by LibtorrentEngine. A cancelled request still
+// owns its reply, which must not satisfy a newer quit or detach checkpoint.
+struct LTCompletionCheckpoint {
+    enum Phase { ready, requested, discardReply, saved };
+    std::string recordID;
+    Phase phase = ready;
+    std::chrono::steady_clock::time_point nextAttempt{};
+    int retrySeconds = 1;
+};
+
 @interface LibtorrentSessionBridge () {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
@@ -1111,6 +1124,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     std::unordered_map<std::string, std::shared_ptr<const lt::torrent_info>> _preparedTorrentInfoByDraftID;
     std::unordered_map<std::string, bool> _stopAfterDownloadByRecordID;
     std::unordered_map<std::string, NSInteger> _lastSnapshotStatusByRecordID;
+    std::map<lt::torrent_handle, LTCompletionCheckpoint> _completionCheckpoints;
 #if DEBUG
     std::unordered_map<std::string, LTSwarmSample> _lastSwarmByRecordID;
 #endif
@@ -1217,6 +1231,10 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
 - (void)saveResumeDataForHandle:(lt::torrent_handle const&)handle
                recordIdentifier:(NSString *)recordIdentifier {
+    auto const previous = _completionCheckpoints.find(handle);
+    bool const completionWasUnsaved = previous != _completionCheckpoints.end()
+        && previous->second.phase != LTCompletionCheckpoint::saved;
+    [self cancelCompletionCheckpoint:handle];
     if (_session == nullptr || !handle.is_valid()) {
         LT_BRIDGE_LOG(
             @"resume.skip",
@@ -1229,11 +1247,13 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
     auto startedAt = std::chrono::steady_clock::now();
     try {
-        handle.save_resume_data(lt::torrent_handle::only_if_modified);
+        // A live request clears libtorrent's dirty flags before our atomic
+        // write. Detach still needs fresh data if that request was superseded.
+        handle.save_resume_data(completionWasUnsaved ? lt::resume_data_flags_t{} : lt::torrent_handle::only_if_modified);
         LT_BRIDGE_LOG(
             @"resume.requested",
             recordIdentifier,
-            @{ @"resumeMode": @"only_if_modified" },
+            @{ @"resumeMode": completionWasUnsaved ? @"checkpoint" : @"only_if_modified" },
             YES
         );
     } catch (...) {
@@ -1374,6 +1394,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
 
 - (void)shutdownWithTimeout:(NSTimeInterval)timeout {
     _isShutDown = YES;
+    _completionCheckpoints.clear();
     if (_session == nullptr) {
         return;
     }
@@ -2411,6 +2432,11 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     if (guardCompletedSelection) {
         // An immediate resume here could race the native stop_when_ready pause.
         self->_restoresAwaitingDecision.insert(handle);
+        // This checked map was already saved. A later actual download rearms
+        // the completion checkpoint if verification finds missing pieces.
+        if (!params.have_pieces.empty()) {
+            _completionCheckpoints[handle] = {key, LTCompletionCheckpoint::saved};
+        }
     } else if (shouldStart) {
         handle.resume();
         handle.unset_flags(lt::torrent_flags::paused);
@@ -2568,6 +2594,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         }
 
         try {
+            [self cancelCompletionCheckpoint:iterator->second];
             iterator->second.save_resume_data();
             pending[key] = iterator->second;
             LT_BRIDGE_LOG(
@@ -2760,6 +2787,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         return NO;
     }
     self->_restoresAwaitingDecision.erase(iterator->second);
+    _completionCheckpoints.erase(iterator->second);
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
     self->_lastSnapshotStatusByRecordID.erase(key);
@@ -2890,7 +2918,77 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     }
 }
 
-- (void)noteAlerts:(std::vector<lt::alert *> const&)alerts {
+- (void)cancelCompletionCheckpoint:(lt::torrent_handle const&)handle {
+    auto it = _completionCheckpoints.find(handle);
+    if (it == _completionCheckpoints.end()) { return; }
+    if (it->second.phase == LTCompletionCheckpoint::requested) {
+        it->second.phase = LTCompletionCheckpoint::discardReply;
+    } else if (it->second.phase == LTCompletionCheckpoint::saved) {
+        _completionCheckpoints.erase(it);
+    }
+}
+
+- (void)observeCompletion:(LTTorrentSnapshot *)snapshot forKey:(std::string const&)key {
+    auto const owner = _handlesByRecordID.find(key);
+    if (owner == _handlesByRecordID.end()) { return; }
+    auto const& handle = owner->second;
+    if (snapshot.verifiedRestoreReady) { return; }
+    if (snapshot.status != LTTorrentRuntimeStatusSeeding) {
+        auto const previous = _completionCheckpoints.find(handle);
+        if (snapshot.status != LTTorrentRuntimeStatusChecking || (previous != _completionCheckpoints.end()
+                && previous->second.phase != LTCompletionCheckpoint::saved)) {
+            [self cancelCompletionCheckpoint:handle];
+        }
+        return;
+    }
+    auto& save = _completionCheckpoints.try_emplace(handle, key).first->second;
+    auto const now = std::chrono::steady_clock::now();
+    if (save.phase != LTCompletionCheckpoint::ready || now < save.nextAttempt) { return; }
+    save.nextAttempt = now + std::chrono::seconds(save.retrySeconds);
+    save.retrySeconds = std::min(save.retrySeconds * 2, 60);
+    try {
+        // Metadata lets the response validate selected piece ranges without a
+        // second synchronous handle call. The archive already stores it.
+        handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        save.phase = LTCompletionCheckpoint::requested;
+    } catch (...) {
+        // The next eligible poll can retry while this instance is still seeding.
+    }
+}
+
+- (bool)consumeCompletionReply:(lt::alert *)alert {
+    auto *reply = lt::alert_cast<lt::save_resume_data_alert>(alert);
+    auto const *failure = lt::alert_cast<lt::save_resume_data_failed_alert>(alert);
+    if (!reply && !failure) { return false; }
+    // Only the live request asked for save_info_dict. Even a late success
+    // from an earlier timed-out batch remains distinguishable.
+    if (reply && !reply->params.ti) { return false; }
+    auto const& handle = reply ? reply->handle : failure->handle;
+    auto it = _completionCheckpoints.find(handle);
+    if (it == _completionCheckpoints.end()) { return reply != nullptr; }
+    auto& save = it->second;
+    if (save.phase == LTCompletionCheckpoint::discardReply) {
+        // A skipped save still cleared the handle's dirty flags.
+        save.phase = LTCompletionCheckpoint::ready;
+        return true;
+    }
+    if (save.phase != LTCompletionCheckpoint::requested) { return reply != nullptr; }
+    save.phase = LTCompletionCheckpoint::ready;
+    auto const owner = _handlesByRecordID.find(save.recordID);
+    if (owner == _handlesByRecordID.end() || owner->second != handle) {
+        _completionCheckpoints.erase(it);
+        return true;
+    }
+    if (reply && LTHasAllSelectedPieces(reply->params, reply->params.ti->files())) {
+        reply->params.ti.reset();
+        if ([self persistResumeDataFromParams:reply->params forRecordIdentifier:LTToNSString(save.recordID) error:nullptr]) {
+            save.phase = LTCompletionCheckpoint::saved;
+        }
+    }
+    return true;
+}
+
+- (void)noteAlerts:(std::vector<lt::alert *>&)alerts {
     [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
     [self notePortMappingAlerts:alerts];
@@ -2898,6 +2996,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     [self noteTrackerScrapeAlerts:alerts];
     [self logDiagnosticAlerts:alerts];
 #endif
+    // save_resume_data replies are posted in request order on libtorrent's
+    // session thread. Leave synchronous quit/detach only their own replies.
+    std::erase_if(alerts, [&](lt::alert *alert) { return [self consumeCompletionReply:alert]; });
 }
 
 #if DEBUG
@@ -3355,6 +3456,9 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     auto previous = self->_lastSnapshotStatusByRecordID.find(key);
     BOOL didChange = previous == self->_lastSnapshotStatusByRecordID.end() || previous->second != snapshot.status;
     self->_lastSnapshotStatusByRecordID[key] = snapshot.status;
+    if (didChange || snapshot.status == LTTorrentRuntimeStatusSeeding) {
+        [self observeCompletion:snapshot forKey:key];
+    }
 
 #if DEBUG
     if (didChange && snapshot.status == LTTorrentRuntimeStatusError && LTDiagnosticsLoggingEnabled()) {

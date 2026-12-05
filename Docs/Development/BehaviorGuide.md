@@ -482,6 +482,11 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   must pass ordinary queue admission before receiving payload. A check supplies
   no transfer sample to the taster. Stop or a new attempt invalidates its result.
 
+- When a download finishes and continues seeding, the bridge requests its
+  resume data asynchronously. It writes the completed piece map atomically
+  for that attachment. A failed write preserves the preceding checkpoint
+  and can be retried while the torrent continues seeding.
+
 - When one analysis badge left, AppKit remeasured the scrolling document to
   update the main window's size constraints. Only one card changed, and the
   window and list `body` counters stayed at zero (40 cards with Reduce Motion,

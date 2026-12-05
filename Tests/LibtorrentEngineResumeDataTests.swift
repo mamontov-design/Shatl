@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import CryptoKit
 import Foundation
 import XCTest
 @testable import Shatl
@@ -8,6 +9,119 @@ import XCTest
 /// Runs the real libtorrent bridge against a generated torrent in a temporary folder.
 @MainActor
 final class LibtorrentEngineResumeDataTests: XCTestCase {
+    func testLiveCompletionSavesSelectedPiecesBeforeStopAndDoesNotRewriteOnEveryPoll() async throws {
+        let seed = try LocalWebSeed()
+        defer { seed.stop() }
+        let pieceCount = 32
+        let fixture = try EngineFixture.make(named: "LiveCompletion",
+            webSeedURL: "http://127.0.0.1:\(seed.port)/payload.bin", payloadSize: pieceCount * 16 * 1_024)
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        seed.payload = try Data(contentsOf: payload)
+        try FileManager.default.removeItem(at: payload)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        _ = try await engine.restoreSession([entry])
+
+        let saved = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000, pollNanoseconds: 50_000_000) {
+            guard (try? await engine.fetchActiveSnapshots().first?.status) == .seeding else { return false }
+            return Self.hasAllPieces(at: fixture.resumeDataURL, count: pieceCount)
+        }
+        XCTAssertTrue(saved, "Seeding should save the actual piece map before any quit or removal")
+        guard saved else { return }
+        let timestamp = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: fixture.resumeDataURL.path)
+        for _ in 0..<8 { _ = try await engine.fetchActiveSnapshots() }
+        let attributes = try FileManager.default.attributesOfItem(atPath: fixture.resumeDataURL.path)
+        XCTAssertEqual(attributes[.modificationDate] as? Date, timestamp)
+    }
+
+    func testFailedLiveCompletionSavePreservesOldFileAndRetriesWhileSeeding() async throws {
+        let fixture = try EngineFixture.make(named: "RetryLiveCompletion")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let previous = Data("old checkpoint".utf8)
+        try previous.write(to: fixture.resumeDataURL)
+        try fixture.setResumeDataFolderWritable(false)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        _ = try await engine.restoreSession([entry])
+        let finished = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .seeding
+        }
+        XCTAssertTrue(finished)
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try await engine.fetchActiveSnapshots()
+        XCTAssertEqual(try Data(contentsOf: fixture.resumeDataURL), previous)
+        try fixture.setResumeDataFolderWritable(true)
+        let saved = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000, pollNanoseconds: 100_000_000) {
+            _ = try? await engine.fetchActiveSnapshots()
+            return Self.hasAllPieces(at: fixture.resumeDataURL, count: 2)
+        }
+        XCTAssertTrue(saved)
+    }
+
+    func testDetachImmediatelyAfterFirstSeedingSnapshotSavesItsOwnCheckpoint() async throws {
+        let fixture = try EngineFixture.make(named: "DetachDuringCompletion")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        var entry = fixture.entry
+        entry.shouldStart = true
+        let initial = try await engine.restoreSession([entry])
+        if initial.first?.status != .seeding {
+            let ready = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+                (try? await engine.fetchActiveSnapshots().first?.status) == .seeding
+            }
+            XCTAssertTrue(ready)
+        }
+        // The transition requested the live checkpoint, but nothing has drained its reply.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
+        try await engine.removeTorrent(id: fixture.torrentID)
+        XCTAssertTrue(Self.hasAllPieces(at: fixture.resumeDataURL, count: 2))
+    }
+
+    func testLiveCheckpointAcceptsACompleteSelectionWithAnUnwantedPieceMissing() async throws {
+        let fixture = try EngineFixture.make(named: "SelectedCompletion")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let pieceLength = 16 * 1_024
+        let ignored = Data(repeating: 17, count: pieceLength)
+        let selected = Data(repeating: 42, count: pieceLength)
+        let dir = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("bundle")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try selected.write(to: dir.appendingPathComponent("selected.bin"))
+        func file(_ name: String) -> String { "d6:lengthi\(pieceLength)e4:pathl\(name.utf8.count):\(name)ee" }
+        var torrent = Data("d4:infod5:filesl\(file("ignored.bin"))\(file("selected.bin"))e4:name6:bundle12:piece lengthi\(pieceLength)e6:pieces40:".utf8)
+        torrent.append(contentsOf: Insecure.SHA1.hash(data: ignored))
+        torrent.append(contentsOf: Insecure.SHA1.hash(data: selected))
+        torrent.append(contentsOf: "ee".utf8)
+        try torrent.write(to: URL(fileURLWithPath: fixture.entry.archivedTorrentPath))
+        var entry = fixture.entry
+        entry.selectedFileIndices = [1]
+        entry.shouldStart = true
+        _ = try await engine.restoreSession([entry])
+
+        let saved = await waitForAsyncCondition(timeoutNanoseconds: 8_000_000_000) {
+            guard (try? await engine.fetchActiveSnapshots().first?.status) == .seeding,
+                  let map = Self.pieceMap(at: fixture.resumeDataURL, count: 2) else { return false }
+            return map.map { $0 & 1 } == [0, 1]
+        }
+        XCTAssertTrue(saved)
+    }
+
+    /// In a libtorrent fastresume file bit 0 of each piece byte records ownership.
+    private nonisolated static func hasAllPieces(at url: URL, count: Int) -> Bool {
+        pieceMap(at: url, count: count)?.allSatisfy { $0 & 1 == 1 } == true
+    }
+
+    private nonisolated static func pieceMap(at url: URL, count: Int) -> Data? {
+        guard let data = try? Data(contentsOf: url),
+              let header = data.range(of: Data("6:pieces\(count):".utf8)),
+              data.distance(from: header.upperBound, to: data.endIndex) >= count else { return nil }
+        return data[header.upperBound...].prefix(count)
+    }
+
     func testCheckpointWritesFastResumeThatRestoreLoads() async throws {
         let fixture = try EngineFixture.make(named: "RoundTrip")
         addTeardownBlock { fixture.remove() }
