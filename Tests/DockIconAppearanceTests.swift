@@ -11,33 +11,32 @@ final class DockIconAppearanceTests: XCTestCase {
         let originalAppearance = NSApp.appearance
         defer { NSApp.appearance = originalAppearance }
         let frame = NSRect(x: 0, y: 0, width: 128, height: 128)
+        let state = DockSpeedBadgeState(download: .init(number: "8", unit: "Г"), upload: .init(number: "550", unit: "К"))
+        let upperPlate = try XCTUnwrap(DockSpeedBadgeLayout.plateRects(for: state).upload)
         for appName: NSAppearance.Name in [.aqua, .darkAqua] {
             NSApp.appearance = NSAppearance(named: appName)
             for badgeName: NSAppearance.Name in [.aqua, .darkAqua] {
                 let view = DockSpeedBadgeView(frame: frame)
                 view.appearance = NSAppearance(named: badgeName)
-                view.state = .init(
-                    download: .init(number: "8", unit: "Г"),
-                    upload: .init(number: "550", unit: "К")
-                )
+                view.state = state
                 let reference = SystemDockIconReferenceView(frame: frame)
                 reference.appearance = view.appearance
-                let expected = try uncoveredIconPixels(reference)
-                XCTAssertTrue(try uncoveredIconPixels(view) == expected,
+                let expected = try iconPixels(reference, above: upperPlate)
+                XCTAssertTrue(try iconPixels(view, above: upperPlate) == expected,
                               "The icon above the plates must match macOS, app=\(appName), badges=\(badgeName)")
                 view.refreshIcon()
-                XCTAssertTrue(try uncoveredIconPixels(view) == expected,
+                XCTAssertTrue(try iconPixels(view, above: upperPlate) == expected,
                               "Refreshing a visible tile must keep the system icon variant")
             }
         }
     }
 
-    private func uncoveredIconPixels(_ view: NSView) throws -> Data {
+    private func iconPixels(_ view: NSView, above plate: NSRect) throws -> Data {
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        // Both plates begin below y=45. Compare only the exposed icon above
-        // them, including the squircle and its shadow, against IconServices.
-        let rows = Int(40 * CGFloat(bitmap.pixelsHigh) / view.bounds.height)
+        // Compare only whole pixel rows above the plate at the rendered scale.
+        let rows = Int(plate.minY * CGFloat(bitmap.pixelsHigh) / DockSpeedBadgeLayout.canvas)
+        XCTAssertGreaterThan(rows, 0)
         return Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: rows * bitmap.bytesPerRow)
     }
 
