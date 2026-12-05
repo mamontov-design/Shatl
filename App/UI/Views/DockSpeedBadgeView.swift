@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import CoreText
 import SwiftUI
 
 /// First Dock mockup: Figma Иконка / app-icon-speed-badges (5325:7648).
 /// Its two plates deliberately cover 82 of the icon's 128 points.
 enum DockSpeedBadgeLayout {
-    static let canvas: CGFloat = 128
+    static let canvas: CGFloat = 120
     static let height: CGFloat = 40
     static let gap: CGFloat = 2
     static let bottom: CGFloat = 1
     static let radius: CGFloat = 20
     static let numberSize: CGFloat = 28
-    static let accessorySize: CGFloat = 20
+    static let arrowSize: CGFloat = 18
+    static let unitSize: CGFloat = 20
     static let sideInset: CGFloat = 7
     static let accessoryWidth: CGFloat = 23
 
@@ -74,7 +76,7 @@ final class DockSpeedBadgeView: NSView {
             x: rect.maxX - DockSpeedBadgeLayout.sideInset - DockSpeedBadgeLayout.accessoryWidth,
             y: rect.minY, width: DockSpeedBadgeLayout.accessoryWidth, height: rect.height
         )
-        let configuration = NSImage.SymbolConfiguration(pointSize: DockSpeedBadgeLayout.accessorySize, weight: .semibold)
+        let configuration = NSImage.SymbolConfiguration(pointSize: DockSpeedBadgeLayout.arrowSize, weight: .heavy)
             .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(Colors.speedIconDockBadge)]))
         if let arrow = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
             let size = arrow.size
@@ -84,20 +86,44 @@ final class DockSpeedBadgeView: NSView {
             )
             arrow.draw(in: arrowRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        drawText(
-            value.number,
-            font: .monospacedDigitSystemFont(ofSize: DockSpeedBadgeLayout.numberSize, weight: .semibold),
-            color: NSColor(Colors.speedTextDockBadgeNumber),
-            in: NSRect(x: arrowCell.maxX, y: rect.minY, width: unitCell.minX - arrowCell.maxX, height: rect.height)
-        )
+        let numberRect = NSRect(x: arrowCell.maxX, y: rect.minY, width: unitCell.minX - arrowCell.maxX, height: rect.height)
+        drawNumber(value, in: numberRect)
         drawText(
             value.unit,
             // SF Mono draws a serifed Cyrillic Г. SF Pro keeps its sans-serif
             // form; the fixed cell keeps every unit in the same position.
-            font: .systemFont(ofSize: DockSpeedBadgeLayout.accessorySize, weight: .semibold),
+            font: .systemFont(ofSize: DockSpeedBadgeLayout.unitSize, weight: .semibold),
             color: NSColor(Colors.speedTextDockBadgeUnit),
             in: unitCell
         )
+    }
+
+    private static let numberFont = NSFont.monospacedDigitSystemFont(ofSize: DockSpeedBadgeLayout.numberSize, weight: .semibold)
+    private static let bulletFont = NSFont(descriptor: numberFont.fontDescriptor.addingAttributes([
+        .featureSettings: [[
+            NSFontDescriptor.FeatureKey.typeIdentifier: kCaseSensitiveLayoutType,
+            .selectorIdentifier: kCaseSensitiveLayoutOnSelector,
+        ]],
+    ]), size: numberFont.pointSize) ?? numberFont
+    private static let digitWidth = ("0" as NSString).size(withAttributes: [.font: numberFont]).width
+
+    private func drawNumber(_ value: DockSpeedBadgeValue, in rect: NSRect) {
+        let color = NSColor(Colors.speedTextDockBadgeNumber)
+        let number = value.paddedNumber
+        guard number.count == 3 else {
+            drawText(number, font: Self.numberFont, color: color, in: rect)
+            return
+        }
+        let width = min(Self.digitWidth, rect.width / 3)
+        let firstX = rect.midX - 1.5 * width
+        for (index, character) in number.enumerated() {
+            let bullet = character == "•"
+            drawText(
+                String(character), font: bullet ? Self.bulletFont : Self.numberFont,
+                color: bullet ? color.withAlphaComponent(0.3) : color,
+                in: NSRect(x: firstX + CGFloat(index) * width, y: rect.minY, width: width, height: rect.height)
+            )
+        }
     }
 
     private func drawText(_ text: String, font baseFont: NSFont, color: NSColor, in rect: NSRect) {
@@ -112,7 +138,17 @@ final class DockSpeedBadgeView: NSView {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: color,
         ]
-        let size = text.size(withAttributes: attributes)
-        text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text as String, attributes: attributes))
+        let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        // The view is flipped. Place the baseline half a cap height below the
+        // common centre, then draw the glyphs upright from that baseline.
+        context.translateBy(x: rect.midX - lineWidth / 2, y: rect.midY + font.capHeight / 2)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        CTLineDraw(line, context)
     }
 }

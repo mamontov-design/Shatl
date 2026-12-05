@@ -70,7 +70,7 @@ struct BehaviorSettingsTab: View {
                                 imageContentVerticalPadding: 16, overlaysSelectionMark: true,
                                 action: { store.setDownloadQueueLimit(limit) }) {
                                 Text(verbatim: String(limit))
-                                    .font(.system(size: 24, weight: .regular))
+                                    .font(.system(size: 24, weight: .regular).width(.expanded))
                             }
                             .accessibilityLabel(Text(verbatim: String(limit)))
                             .accessibilityAddTraits(queueChoices.isEnabled
@@ -132,7 +132,7 @@ struct BehaviorSettingsTab: View {
             ZStack(alignment: .leading) {
                 if queueChoices.isEnabled {
                     Text("settings.behavior.queue.count \(Text(verbatim: String(queueCountCaption.value)).monospacedDigit())")
-                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(queueCountCaption.value)))
                         .animation(reduceMotion ? nil : Motion.metricResize, value: queueCountCaption.value)
                         .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
                 } else {

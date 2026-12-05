@@ -48,6 +48,7 @@ struct SettingsInfoToggleRow<Popover: View>: View {
                     isPopoverPresented = true
                 } label: {
                     Image(systemName: "info.circle")
+                        .symbolRenderingMode(.hierarchical)
                         .font(.system(size: 16, weight: .regular))
                         .foregroundStyle(.tint)
                         .frame(width: 16, height: 16)

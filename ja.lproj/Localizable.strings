@@ -59,6 +59,11 @@
 "session.persistence.quit_dialog.retry" = "もう一度保存";
 "session.persistence.quit_dialog.return" = "終了しない";
 "session.persistence.quit_dialog.quit" = "保存せずに終了";
+"file_sharing_notice.title" = "ファイルのダウンロードと共有";
+"file_sharing_notice.message" = "ファイルをダウンロードしている間、同じファイルをダウンロードしている人が、あなたのMacからその一部を受け取ることがあります。ダウンロードと共有が認められているファイルだけを扱ってください。";
+"file_sharing_notice.accept" = "同意する";
+"file_sharing_notice.quit" = "終了";
+
 "single_instance.already_running.title" = "Shatlはすでに開いています";
 "single_instance.already_running.message" = "Shatlは1つしか起動できないため、このコピーは終了します。「OK」をクリックすると、開いているShatlに切り替わります。";
 "session.persistence.redownload_failed.message" = "ダウンロードを最初からやり直せませんでした。ディスクがいっぱいか、データフォルダにアクセスできません。空き容量を確保して「再確認」をクリックし、もう一度「再ダウンロード」をクリックしてください。";
@@ -498,9 +503,9 @@
 
 "settings.appearance.speeds.window" = "Shatlウインドウのみ";
 
-"settings.appearance.speeds.menuBar" = "メニューバー";
+"settings.appearance.speeds.menuBar" = "ウインドウとメニューバー";
 
-"settings.appearance.speeds.dock" = "Dock";
+"settings.appearance.speeds.dock" = "ウインドウとDock";
 
 "settings.appearance.speeds.caption" = "メインウインドウには、2件以上のダウンロードがデータを受信している場合に合計ダウンロード速度が、2件以上がデータを送信している場合に合計アップロード速度が表示されます。選択した項目はこの動作に影響しません。";
 
@@ -684,8 +689,11 @@
 
 "menu.debug.preview_behavior_introduction" = "動作設定の紹介を表示";
 
-"settings.downloads.rate_limits.download" = "ダウンロード速度";
-"settings.downloads.rate_limits.upload" = "アップロード速度";
+"settings.downloads.rate_limits.title" = "速度制限";
+"settings.downloads.rate_limits.download" = "ダウンロード";
+"settings.downloads.rate_limits.upload" = "アップロード";
+"settings.downloads.rate_limits.up_to" = "最大 %@";
+"settings.downloads.rate_limits.unlimited" = "無制限";
 
 "rate_limit.title" = "速度制限";
 "rate_limit.configure" = "制限を変更…";

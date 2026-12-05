@@ -1442,7 +1442,8 @@ struct AddTorrentReviewContent: View {
             paragraphs: [
                 fix,
                 L10n.string("add_torrent.review.low_space.save_for_later", localeOverride: localeOverride),
-            ]
+            ],
+            shortfallBytes: spaceShortfall.shortfallBytes
         )
     }
 
@@ -1748,7 +1749,9 @@ struct AddTorrentReviewContent: View {
     }
 
     private var isSuggestedSavePathDefault: Bool {
-        (draft?.suggestedSavePath ?? "") == store.preferences.defaultDownloadPath
+        guard let draft else { return true }
+        return draft.suggestedSavePath == store.preferences.defaultDownloadPath
+            && review.items.allSatisfy { $0.draft.suggestedSavePath == draft.suggestedSavePath }
     }
 
     /// Closes the window and stops preparing the download, as the window's
@@ -1869,12 +1872,7 @@ struct AddTorrentReviewContent: View {
     }
 
     private func setSuggestedSavePathAsDefault() {
-        guard let draft, !isSuggestedSavePathDefault else { return }
-
-        store.setDefaultDownloadLocation(
-            URL(fileURLWithPath: draft.suggestedSavePath, isDirectory: true),
-            bookmarkData: draft.savePathBookmarkData
-        )
+        store.useCurrentDraftFolderAsDefault()
     }
 
     private func refreshAvailableCapacity(at savePath: String) async {

@@ -36,6 +36,7 @@ enum AddTorrentConfirmation: Equatable {
 struct AddTorrentSummaryMessage: Equatable {
     var title: String
     var paragraphs: [String]
+    var shortfallBytes: Int64?
 }
 
 /// What the add window's summary shows, laid out as a download card lays out
@@ -123,7 +124,8 @@ enum AddTorrentSummaryPresentation {
                         iconName: nil,
                         number: count(selectedFileCount, localeOverride: localeOverride),
                         unit: nil,
-                        usesAccentIcon: false
+                        usesAccentIcon: false,
+                        numericValue: Double(selectedFileCount)
                     ),
                 ]
             )
@@ -143,7 +145,9 @@ enum AddTorrentSummaryPresentation {
                     of: isEverything
                         ? L10n.string("add_torrent.review.summary.all", localeOverride: localeOverride)
                         : L10n.string("add_torrent.review.summary.of", localeOverride: localeOverride),
-                    total: isEverything ? nil : count(totalFileCount, localeOverride: localeOverride)
+                    total: isEverything ? nil : count(totalFileCount, localeOverride: localeOverride),
+                    numericValue: Double(min(selectedFileCount, totalFileCount)),
+                    totalValue: Double(totalFileCount)
                 ),
             ]
         )
@@ -173,7 +177,8 @@ enum AddTorrentSummaryPresentation {
                     iconName: nil,
                     number: value.number,
                     unit: value.unit,
-                    usesAccentIcon: false
+                    usesAccentIcon: false,
+                    numericValue: Double(selectedBytes)
                 ),
             ]
         )
@@ -212,7 +217,8 @@ enum AddTorrentSummaryPresentation {
                 iconName: nil,
                 number: value.number,
                 unit: value.unit,
-                usesAccentIcon: false
+                usesAccentIcon: false,
+                numericValue: Double(bytes)
             )
         case .unavailable:
             // A word in the unit's grey: a dash would read as no room at all.

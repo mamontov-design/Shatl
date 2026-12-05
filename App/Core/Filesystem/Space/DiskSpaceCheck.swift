@@ -78,6 +78,8 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
         size.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
+    var shortfallBytes: Int64 { max(0, neededBytes + (promisedBytes ?? 0) - availableBytes) }
+
     /// What is missing. With rounded numbers it is what the numbers shown
     /// add up to, so "needs 172 GB, 16 GB free" lacks 156 GB and not the 155
     /// the exact bytes would round to, and "needs 60 GB, 100 GB free, 60 GB
@@ -85,7 +87,7 @@ nonisolated struct DiskSpaceCheck: Equatable, Codable, Sendable {
     /// "needs 2 GB, 2 GB free", it is what the exact bytes lack: "100 MB".
     func shortfallText(mode: MetricsPresentationMode, localeOverride: LocaleOverride) -> String {
         let promised = promisedBytes ?? 0
-        let exact = max(0, neededBytes + promised - availableBytes)
+        let exact = shortfallBytes
         let shortfall: Int64
         switch mode {
         case .detailed:

@@ -84,9 +84,9 @@ private struct BottomMetricItem: View {
             .frame(height: MetricLayout.contentHeight, alignment: .center)
             .fixedSize(horizontal: true, vertical: false)
 
-        if !reduceMotion, rollsDigits {
+        if !reduceMotion, rollsDigits, let value = item.numericValue {
             text
-                .contentTransition(.numericText())
+                .contentTransition(.numericText(value: value))
                 .animation(Motion.metricResize, value: number)
         } else {
             text

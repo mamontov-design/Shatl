@@ -240,9 +240,12 @@ struct AddTorrentFileListItem<SelectionControl: View>: View {
         let foregroundColor = segment.kind == .number
             ? Colors.typographySecondary
             : Colors.typographyTertiary
-        let contentTransition: ContentTransition = segment.animatesNumericChange
-            ? .numericText()
-            : .identity
+        let contentTransition: ContentTransition = if segment.animatesNumericChange,
+           let value = Double(segment.value.trimmingCharacters(in: .whitespaces)) {
+            .numericText(value: value)
+        } else {
+            .identity
+        }
 
         switch segment.kind {
         case .text:

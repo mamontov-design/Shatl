@@ -61,6 +61,11 @@
 "session.persistence.quit_dialog.retry" = "Réessayer d’enregistrer";
 "session.persistence.quit_dialog.return" = "Ne pas quitter";
 "session.persistence.quit_dialog.quit" = "Quitter sans enregistrer";
+"file_sharing_notice.title" = "Télécharger et partager des fichiers";
+"file_sharing_notice.message" = "Lorsque vous téléchargez un fichier, d’autres personnes peuvent en recevoir des fragments depuis votre Mac. Téléchargez et partagez uniquement les fichiers pour lesquels vous en avez le droit.";
+"file_sharing_notice.accept" = "J’accepte";
+"file_sharing_notice.quit" = "Quitter";
+
 "single_instance.already_running.title" = "Shatl est déjà ouvert";
 "single_instance.already_running.message" = "Une seule copie de Shatl peut fonctionner à la fois, celle-ci va donc se fermer. Cliquez sur « OK » pour passer à la copie ouverte.";
 "session.persistence.redownload_failed.message" = "Le téléchargement n’a pas été relancé : le disque est plein ou le dossier de données est inaccessible. Libérez de l’espace, cliquez sur « Vérifier à nouveau » et cliquez à nouveau sur « Télécharger à nouveau ».";
@@ -506,9 +511,9 @@
 
 "settings.appearance.speeds.window" = "Fenêtre Shatl seule";
 
-"settings.appearance.speeds.menuBar" = "Barre des menus";
+"settings.appearance.speeds.menuBar" = "Fenêtre et barre des menus";
 
-"settings.appearance.speeds.dock" = "Dock";
+"settings.appearance.speeds.dock" = "Fenêtre et Dock";
 
 "settings.appearance.speeds.caption" = "La fenêtre principale affiche la vitesse totale de réception lorsque deux téléchargements ou plus reçoivent des données, et la vitesse totale d’envoi lorsque deux ou plus en envoient. L’option choisie ne change pas ce comportement.";
 
@@ -692,8 +697,11 @@
 
 "menu.debug.preview_behavior_introduction" = "Afficher la présentation du comportement";
 
-"settings.downloads.rate_limits.download" = "Vitesse de téléchargement";
-"settings.downloads.rate_limits.upload" = "Vitesse d’envoi";
+"settings.downloads.rate_limits.title" = "Limites de vitesse";
+"settings.downloads.rate_limits.download" = "Téléchargement";
+"settings.downloads.rate_limits.upload" = "Envoi";
+"settings.downloads.rate_limits.up_to" = "Jusqu’à %@";
+"settings.downloads.rate_limits.unlimited" = "Sans limite";
 
 "rate_limit.title" = "Limitation de vitesse";
 "rate_limit.configure" = "Modifier les limites…";

@@ -12,6 +12,15 @@ its consumer list here. Interface copy that promises behavior is also checked by
 `CopyPromiseTests`; approved wording follows §8 of the owner's Copy Guide.
 Measurements describe the recorded scenario, not proof about every future build.
 
+Storage baseline after the 2026-12-04 rollback: local `main` at `756b5e84`
+restores `fa239451` for the engine, filesystem, persistence and lifecycle,
+including libtorrent 2.0.14. The native menu-bar indicator from `f75cd272` and
+`718a6300` remains. Later preparation, durable manual-removal and scroll-recorder
+work is not active. Read the [Elara handoff](ELARA-ROLLBACK-2026-12-04.md)
+before resuming these tasks. Code supports session schemas 3–5; the schema-7
+user session observed during rollback was preserved, not downgraded. An
+unsupported session must remain blocked rather than be rewritten or reset.
+
 ## Contents
 
 - [Download cards and selection](#download-cards-and-selection)
@@ -71,9 +80,13 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Taster analysis adds a transient explanation with the same normal badge appearance,
   from admission preparation through the probe. Popover content is prepared in the anchor body before opening. Open popovers freeze their text;
   their anchor remains until dismissal even if analysis ends. Probe speed uses
-  the normal formatter, positive values only, tertiary number/unit, no icon/ETA,
+  the normal formatter, positive values only, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
-  The status title below the progress bar occupies a fixed 150 pt slot.
+  With the Shatl accent the probe uses the active behavior badge color for its
+  outline and unit, and the resting behavior text color for its number. System
+  accent and monochrome keep the normal outline and tertiary number/unit.
+  The status title below the progress bar occupies a fixed 150 pt slot. The
+  Settings demo uses 96 pt for its single localized downloading status.
   Text keeps its intrinsic horizontal size on one line and may overflow the
   slot without truncation or clipping (owner's choice).
   Its Text updates immediately without a changing .id or content transition;
@@ -141,7 +154,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   its row inputs. Digits roll only while "Анимировать смену чисел" is on
   (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
   the speed chips follow it too; the menu bar changes digits instantly),
-  and its "i" names the count of 25
+  and the direction follows the underlying speed, byte count, count or duration
+  across unit changes. Its "i" names the count of 25
   (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
   the code kept (`Preferences.showsNumberAnimationSetting`); while
   hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody
@@ -234,7 +248,7 @@ when changing shared formats or rolling numbers.
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
   Dock and menu bar always use simplified values, independently of the
-  window's setting; only the menu bar shows empty speeds and faint padding bullets.
+  window's setting; both use faint leading bullets to fill three digit cells; only the menu bar shows empty speeds.
   Their shared model observes every runtime tick but publishes numeric changes
   every two seconds. Transfer starts/stops, checking activity, badge presence and locale changes remain
   immediate; Debug previews use the same two-second interval.
@@ -258,13 +272,13 @@ when changing shared formats or rolling numbers.
   bindings with computed AppStore bindings. The owner confirmed smooth native
   thumb movement after persistence, engine integration and visual changes,
   separately (2026-11-26). Keep the plain NSSlider and its existing coordinator;
-  do not add mouse/focus/hover subclassing for number colors. Number color stays
-  primary; horizontal padding 12 pt, number 20 pt Regular with monospaced digits,
-  unit 11 pt Medium. Passive 10 pt labels 2/5/10/15/∞ sit below the ticks;
+  do not add mouse/focus/hover subclassing for number colors. Both columns share one section heading. Each uses a
+  primary direction label and a secondary bodyRegular limit with monospaced digits. Passive 10 pt labels 2/5/10/15/∞ sit below the ticks;
   their centers follow the native thumb travel, inset by half knobThickness,
   in a wrapper view (modern AppKit's tick rect API omits that inset).
   The “5” label has a 0.5 pt optical offset to the right.
-  numericText and the unit's metricResize transition are
+  Only the digits use numericText. Switching between a limit and unlimited
+  uses native blurReplace for the label. These transitions are
   separate from the native thumb animation. Automated value/layout tests do not
   prove thumb smoothness: manually click separated tick marks, including quickly
   and in both directions, before declaring an animation fix. A previous attempt
@@ -520,6 +534,11 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   The automatic-removal explanation uses the colored app accent or selected
   system accent while enabled, and secondary text while disabled; not error red.
 
+- “Make default” in the add window applies the current folder and its bookmark
+  to every draft still in that window, including manual choices and pending
+  metadata reads or retries. Changing the default in Settings applies to future
+  additions.
+
 - Add-window disk estimate (`PromisedDiskSpaceScope`): additionReview counts
   remaining selected bytes of downloading/checking records and stopped records
   with automatic queue intent, plus confirmed pending additions including queued
@@ -532,6 +551,12 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   Review observes queued folders as well as active ones. Probe start/return must
   not add/drop the candidate's whole estimate. The visible free-space number stays
   the system value; this estimate affects the shortfall message and Download button.
+
+  Known unresolved Elara issue: this restored estimate can demand space again
+  for bytes already allocated on HFS+. Counting queued downloads does not fix
+  that physical-allocation accounting. The original false-shortfall case and
+  the later generic download errors remain open; the latter's original error
+  code was not captured. No app-level full-size preallocation stage is active.
 
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
   (default for new downloads), and unfinished cards’ context menus. Group menus
@@ -591,6 +616,17 @@ The repository-wide deletion and durable-state invariants stay in [AGENTS.md](..
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
 Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
 
+- Restored manual-removal behavior: commit list membership removal first, retain
+  hashes during cleanup, remove the cards, then ask the engine to detach and
+  perform verified payload deletion when requested. There is no durable manual
+  removal operation or deletion-manifest recovery coordinator in this baseline.
+  The empty-list/duplicate-add conflict and long HFS+ close/Trash waits remain
+  unresolved. A closed app window is not proof of completed kernel file cleanup;
+  the observed kernel lock chain and missing post-reboot reports are documented
+  in the [handoff](ELARA-ROLLBACK-2026-12-04.md). Redownload to another folder
+  still leaves the previous attempt's files. These are known deficiencies, not
+  requirements to reproduce in a new implementation.
+
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.
@@ -618,6 +654,11 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
+
+- At launch the primary live app presents the file-sharing notice until the
+  user accepts, including on upgrades from versions without the notice.
+  MainWindowView can bootstrap and restore downloads only after acceptance.
+  Quit and Escape leave the notice pending. Onboarding is independent.
 
 - User notifications (`TorrentUserEventCoordinator` in `Core/Notifications`):
   owns duplicate suppression and unread completion, stopped-download and persistent-issue
@@ -685,7 +726,9 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   departing progress bar fades before the text changes. On successful
   magnet preparation it fills to 100% before fading. Each text row
   finishes its native blur replacement or numeric transition before the
-  next row changes. Button changes run with the first changed text row.
+  next row changes. For a low-space title the missing byte count drives the
+  rolling direction, including when the same title also shows promised bytes.
+  Button changes run with the first changed text row.
   A single button fits its title and multiple buttons fill the width.
   The block uses `primaryMessageTransition` (350 ms per step).
   Debug → Test Message Block exercises these changes individually and in

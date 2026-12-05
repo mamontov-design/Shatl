@@ -137,7 +137,7 @@ struct DesktopApplication: App {
     /// bootstrap the store, ask for notifications and present onboarding.
     @ViewBuilder
     private var mainWindowContent: some View {
-        if LaunchMode.current == .unitTestHost {
+        if LaunchMode.current == .unitTestHost || !appDelegate.canStartMainWindow {
             Color.clear
         } else {
             MainWindowView()

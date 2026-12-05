@@ -59,6 +59,11 @@
 "session.persistence.quit_dialog.retry" = "再次保存";
 "session.persistence.quit_dialog.return" = "不退出";
 "session.persistence.quit_dialog.quit" = "不保存并退出";
+"file_sharing_notice.title" = "下载和共享文件";
+"file_sharing_notice.message" = "当你下载文件时，其他正在下载该文件的人可以从你的 Mac 获取文件的部分内容。请只下载和共享你有权下载和共享的文件。";
+"file_sharing_notice.accept" = "同意";
+"file_sharing_notice.quit" = "退出";
+
 "single_instance.already_running.title" = "Shatl 已打开";
 "single_instance.already_running.message" = "同一时间只能运行一个 Shatl 副本，因此此副本将退出。点按“好”即可切换到已打开的副本。";
 "session.persistence.redownload_failed.message" = "下载未重新开始：磁盘已满或无法访问数据文件夹。请释放空间，点按“再次检查”，然后再次点按“重新下载”。";
@@ -498,9 +503,9 @@
 
 "settings.appearance.speeds.window" = "仅 Shatl 窗口";
 
-"settings.appearance.speeds.menuBar" = "菜单栏";
+"settings.appearance.speeds.menuBar" = "窗口和菜单栏";
 
-"settings.appearance.speeds.dock" = "程序坞";
+"settings.appearance.speeds.dock" = "窗口和程序坞";
 
 "settings.appearance.speeds.caption" = "当至少两个下载正在接收数据时，主窗口会显示总下载速度；当至少两个下载正在发送数据时，会显示总上传速度。所选选项不影响此行为。";
 
@@ -684,8 +689,11 @@
 
 "menu.debug.preview_behavior_introduction" = "显示行为设置介绍";
 
-"settings.downloads.rate_limits.download" = "下载速度";
-"settings.downloads.rate_limits.upload" = "上传速度";
+"settings.downloads.rate_limits.title" = "速度限制";
+"settings.downloads.rate_limits.download" = "下载";
+"settings.downloads.rate_limits.upload" = "上传";
+"settings.downloads.rate_limits.up_to" = "最高 %@";
+"settings.downloads.rate_limits.unlimited" = "不限速";
 
 "rate_limit.title" = "速度限制";
 "rate_limit.configure" = "更改限制…";

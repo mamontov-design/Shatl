@@ -138,7 +138,7 @@ private struct AutomaticQuitCountdownText: View {
             Text(parts.prefix)
             Text(parts.number)
                 .monospacedDigit()
-                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(parts.number) ?? 0))
             ZStack(alignment: .leading) {
                 Text(parts.suffix)
                     .id(parts.suffix)

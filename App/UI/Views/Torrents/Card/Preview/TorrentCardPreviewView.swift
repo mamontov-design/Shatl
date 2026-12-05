@@ -58,6 +58,7 @@ struct TorrentCardPreviewView: View {
     var cardOutlineColorOverride: Color? = nil
     var shadowStyle: TorrentCardPreviewShadowStyle = .onboarding
     var cardWidth: CGFloat? = Layout.cardWidth
+    let statusTitleWidth: CGFloat
     /// What a Settings toggle put in focus; the rest of the card blurs.
     var focus: TorrentCardPreviewFocus? = nil
 
@@ -87,6 +88,7 @@ struct TorrentCardPreviewView: View {
         cardOutlineColorOverride: Color? = nil,
         shadowStyle: TorrentCardPreviewShadowStyle = .onboarding,
         cardWidth: CGFloat? = Layout.cardWidth,
+        statusTitleWidth: CGFloat = TorrentCardLayout.statusTitleWidth,
         focus: TorrentCardPreviewFocus? = nil
     ) {
         self.localeOverride = localeOverride
@@ -108,6 +110,7 @@ struct TorrentCardPreviewView: View {
         self.cardOutlineColorOverride = cardOutlineColorOverride
         self.shadowStyle = shadowStyle
         self.cardWidth = cardWidth
+        self.statusTitleWidth = statusTitleWidth
         self.focus = focus
         _isExpanded = State(initialValue: initiallyExpanded)
     }
@@ -202,6 +205,7 @@ struct TorrentCardPreviewView: View {
             onRemove: {},
             onRemoveWithFiles: {},
             presentationMode: .onboardingDemo,
+            statusTitleWidth: statusTitleWidth,
             isExpansionToggleEnabled: allowsExpansionToggle,
             showsExpansionToggle: showsExpansionToggle,
             progressGroupBackgroundColorOverride: progressGroupBackgroundColorOverride,

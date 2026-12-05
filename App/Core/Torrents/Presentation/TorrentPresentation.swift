@@ -55,7 +55,8 @@ nonisolated enum TorrentPresentation {
                 iconName: level.downloadIconName,
                 number: speedComponents?.number,
                 unit: speedComponents?.unit,
-                usesAccentIcon: true
+                usesAccentIcon: true,
+                numericValue: bytesPerSecond.map(Double.init)
             ),
         ]
 
@@ -67,7 +68,8 @@ nonisolated enum TorrentPresentation {
                     iconName: nil,
                     number: etaComponents.number,
                     unit: etaComponents.unit,
-                    usesAccentIcon: true
+                    usesAccentIcon: true,
+                    numericValue: Double(etaSeconds)
                 )
             )
         }
@@ -211,7 +213,8 @@ nonisolated enum TorrentPresentation {
                 iconName: iconName,
                 number: components.number,
                 unit: components.unit,
-                usesAccentIcon: true
+                usesAccentIcon: true,
+                numericValue: Double(bytesPerSecond)
             )
         )
     }
@@ -259,7 +262,8 @@ nonisolated enum TorrentPresentation {
                     iconName: "arrow.up",
                     number: MetricsFormatter.formatPeerCount(seeds, mode: mode),
                     unit: nil,
-                    usesAccentIcon: false
+                    usesAccentIcon: false,
+                    numericValue: Double(seeds)
                 )
             )
         }
@@ -271,7 +275,8 @@ nonisolated enum TorrentPresentation {
                     iconName: "arrow.up.and.down",
                     number: MetricsFormatter.formatPeerCount(peers, mode: mode),
                     unit: nil,
-                    usesAccentIcon: false
+                    usesAccentIcon: false,
+                    numericValue: Double(peers)
                 )
             )
         }
@@ -292,7 +297,8 @@ nonisolated enum TorrentPresentation {
             iconName: "gauge.with.needle",
             number: components.number,
             unit: components.unit,
-            usesAccentIcon: false
+            usesAccentIcon: false,
+            numericValue: Double(speed)
         )
     }
 
@@ -310,7 +316,8 @@ nonisolated enum TorrentPresentation {
             iconName: iconName,
             number: components.number,
             unit: components.unit,
-            usesAccentIcon: false
+            usesAccentIcon: false,
+            numericValue: Double(bytes)
         )
     }
 

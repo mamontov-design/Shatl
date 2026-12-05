@@ -75,6 +75,7 @@ struct AddTorrentReviewSummaryCard: View {
                 if let message {
                     MessageBlockPrimary(
                         title: message.title,
+                        titleNumericValue: message.shortfallBytes.map(Double.init),
                         paragraphs: message.paragraphs,
                         tone: .error,
                         width: nil

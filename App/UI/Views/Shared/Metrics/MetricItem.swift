@@ -35,6 +35,7 @@ struct MetricItem: View {
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     var iconColorOverride: Color? = nil
     var isAnalysis = false
+    var usesBehaviorColors = false
     var speedPalette: SpeedMetricPalette? = nil
     var showsSpeedBadge = false
     /// The number and unit hide; a chevron before the icon says so.
@@ -80,7 +81,7 @@ struct MetricItem: View {
             if item.number != nil || item.unit != nil, !isFolded {
                 HStack(spacing: item.of == nil ? 2 : Self.countSpacing) {
                     if let number = item.number {
-                        metricNumber(number)
+                        metricNumber(number, value: item.numericValue)
                     }
 
                     if let unit = item.unit {
@@ -107,7 +108,7 @@ struct MetricItem: View {
                     }
 
                     if let total = item.total {
-                        metricNumber(total)
+                        metricNumber(total, value: item.totalValue)
                             .transition(contentTransition)
                     }
                 }
@@ -188,6 +189,7 @@ struct MetricItem: View {
     }
 
     private var unitColor: Color {
+        if usesBehaviorColors { return Colors.statusBadgeBehaviorActiveDefault }
         if let cellPalette { return cellPalette.label }
         return isMuted ? Colors.typographySecondary : Colors.typographyTertiary
     }
@@ -206,18 +208,23 @@ struct MetricItem: View {
         return item.usesAccentIcon ? accent : Colors.typographySecondary
     }
 
+    private var numberColor: Color {
+        if usesBehaviorColors { return Colors.statusTextBehaviorDefault }
+        return isAnalysis ? Colors.typographyTertiary : (cellPalette?.label ?? Colors.typographyPrimary)
+    }
+
     @ViewBuilder
-    private func metricNumber(_ number: String) -> some View {
+    private func metricNumber(_ number: String, value: Double?) -> some View {
         let text = Text(number)
             .shatlTypography(Typography.metricSemibold)
-            .foregroundStyle(isAnalysis ? Colors.typographyTertiary : (cellPalette?.label ?? Colors.typographyPrimary))
+            .foregroundStyle(numberColor)
             .monospacedDigit()
             .frame(height: MetricLayout.contentHeight, alignment: .center)
             .fixedSize(horizontal: true, vertical: false)
 
-        if !reduceMotion, rollsDigits {
+        if !reduceMotion, rollsDigits, let value {
             text
-                .contentTransition(.numericText())
+                .contentTransition(.numericText(value: value))
                 .animation(Motion.metricResize, value: number)
         } else {
             text

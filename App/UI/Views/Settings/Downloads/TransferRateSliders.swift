@@ -27,10 +27,7 @@ struct TransferRateSliders: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 0) {
-                SettingsParameterHeader(localizedTitle: "settings.downloads.rate_limits.download")
-                SettingsParameterHeader(localizedTitle: "settings.downloads.rate_limits.upload")
-            }
+            SettingsParameterHeader(localizedTitle: "settings.downloads.rate_limits.title")
 
             HStack(spacing: 1) {
                 column(position: $downloadPosition, key: "settings.downloads.rate_limits.download")
@@ -44,42 +41,58 @@ struct TransferRateSliders: View {
     }
 
     private func column(position: Binding<Double>, key: String) -> some View {
-        let index = min(4, max(0, Int(position.wrappedValue) - 1))
-        let limit: Int? = [2, 5, 10, 15, nil][index]
-        return VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(limit.map(String.init) ?? "∞")
-                    .font(.system(size: 20, weight: .regular).monospacedDigit())
+        let limit = TransferRateLimit.at(position: position.wrappedValue)
+        let title = L10n.string(key, localeOverride: localeOverride)
+        let value: String
+        if limit == .unlimited {
+            value = L10n.string("settings.downloads.rate_limits.unlimited", localeOverride: localeOverride)
+        } else {
+            let unit = L10n.string("unit.speed.megabytes_per_second", localeOverride: localeOverride)
+            value = L10n.format("settings.downloads.rate_limits.up_to", localeOverride: localeOverride,
+                                defaultValue: "%@", "\(limit.rawValue) \(unit)")
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
                     .foregroundStyle(Colors.typographyPrimary)
-                    .contentTransition(.numericText(value: Double(limit ?? 20)))
-
-                if limit != nil {
-                    Text(L10n.string("unit.speed.megabytes_per_second", localeOverride: localeOverride))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Colors.typographyTertiary)
-                        .transition(reduceMotion ? .opacity : Motion.appearFromTop)
+                ZStack(alignment: .leading) {
+                    if limit != .unlimited, let digits = value.range(of: String(limit.rawValue)) {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text(verbatim: String(value[..<digits.lowerBound]))
+                            Text(verbatim: String(value[digits]))
+                                .monospacedDigit()
+                                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(limit.rawValue)))
+                            Text(verbatim: String(value[digits.upperBound...]))
+                        }
+                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                    } else {
+                        Text(verbatim: value)
+                            .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                    }
                 }
+                .foregroundStyle(Colors.typographySecondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: value))
+                .animation(reduceMotion ? nil : Motion.metricResize, value: limit)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(height: 20)
-            .frame(maxWidth: .infinity)
-            .animation(reduceMotion ? nil : Motion.metricResize, value: index)
+            .shatlTypography(Typography.bodyRegular)
 
             TransferRateTickSlider(
                 value: position,
-                accessibilityTitle: L10n.string(key, localeOverride: localeOverride)
+                accessibilityTitle: title
             )
             .frame(height: 32)
         }
         .padding(.horizontal, 12)
-        .padding(.top, 16)
+        .padding(.top, 12)
         .padding(.bottom, 16)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Colors.backgroundSecondary)
     }
 }
 
 private struct TransferRateTickSlider: NSViewRepresentable {
+    @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Binding var value: Double
     var accessibilityTitle: String
 
@@ -88,6 +101,7 @@ private struct TransferRateTickSlider: NSViewRepresentable {
     func makeNSView(context: Context) -> TransferRateSliderView {
         let slider = NSSlider(value: value, minValue: 1, maxValue: 5,
                               target: context.coordinator, action: #selector(Coordinator.changed(_:)))
+        slider.controlSize = .regular
         slider.numberOfTickMarks = 5
         slider.allowsTickMarkValuesOnly = true
         slider.tickMarkPosition = .below
@@ -99,6 +113,7 @@ private struct TransferRateTickSlider: NSViewRepresentable {
     func updateNSView(_ view: TransferRateSliderView, context: Context) {
         let slider = view.slider
         context.coordinator.value = $value
+        slider.trackFillColor = usesMonochrome ? NSColor(Colors.accentMonochrome) : nil
         slider.doubleValue = value
         slider.setAccessibilityLabel(accessibilityTitle)
         view.updateLabelColors()

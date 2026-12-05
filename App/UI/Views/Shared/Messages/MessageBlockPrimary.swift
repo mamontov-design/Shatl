@@ -47,6 +47,7 @@ struct MessageBlockPrimary: View {
     var heroImageName: String? = nil
     var systemImage = "exclamationmark.circle"
     let title: String
+    var titleNumericValue: Double?
     var message: String?
     /// Further paragraphs under the message, each a text of its own.
     var paragraphs: [String] = []
@@ -164,6 +165,7 @@ struct MessageBlockPrimary: View {
 
     private struct Presentation {
         var symbol: String
+        var titleNumericValue: Double?
         var parts: [String]
         var buttons: [MessageBlockPrimaryButton]
         var progress: Double?
@@ -188,7 +190,7 @@ struct MessageBlockPrimary: View {
 
     private var requested: Presentation {
         Presentation(
-            symbol: systemImage, parts: [title] + details,
+            symbol: systemImage, titleNumericValue: titleNumericValue, parts: [title] + details,
             buttons: [primaryButton].compactMap { $0 } + secondaryButtons,
             progress: progress,
             completesProgressBeforeHiding: completesProgressBeforeHiding
@@ -215,6 +217,7 @@ struct MessageBlockPrimary: View {
                         current.progress = nil
                     }
                 } else if let next = MessagePartsSequence.nextStep(from: current.parts, to: target.parts) {
+                    if current.parts.first != next.first { current.titleNumericValue = target.titleNumericValue }
                     current.parts = next
                     current.buttons = target.buttons
                 } else if current.hasProgress != target.hasProgress {
@@ -255,7 +258,7 @@ struct MessageBlockPrimary: View {
                     .frame(height: Self.iconCellHeight)
             }
 
-            MessageParts(parts: presentation.parts, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
+            MessageParts(parts: presentation.parts, titleNumericValue: presentation.titleNumericValue, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
                 .geometryGroup()
             if let visibleProgress = presentation.progress {
                 DownloadProgressBar(progress: visibleProgress, isComplete: false, fillAnimation: progressAnimation)
@@ -312,9 +315,17 @@ struct MessageBlockPrimary: View {
 /// wording changes replace it inside the same row.
 private struct MessageParts: View {
     let parts: [String]
+    let titleNumericValue: Double?
     var primaryTextIndices: Set<Int> = []
     var customTextRows: [Int: (String) -> AnyView] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func textTransition(at index: Int) -> ContentTransition {
+        guard !reduceMotion else { return .identity }
+        if index == 0, let titleNumericValue { return .numericText(value: titleNumericValue) }
+        // Free-form copy (such as a search query) has no single numeric value.
+        return .numericText()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -327,7 +338,7 @@ private struct MessageParts: View {
                             .shatlTypography(index == 0 ? Typography.bodySemibold : Typography.bodyRegular)
                             .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? Colors.typographyPrimary : Colors.typographySecondary)
                             .monospacedDigit()
-                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .contentTransition(textTransition(at: index))
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(MessagePartsSequence.identity(of: part))

@@ -3,20 +3,15 @@
 
 import Foundation
 
-/// Only the menu bar keeps zero speeds and pads numbers with faint bullets.
+/// Only the menu bar keeps zero speeds.
 /// The padding in “•<1” is visual; spoken values keep their original meaning.
 nonisolated struct MenuBarSpeedValue: Equatable, Sendable {
     let value: DockSpeedBadgeValue
 
     var isZero: Bool { value.number == "0" }
 
-    private var paddingCount: Int {
-        guard value.number.allSatisfy(\.isNumber) || value.number == "<1" || value.number == ">1" else { return 0 }
-        return max(0, 3 - value.number.count)
-    }
-
-    var number: String { isZero ? "•••" : String(repeating: "•", count: paddingCount) + value.number }
-    var faintPrefixCount: Int { isZero ? 3 : paddingCount }
+    var number: String { isZero ? "•••" : value.paddedNumber }
+    var faintPrefixCount: Int { isZero ? 3 : value.paddingCount }
     var unit: String { isZero ? "–" : value.unit }
 
     func spokenValue(locale: LocaleOverride) -> String {

@@ -306,6 +306,22 @@ final class TorrentPresentationTests: XCTestCase {
         XCTAssertEqual(MetricsFormatter.formatSpeed(12_000_000, mode: .detailed), "12 МБ/с")
     }
 
+    func testSpeedRollsByBytesAcrossUnitsAndOnlyPublishesVisibleChanges() throws {
+        func speed(_ bytesPerSecond: Int64) throws -> MetricItemPresentation {
+            let shown = ShownDownload(bytesPerSecond: bytesPerSecond, etaSeconds: nil)
+            return try XCTUnwrap(TorrentPresentation.compactTransferMetricSet(
+                for: shown, mode: .detailed, localeOverride: .english
+            ).items.first)
+        }
+
+        let before = try speed(999_400)
+        let after = try speed(999_700)
+        XCTAssertEqual(before.number, "999")
+        XCTAssertEqual(after.number, "1")
+        XCTAssertLessThan(try XCTUnwrap(before.numericValue), try XCTUnwrap(after.numericValue))
+        XCTAssertEqual(before, try speed(999_401))
+    }
+
     func testCompactTransferMetricSetIsHiddenWhenDownloadSpeedIsZero() {
         var record = makeTestRecord(status: .downloading, progress: 0.5)
         record.metrics.downloadSpeedBytesPerSecond = 0

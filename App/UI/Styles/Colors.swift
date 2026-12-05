@@ -89,10 +89,8 @@ enum Colors {
 
     static let cardOutlineDefault = Color(light: Palette.gray6, dark: Palette.grayDarkA6)
     static let cardOutlineHover = Color(light: Palette.gray9, dark: Palette.grayDarkA9)
-    /// Three quarters of the accent, which follows the one the user picked.
-    static let cardOutlineSelected = accent.opacity(0.75)
-    /// The same in the monochrome appearance.
-    static let cardOutlineSelectedMonochrome = accentMonochrome.opacity(0.75)
+    /// Selected download cards and Settings selectors use the neutral Shatl accent.
+    static let cardOutlineSelected = accentMonochrome.opacity(0.75)
     static let cardOutlineError = Color(light: Palette.red8, dark: Palette.redDarkA8)
 
     /// The line message under the toolbar is inverted: in light it takes
@@ -155,8 +153,8 @@ enum Colors {
     static let statusBadgeDownloadingStalledHover = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgePausedDefault = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgePausedHover = Color(light: Palette.clear, dark: Palette.clear)
-    static let statusBadgeSeedingDefault = Color(light: Palette.sky3, dark: Palette.skyDark6)
-    static let statusBadgeSeedingHover = Color(light: Palette.sky4, dark: Palette.skyDark7)
+    static let statusBadgeSeedingDefault = Color(light: Palette.mauve3, dark: Palette.mauveDark6)
+    static let statusBadgeSeedingHover = Color(light: Palette.mauve4, dark: Palette.mauveDark7)
     static let statusBadgeSeedingStalledDefault = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeSeedingStalledHover = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeCompletedDefault = Color(light: Palette.clear, dark: Palette.clear)
@@ -172,8 +170,8 @@ enum Colors {
     static let statusBadgeOutlineDownloadingStalledDashedHover = Color(light: Palette.purple8, dark: Palette.purpleDark9)
     static let statusBadgeOutlinePausedDefault = Color(light: Palette.purple6, dark: Palette.purpleDark7)
     static let statusBadgeOutlinePausedHover = Color(light: Palette.purple7, dark: Palette.purpleDark8)
-    static let statusBadgeOutlineSeedingStalledDefault = Color(light: Palette.sky6, dark: Palette.skyDark7)
-    static let statusBadgeOutlineSeedingStalledHover = Color(light: Palette.sky7, dark: Palette.skyDark8)
+    static let statusBadgeOutlineSeedingStalledDefault = Color(light: Palette.mauve6, dark: Palette.mauveDark7)
+    static let statusBadgeOutlineSeedingStalledHover = Color(light: Palette.mauve7, dark: Palette.mauveDark8)
     static let statusBadgeOutlineCompletedDefault = Color(light: Palette.gold6, dark: Palette.goldDark7)
     static let statusBadgeOutlineCompletedHover = Color(light: Palette.gold7, dark: Palette.goldDark8)
     /// A step brighter than the other outlines, so an error reads stronger;
@@ -187,10 +185,10 @@ enum Colors {
     static let statusTextDownloadingStalledHover = Color(light: Palette.violet10, dark: Palette.violetDark12)
     static let statusTextPausedDefault = Color(light: Palette.violet9, dark: Palette.violetDark12)
     static let statusTextPausedHover = Color(light: Palette.violet10, dark: Palette.violetDark12)
-    static let statusTextSeedingDefault = Color(light: Palette.blue10, dark: Palette.blueDarkA12)
-    static let statusTextSeedingHover = Color(light: Palette.blue11, dark: Palette.blueDarkA12)
-    static let statusTextSeedingStalledDefault = Color(light: Palette.blue9, dark: Palette.blueDarkA12)
-    static let statusTextSeedingStalledHover = Color(light: Palette.blue10, dark: Palette.blueDarkA12)
+    static let statusTextSeedingDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA12)
+    static let statusTextSeedingHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
+    static let statusTextSeedingStalledDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA12)
+    static let statusTextSeedingStalledHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
     static let statusTextCompletedDefault = Color(light: Palette.gold9, dark: Palette.goldDark12)
     static let statusTextCompletedHover = Color(light: Palette.gold10, dark: Palette.goldDark12)
     static let statusTextErrorDefault = Color(light: Palette.red10, dark: Palette.redDark11)

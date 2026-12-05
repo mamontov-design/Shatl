@@ -61,6 +61,11 @@
 "session.persistence.quit_dialog.retry" = "Erneut speichern";
 "session.persistence.quit_dialog.return" = "Nicht beenden";
 "session.persistence.quit_dialog.quit" = "Ohne Speichern beenden";
+"file_sharing_notice.title" = "Dateien herunterladen und teilen";
+"file_sharing_notice.message" = "Wenn Sie eine Datei herunterladen, können andere Teile davon von Ihrem Mac herunterladen. Laden Sie nur Dateien herunter und teilen Sie sie nur, wenn Sie dazu berechtigt sind.";
+"file_sharing_notice.accept" = "Akzeptieren";
+"file_sharing_notice.quit" = "Beenden";
+
 "single_instance.already_running.title" = "Shatl ist bereits geöffnet";
 "single_instance.already_running.message" = "Es kann nur eine Kopie von Shatl laufen, daher wird diese beendet. Klicken Sie auf „OK“, um zur geöffneten zu wechseln.";
 "session.persistence.redownload_failed.message" = "Der Download wurde nicht neu gestartet: Der Datenträger ist voll oder auf den Datenordner kann nicht zugegriffen werden. Geben Sie Speicherplatz frei, klicken Sie auf „Erneut prüfen“ und klicken Sie noch einmal auf „Erneut laden“.";
@@ -506,9 +511,9 @@
 
 "settings.appearance.speeds.window" = "Nur Shatl-Fenster";
 
-"settings.appearance.speeds.menuBar" = "Menüleiste";
+"settings.appearance.speeds.menuBar" = "Fenster und Menüleiste";
 
-"settings.appearance.speeds.dock" = "Dock";
+"settings.appearance.speeds.dock" = "Fenster und Dock";
 
 "settings.appearance.speeds.caption" = "Im Hauptfenster erscheint die gesamte Downloadgeschwindigkeit, wenn mindestens zwei Downloads Daten empfangen, und die gesamte Uploadgeschwindigkeit, wenn mindestens zwei Daten senden. Die gewählte Option hat darauf keinen Einfluss.";
 
@@ -692,8 +697,11 @@
 
 "menu.debug.preview_behavior_introduction" = "Einführung zum Verhalten anzeigen";
 
-"settings.downloads.rate_limits.download" = "Downloadgeschwindigkeit";
-"settings.downloads.rate_limits.upload" = "Uploadgeschwindigkeit";
+"settings.downloads.rate_limits.title" = "Geschwindigkeitslimits";
+"settings.downloads.rate_limits.download" = "Download";
+"settings.downloads.rate_limits.upload" = "Upload";
+"settings.downloads.rate_limits.up_to" = "Bis zu %@";
+"settings.downloads.rate_limits.unlimited" = "Unbegrenzt";
 
 "rate_limit.title" = "Geschwindigkeitsbegrenzung";
 "rate_limit.configure" = "Begrenzungen ändern…";

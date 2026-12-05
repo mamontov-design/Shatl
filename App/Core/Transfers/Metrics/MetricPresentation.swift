@@ -23,6 +23,18 @@ nonisolated struct MetricItemPresentation: Identifiable, Equatable, Sendable {
     /// The value is still being read: a spinner stands in its place.
     var isPending = false
 
+    /// Source values determine rolling direction across changes of display units.
+    var numericValue: Double?
+    var totalValue: Double?
+
+    /// Only visible changes publish a new presentation. Many readings can
+    /// round to the same number, especially in simplified mode.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.iconName == rhs.iconName && lhs.number == rhs.number
+            && lhs.unit == rhs.unit && lhs.usesAccentIcon == rhs.usesAccentIcon
+            && lhs.of == rhs.of && lhs.total == rhs.total && lhs.isPending == rhs.isPending
+    }
+
     var widthAnimationSignature: MetricItemWidthAnimationSignature {
         MetricItemWidthAnimationSignature(
             id: id,

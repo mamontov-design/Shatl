@@ -448,7 +448,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     await self?.updateMetadataProgress(progress, for: itemID)
                 }
 
-                guard !Task.isCancelled, self.contains(itemID) else {
+                guard !Task.isCancelled, let live = self.items.first(where: { $0.id == itemID }) else {
                     // The window closed, or the download left it, while it was read.
                     self.releasePreparedDraft(preparedDraft.id)
                     return
@@ -459,7 +459,8 @@ final class AddTorrentReviewModel: ObservableObject {
                 preparedDraft.sequentialDownload = sequentialDownload
                 preparedDraft.removesAfterDownload = removesAfterDownload
                 preparedDraft.alias = alias
-                preparedDraft.savePathBookmarkData = savePathBookmarkData
+                preparedDraft.suggestedSavePath = live.draft.suggestedSavePath
+                preparedDraft.savePathBookmarkData = live.draft.savePathBookmarkData
                 if self.host?.addTorrentReviewRepeatsDownload(preparedDraft) == true {
                     self.releasePreparedDraft(preparedDraft.id)
                     self.presentDuplicate(of: preparedDraft, in: itemID)
@@ -618,7 +619,7 @@ final class AddTorrentReviewModel: ObservableObject {
         duplicateOfTorrentID: UUID?,
         in itemID: UUID?
     ) {
-        let invalidDraft = AddTorrentDraft(
+        var invalidDraft = AddTorrentDraft(
             source: source,
             originalName: errorState.title,
             infoHash: nil,
@@ -645,6 +646,11 @@ final class AddTorrentReviewModel: ObservableObject {
             return
         }
 
+        // Preparation can finish after the window applies another destination.
+        if let itemID, let live = items.first(where: { $0.id == itemID }) {
+            invalidDraft.suggestedSavePath = live.draft.suggestedSavePath
+            invalidDraft.savePathBookmarkData = live.draft.savePathBookmarkData
+        }
         setDraft(invalidDraft, forItem: targetID, duplicateID: duplicateOfTorrentID)
         // A message about the download on screen brings the window forward,
         // as it always did; one about a download off screen waits for it.
@@ -663,6 +669,16 @@ final class AddTorrentReviewModel: ObservableObject {
         editCurrentDraft {
             $0.suggestedSavePath = NSString(string: url.path).standardizingPath
             $0.savePathBookmarkData = bookmarkData
+        }
+    }
+
+    func applySaveLocationToAll(_ path: String, bookmarkData: Data?) {
+        guard items.contains(where: { $0.draft.suggestedSavePath != path || $0.draft.savePathBookmarkData != bookmarkData }) else { return }
+        publish {
+            for index in items.indices {
+                items[index].draft.suggestedSavePath = path
+                items[index].draft.savePathBookmarkData = bookmarkData
+            }
         }
     }
 

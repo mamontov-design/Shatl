@@ -60,6 +60,60 @@ final class AddTorrentQueueTests: XCTestCase {
         XCTAssertEqual(review.draft?.removesOriginalTorrent, false)
     }
 
+    func testDefaultFolderAppliesToOpenDraftsThroughPreparationAndRetry() async throws {
+        let (engine, bundle) = await makeBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.networkIsOffline = { false }
+        open(["First", "Second"], in: store)
+        let ready = await waitUntilReady(review, count: 2)
+        XCTAssertTrue(ready)
+        let folder = URL(fileURLWithPath: "/tmp/batch-folder", isDirectory: true)
+        let bookmark = Data([1, 2])
+        store.updateDraftSaveLocation(folder, bookmarkData: bookmark)
+        review.showNext()
+        store.updateDraftSaveLocation(URL(fileURLWithPath: "/tmp/custom", isDirectory: true), bookmarkData: nil)
+        store.updateDraftAlias("Second choice")
+        review.showPrevious()
+
+        await engine.setPrepareSuspended(true)
+        await engine.setPrepareError(TorrentEngineError(kind: .metadataTimeout))
+        let magnet = AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:batch")
+        review.enqueue(magnet, suggestedSavePath: "/tmp/old", stopAfterDownload: false, alias: "", savePathBookmarkData: nil)
+        let preparing = await waitForAsyncCondition { await engine.recordedPrepareSources().contains(magnet) }
+        XCTAssertTrue(preparing)
+        store.useCurrentDraftFolderAsDefault()
+        XCTAssertEqual(store.preferences.defaultDownloadBookmarkData, bookmark)
+        XCTAssertEqual(review.items.map(\.draft.suggestedSavePath), Array(repeating: folder.path, count: 3))
+        XCTAssertEqual(review.items[1].draft.alias, "Second choice")
+
+        await engine.setPrepareSuspended(false)
+        let failed = await waitForCondition { review.items.last?.draft.errorState?.kind == .metadataTimeout }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(review.items.last?.draft.savePathBookmarkData, bookmark)
+        XCTAssertEqual(review.items.last?.draft.suggestedSavePath, folder.path)
+
+        review.showNext()
+        review.showNext()
+        await engine.setPrepareError(nil)
+        await engine.setPrepareSuspended(true)
+        review.retryCurrentMagnet()
+        let retrying = await waitForAsyncCondition { await engine.recordedPrepareSources().filter { $0 == magnet }.count == 2 }
+        XCTAssertTrue(retrying)
+        review.showPrevious()
+        let finalFolder = URL(fileURLWithPath: "/tmp/final-folder", isDirectory: true)
+        let finalBookmark = Data([3, 4])
+        store.updateDraftSaveLocation(finalFolder, bookmarkData: finalBookmark)
+        store.useCurrentDraftFolderAsDefault()
+        store.setDefaultDownloadLocation(folder, bookmarkData: bookmark)
+        await engine.setPrepareSuspended(false)
+        let retried = await waitUntilReady(review, count: 3)
+        XCTAssertTrue(retried)
+        XCTAssertEqual(review.items.map(\.draft.suggestedSavePath), Array(repeating: finalFolder.path, count: 3))
+        XCTAssertTrue(review.items.allSatisfy { $0.draft.savePathBookmarkData == finalBookmark })
+        XCTAssertEqual(store.preferences.defaultDownloadPath, folder.path)
+    }
+
     private func makeBundle(
         router: ExternalOpenRouter? = nil,
         requiresPreparedDrafts: Bool = false

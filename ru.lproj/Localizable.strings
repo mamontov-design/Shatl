@@ -65,6 +65,11 @@
 "session.persistence.quit_dialog.retry" = "Повторить сохранение";
 "session.persistence.quit_dialog.return" = "Не выходить";
 "session.persistence.quit_dialog.quit" = "Выйти без сохранения";
+"file_sharing_notice.title" = "Скачивание и раздача файлов";
+"file_sharing_notice.message" = "Когда вы скачиваете файл, другие участники раздачи могут получать его части с вашего Mac. Скачивайте и раздавайте только то, на что у вас есть право.";
+"file_sharing_notice.accept" = "Принимаю";
+"file_sharing_notice.quit" = "Выйти";
+
 "single_instance.already_running.title" = "Shatl уже открыт";
 "single_instance.already_running.message" = "Работать может только одна копия Shatl, поэтому эта закроется. Нажмите «ОК», чтобы перейти к открытой.";
 "session.persistence.redownload_failed.message" = "Загрузка не начата заново: на диске закончилось место или нет доступа к папке с данными. Освободите место, нажмите «Проверить снова» и снова нажмите «Скачать заново».";
@@ -522,9 +527,9 @@
 
 "settings.appearance.speeds.window" = "Только окно Shatl";
 
-"settings.appearance.speeds.menuBar" = "Строка меню";
+"settings.appearance.speeds.menuBar" = "Окно и строка меню";
 
-"settings.appearance.speeds.dock" = "Панель Dock";
+"settings.appearance.speeds.dock" = "Окно и панель Dock";
 
 "settings.appearance.speeds.caption" = "В главном окне общая скорость скачивания показывается при двух и более скачиваемых загрузках, а раздачи — при двух и более раздаваемых. Выбранный вариант на это не влияет.";
 
@@ -708,8 +713,11 @@
 
 "menu.debug.preview_behavior_introduction" = "Показать сообщение в разделе «Поведение»";
 
-"settings.downloads.rate_limits.download" = "Скорость скачивания";
-"settings.downloads.rate_limits.upload" = "Скорость раздачи";
+"settings.downloads.rate_limits.title" = "Ограничения скорости";
+"settings.downloads.rate_limits.download" = "Скачивание";
+"settings.downloads.rate_limits.upload" = "Раздача";
+"settings.downloads.rate_limits.up_to" = "До %@";
+"settings.downloads.rate_limits.unlimited" = "Без ограничений";
 
 "rate_limit.title" = "Ограничение скорости";
 "rate_limit.configure" = "Изменить ограничения…";

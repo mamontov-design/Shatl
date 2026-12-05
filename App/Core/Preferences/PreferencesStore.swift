@@ -10,10 +10,21 @@ final class PreferencesStore: @unchecked Sendable {
     private let decoder: JSONDecoder
     private let storageKey = "mamontov.design.shatl.app-preferences"
 
+    private let fileSharingNoticeKey = "mamontov.design.shatl.file-sharing-notice-accepted"
+
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         self.encoder = JSONEncoder()
         self.decoder = JSONDecoder()
+    }
+
+    /// Stored separately so accepting on upgrade never rewrites existing preferences.
+    var hasAcceptedFileSharingNotice: Bool {
+        userDefaults.bool(forKey: fileSharingNoticeKey)
+    }
+
+    func acceptFileSharingNotice() {
+        userDefaults.set(true, forKey: fileSharingNoticeKey)
     }
 
     func load() -> Preferences {

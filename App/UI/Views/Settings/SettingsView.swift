@@ -48,6 +48,7 @@ struct SettingsView: View {
                 .environment(\.shatlTabIsShown, selectedTab == .about)
                 .tabItem {
                     Label("settings.tab.about", systemImage: "info.circle")
+                        .symbolRenderingMode(.hierarchical)
                 }
                 .tag(SettingsTab.about)
 

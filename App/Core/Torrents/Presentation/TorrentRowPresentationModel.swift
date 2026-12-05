@@ -29,6 +29,7 @@ final class FoldedDownloadSpeed {
         guard !isFolded, let formattedSpeed else { return item }
         let components = TorrentPresentation.splitMetricValue(formattedSpeed)
         var displayed = item
+        displayed.numericValue = reading.map { Double($0.bytesPerSecond) }
         displayed.number = components.number
         displayed.unit = components.unit
         return displayed

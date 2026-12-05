@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import Combine
 import UserNotifications
 
-final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published private(set) var canStartMainWindow = LaunchMode.current != .live
+        || RuntimeEnvironment.livePreferencesStore.hasAcceptedFileSharingNotice
+
     weak var terminationHandler: (any TerminationPreparing)?
     weak var userAttentionHandler: (any UserAttentionHandling)?
     var terminationFailurePresenter: any TerminationFailurePresenting = TerminationAlertPresenter()
@@ -37,6 +41,13 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
+        if !canStartMainWindow {
+            guard FileSharingNotice.confirm(in: RuntimeEnvironment.livePreferencesStore) else {
+                NSApp.terminate(nil)
+                return
+            }
+            canStartMainWindow = true
+        }
         NSWindow.allowsAutomaticWindowTabbing = false
         UNUserNotificationCenter.current().delegate = notificationCenterDelegate
 
@@ -179,6 +190,28 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
+    }
+}
+
+@MainActor
+enum FileSharingNotice {
+    static func confirm(in store: PreferencesStore, present: (NSAlert) -> NSApplication.ModalResponse = {
+        NSApp.activate(ignoringOtherApps: true)
+        return $0.runModal()
+    }) -> Bool {
+        guard !store.hasAcceptedFileSharingNotice else { return true }
+        let locale = store.load().localeOverride
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = L10n.string("file_sharing_notice.title", localeOverride: locale)
+        alert.informativeText = L10n.string("file_sharing_notice.message", localeOverride: locale)
+        alert.addButton(withTitle: L10n.string("file_sharing_notice.accept", localeOverride: locale))
+        alert.addButton(withTitle: L10n.string("file_sharing_notice.quit", localeOverride: locale))
+            .keyEquivalent = "\u{1b}"
+
+        guard present(alert) == .alertFirstButtonReturn else { return false }
+        store.acceptFileSharingNotice()
+        return true
     }
 }
 

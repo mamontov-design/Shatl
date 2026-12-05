@@ -141,6 +141,7 @@ struct TorrentCardView: View, Equatable {
     /// Asks the disk whether a saved download can start now, for its "i".
     var resolveSavedSpaceStatus: @Sendable () async -> SavedDownloadSpaceStatus? = { nil }
     var presentationMode: TorrentCardPresentationMode = .normal
+    var statusTitleWidth = TorrentCardLayout.statusTitleWidth
     var isExpansionToggleEnabled = true
     var showsExpansionToggle = true
     var progressGroupBackgroundColorOverride: Color? = nil
@@ -177,6 +178,7 @@ struct TorrentCardView: View, Equatable {
 
     static func == (lhs: TorrentCardView, rhs: TorrentCardView) -> Bool {
         lhs.row == rhs.row
+            && lhs.statusTitleWidth == rhs.statusTitleWidth
             && lhs.foldedDownloadSpeed === rhs.foldedDownloadSpeed
             && lhs.usesCompactExpandedMetricsLayout == rhs.usesCompactExpandedMetricsLayout
     }
@@ -745,7 +747,7 @@ struct TorrentCardView: View, Equatable {
                         .transition(.identity)
                 }
             }
-            .frame(width: TorrentCardLayout.statusTitleWidth, alignment: .leading)
+            .frame(width: statusTitleWidth, alignment: .leading)
 
             if row.isSavedForLater, presentationMode == .normal {
                 savedInfoButton
@@ -791,6 +793,7 @@ struct TorrentCardView: View, Equatable {
             }
         } label: {
             Image(systemName: "info.circle")
+                .symbolRenderingMode(.hierarchical)
                 .shatlTypography(Typography.bodyRegular)
                 .foregroundStyle(Colors.typographyPrimary)
                 .frame(width: 16, height: 16)
@@ -1139,7 +1142,7 @@ struct TorrentCardView: View, Equatable {
         case .normal:
             cardOutlineColorOverride ?? (isOutlineHovered ? Colors.cardOutlineHover : Colors.cardOutlineDefault)
         case .selected:
-            row.usesMonochromeAppearance ? Colors.cardOutlineSelectedMonochrome : Colors.cardOutlineSelected
+            Colors.cardOutlineSelected
         case .error:
             Colors.cardOutlineError
         }

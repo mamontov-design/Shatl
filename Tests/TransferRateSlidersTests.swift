@@ -9,11 +9,13 @@ import XCTest
 @MainActor
 final class TransferRateSlidersTests: XCTestCase {
     func testLimitsRemainIndependentAndKeepTheBlockHeight() throws {
-        let host = NSHostingView(rootView:
+        func content(monochrome: Bool) -> some View {
             TransferRateSliders(localeOverride: .russian)
                 .environment(\.locale, Locale(identifier: "ru"))
+                .shatlMonochromeAppearance(monochrome)
                 .frame(width: 408)
-        )
+        }
+        let host = NSHostingView(rootView: content(monochrome: false))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 408, height: 190),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -28,6 +30,13 @@ final class TransferRateSlidersTests: XCTestCase {
         let controls = sliders(in: host)
         XCTAssertEqual(controls.count, 2)
         guard controls.count == 2 else { return }
+        for monochrome in [true, false] {
+            host.rootView = content(monochrome: monochrome)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            for slider in controls {
+                XCTAssertEqual(slider.trackFillColor, monochrome ? NSColor(Colors.accentMonochrome) : nil)
+            }
+        }
         for slider in controls {
             let wrapper = try XCTUnwrap(slider.superview)
             let labels = wrapper.subviews.compactMap { $0 as? NSTextField }

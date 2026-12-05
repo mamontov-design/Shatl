@@ -3565,6 +3565,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         addTorrentReview.updateSaveLocation(url, bookmarkData: bookmarkData)
     }
 
+    func useCurrentDraftFolderAsDefault() {
+        guard let draft = addTorrentReview.draft, !draft.suggestedSavePath.isEmpty else { return }
+        let url = URL(fileURLWithPath: draft.suggestedSavePath, isDirectory: true)
+        setDefaultDownloadLocation(url, bookmarkData: draft.savePathBookmarkData)
+        addTorrentReview.applySaveLocationToAll(preferences.defaultDownloadPath, bookmarkData: draft.savePathBookmarkData)
+    }
+
     func updateDraftStopAfterDownload(_ isEnabled: Bool) {
         addTorrentReview.updateStopAfterDownload(isEnabled)
     }

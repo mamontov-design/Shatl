@@ -61,6 +61,11 @@
 "session.persistence.quit_dialog.retry" = "Try Saving Again";
 "session.persistence.quit_dialog.return" = "Don’t Quit";
 "session.persistence.quit_dialog.quit" = "Quit Without Saving";
+"file_sharing_notice.title" = "Downloading and sharing files";
+"file_sharing_notice.message" = "When you download a file, other people can get parts of it from your Mac. Make sure you have the right to download and share the files you choose.";
+"file_sharing_notice.accept" = "I Accept";
+"file_sharing_notice.quit" = "Quit";
+
 "single_instance.already_running.title" = "Shatl is already open";
 "single_instance.already_running.message" = "Only one copy of Shatl can run at a time, so this one will quit. Click OK to switch to the open one.";
 "session.persistence.redownload_failed.message" = "The download wasn’t restarted: the disk is full or the data folder can’t be accessed. Free up space, click Check Again, and click Download Again once more.";
@@ -506,9 +511,9 @@
 
 "settings.appearance.speeds.window" = "Shatl Window Only";
 
-"settings.appearance.speeds.menuBar" = "Menu Bar";
+"settings.appearance.speeds.menuBar" = "Window and Menu Bar";
 
-"settings.appearance.speeds.dock" = "Dock";
+"settings.appearance.speeds.dock" = "Window and Dock";
 
 "settings.appearance.speeds.caption" = "The main window shows the total download speed when two or more downloads are receiving data, and the total upload speed when two or more are sending data. This is independent of the selected option.";
 
@@ -692,8 +697,11 @@
 
 "menu.debug.preview_behavior_introduction" = "Show the Behavior introduction";
 
-"settings.downloads.rate_limits.download" = "Download speed";
-"settings.downloads.rate_limits.upload" = "Upload speed";
+"settings.downloads.rate_limits.title" = "Speed limits";
+"settings.downloads.rate_limits.download" = "Download";
+"settings.downloads.rate_limits.upload" = "Upload";
+"settings.downloads.rate_limits.up_to" = "Up to %@";
+"settings.downloads.rate_limits.unlimited" = "Unlimited";
 
 "rate_limit.title" = "Speed limit";
 "rate_limit.configure" = "Change Limits…";

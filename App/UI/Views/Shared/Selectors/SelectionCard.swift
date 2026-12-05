@@ -172,7 +172,7 @@ struct SelectionCard<Content: View>: View {
         .overlay {
             if showsSelection {
                 imageContainerShape
-                    .strokeBorder(accent.opacity(0.75), lineWidth: 1)
+                    .strokeBorder(Colors.cardOutlineSelected, lineWidth: 1)
             }
         }
         .animation(Motion.cardState, value: showsSelection)

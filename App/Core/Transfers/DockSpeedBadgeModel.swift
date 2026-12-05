@@ -7,6 +7,13 @@ import Foundation
 nonisolated struct DockSpeedBadgeValue: Equatable, Sendable {
     var number: String
     var unit: String
+
+    var paddingCount: Int {
+        guard number.allSatisfy(\.isNumber) || number == "<1" || number == ">1" else { return 0 }
+        return max(0, 3 - number.count)
+    }
+
+    var paddedNumber: String { String(repeating: "•", count: paddingCount) + number }
 }
 
 nonisolated struct DockSpeedBadgeState: Equatable, Sendable {
