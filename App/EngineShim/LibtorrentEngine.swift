@@ -12,6 +12,12 @@ actor LibtorrentEngine: TorrentEngine {
     private let bridgeInfoHashKey = "mamontov.design.shatl.libtorrent.info-hash"
     private let metadataTimeout: Duration
     private let metadataPollInterval: Duration
+    private struct HeldRestore {
+        let attemptID: UUID
+        let verificationID = UUID()
+        var isReady = false
+    }
+    private var heldRestores: [UUID: HeldRestore] = [:]
 
     init(
         directories: DataDirectories,
@@ -57,6 +63,7 @@ actor LibtorrentEngine: TorrentEngine {
     /// Trackers hear `stopped` and pending writes reach the disk; the wait is
     /// capped so a quit, logout or restart is never held up for long.
     func shutdown() async {
+        heldRestores.removeAll()
         bridge.shutdown(withTimeout: 2)
     }
 
@@ -402,9 +409,12 @@ actor LibtorrentEngine: TorrentEngine {
                     recordIdentifier: entry.torrentID.uuidString,
                     shouldStart: entry.shouldStart,
                     usesResumeData: entry.usesResumeData,
-                    probeDownloadLimit: probeLimit
+                    probeDownloadLimit: probeLimit,
+                    expectsCompletedSelection: entry.expectsCompletedSelection
                 )
 
+                heldRestores[entry.torrentID] = entry.shouldStart && entry.usesResumeData && entry.expectsCompletedSelection
+                    ? HeldRestore(attemptID: entry.attemptID) : nil
                 if let mapped = mapSnapshot(bridgeSnapshot) {
                     snapshots.append(mapped)
                 }
@@ -444,6 +454,22 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     func startTorrent(id: UUID) async throws {
+        guard heldRestores[id] == nil else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "restore-verification-pending")
+        }
+        try resumeHandle(id: id)
+    }
+
+    func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws {
+        guard let held = heldRestores[id], held.attemptID == attemptID,
+              held.verificationID == verificationID, held.isReady else {
+            throw TorrentEngineError(kind: .torrentNotFound, debugReason: "restore-verification-superseded")
+        }
+        try resumeHandle(id: id)
+        heldRestores.removeValue(forKey: id)
+    }
+
+    private func resumeHandle(id: UUID) throws {
         do {
             try bridge.startTorrent(withIdentifier: id.uuidString)
         } catch {
@@ -492,6 +518,7 @@ actor LibtorrentEngine: TorrentEngine {
         )
         do {
             try bridge.removeTorrent(withIdentifier: id.uuidString)
+            heldRestores.removeValue(forKey: id)
             DiskDiagnosticsLog.event(
                 "engine.remove.end",
                 fields: [
@@ -600,7 +627,7 @@ actor LibtorrentEngine: TorrentEngine {
             )
         }
 
-        let engineSnapshot = EngineTorrentSnapshot(
+        var engineSnapshot = EngineTorrentSnapshot(
             id: identifier,
             status: status,
             progress: snapshot.progress,
@@ -620,6 +647,16 @@ actor LibtorrentEngine: TorrentEngine {
                 trackerLeechers: snapshot.trackerLeechers >= 0 ? snapshot.trackerLeechers : nil
             )
         )
+
+        if let held = heldRestores[identifier] {
+            engineSnapshot.verificationAttemptID = held.attemptID
+            engineSnapshot.verificationID = held.verificationID
+            engineSnapshot.verifiedRestoreReady = snapshot.verifiedRestoreReady
+            engineSnapshot.tasterSample = nil
+            if held.isReady != snapshot.verifiedRestoreReady {
+                heldRestores[identifier]?.isReady = snapshot.verifiedRestoreReady
+            }
+        }
 
         logUploadCounterDiagnostics(
             bridgeSnapshot: snapshot,

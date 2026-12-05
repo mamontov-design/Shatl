@@ -92,7 +92,8 @@ actor SessionRestoreCoordinator {
                 stopAfterDownload: record.stopAfterDownload,
                 sequentialDownload: record.sequentialDownload,
                 shouldStart: true,
-                usesResumeData: !record.hasUnstartedQueuePayload
+                usesResumeData: !record.hasUnstartedQueuePayload,
+                expectsCompletedSelection: record.expectsCompletedSelection
             )
 
             if let restoredIssue {

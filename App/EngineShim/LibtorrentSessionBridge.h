@@ -128,6 +128,8 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// cause; zero for any other error.
 @property (nonatomic, readonly) NSInteger errorCode;
 @property (nonatomic, readonly, nullable) NSString *resumeDataStatus;
+/// The selected files have been checked and the handle is paused until admission.
+@property (nonatomic, readonly) BOOL verifiedRestoreReady;
 
 - (instancetype)initWithRecordIdentifier:(NSString *)recordIdentifier
                                   status:(LTTorrentRuntimeStatus)status
@@ -444,6 +446,19 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                                         shouldStart:(BOOL)shouldStart
                                                      usesResumeData:(BOOL)usesResumeData
                                                  probeDownloadLimit:(int)probeDownloadLimit
+                                                              error:(NSError * _Nullable * _Nullable)error;
+
+/// Holds a previously complete selection at the end of libtorrent's file check.
+- (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                                suggestedSavePath:(NSString *)suggestedSavePath
+                                                 stopAfterDownload:(BOOL)stopAfterDownload
+                                                sequentialDownload:(BOOL)sequentialDownload
+                                                selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                                   recordIdentifier:(NSString *)recordIdentifier
+                                                        shouldStart:(BOOL)shouldStart
+                                                     usesResumeData:(BOOL)usesResumeData
+                                                 probeDownloadLimit:(int)probeDownloadLimit
+                                           expectsCompletedSelection:(BOOL)expectsCompletedSelection
                                                               error:(NSError * _Nullable * _Nullable)error;
 
 /// Returns the current snapshot, applying auto-stop if completion raced the change.

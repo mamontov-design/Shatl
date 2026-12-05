@@ -18,4 +18,6 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var usesResumeData = true
     /// A live retry may start with a per-handle payload budget in bytes per second.
     var probeDownloadLimit: Int? = nil
+    /// The same attempt previously finished its selected files.
+    var expectsCompletedSelection = false
 }

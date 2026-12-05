@@ -47,10 +47,12 @@ actor FakeTorrentEngine {
     private var infoHashesBySource: [String: String] = [:]
     private var removeCallsValue: [RemovedTorrentCall] = []
     private var removeError: TorrentEngineError?
+    private var failsNextDetachKeepingHandle = false
     private var removeDelayNanoseconds: UInt64 = 0
     private var closingIDs: Set<UUID> = []
     private var becomesClosingOnRestore: UUID?
     private var recheckCallIDsValue: [UUID] = []
+    private(set) var startedTorrentIDs: [UUID] = []
     private var inspectContentsValue: [TorrentContentFileDescriptor] = [
         TorrentContentFileDescriptor(relativePath: "test-file.bin", sizeBytes: 1_024, fileIndex: 0),
     ]
@@ -242,14 +244,19 @@ actor FakeTorrentEngine {
             activeTorrentIDs.insert(entry.torrentID)
         }
 
-        return attachable.map {
-            if let snapshot = restoreSnapshotsByTorrentID[$0.torrentID] {
+        return attachable.map { entry in
+            if var snapshot = restoreSnapshotsByTorrentID[entry.torrentID] {
+                if entry.expectsCompletedSelection && snapshot.errorState == nil {
+                    snapshot.verificationAttemptID = entry.attemptID
+                    if snapshot.verificationID == nil { snapshot.verificationID = UUID() }
+                    snapshot.verifiedRestoreReady = snapshot.status == .seeding || snapshot.verifiedRestoreReady
+                }
                 return snapshot
             }
 
             return EngineTorrentSnapshot(
-                id: $0.torrentID,
-                status: $0.shouldStart ? .downloading : .stopped,
+                id: entry.torrentID,
+                status: entry.shouldStart ? .downloading : .stopped,
                 progress: 0,
                 metrics: TorrentMetrics(),
                 errorState: nil
@@ -294,6 +301,11 @@ actor FakeTorrentEngine {
         guard activeTorrentIDs.contains(id) else {
             throw TorrentEngineError(kind: .torrentNotFound, debugReason: "Handle not present in fake engine")
         }
+        startedTorrentIDs.append(id)
+    }
+
+    func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws {
+        try await startTorrent(id: id)
     }
 
     func forceRecheck(id: UUID) async throws {
@@ -315,6 +327,10 @@ actor FakeTorrentEngine {
 
     func removeTorrent(id: UUID) async throws {
         removeCallsValue.append(RemovedTorrentCall(id: id))
+        if failsNextDetachKeepingHandle {
+            failsNextDetachKeepingHandle = false
+            throw TorrentEngineError(kind: .engineFailure)
+        }
         activeTorrentIDs.remove(id)
 
         if removeDelayNanoseconds > 0 {
@@ -459,6 +475,8 @@ actor FakeTorrentEngine {
     func setRemoveError(_ error: TorrentEngineError?) async {
         removeError = error
     }
+
+    func failNextDetachKeepingHandle() { failsNextDetachKeepingHandle = true }
 
     func setRemoveDelay(nanoseconds: UInt64) async {
         removeDelayNanoseconds = nanoseconds
@@ -680,8 +698,10 @@ struct TestStoreBundle {
 
 @MainActor
 func makeTestStoreBundle(
-    engine: FakeTorrentEngine,
+    engine: any TorrentEngine,
     router: ExternalOpenRouter,
+    rootURL: URL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ShatlTests-\(UUID().uuidString)", isDirectory: true),
     torrents: [TorrentRecord] = [],
     preferences: Preferences? = nil,
     queueJournal: DownloadQueueJournal? = nil,
@@ -706,8 +726,6 @@ func makeTestStoreBundle(
     /// after the snapshot; see `TorrentRowUpdateConductor`.
     spreadsCardNumbers: Bool = false
 ) -> TestStoreBundle {
-    let rootURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ShatlTests-\(UUID().uuidString)", isDirectory: true)
     let directories = DataDirectories(
         applicationSupportURL: rootURL.appendingPathComponent("ApplicationSupport", isDirectory: true),
         cachesURL: rootURL.appendingPathComponent("Caches", isDirectory: true)

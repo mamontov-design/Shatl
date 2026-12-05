@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <thread>
 #include <string>
 #include <unordered_map>
@@ -527,6 +528,24 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
     return LTTorrentRuntimeStatusDownloading;
 }
 
+static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::file_storage const& files) {
+    for (auto const file : files.file_range()) {
+        auto const size = files.file_size(file);
+        if (size == 0 || files.pad_file_at(file)
+            || params.file_priorities[static_cast<std::size_t>(file)] == lt::dont_download) {
+            continue;
+        }
+        // v1 selections can share a boundary piece with an unselected file.
+        auto const first = files.map_file(file, 0, 1).piece;
+        auto const last = files.map_file(file, size - 1, 1).piece;
+        if (last >= params.have_pieces.end_index()) { return false; }
+        for (auto piece = first; piece <= last; ++piece) {
+            if (!params.have_pieces[piece]) { return false; }
+        }
+    }
+    return true;
+}
+
 @implementation LTPreparedFile
 
 - (instancetype)initWithName:(NSString *)name
@@ -595,6 +614,10 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
     return self;
 }
 
+@end
+
+@interface LTTorrentSnapshot ()
+@property (nonatomic, readwrite) BOOL verifiedRestoreReady;
 @end
 
 @implementation LTTorrentSnapshot
@@ -1071,6 +1094,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
+    std::set<lt::torrent_handle> _restoresAwaitingDecision;
     // torrent_handle is weak. The last disk job may outlive remove_torrent().
     std::map<std::string, lt::torrent_handle> _closingHandlesByRecordID;
 #if DEBUG
@@ -1364,6 +1388,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     lt::session_proxy proxy = _session->abort();
     _session.reset();
     _handlesByRecordID.clear();
+    _restoresAwaitingDecision.clear();
     _closingHandlesByRecordID.clear();
     _magnetMetadataFetchesByToken.clear();
     _queueTrackerHints.clear();
@@ -2181,6 +2206,30 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                             usesResumeData:(BOOL)usesResumeData
                                         probeDownloadLimit:(int)probeDownloadLimit
                                                      error:(NSError * _Nullable __autoreleasing *)error {
+    return [self restoreTorrentWithTorrentFilePath:torrentFilePath
+                                suggestedSavePath:suggestedSavePath
+                                stopAfterDownload:stopAfterDownload
+                               sequentialDownload:sequentialDownload
+                              selectedFileIndices:selectedFileIndices
+                                 recordIdentifier:recordIdentifier
+                                      shouldStart:shouldStart
+                                   usesResumeData:usesResumeData
+                               probeDownloadLimit:probeDownloadLimit
+                         expectsCompletedSelection:NO
+                                            error:error];
+}
+
+- (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                       suggestedSavePath:(NSString *)suggestedSavePath
+                                        stopAfterDownload:(BOOL)stopAfterDownload
+                                       sequentialDownload:(BOOL)sequentialDownload
+                                       selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                          recordIdentifier:(NSString *)recordIdentifier
+                                               shouldStart:(BOOL)shouldStart
+                                            usesResumeData:(BOOL)usesResumeData
+                                        probeDownloadLimit:(int)probeDownloadLimit
+                                  expectsCompletedSelection:(BOOL)expectsCompletedSelection
+                                                     error:(NSError * _Nullable __autoreleasing *)error {
     auto restoreStartedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(
         @"restore.begin",
@@ -2224,6 +2273,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     params.flags &= ~lt::torrent_flags::auto_managed;
     params.flags |= lt::torrent_flags::duplicate_is_error;
     NSString *resumeDataStatus = @"missing";
+    bool const guardCompletedSelection = expectsCompletedSelection && shouldStart && usesResumeData;
 
     if (usesResumeData) {
         std::ifstream in(
@@ -2234,6 +2284,16 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             std::vector<char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             lt::error_code resumeError;
             lt::add_torrent_params resumed = lt::read_resume_data(data, resumeError);
+            if (guardCompletedSelection && !resumeError) {
+                auto const& saved = resumed.info_hashes;
+                auto const& archived = torrentInfo->info_hashes();
+                if ((!saved.has_v1() && !saved.has_v2())
+                    || (saved.has_v1() && saved.v1 != archived.v1)
+                    || (saved.has_v2() && saved.v2 != archived.v2)) {
+                    // Discard the entire foreign checkpoint, including paths and v2 trees.
+                    resumeError = lt::errors::mismatching_info_hash;
+                }
+            }
             if (!resumeError) {
                 resumed.ti = torrentInfo;
                 resumed.save_path = LTToStdString(normalizedSavePath);
@@ -2306,6 +2366,21 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
             isSelected ? lt::default_priority : lt::dont_download;
     }
 
+    // libtorrent persists stop_when_ready, but this hold belongs to one attachment.
+    params.flags &= ~lt::torrent_flags::stop_when_ready;
+    if (guardCompletedSelection) {
+        // Keep a complete checkpoint on the quick-check path. When pieces are
+        // missing from its map, let libtorrent hash the files already on disk.
+        params.flags &= ~(lt::torrent_flags::seed_mode | lt::torrent_flags::no_verify_files);
+        params.flags |= lt::torrent_flags::stop_when_ready;
+        params.piece_priorities.clear();
+        if (!LTHasAllSelectedPieces(params, fileStorage)) {
+            params.have_pieces.clear();
+            params.verified_pieces.clear();
+            params.unfinished_pieces.clear();
+        }
+    }
+
     // fastresume may contain the previous probe's cap. Only a current retry can set one.
     params.download_limit = probeDownloadLimit;
     // Resume data brings the limit it was saved with; the profile's holds.
@@ -2333,7 +2408,10 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     self->_handlesByRecordID[key] = handle;
     self->_stopAfterDownloadByRecordID[key] = stopAfterDownload;
 
-    if (shouldStart) {
+    if (guardCompletedSelection) {
+        // An immediate resume here could race the native stop_when_ready pause.
+        self->_restoresAwaitingDecision.insert(handle);
+    } else if (shouldStart) {
         handle.resume();
         handle.unset_flags(lt::torrent_flags::paused);
     } else {
@@ -2419,6 +2497,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
     // error is cleared; "Повторить" may reach a handle that was kept. One
     // the disk refused a write to also leaves upload mode, or it would seed
     // without downloading.
+    self->_restoresAwaitingDecision.erase(iterator->second);
     iterator->second.clear_error();
     iterator->second.unset_flags(lt::torrent_flags::upload_mode);
     self->_lastFileErrorByRecordID.erase(iterator->first);
@@ -2680,6 +2759,7 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         }
         return NO;
     }
+    self->_restoresAwaitingDecision.erase(iterator->second);
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
     self->_lastSnapshotStatusByRecordID.erase(key);
@@ -3426,7 +3506,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         stopAfterDownloadPending
     );
     auto handleIterator = self->_handlesByRecordID.find(recordKey);
-    if (handleIterator != self->_handlesByRecordID.end()
+    bool const heldForVerification = self->_restoresAwaitingDecision.count(handle) != 0;
+    if (!heldForVerification && handleIterator != self->_handlesByRecordID.end()
         && status.is_finished
         && self->_stopAfterDownloadByRecordID[recordKey]
         && !LTFlagEnabled(status.flags, lt::torrent_flags::paused)) {
@@ -3451,6 +3532,21 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                                                       recordKey:recordKey
                                                                          status:status];
     lt::error_code const reportedError = status.errc ? status.errc : writeRefusal;
+    bool const finished = status.is_finished || status.state == lt::torrent_status::finished
+        || status.state == lt::torrent_status::seeding;
+    bool const verifiedRestoreReady = heldForVerification && !reportedError
+        && LTFlagEnabled(status.flags, lt::torrent_flags::paused)
+        && !LTFlagEnabled(status.flags, lt::torrent_flags::stop_when_ready)
+        && (status.state == lt::torrent_status::downloading
+            || status.state == lt::torrent_status::finished || status.state == lt::torrent_status::seeding);
+    LTTorrentRuntimeStatus runtimeStatus = LTRuntimeStatusFromTorrentStatus(status);
+    if (reportedError) {
+        runtimeStatus = LTTorrentRuntimeStatusError;
+    } else if (verifiedRestoreReady) {
+        runtimeStatus = finished ? LTTorrentRuntimeStatusSeeding : LTTorrentRuntimeStatusDownloading;
+    } else if (heldForVerification) {
+        runtimeStatus = LTTorrentRuntimeStatusChecking;
+    }
 
     // For partial selections, compute progress from wanted bytes instead of relying
     // on `status.progress`, whose calculation base can change between launches.
@@ -3485,10 +3581,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
         );
     }
 
-    return [[LTTorrentSnapshot alloc] initWithRecordIdentifier:recordIdentifier
-                                                        status:reportedError
-                                                                ? LTTorrentRuntimeStatusError
-                                                                : LTRuntimeStatusFromTorrentStatus(status)
+    LTTorrentSnapshot *snapshot = [[LTTorrentSnapshot alloc] initWithRecordIdentifier:recordIdentifier
+                                                        status:runtimeStatus
                                                       progress:visibleProgress
                                     downloadSpeedBytesPerSecond:status.download_rate
                                       uploadSpeedBytesPerSecond:status.upload_payload_rate
@@ -3506,6 +3600,8 @@ static bool LTIsUTPSocket(lt::socket_type_t type) {
                                                    errorMessage:reportedError ? LTToNSString(reportedError.message()) : nil
                                                       errorCode:LTPOSIXErrorCode(reportedError)
                                                resumeDataStatus:resumeDataStatus];
-	}
+    snapshot.verifiedRestoreReady = verifiedRestoreReady;
+    return snapshot;
+}
 
 @end

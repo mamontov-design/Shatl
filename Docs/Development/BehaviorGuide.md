@@ -474,6 +474,14 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   This check identifies a previous attachment of the same card in the current
   engine session. The operating system controls the final writeback to the volume.
 
+- A previous completion applies to the selected files of the same attempt. On
+  restore, libtorrent may reuse a resume map that covers their pieces. An
+  incomplete map triggers a local file check. The bridge holds the handle
+  before transfer until AppStore receives the result for that attachment.
+  A complete selection can seed outside the download limit. A partial result
+  must pass ordinary queue admission before receiving payload. A check supplies
+  no transfer sample to the taster. Stop or a new attempt invalidates its result.
+
 - When one analysis badge left, AppKit remeasured the scrolling document to
   update the main window's size constraints. Only one card changed, and the
   window and list `body` counters stayed at zero (40 cards with Reduce Motion,

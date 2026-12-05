@@ -12,6 +12,8 @@ final class LocalWebSeed: @unchecked Sendable {
     private let queue = DispatchQueue(label: "LocalWebSeed")
     private let lock = NSLock()
     private var payloadValue = Data()
+    private var servedBytes = 0
+    var bytesServed: Int { lock.withLock { servedBytes } }
     private(set) var port: UInt16 = 0
 
     var payload: Data {
@@ -77,6 +79,7 @@ final class LocalWebSeed: @unchecked Sendable {
             }
         }
         let body = payload.subdata(in: range)
+        lock.withLock { servedBytes += body.count }
         let head = "HTTP/1.1 206 Partial Content\r\n"
             + "Content-Type: application/octet-stream\r\n"
             + "Content-Length: \(body.count)\r\n"

@@ -167,8 +167,11 @@ final class DownloadQueueIntegrationTests: XCTestCase {
             .init(id: record.id, status: status, progress: progress, metrics: record.metrics, errorState: nil)
         }
         await engine.setRestoreSnapshot(snapshot(active, .downloading, 0.4), for: active.id)
+        let verificationIDs = [intact.id: UUID(), repair.id: UUID()]
         for seed in [intact, repair] {
-            await engine.setRestoreSnapshot(snapshot(seed, .checking, 0), for: seed.id)
+            var pending = snapshot(seed, .checking, 0)
+            pending.verificationID = verificationIDs[seed.id]
+            await engine.setRestoreSnapshot(pending, for: seed.id)
         }
         store.bootstrapRuntimeState()
         let restored = await waitForCondition { store.torrents.count == 3 && !store.isRestoringSession }
@@ -184,7 +187,22 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         XCTAssertEqual(store.torrents.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), [active.id])
 
         let needsDownload = snapshot(repair, .downloading, 0.75)
-        store.applySnapshotsForTesting([snapshot(intact, .seeding, 1), needsDownload])
+        // Quick resume and even a transient downloading report cannot release the held handle.
+        store.applySnapshotsForTesting([needsDownload])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: repair.id)?.status, .checking)
+        XCTAssertEqual(store.torrentRecord(for: repair.id)?.progress, 1)
+        XCTAssertFalse(try XCTUnwrap(store.torrentRecord(for: repair.id)).isWaitingInDownloadQueue)
+
+        var verifiedIntact = snapshot(intact, .seeding, 1)
+        verifiedIntact.verifiedRestoreReady = true
+        verifiedIntact.verificationAttemptID = intact.attemptID
+        verifiedIntact.verificationID = verificationIDs[intact.id]
+        var verifiedRepair = snapshot(repair, .downloading, 0.75)
+        verifiedRepair.verifiedRestoreReady = true
+        verifiedRepair.verificationAttemptID = repair.attemptID
+        verifiedRepair.verificationID = verificationIDs[repair.id]
+        store.applySnapshotsForTesting([verifiedIntact, verifiedRepair])
         await store.waitForDownloadQueueForTesting()
         XCTAssertEqual(store.torrentRecord(for: intact.id)?.status, .seeding)
         XCTAssertEqual(store.torrentRecord(for: repair.id)?.isWaitingInDownloadQueue, true)
@@ -204,28 +222,218 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         _ = await store.prepareForTermination()
     }
 
-    func testRestoredSeedCanResumeDownloadingWhenForcedCheckFinishesBetweenPolls() async throws {
+    private func launchCheckingSeed(stopAfterDownload: Bool = false) async throws
+        -> (TestStoreBundle, FakeTorrentEngine, TorrentRecord, EngineTorrentSnapshot) {
         let engine = FakeTorrentEngine()
         let bundle = try makeBundle(engine: engine)
         let path = bundle.store.preferences.defaultDownloadPath
         try Data(repeating: 42, count: 1_024).write(to: URL(fileURLWithPath: path).appendingPathComponent("test-file.bin"))
-        let seed = makeTestRecord(savePath: path, status: .seeding, progress: 1)
+        var seed = makeTestRecord(savePath: path, status: .seeding, progress: 1)
+        seed.stopAfterDownload = stopAfterDownload
         let archive = try await bundle.archiveStore.destinationURL(for: seed.id)
         try Data("archive".utf8).write(to: archive)
         await bundle.sessionStore.replaceAllRecordsForTesting(from: [seed])
-        let incomplete = EngineTorrentSnapshot(id: seed.id, status: .downloading, progress: 0.995,
+        bundle.store.setDownloadQueueEnabled(false)
+        var incomplete = EngineTorrentSnapshot(id: seed.id, status: .checking, progress: 0.995,
                                                metrics: seed.metrics, errorState: nil)
+        incomplete.verificationID = UUID()
         await engine.setRestoreSnapshot(incomplete, for: seed.id)
         bundle.store.bootstrapRuntimeState()
-        let recheckRequested = await waitForAsyncCondition { await engine.recordedRecheckCallIDs() == [seed.id] }
-        XCTAssertTrue(recheckRequested)
-        await engine.enqueueActiveSnapshots([incomplete])
-        await bundle.store.refreshActiveSnapshotsForTesting()
+        let restored = await waitForCondition { !bundle.store.isRestoringSession && bundle.store.torrentRecord(for: seed.id)?.status == .checking }
+        XCTAssertTrue(restored)
+        var verified = incomplete
+        verified.status = .downloading
+        verified.verifiedRestoreReady = true
+        verified.verificationAttemptID = seed.attemptID
+        return (bundle, engine, seed, verified)
+    }
+
+    func testSeedOnlyStartsVerifiedRepairOnceWithQueueDisabled() async throws {
+        let (bundle, engine, seed, ready) = try await launchCheckingSeed()
+        var verified = ready
+        var staleError = ready
+        staleError.verificationID = nil
+        staleError.verificationAttemptID = nil
+        staleError.status = .error
+        staleError.errorState = ErrorCatalog.runtimeSnapshotError(debugReason: "obsolete handle")
+        bundle.store.applySnapshotsForTesting([staleError])
+        XCTAssertNil(bundle.store.torrentRecord(for: seed.id)?.errorState)
+        verified.verificationAttemptID = UUID()
+        bundle.store.applySnapshotsForTesting([verified])
+        verified.verificationAttemptID = seed.attemptID
+        verified.verificationID = UUID()
+        bundle.store.applySnapshotsForTesting([verified])
+        XCTAssertEqual(bundle.store.torrentRecord(for: seed.id)?.progress, 1)
+        verified = ready
+        bundle.store.applySnapshotsForTesting([verified])
         await bundle.store.waitForDownloadQueueForTesting()
+        bundle.store.applySnapshotsForTesting([verified])
+        await bundle.store.waitForDownloadQueueForTesting()
+        let starts = await engine.startedTorrentIDs
+        XCTAssertEqual(starts, [seed.id])
         let record = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
         XCTAssertEqual(record.status, .downloading)
-        XCTAssertEqual(record.lastKnownProgress, incomplete.progress)
+        XCTAssertEqual(record.lastKnownProgress, ready.progress)
         XCTAssertTrue(DownloadQueuePolicy.occupiesSlot(record))
+        _ = await bundle.store.prepareForTermination()
+    }
+
+    func testManualStopDuringVerificationSurvivesLateResultAndQuit() async throws {
+        let (bundle, engine, seed, ready) = try await launchCheckingSeed()
+        let store = bundle.store
+        store.stopTorrent(id: seed.id)
+        store.applySnapshotsForTesting([ready])
+        let stopped = await waitForCondition { store.torrentRecord(for: seed.id)?.status == .stopped && store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(stopped)
+        store.applySnapshotsForTesting([ready])
+        await store.waitForDownloadQueueForTesting()
+        let starts = await engine.startedTorrentIDs
+        XCTAssertTrue(starts.isEmpty)
+        _ = await store.prepareForTermination()
+        let persisted = await bundle.sessionStore.load().snapshot?.torrents.first
+        XCTAssertEqual(persisted?.status, .stopped)
+        XCTAssertNil(persisted?.downloadQueueOrder)
+    }
+
+    func testGuardedReadErrorKeepsPreviousCompletionAndRetriesWithAFreshCheck() async throws {
+        let (bundle, engine, seed, oldReady) = try await launchCheckingSeed()
+        var failure = oldReady
+        failure.status = .error
+        failure.progress = 0
+        failure.verifiedRestoreReady = false
+        failure.errorState = ErrorCatalog.runtimeSnapshotError(debugReason: "Permission denied", posixCode: 13)
+        bundle.store.applySnapshotsForTesting([failure])
+        var record = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
+        XCTAssertEqual(record.status, .error)
+        XCTAssertEqual(record.runtimeErrorState, failure.errorState)
+        XCTAssertEqual(record.lastKnownProgress, 1)
+        XCTAssertEqual(record.progress, 1)
+        bundle.store.applySnapshotsForTesting([oldReady])
+        XCTAssertEqual(bundle.store.torrentRecord(for: seed.id)?.status, .error)
+
+        var newReady = oldReady
+        newReady.verificationID = UUID()
+        await engine.setRestoreSnapshot(newReady, for: seed.id)
+        // A failed first detach leaves the errored, guarded owner registered.
+        await engine.failNextDetachKeepingHandle()
+        await engine.setRestoreSessionErrors([TorrentEngineError(kind: .duplicateTorrent)])
+        await engine.enqueueActiveSnapshots([failure])
+        bundle.store.retryAfterRuntimeError(id: seed.id)
+        let resumed = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            bundle.store.transitioningTorrentIDs.isEmpty && bundle.store.torrentRecord(for: seed.id)?.status == .downloading
+        }
+        XCTAssertTrue(resumed)
+        let entries = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(entries.map(\.expectsCompletedSelection), [true, true, true])
+        let starts = await engine.startedTorrentIDs
+        XCTAssertEqual(starts, [seed.id])
+        record = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
+        XCTAssertEqual(record.lastKnownProgress, newReady.progress)
+        XCTAssertNil(record.runtimeErrorState)
+        _ = await bundle.store.prepareForTermination()
+    }
+
+    func testDuplicatePartialHandleCannotBypassVerificationOnManualSeedStart() async throws {
+        let (bundle, engine, seed, ready) = try await launchCheckingSeed()
+        let store = bundle.store
+        store.stopTorrent(id: seed.id)
+        let stopped = await waitForCondition { store.torrentRecord(for: seed.id)?.status == .stopped && store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(stopped)
+        var partial = ready
+        partial.verifiedRestoreReady = false
+        partial.verificationID = nil
+        partial.verificationAttemptID = nil
+        await engine.setHandleActive(true, for: seed.id)
+        await engine.enqueueActiveSnapshots([partial])
+        await engine.setRestoreSessionErrors([TorrentEngineError(kind: .duplicateTorrent)])
+        var held = ready
+        held.status = .checking
+        held.verifiedRestoreReady = false
+        held.verificationID = UUID()
+        await engine.setRestoreSnapshot(held, for: seed.id)
+        store.startTorrent(id: seed.id)
+        let checking = await waitForCondition { store.torrentRecord(for: seed.id)?.status == .checking && store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(checking)
+        let starts = await engine.startedTorrentIDs
+        XCTAssertTrue(starts.isEmpty)
+        let detaches = await engine.recordedRemoveCalls()
+        XCTAssertEqual(detaches.map(\.id), [seed.id, seed.id])
+        _ = await store.prepareForTermination()
+    }
+
+    func testFailedReleaseKeepsTheVerifiedPartialProgressForNextStart() async throws {
+        let (bundle, engine, seed, ready) = try await launchCheckingSeed()
+        await engine.setHandleActive(false, for: seed.id)
+        bundle.store.applySnapshotsForTesting([ready])
+        await bundle.store.waitForDownloadQueueForTesting()
+        let record = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
+        XCTAssertNotNil(record.runtimeErrorState)
+        XCTAssertEqual(record.status, .error)
+        XCTAssertEqual(record.progress, ready.progress)
+        XCTAssertEqual(record.lastKnownProgress, ready.progress)
+        XCTAssertFalse(record.expectsCompletedSelection)
+        let saved = await bundle.sessionStore.load().snapshot?.torrents.first
+        XCTAssertEqual(saved?.progress, ready.progress)
+        XCTAssertEqual(saved?.status, .stopped)
+        _ = await bundle.store.prepareForTermination()
+    }
+
+    func testRelaunchDuringVerificationRequiresTheNewHandlesOwnResult() async throws {
+        let (first, firstEngine, seed, oldReady) = try await launchCheckingSeed()
+        // The final poll can discover the missing pieces after quit has closed admission.
+        await firstEngine.enqueueActiveSnapshots([oldReady])
+        let canQuit = await first.store.prepareForTermination()
+        XCTAssertTrue(canQuit)
+        let firstStarts = await firstEngine.startedTorrentIDs
+        XCTAssertTrue(firstStarts.isEmpty)
+        let saved = await first.sessionStore.load().snapshot?.torrents.first
+        XCTAssertEqual(saved?.status, .checking)
+        XCTAssertEqual(saved?.progress, 1)
+        let engine = FakeTorrentEngine()
+        let second = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: first.rootURL,
+                                         preferences: first.store.preferences)
+        var check = oldReady
+        check.status = .checking
+        check.verifiedRestoreReady = false
+        check.verificationID = UUID()
+        await engine.setRestoreSnapshot(check, for: seed.id)
+        second.store.bootstrapRuntimeState()
+        let restored = await waitForCondition { !second.store.isRestoringSession && second.store.torrentRecord(for: seed.id)?.status == .checking }
+        XCTAssertTrue(restored)
+        let entries = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(entries.first?.expectsCompletedSelection, true)
+        second.store.applySnapshotsForTesting([oldReady])
+        await second.store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(second.store.torrentRecord(for: seed.id)?.progress, 1)
+        var newReady = oldReady
+        newReady.verificationID = check.verificationID
+        second.store.applySnapshotsForTesting([newReady])
+        await second.store.waitForDownloadQueueForTesting()
+        let starts = await engine.startedTorrentIDs
+        XCTAssertEqual(starts, [seed.id])
+        _ = await second.store.prepareForTermination()
+    }
+
+    func testVerifiedCompleteHonorsStopAfterDownloadAndCanBeManuallyStartedAgain() async throws {
+        let (bundle, engine, seed, partial) = try await launchCheckingSeed(stopAfterDownload: true)
+        var complete = partial
+        complete.status = .seeding
+        complete.progress = 1
+        bundle.store.applySnapshotsForTesting([complete])
+        await bundle.store.waitForDownloadQueueForTesting()
+        let stopped = try XCTUnwrap(bundle.store.torrentRecord(for: seed.id))
+        XCTAssertEqual(stopped.status, .completed)
+        XCTAssertFalse(stopped.stopAfterDownload)
+        let initialStarts = await engine.startedTorrentIDs
+        XCTAssertTrue(initialStarts.isEmpty)
+
+        complete.verificationID = UUID()
+        await engine.setRestoreSnapshot(complete, for: seed.id)
+        bundle.store.startTorrent(id: seed.id)
+        let started = await waitForCondition { bundle.store.torrentRecord(for: seed.id)?.status == .seeding }
+        XCTAssertTrue(started)
+        let starts = await engine.startedTorrentIDs
+        XCTAssertEqual(starts, [seed.id])
         _ = await bundle.store.prepareForTermination()
     }
 

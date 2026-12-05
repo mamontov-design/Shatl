@@ -412,6 +412,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var pendingSleepingDetachIDs: Set<UUID> = []
     private var restoreProgressFloorByID: [UUID: Double] = [:]
     private var restoreRecheckRequestedIDs: Set<UUID> = []
+    // The native check owns this handle until its matching result is released or detached.
+    private var restoreVerificationIDs: [UUID: UUID] = [:]
+    private var readyVerifiedRestores: [UUID: EngineTorrentSnapshot] = [:]
+    private var verifiedParkRetryAfter: [UUID: ContinuousClock.Instant] = [:]
     private var removingTorrentHashesByID: [UUID: String] = [:]
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
@@ -2417,11 +2421,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             } else {
                 // When a completed torrent merely stops seeding, keep the user-facing
                 // state as completed instead of changing it to stopped.
-                candidateRecord.status = candidateRecord.progress >= 1.0
-                    || candidateRecord.status == .seeding
-                    || candidateRecord.status == .completed
-                    ? .completed
-                    : .stopped
+                if let ready = self.readyVerifiedRestores[id] {
+                    candidateRecord.progress = Self.verifiedSelectionProgress(ready)
+                    candidateRecord.lastKnownProgress = candidateRecord.progress
+                }
+                let confirmedFinish = self.restoreVerificationIDs[id] == nil
+                    ? candidateRecord.isFinishedForOpening : self.readyVerifiedRestores[id]?.status == .seeding
+                candidateRecord.status = confirmedFinish ? .completed : .stopped
                 candidateRecord.runtimeErrorState = nil
                 candidateRecord.metrics.downloadSpeedBytesPerSecond = 0
                 candidateRecord.metrics.uploadSpeedBytesPerSecond = 0
@@ -2512,6 +2518,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
 
             self.detachedTorrentIDs.insert(id)
+            self.clearRestoreVerification(id)
 
             if let index = self.torrents.firstIndex(where: { $0.id == id }) {
                 self.torrents[index] = candidateRecord
@@ -2633,6 +2640,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         for (record, _) in removals {
             removingTorrentHashesByID[record.id] = record.infoHash
             lastPersistedProgressBucketByID[record.id] = nil
+            clearRestoreVerification(record.id)
         }
         detachedTorrentIDs.subtract(removalIDs)
         userEvents.clearUnreadUserEvents(for: removalIDs)
@@ -2904,7 +2912,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
             return
         }
-        await restoreAndStart(record: stopped)
+        await restoreAndStart(record: stopped, retryingRuntimeError: true)
     }
 
     private func recheckUnavailableFolder(record: TorrentRecord) async {
@@ -3168,6 +3176,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
             if waitsForAdmission { detachedTorrentIDs.insert(record.id) }
             else { detachedTorrentIDs.remove(record.id) }
+            clearRestoreVerification(record.id)
             if let index = torrents.firstIndex(where: { $0.id == record.id }) {
                 torrents[index] = candidateRecord
             }
@@ -3685,7 +3694,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
             let restoreResult = await sessionRestoreCoordinator.restore(records: restoreCandidates)
             applyRestoredPersistentIssues(restoreResult.persistentIssues)
-            applySnapshots(restoreResult.snapshots)
+            applyRestoredSnapshots(restoreResult.snapshots)
             if preferences.downloadQueueEnabled { logQueueDecision(.restored) }
             let didApplyFallbackStatuses = applyRestoreFallbackStatuses(
                 restoreResult.fallbackStatusesByID,
@@ -3867,6 +3876,25 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
+    private func applyRestoredSnapshots(_ snapshots: [EngineTorrentSnapshot]) {
+        for snapshot in snapshots {
+            guard let token = snapshot.verificationID,
+                  let attempt = snapshot.verificationAttemptID, torrentRecord(for: snapshot.id)?.attemptID == attempt else { continue }
+            restoreVerificationIDs[snapshot.id] = token
+            readyVerifiedRestores[snapshot.id] = nil
+            verifiedParkRetryAfter[snapshot.id] = nil
+        }
+        applySnapshots(snapshots)
+    }
+
+    private func clearRestoreVerification(_ id: UUID) {
+        restoreVerificationIDs[id] = nil
+        readyVerifiedRestores[id] = nil
+        verifiedParkRetryAfter[id] = nil
+        restoreProgressFloorByID[id] = nil
+        restoreRecheckRequestedIDs.remove(id)
+    }
+
     private func applySnapshots(_ snapshots: [EngineTorrentSnapshot]) {
         // Identical snapshots still advance activity and publish due speeds
         // to the Dock and menu bar after their two-second interval.
@@ -3883,7 +3911,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         for index in updatedTorrents.indices {
             guard !updatedTorrents[index].isAutomaticRemovalPending,
                   !changingStopAfterDownloadIDs.contains(updatedTorrents[index].id),
-                  let snapshot = snapshotsByID[updatedTorrents[index].id] else { continue }
+                  var snapshot = snapshotsByID[updatedTorrents[index].id] else { continue }
             traceTransition(
                 torrentID: updatedTorrents[index].id,
                 phase: detachedTorrentIDs.contains(updatedTorrents[index].id) ? "snapshot.ignored.detached" : "snapshot.received",
@@ -3904,6 +3932,30 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 ]
             )
             guard !detachedTorrentIDs.contains(updatedTorrents[index].id) else { continue }
+            if let token = restoreVerificationIDs[snapshot.id] {
+                guard snapshot.verificationID == token,
+                      updatedTorrents[index].attemptID == snapshot.verificationAttemptID else { continue }
+                if snapshot.errorState != nil {
+                    // A failed read supplies no piece verdict. A retry must still verify the former seed.
+                    snapshot.progress = 1
+                    detachedTorrentIDs.insert(snapshot.id)
+                    clearRestoreVerification(snapshot.id)
+                } else {
+                    if snapshot.verifiedRestoreReady, snapshot.status == .downloading || snapshot.status == .seeding,
+                       verifiedParkRetryAfter[snapshot.id].map({ $0 <= now }) ?? true {
+                        readyVerifiedRestores[snapshot.id] = snapshot
+                        scheduleDownloadQueue()
+                    }
+                    // Until admission, hashing or a paused result is neither a transfer nor a completion.
+                    snapshot.status = .checking
+                    updatedTorrents[index].lastKnownProgress = 1
+                    snapshot.progress = 1
+                    snapshot.tasterSample = nil
+                }
+            } else if snapshot.verificationID != nil {
+                // A pre-release poll or a cancelled attachment can arrive after the next state.
+                continue
+            }
             let previousStatus = updatedTorrents[index].status
             let previousProgress = updatedTorrents[index].progress
             let previousMetrics = updatedTorrents[index].metrics
@@ -4119,8 +4171,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
             do {
                 try await self.engine.forceRecheck(id: torrentID)
-                // A short verification can finish between two engine polls.
-                if progressFloor >= 1 { self.acceptSeedRecheck(torrentID: torrentID) }
                 await self.refreshActiveSnapshots()
             } catch {
                 self.restoreProgressFloorByID[torrentID] = nil
@@ -4136,7 +4186,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         snapshot: EngineTorrentSnapshot
     ) {
         if snapshot.status == .checking {
-            acceptSeedRecheck(torrentID: torrentID)
             return
         }
         guard let progressFloor = restoreProgressFloorByID[torrentID],
@@ -4144,14 +4193,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return
         }
 
-        restoreProgressFloorByID[torrentID] = nil
-        restoreRecheckRequestedIDs.remove(torrentID)
-    }
-
-    /// Checking snapshots keep lastKnownProgress for display. Once the engine
-    /// checks a previously complete download, its verdict can legitimately be below 100%.
-    private func acceptSeedRecheck(torrentID: UUID) {
-        guard restoreProgressFloorByID[torrentID] == 1 else { return }
         restoreProgressFloorByID[torrentID] = nil
         restoreRecheckRequestedIDs.remove(torrentID)
     }
@@ -4697,8 +4738,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             torrents[index].persistentIssue = issue
             detachedTorrentIDs.insert(torrentID)
             torrents[index].runtimeErrorState = nil
-            restoreProgressFloorByID[torrentID] = nil
-            restoreRecheckRequestedIDs.remove(torrentID)
+            clearRestoreVerification(torrentID)
         }
     }
 
@@ -4713,8 +4753,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard let fallbackStatus = fallbackStatusesByID[torrentID] else { continue }
             guard !restoredSnapshotIDs.contains(torrentID) else { continue }
             guard torrents[index].persistentIssue == nil else { continue }
-            restoreProgressFloorByID[torrentID] = nil
-            restoreRecheckRequestedIDs.remove(torrentID)
+            clearRestoreVerification(torrentID)
 
             if torrents[index].status != fallbackStatus || torrents[index].runtimeErrorState != nil {
                 torrents[index].status = fallbackStatus
@@ -4788,6 +4827,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         let previousIssue = torrents[index].persistentIssue
 
         if let issue {
+            clearRestoreVerification(torrentID)
             let normalizedIssue = normalizedPersistentIssue(issue, for: torrents[index])
             torrents[index].persistentIssue = normalizedIssue
             detachedTorrentIDs.insert(torrentID)
@@ -4829,7 +4869,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     @discardableResult
     private func restoreAndStart(
-        record: TorrentRecord, isManualStart: Bool = false, probeDownloadLimit: Int? = nil,
+        record: TorrentRecord, isManualStart: Bool = false, retryingRuntimeError: Bool = false, probeDownloadLimit: Int? = nil,
         admissionIsCurrent: () -> Bool = { true }, onQueueAttach: (() -> Void)? = nil
     ) async -> RestoreStartOutcome {
         Self.logger.notice("Restore-start requested for torrent id=\(record.id.uuidString) status=\(record.status.rawValue) progress=\(String(format: "%.3f", record.progress))")
@@ -4900,7 +4940,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             sequentialDownload: record.sequentialDownload,
             shouldStart: true,
             usesResumeData: !record.hasUnstartedQueuePayload,
-            probeDownloadLimit: probeDownloadLimit
+            probeDownloadLimit: probeDownloadLimit,
+            expectsCompletedSelection: record.expectsCompletedSelection
         )
 
         let retryDelays: [UInt64] = [0, 150_000_000, 300_000_000]
@@ -4929,7 +4970,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                         torrents[index].seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
                     }
                 }
-                applySnapshots(snapshots)
+                applyRestoredSnapshots(snapshots)
 
                 if let index = torrentIndex(for: record.id),
                    let first = snapshots.first(where: { $0.id == record.id }),
@@ -4981,6 +5022,45 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 if engineError.kind == .duplicateTorrent {
                     guard !isPreparingForTermination, admissionIsCurrent() else { return .superseded }
                     do {
+                        if restoreEntry.expectsCompletedSelection || retryingRuntimeError {
+                            var owned = try await engine.reconcileSleepingTorrents([record]).first { $0.id == record.id }
+                            if owned == nil {
+                                let active = try await engine.fetchActiveSnapshots()
+                                applySnapshots(active.filter { $0.id != record.id })
+                                owned = active.first { $0.id == record.id }
+                            }
+                            guard !isPreparingForTermination, admissionIsCurrent(),
+                                  torrentRecord(for: record.id)?.attemptID == record.attemptID else { return .superseded }
+                            let healthy = owned.flatMap { $0.errorState == nil && $0.status != .error ? $0 : nil }
+                            let manualSeed = isManualStart || record.seedingChoiceSource == .manualStart
+                            let sameGuard = !retryingRuntimeError && healthy?.verificationID != nil
+                                && healthy?.verificationAttemptID == record.attemptID
+                            let establishedSeed = healthy?.verificationID == nil && healthy?.progress == 1
+                                && (healthy?.status == .seeding || healthy?.status == .completed)
+                                && (!record.stopAfterDownload || manualSeed)
+                            if var current = healthy, restoreEntry.expectsCompletedSelection, sameGuard || establishedSeed {
+                                if establishedSeed && manualSeed && record.stopAfterDownload {
+                                    _ = await engine.setStopAfterDownload(false, id: record.id)
+                                }
+                                if establishedSeed && current.status == .completed {
+                                    try await engine.startTorrent(id: record.id)
+                                    current.status = .checking
+                                }
+                                didAttach()
+                                if let index = torrentIndex(for: record.id), manualSeed {
+                                    torrents[index].seedingChoiceSource = .manualStart
+                                    if establishedSeed { torrents[index].stopAfterDownload = false }
+                                }
+                                applyRestoredSnapshots([current])
+                                await persistCriticalState()
+                                return .started
+                            }
+                            if restoreEntry.expectsCompletedSelection || owned?.verificationID != nil {
+                                // A failed held handle cannot be resumed by ordinary Start.
+                                try await engine.removeTorrent(id: record.id)
+                                continue
+                            }
+                        }
                         let directStartStartedAt = DispatchTime.now().uptimeNanoseconds
                         try await engine.setProbeDownloadLimit(id: record.id, bytesPerSecond: probeDownloadLimit)
                         guard !isPreparingForTermination, admissionIsCurrent() else {
@@ -4996,7 +5076,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                             if isManualStart {
                                 started.seedingChoiceSource = BehaviorChoiceSource.afterManualStart(of: record)
                             }
-                            started.status = record.progress >= 1.0 ? .seeding : .downloading
+                            started.status = .downloading
                             started.runtimeErrorState = nil
                             started.isSavedForLater = false
                             started.isSavedByChoice = false
@@ -5357,10 +5437,14 @@ extension AppStore {
         return true
     }
 
+    private var hasQueueWork: Bool {
+        preferences.downloadQueueEnabled || drainingDisabledQueue || !readyVerifiedRestores.isEmpty
+    }
+
     /// One serial admission path. A completing Stop or removal retains its slot until the
     /// handle is gone. Calls during a transition are coalesced by its final unlock.
     private func scheduleDownloadQueue() {
-        guard (preferences.downloadQueueEnabled || drainingDisabledQueue),
+        guard hasQueueWork,
               queueTask == nil, hasLoadedInitialSession, sessionLoadIssue == nil,
               !isPreparingForTermination, !isRestoringSession,
               !didBootstrap || didCompleteRuntimeBootstrap,
@@ -5369,7 +5453,7 @@ extension AppStore {
             guard let self else { return }
             defer { queueTask = nil }
             while !Task.isCancelled, !isPreparingForTermination, transitioningTorrentIDs.isEmpty,
-                  pendingTorrentAdditions.isEmpty, preferences.downloadQueueEnabled || drainingDisabledQueue {
+                  pendingTorrentAdditions.isEmpty, hasQueueWork {
                 guard await performNextQueueAction() else { break }
             }
         }
@@ -5406,12 +5490,15 @@ extension AppStore {
     private func performNextQueueAction() async -> Bool {
         closingTorrentIDs = await engine.closingTorrentIDs()
         guard !isPreparingForTermination, transitioningTorrentIDs.isEmpty, pendingTorrentAdditions.isEmpty,
-              preferences.downloadQueueEnabled || drainingDisabledQueue else { return false }
+              hasQueueWork else { return false }
+        if !readyVerifiedRestores.isEmpty, let ready = torrents.reversed().lazy.compactMap({ self.readyVerifiedRestores[$0.id] }).first {
+            return await completeVerifiedRestore(ready)
+        }
         // An uncertain handle retains one slot. Other available slots can still
         // be filled, and a disabled queue drains normally.
         // A seed whose previous instance has just closed resumes outside the download limit.
         if let seed = torrents.first(where: {
-            $0.isWaitingInDownloadQueue && $0.status == .stopped && $0.isFinishedForOpening
+            $0.isWaitingInDownloadQueue && $0.status == .stopped && $0.expectsCompletedSelection
                 && $0.errorState == nil && !$0.isSavedForLater && !$0.isAutomaticRemovalPending && !closingTorrentIDs.contains($0.id)
         }) {
             return await admitWaitingDownload(seed, manual: false, extra: false)
@@ -5460,6 +5547,77 @@ extension AppStore {
             }
         }
         return await admitWaitingDownload(next, manual: manual, extra: !hasRegularSlot)
+    }
+
+    private static func verifiedSelectionProgress(_ snapshot: EngineTorrentSnapshot) -> Double {
+        // Status is authoritative if wanted-byte arithmetic rounded up to one.
+        snapshot.status == .seeding ? 1 : min(snapshot.progress, Double(1).nextDown)
+    }
+
+    /// A held native handle may transfer only after its own check and current admission agree.
+    private func completeVerifiedRestore(_ ready: EngineTorrentSnapshot) async -> Bool {
+        let id = ready.id
+        readyVerifiedRestores[id] = nil
+        guard let token = ready.verificationID, restoreVerificationIDs[id] == token,
+              var record = torrentRecord(for: id), record.attemptID == ready.verificationAttemptID,
+              record.status == .checking, record.errorState == nil, !detachedTorrentIDs.contains(id) else { return true }
+        transitioningTorrentIDs.insert(id)
+        defer { transitioningTorrentIDs.remove(id) }
+
+        let complete = ready.status == .seeding
+        record.progress = Self.verifiedSelectionProgress(ready)
+        record.lastKnownProgress = record.progress
+        let available = DownloadQueuePolicy.availableSlots(in: torrents, limit: preferences.downloadQueueLimit - failedQueueDetaches.count)
+        let waitsForSlot = !complete && preferences.downloadQueueEnabled
+            && (available == 0 || torrents.contains { $0.isWaitingInDownloadQueue && !closingTorrentIDs.contains($0.id) })
+        if waitsForSlot {
+            guard await enqueueExistingDownload(record, order: nextDownloadQueueOrder()) else {
+                // Native reports the held result again. Retry only this write, leaving the other owners free.
+                readyVerifiedRestores[id] = nil
+                verifiedParkRetryAfter[id] = .now + .seconds(5)
+                return true
+            }
+            clearRestoreVerification(id)
+            do {
+                try await engine.removeTorrent(id: id)
+            } catch {
+                if TorrentEngineError.normalized(from: error).kind != .torrentNotFound {
+                    failedQueueDetaches.insert(id)
+                    if let index = torrentIndex(for: id) { torrents[index].downloadQueueOrder = nil }
+                    applyEngineError(error, to: id)
+                    await persistCriticalState()
+                }
+            }
+            return true
+        }
+
+        var verdict = ready
+        verdict.verifiedRestoreReady = false
+        verdict.verificationID = nil
+        verdict.verificationAttemptID = nil
+        verdict.progress = record.progress
+        if complete && record.stopAfterDownload {
+            verdict.status = .completed
+        } else {
+            do {
+                try await engine.resumeVerifiedRestore(id: id, attemptID: record.attemptID, verificationID: token)
+            } catch {
+                clearRestoreVerification(id)
+                detachedTorrentIDs.insert(id)
+                if let index = torrentIndex(for: id) {
+                    torrents[index].progress = record.progress
+                    torrents[index].lastKnownProgress = record.progress
+                }
+                applyEngineError(error, to: id)
+                await persistCriticalState()
+                return true
+            }
+        }
+        clearRestoreVerification(id)
+        applySnapshots([verdict])
+        if verdict.status == .completed { await detachSleepingHandlesIfNeeded() }
+        await persistCriticalState()
+        return true
     }
 
     /// Commit every demotion in one transaction, then detach, before the next admission.
@@ -5599,7 +5757,7 @@ extension AppStore {
             if let adaptive { return mayStartAdaptive(adaptive) }
             if let parallel { return mayStartParallel(parallel, ownsAdmission: true) }
             if let probeIncumbent { return mayStartProbe(incumbent: probeIncumbent, candidate: id) }
-            return !preferences.downloadQueueEnabled || record.isFinishedForOpening
+            return !preferences.downloadQueueEnabled || record.expectsCompletedSelection
                 || DownloadQueuePolicy.availableSlots(in: torrents, limit: preferences.downloadQueueLimit - failedQueueDetaches.count) > 0
                 || (extra && requestedQueueOverride == id)
         }
@@ -5608,7 +5766,7 @@ extension AppStore {
         if isProbe { admitted.downloadTasterOrder = record.downloadQueueOrder }
         admitted.downloadQueueOrder = nil
         admitted.isDownloadQueueOverride = extra && preferences.downloadQueueEnabled
-        admitted.status = record.isFinishedForOpening ? .checking : .downloading
+        admitted.status = record.expectsCompletedSelection ? .checking : .downloading
         // Both intents recover the original rank if the process exits before attach.
         guard await commitCriticalState([isProbe ? admitted : waiting]) == .saved else {
             if adaptive != nil { interrupted = "sessionSaveFailed" }
@@ -5715,7 +5873,7 @@ extension AppStore {
 
     private func tasterCandidates(_ waiting: [TorrentRecord], at now: TimeInterval) -> [DownloadTasterModel.Candidate] {
         waiting.compactMap { record in
-            guard let order = record.downloadQueueOrder, !record.isFinishedForOpening else { return nil }
+            guard let order = record.downloadQueueOrder, !record.expectsCompletedSelection else { return nil }
             let hint = tasterHints[record.id].flatMap { now - $0.at <= 600 ? $0 : nil }
             let selected = record.metrics.selectedBytes
             let fractionLeft = 1 - min(1, max(0, record.progress))

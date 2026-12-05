@@ -576,6 +576,79 @@ final class DownloadQueueStoreTests: XCTestCase {
     }
     #endif
 
+    func testFailedVerifiedRepairParkingRetriesAfterStorageReturnsEvenWhenMessageWasHidden() async throws {
+        let writer = ControllableSessionDataWriter()
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 1, writer: writer)
+        let store = bundle.store
+        var seed = records[5]
+        seed.status = .completed
+        seed.progress = 1
+        seed.lastKnownProgress = 1
+        seed.downloadQueueOrder = nil
+        store.torrents[5] = seed
+        try Data(repeating: 0, count: 1_024).write(to: URL(fileURLWithPath: seed.canonicalSavePath).appendingPathComponent("test-file.bin"))
+        var result = EngineTorrentSnapshot(id: seed.id, status: .checking, progress: 0, metrics: seed.metrics, errorState: nil)
+        result.verificationID = UUID()
+        result.verificationAttemptID = seed.attemptID
+        await engine.setRestoreSnapshot(result, for: seed.id)
+        store.startTorrent(id: seed.id)
+        let checking = await waitForCondition { store.torrentRecord(for: seed.id)?.status == .checking && store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(checking)
+        writer.setFailsAllWrites(true)
+        result.verifiedRestoreReady = true
+        result.status = .downloading
+        result.progress = 0.7
+        store.applySnapshotsForTesting([result])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertNotNil(store.sessionPersistenceIssue)
+        store.hideSessionPersistenceIssue()
+        writer.setFailsAllWrites(false)
+        store.applySnapshotsForTesting([result])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: seed.id)?.status, .checking)
+        try await Task.sleep(for: .seconds(5))
+        store.applySnapshotsForTesting([result])
+        await store.waitForDownloadQueueForTesting()
+        let parked = try XCTUnwrap(store.torrentRecord(for: seed.id))
+        XCTAssertTrue(parked.isWaitingInDownloadQueue)
+        XCTAssertEqual(parked.lastKnownProgress, 0.7)
+        let starts = await engine.startedTorrentIDs
+        XCTAssertTrue(starts.isEmpty)
+    }
+
+    func testSeedVerificationLeavesLiveProbeAndOtherQueueSlotsAlone() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 2)
+        let store = bundle.store
+        var seed = records[6]
+        seed.status = .completed
+        seed.progress = 1
+        seed.lastKnownProgress = 1
+        seed.downloadQueueOrder = nil
+        store.torrents[6] = seed
+        try Data(repeating: 0, count: 1_024).write(to: URL(fileURLWithPath: seed.canonicalSavePath).appendingPathComponent("test-file.bin"))
+        var check = EngineTorrentSnapshot(id: seed.id, status: .checking, progress: 0, metrics: seed.metrics, errorState: nil)
+        check.verificationAttemptID = seed.attemptID
+        check.verificationID = UUID()
+        await engine.setRestoreSnapshot(check, for: seed.id)
+        store.startTorrent(id: seed.id)
+        let checking = await waitForCondition { store.torrentRecord(for: seed.id)?.status == .checking && store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(checking)
+        await driveAdaptiveGroup(store, engine: engine, records: records, until: 22) { i, _ in i == 0 ? 0 : 800_000 }
+        let probe = records[5]
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.downloadTasterOrder, probe.downloadQueueOrder)
+        XCTAssertFalse(DownloadQueuePolicy.occupiesSlot(try XCTUnwrap(store.torrentRecord(for: seed.id))))
+
+        check.verifiedRestoreReady = true
+        check.status = .downloading
+        check.progress = 0.6
+        store.applySnapshotsForTesting([check])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertTrue(store.torrentRecord(for: seed.id)?.isWaitingInDownloadQueue == true)
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.downloadTasterOrder, probe.downloadQueueOrder)
+        let removed = await engine.recordedRemoveCalls()
+        XCTAssertEqual(removed.map(\.id), [seed.id])
+    }
+
     func testAdaptiveProbesUseDurableRanksAndUncapWithoutRestartOnDisable() async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 4)
         let store = bundle.store

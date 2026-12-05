@@ -76,6 +76,11 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
             || progress >= 1.0
     }
 
+    /// Restore can carry the previous completion through a stop or an interrupted check.
+    var expectsCompletedSelection: Bool {
+        !hasUnstartedQueuePayload && (isFinishedForOpening || lastKnownProgress >= 1)
+    }
+
     /// Early opening is opt-in and belongs to a genuinely single-file torrent,
     /// not one selected episode of a multi-file torrent. The locator checks disk existence.
     var allowsOpeningIncompleteFile: Bool {

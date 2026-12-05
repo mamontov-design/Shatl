@@ -12,6 +12,11 @@ nonisolated struct EngineTorrentSnapshot: Identifiable, Equatable, Sendable {
     var resumeDataStatus: EngineResumeDataStatus? = nil
     /// Runtime observations for scheduling. Never persisted or fed into card equality.
     var tasterSample: EngineTasterSample? = nil
+    /// A guarded restore holds the native handle before its first transfer.
+    /// The attempt identifies a redownload and the verification ID distinguishes reattachments.
+    var verificationAttemptID: UUID? = nil
+    var verificationID: UUID? = nil
+    var verifiedRestoreReady = false
 }
 
 /// Captured from the same libtorrent status as the presentation metrics. The
@@ -169,6 +174,8 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Changes only this handle. Passing nil releases its temporary probe limit.
     func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws
     func startTorrent(id: UUID) async throws
+    /// Release only the handle that supplied this verification result.
+    func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws
     func forceRecheck(id: UUID) async throws
     func checkpointTorrents(ids: [UUID]) async -> [EngineResumeCheckpointResult]
     /// Detaches the torrent and keeps its files: payload deletion belongs to

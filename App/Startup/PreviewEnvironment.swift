@@ -162,6 +162,8 @@ private actor PreviewTorrentEngine: TorrentEngine {
 
     func startTorrent(id: UUID) async throws {}
 
+    func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws {}
+
     func forceRecheck(id: UUID) async throws {}
 
     func checkpointTorrents(ids: [UUID]) async -> [EngineResumeCheckpointResult] {
