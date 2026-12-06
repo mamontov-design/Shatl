@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/shatl-logomark.png" alt="Shatl app icon" width="128">
+<img src=".github/assets/shatl-logomark-new.png" alt="Shatl app icon" width="128">
 
 # Shatl
 
