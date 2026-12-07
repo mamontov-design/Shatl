@@ -42,7 +42,7 @@
             }
           ],
           "glass" : true,
-          "image-name" : "level-1-a-letter (1).svg",
+          "image-name" : "level-1-a-letter.svg",
           "name" : "level-1-a-letter-v3",
           "position" : {
             "scale" : 8,
@@ -148,7 +148,43 @@
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "level-2-star-bigger.svg",
+          "image-name" : "level-2-star.svg",
+          "name" : "level-2-star-v4",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              -1,
+              0
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
+          "image-name" : "level-2-star.svg",
           "name" : "level-2-star-v3",
           "position" : {
             "scale" : 8,

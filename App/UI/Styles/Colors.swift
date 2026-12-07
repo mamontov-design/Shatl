@@ -426,11 +426,11 @@ nonisolated enum Oklab {
 
 /// One hue of the type wordmark at the three weights it is pinned to.
 struct WordmarkHue {
-    /// Weight 100: step 9 in light, 10 in dark, as `accentColored`.
+    /// Weight 300: step 9 in light, 10 in dark, as `accentColored`.
     let thin: Color
-    /// Weight 540, the standard set: step 8 in both themes.
+    /// Weight 400, the standard set: step 8 in both themes.
     let standard: Color
-    /// Weight 1000: step 6 in light, 7 in dark, where step 6 turns murky.
+    /// Weight 900: step 6 in light, 7 in dark, where step 6 turns murky.
     let bold: Color
 
     func color(weight: Double) -> Color {

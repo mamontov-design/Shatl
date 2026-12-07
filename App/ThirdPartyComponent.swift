@@ -14,6 +14,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
     case libtorrent
     case openSSL
     case sparkle
+    case squareBotSans
     case radixColors
 
     var id: Self { self }
@@ -24,6 +25,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .libtorrent: "libtorrent"
         case .openSSL: "OpenSSL"
         case .sparkle: "Sparkle"
+        case .squareBotSans: "Square Bot Sans"
         case .radixColors: "Radix Colors"
         }
     }
@@ -35,6 +37,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .libtorrent: "2.0.14"
         case .openSSL: "3.6.1"
         case .sparkle: "2.9.2"
+        case .squareBotSans: "2.009"
         case .radixColors: "3.0.0"
         }
     }
@@ -45,6 +48,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .boost: "Boost Software License 1.0"
         case .libtorrent: "BSD 3-Clause"
         case .openSSL: "Apache License 2.0"
+        case .squareBotSans: "SIL Open Font License 1.1"
         case .sparkle, .radixColors: "MIT"
         }
     }
@@ -66,6 +70,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
             URL(string: "https://openssl-library.org/source/license/")!
         case .sparkle:
             URL(string: "https://github.com/sparkle-project/Sparkle/blob/2.9.2/LICENSE")!
+        case .squareBotSans: URL(string: "https://github.com/thierryc/SquareBotSans/blob/v2.009/OFL.txt")!
         case .radixColors:
             URL(string: "https://github.com/radix-ui/colors/blob/main/LICENSE")!
         }
@@ -78,6 +83,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .libtorrent: "libtorrent-LICENSE.txt"
         case .openSSL: "OpenSSL-LICENSE.txt"
         case .sparkle: "Sparkle-LICENSE.txt"
+        case .squareBotSans: "SquareBotSans-LICENSE.txt"
         case .radixColors: "Radix-Colors-LICENSE.txt"
         }
     }

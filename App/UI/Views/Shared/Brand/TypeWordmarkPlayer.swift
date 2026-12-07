@@ -89,7 +89,7 @@ final class TypeWordmarkPlayer: ObservableObject {
 
     /// `standsStill` under Reduce Motion: the letters stand at the standard
     /// set, at once when it is turned on, and only the hue moves.
-    func style(at date: Date, standsStill: Bool = false) -> TypeWordmark.Style {
+    func style(at date: Date, standsStill: Bool = false, allowsWave: Bool = true) -> TypeWordmark.Style {
         let date = advanceClock(to: date)
         if standsStill {
             if drift == nil {
@@ -103,7 +103,7 @@ final class TypeWordmarkPlayer: ObservableObject {
             cycle = TypeWordmarkMotion.firstCycle(hue: lastHue, using: &random)
             cycleStart = date
         }
-        let style = movingStyle(at: date)
+        let style = movingStyle(at: date, allowsWave: allowsWave)
         lastHue = style.hue
         return style
     }
@@ -128,21 +128,26 @@ final class TypeWordmarkPlayer: ObservableObject {
         drift?.delay(by: interval)
     }
 
-    private func movingStyle(at date: Date) -> TypeWordmark.Style {
+    private func movingStyle(at date: Date, allowsWave: Bool) -> TypeWordmark.Style {
         var elapsed = max(0, date.timeIntervalSince(cycleStart))
         if elapsed > cycle.duration * 3 {
             // A first frame long after the player was made: go on from the
             // next cycle rather than play the cycles before it.
-            cycle = TypeWordmarkMotion.nextCycle(after: cycle, using: &random)
+            cycle = TypeWordmarkMotion.nextCycle(after: cycle, allowsWave: allowsWave, using: &random)
             cycleStart = date
             elapsed = 0
         }
         while elapsed >= cycle.duration {
             elapsed -= cycle.duration
             cycleStart += cycle.duration
-            cycle = TypeWordmarkMotion.nextCycle(after: cycle, using: &random)
+            cycle = TypeWordmarkMotion.nextCycle(after: cycle, allowsWave: allowsWave, using: &random)
         }
-        return TypeWordmarkMotion.clamped(cycle.timeline.value(time: elapsed))
+        var style = TypeWordmarkMotion.clamped(cycle.timeline.value(time: elapsed))
+        let progress = (elapsed - TypeWordmarkMotion.rebuildDuration) / Motion.wordmarkWaveDuration
+        if let reversed = cycle.target.waveReversed, (0..<1).contains(progress) {
+            style.wave = TypeWordmark.Wave(progress: progress, reversed: reversed)
+        }
+        return style
     }
 }
 

@@ -760,19 +760,29 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   the logomark): the empty list, where the box follows the mark shown
   (`heightFollowsMark`) and the window's title fades with the wordmark
   (`MainWindowTitle`); Settings → About, one box for both marks; the
-  onboarding, the logomark alone. Both use the single-storey SF Pro a (ss07).
-  The logomark centres the typographyPrimary 100 pt glyph by its ink bounds on the 84 pt
-  plate. Its weight ranges from 100 to 600. Above 460 the plate alone widens
-  smoothly to 88 pt at 600 and contracts along the same curve. The same frame morphs the central star through three SVG contours.
-  Below weight 300 and above width 120, the thin star extends towards the
-  38 pt thinest artwork, reaching it at weight 130 or less and width 145 or more. The star follows the wordmark’s hue cycle at a fixed palette step 9 under
+  onboarding, the logomark alone. Both use the bundled Square Bot Sans single-storey a.
+  Both start at weight 400 and width 120 and spend about 40% of active playback at
+  weight 350–480 and width 115–120.
+  The weight spans 300–900 and width 100–120. Regular rebuilds carry the incoming velocity into a crest and a smaller recoil before the glide.
+  About once every three cycles a 2.3 s wave
+  sweeps through the word in either direction, raising each glyph towards
+  width 120 and holding that width until weight peaks at 900 about 84 ms later. On release, each axis
+  springs past its resting value and settles as the next glyph takes the crest.
+  Overlapping letters share the playback clock. Each letter takes its fill from its own instantaneous weight.
+  The logomark centres the 100 pt glyph on its 84 pt plate. As weight rises
+  above 500 its bowl expands towards width 120 and its plate towards 88 pt.
+  The flat-ended star morphs from the 34 pt wide thin SVG to the 16 pt tall black SVG.
+  The previous three contours remain available as the original artwork in LogomarkStarMorphShape. Above weight 650 it shifts
+  smoothly right as the bowl widens, reaching 0.75 pt at weight 900 and width 120.
+  The star follows the wordmark’s hue cycle at a fixed palette step 9 under
   the app accent, including the hue drift under Reduce Motion. A system accent
   gives the star a solid system colour, and monochrome uses a 1 pt inner outline.
   The star keeps fill and outline on the same live contour and crossfades
   their opacity with cardState; scope that animation to opacity so the
   TimelineView-driven morph is not retimed or restarted.
   In About, “Shatl” appears beside Licences under the logomark, after the choice
-  has held for one second. The
+  has held for one second. This static name uses the bundled Square Bot Sans at
+  18 pt, weight 600 and width 120. The
   wordmark's colours (`Colors.Wordmark`: four hues, grey in monochrome, the macOS accent
   mixed by weight) and timings (`Motion.wordmark*`,
   `brandMarkChangeDuration`); under Reduce Motion both marks stand still,

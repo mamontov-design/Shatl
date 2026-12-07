@@ -26,15 +26,8 @@ enum TypeWordmarkMotion {
     /// quarter the width alone.
     static let bothAxesShare = 0.5
     static let weightAloneShare = 0.25
-    /// A rebuild moves the weight it changes at least this far, so it reads
-    /// as one. The width moves less with the weight, more alone; with the
-    /// weight it is free after the standard set and into it.
-    static let minimumWeightChange: Double = 200
-    static let minimumWidthChange: Double = 15
-    static let minimumWidthAloneChange: Double = 20
-    /// How far each axis glides.
-    static let glideWeights: ClosedRange<Double> = 50...80
-    static let glideWidths: ClosedRange<Double> = 6...12
+    static let glideWeights: ClosedRange<Double> = 12...22
+    static let glideWidths: ClosedRange<Double> = 0.6...1.2
     /// A rebuild moves the hue one or two places along the colour wheel.
     static let maximumHueStep = 2
     static let hueCount = 4
@@ -52,6 +45,7 @@ enum TypeWordmarkMotion {
         var axes: TypeWordmark.Axes
         var hue: Int
         var isStandard: Bool
+        var waveReversed: Bool?
         var change: Change
     }
 
@@ -82,13 +76,14 @@ enum TypeWordmarkMotion {
             axes: standard,
             hue: Int(startHue.rounded()),
             isStandard: true,
+            waveReversed: nil,
             change: .both
         )
         let start = TypeWordmark.Style(standard, hue: startHue)
         let glide = glideAmounts(using: &random)
         let direction = TypeWordmark.Axes(
             weight: Bool.random(using: &random) ? 1 : -1,
-            width: Bool.random(using: &random) ? 1 : -1
+            width: -1
         )
         let end = clamped(TypeWordmark.Axes(
             weight: standard.weight + direction.weight * glide.weight,
@@ -117,8 +112,8 @@ enum TypeWordmarkMotion {
         )
     }
 
-    static func nextCycle<R: RandomNumberGenerator>(after previous: Cycle, using random: inout R) -> Cycle {
-        var target = nextTarget(after: previous, using: &random)
+    static func nextCycle<R: RandomNumberGenerator>(after previous: Cycle, allowsWave: Bool = true, using random: inout R) -> Cycle {
+        var target = nextTarget(after: previous, allowsWave: allowsWave, using: &random)
         let start = previous.end
         let carried = previous.glideSpeed
         let glide = glideAmounts(using: &random)
@@ -139,15 +134,29 @@ enum TypeWordmarkMotion {
         let landing = TypeWordmark.Axes(weight: weight.landing, width: width.landing)
         let end = TypeWordmark.Axes(weight: weight.end, width: width.end)
         let speed = speed(from: landing, to: end, in: glideDuration)
+        let weightBounce = rebound(from: start.weight, to: landing.weight, in: TypeWordmark.weights)
+        let widthBounce = rebound(from: start.width, to: landing.width, in: TypeWordmark.widths)
         let hue = Double(target.hue)
 
         let timeline = KeyframeTimeline(initialValue: start) {
             KeyframeTrack(\TypeWordmark.Style.weight) {
-                CubicKeyframe(landing.weight, duration: rebuildDuration, startVelocity: carried.weight, endVelocity: speed.weight)
+                if target.change != .width {
+                    CubicKeyframe(weightBounce.peak, duration: rebuildDuration * 0.55, startVelocity: carried.weight, endVelocity: 0)
+                    CubicKeyframe(weightBounce.recoil, duration: rebuildDuration * 0.27, startVelocity: 0, endVelocity: 0)
+                    CubicKeyframe(landing.weight, duration: rebuildDuration * 0.18, startVelocity: 0, endVelocity: speed.weight)
+                } else {
+                    CubicKeyframe(landing.weight, duration: rebuildDuration, startVelocity: carried.weight, endVelocity: speed.weight)
+                }
                 CubicKeyframe(end.weight, duration: glideDuration, startVelocity: speed.weight, endVelocity: speed.weight)
             }
             KeyframeTrack(\TypeWordmark.Style.width) {
-                CubicKeyframe(landing.width, duration: rebuildDuration, startVelocity: carried.width, endVelocity: speed.width)
+                if target.change != .weight {
+                    CubicKeyframe(widthBounce.peak, duration: rebuildDuration * 0.55, startVelocity: carried.width, endVelocity: 0)
+                    CubicKeyframe(widthBounce.recoil, duration: rebuildDuration * 0.27, startVelocity: 0, endVelocity: 0)
+                    CubicKeyframe(landing.width, duration: rebuildDuration * 0.18, startVelocity: 0, endVelocity: speed.width)
+                } else {
+                    CubicKeyframe(landing.width, duration: rebuildDuration, startVelocity: carried.width, endVelocity: speed.width)
+                }
                 CubicKeyframe(end.width, duration: glideDuration, startVelocity: speed.width, endVelocity: speed.width)
             }
             KeyframeTrack(\TypeWordmark.Style.hue) {
@@ -163,6 +172,13 @@ enum TypeWordmarkMotion {
             end: TypeWordmark.Style(end, hue: hue),
             glideSpeed: speed
         )
+    }
+
+    /// At a range boundary the crest meets the limit and the recoil stays visible.
+    private static func rebound(from start: Double, to landing: Double, in range: ClosedRange<Double>)
+        -> (peak: Double, recoil: Double) {
+        let travel = landing - start
+        return (clamped(landing + 0.12 * travel, to: range), landing - 0.045 * travel)
     }
 
     /// A curve may carry an axis a little past its range as it turns back;
@@ -236,52 +252,37 @@ enum TypeWordmarkMotion {
 
     // MARK: Sets
 
-    private static func nextTarget<R: RandomNumberGenerator>(after previous: Cycle, using random: inout R) -> Target {
+    private static func nextTarget<R: RandomNumberGenerator>(
+        after previous: Cycle, allowsWave: Bool, using random: inout R
+    ) -> Target {
         let hue = nextHue(after: previous.target.hue, using: &random)
-        let standard = TypeWordmark.standard
-        let last = previous.target.axes
-
-        if !previous.target.isStandard {
-            let isDue = previous.setsSinceStandard >= maximumSetsBetweenStandards
-            let comesByChance = Double.random(in: 0..<1, using: &random) < standardShare
-                && abs(standard.weight - last.weight) >= minimumWeightChange
-            if isDue || comesByChance {
-                return Target(axes: standard, hue: hue, isStandard: true, change: .both)
-            }
+        if !previous.target.isStandard,
+           previous.setsSinceStandard >= maximumSetsBetweenStandards || Double.random(in: 0..<1, using: &random) < standardShare {
+            return Target(axes: TypeWordmark.standard, hue: hue, isStandard: true, waveReversed: nil, change: .both)
+        }
+        if allowsWave, previous.target.waveReversed == nil, Double.random(in: 0..<1, using: &random) < 0.65 {
+            return Target(axes: .init(weight: 400, width: 114), hue: hue, isStandard: false,
+                          waveReversed: Bool.random(using: &random), change: .both)
         }
 
-        // Before a standard set that is due the weight moves and keeps clear
-        // of the standard weight, so that rebuild reads as one too.
-        let setsSinceStandard = previous.target.isStandard ? 1 : previous.setsSinceStandard + 1
-        let standardIsDueNext = setsSinceStandard >= maximumSetsBetweenStandards
-        var change = randomChange(using: &random)
-        if change == .width, standardIsDueNext {
-            change = .both
-        }
-
+        let last = previous.end.axes
+        let home = (350...480).contains(last.weight) && (115...120).contains(last.width)
+        let change = home ? randomChange(using: &random) : .both
+        let excursion = Double.random(in: 0..<1, using: &random) < 0.82
         var axes = last
         if change != .width {
-            axes.weight = randomValue(
-                in: TypeWordmark.weights,
-                awayFrom: standardIsDueNext ? [last.weight, standard.weight] : [last.weight],
-                by: minimumWeightChange,
-                using: &random
-            )
+            if excursion {
+                // A second landing on the same extreme would pin the glide there.
+                let goHeavy = last.weight < 350 || (last.weight < 850 && Bool.random(using: &random))
+                axes.weight = goHeavy ? TypeWordmark.weights.upperBound : TypeWordmark.weights.lowerBound
+            } else {
+                axes.weight = Double.random(in: 365...465, using: &random)
+            }
         }
         if change != .weight {
-            // With the weight, the width after the standard set is free:
-            // keeping clear of 132, high in the widths, would send it down
-            // almost every time, and thin letters with it. Alone, it has to
-            // move to be seen, and from 132 that is down.
-            let isFree = change == .both && previous.target.isStandard
-            axes.width = randomValue(
-                in: TypeWordmark.widths,
-                awayFrom: isFree ? [] : [last.width],
-                by: change == .width ? minimumWidthAloneChange : minimumWidthChange,
-                using: &random
-            )
+            axes.width = excursion && last.width > 102 ? 100 : Double.random(in: 116...120, using: &random)
         }
-        return Target(axes: axes, hue: hue, isStandard: false, change: change)
+        return Target(axes: axes, hue: hue, isStandard: false, waveReversed: nil, change: change)
     }
 
     private static func randomChange<R: RandomNumberGenerator>(using random: inout R) -> Change {
@@ -296,47 +297,6 @@ enum TypeWordmarkMotion {
             .map { hue + $0 }
             .filter { $0 != hue && (0..<hueCount).contains($0) }
         return choices.randomElement(using: &random) ?? hue
-    }
-
-    /// A random value of `range` at least `gap` from each of `others`, any
-    /// of them as likely. The ranges always leave room: the weight has 900
-    /// to keep clear of two gaps of 400, the width 50 to keep clear of one
-    /// gap of 40. Should none be left, the end of the range farthest from
-    /// the first of `others`.
-    private static func randomValue<R: RandomNumberGenerator>(
-        in range: ClosedRange<Double>,
-        awayFrom others: [Double],
-        by gap: Double,
-        using random: inout R
-    ) -> Double {
-        var pieces = [range]
-        for other in others {
-            pieces = pieces.flatMap { piece -> [ClosedRange<Double>] in
-                var kept: [ClosedRange<Double>] = []
-                if piece.lowerBound <= other - gap {
-                    kept.append(piece.lowerBound...min(piece.upperBound, other - gap))
-                }
-                if piece.upperBound >= other + gap {
-                    kept.append(max(piece.lowerBound, other + gap)...piece.upperBound)
-                }
-                return kept
-            }
-        }
-        guard let first = pieces.first else {
-            let last = others.first ?? range.lowerBound
-            return last - range.lowerBound > range.upperBound - last ? range.lowerBound : range.upperBound
-        }
-        let total = pieces.reduce(0) { $0 + $1.upperBound - $1.lowerBound }
-        guard total > 0 else { return first.lowerBound }
-        var place = Double.random(in: 0..<total, using: &random)
-        for piece in pieces {
-            let length = piece.upperBound - piece.lowerBound
-            if place <= length {
-                return piece.lowerBound + place
-            }
-            place -= length
-        }
-        return pieces[pieces.count - 1].upperBound
     }
 
     // MARK: Glides

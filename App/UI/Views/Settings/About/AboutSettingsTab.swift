@@ -110,7 +110,7 @@ struct AboutSettingsTab: View {
             HStack(spacing: 8) {
                 if showsAppName {
                     Text(verbatim: "Shatl")
-                        .font(Font.system(size: 18, weight: .semibold).width(.expanded))
+                        .font(TypeWordmark.aboutNameFont)
                         .foregroundStyle(Colors.typographyPrimary)
                         .frame(height: 20)
                         .transition(

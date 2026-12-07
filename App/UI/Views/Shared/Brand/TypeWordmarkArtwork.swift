@@ -9,27 +9,21 @@ import SwiftUI
 /// Samples the letter, star and plate from the same instant of the wordmark cycle.
 nonisolated struct LogomarkFrame {
     let axes: TypeWordmark.Axes
+    let starOffsetX: CGFloat
     let starProgress: CGFloat
     let plateWidth: CGFloat
 
     init(playerAxes: TypeWordmark.Axes) {
-        let widths = TypeWordmark.widths
-        let weights = TypeWordmark.weights
-        let widthFraction = (playerAxes.width - widths.lowerBound) / (widths.upperBound - widths.lowerBound)
-        let weightFraction = (playerAxes.weight - weights.lowerBound) / (weights.upperBound - weights.lowerBound)
-        // Rescale the trajectory into 100...600, including its slow glide.
-        let weight = weights.lowerBound + weightFraction * (600 - weights.lowerBound)
-        axes = .init(weight: weight, width: playerAxes.width)
-
-        // The widest bowl can keep the thin contour up to weight 400.
-        let lastThinWeight = 320 + 80 * widthFraction
-        let compact = Self.smoothProgress(weight, from: lastThinWeight, to: 600)
-        // Below the thin contour, lengthen the rays only as both axes approach
-        // the light, expanded corner. A small plateau lets a glide reach the SVG.
-        let light = 1 - Self.smoothProgress(weight, from: 130, to: 300)
-        let expanded = Self.smoothProgress(playerAxes.width, from: 120, to: 145)
-        starProgress = compact - light * expanded
-        plateWidth = TypeWordmark.logomarkSize.width + 4 * Self.smoothProgress(weight, from: 460, to: 600)
+        let weight = playerAxes.weight
+        let widening = Self.smoothProgress(weight, from: 500, to: 900)
+        axes = .init(weight: weight, width: playerAxes.width + (120 - playerAxes.width) * widening)
+        let expanded = Self.smoothProgress(axes.width, from: 100, to: 120)
+        let light = 1 - Self.smoothProgress(weight, from: 300, to: 400)
+        let compact = Self.smoothProgress(weight, from: 350 + 50 * expanded, to: 900)
+        let narrowBowl = 0.7 * (1 - expanded) * (1 - compact)
+        starOffsetX = 0.75 * Self.smoothProgress(weight, from: 650, to: 900) * expanded
+        starProgress = compact + narrowBowl - light * expanded
+        plateWidth = TypeWordmark.logomarkSize.width + 4 * widening
     }
 
     private static func smoothProgress(_ value: Double, from start: Double, to end: Double) -> Double {
@@ -38,7 +32,7 @@ nonisolated struct LogomarkFrame {
     }
 }
 
-/// The wordmark in the system font, filled without glass. Its colour
+/// The wordmark in Square Bot Sans, filled without glass. Its colour
 /// follows the weight, the bolder the paler (`Colors.Wordmark`): in the
 /// app's own accent through four hues, in the monochrome appearance in grey,
 /// with the accent of macOS in that colour. It moves only while it is the
@@ -66,7 +60,7 @@ struct TypeWordmarkArtwork: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: playback == .stopped || (playback == .braking && !isBraking))) { context in
-            let style = player.style(at: context.date, standsStill: reduceMotion)
+            let style = player.style(at: context.date, standsStill: reduceMotion, allowsWave: mark == .wordmark)
             if mark == .logomark {
                 let frame = LogomarkFrame(playerAxes: style.axes)
                 ZStack {
@@ -80,11 +74,16 @@ struct TypeWordmarkArtwork: View {
                             ? Colors.Wordmark.starColor(at: style.hue)
                             : accentState.systemAccentColor
                     )
+                    .offset(x: frame.starOffsetX)
                 }
                 .frame(width: TypeWordmark.logomarkSize.width, height: TypeWordmark.logomarkSize.height)
+            } else if let wave = style.wave {
+                TypeWordmarkWaveArtwork(axes: style.axes, wave: wave) { weight in
+                    fillColor(hue: style.hue, weight: weight)
+                }
             } else {
                 TypeWordmarkShape(axes: style.axes)
-                    .fill(fillColor(for: style))
+                    .fill(fillColor(hue: style.hue, weight: style.weight))
             }
         }
         .onChange(of: playback, initial: true) { previous, next in
@@ -106,15 +105,15 @@ struct TypeWordmarkArtwork: View {
         reduceMotion && (usesMonochrome || !accentState.isUsingAppAccent)
     }
 
-    private func fillColor(for style: TypeWordmark.Style) -> Color {
+    private func fillColor(hue: Double, weight: Double) -> Color {
         if usesMonochrome {
-            Colors.Wordmark.gray.color(weight: style.weight)
+            Colors.Wordmark.gray.color(weight: weight)
         } else if accentState.isUsingAppAccent {
-            Colors.Wordmark.color(hue: style.hue, weight: style.weight)
+            Colors.Wordmark.color(hue: hue, weight: weight)
         } else {
             Colors.Wordmark.systemAccent(
                 accentState.systemAccentColor,
-                weight: style.weight,
+                weight: weight,
                 colorScheme: colorScheme
             )
         }

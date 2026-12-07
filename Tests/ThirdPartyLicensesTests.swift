@@ -27,7 +27,9 @@ final class ThirdPartyLicensesTests: XCTestCase {
     func testEveryComponentHasItsLicenceTextInTheApp() throws {
         let folder = try resources.appendingPathComponent("Licenses", isDirectory: true)
         let files = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
-        XCTAssertEqual(files, Set(ThirdPartyComponent.allCases.map(\.licenseFileName)))
+        XCTAssertEqual(files, Set(ThirdPartyComponent.allCases.map(\.licenseFileName)).union([
+            "SquareBotSans-AUTHORS.txt", "SquareBotSans-CONTRIBUTORS.txt"
+        ]))
         for component in ThirdPartyComponent.allCases {
             let license = try text("Licenses/\(component.licenseFileName)")
             XCTAssertGreaterThan(license.count, 500, component.name)

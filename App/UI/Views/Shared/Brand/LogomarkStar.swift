@@ -48,6 +48,8 @@ struct LogomarkStar: View {
 }
 
 nonisolated struct LogomarkStarMorphShape: Shape {
+    enum Artwork { case current, original }
+    var artwork: Artwork = .current
     var progress: CGFloat
 
     var animatableData: CGFloat {
@@ -56,14 +58,21 @@ nonisolated struct LogomarkStarMorphShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        if artwork == .current {
+            return newStar(in: rect)
+        }
         // Zero is thin. Move from its matching nodes towards either SVG.
         let targetStart = progress < 0 ? Self.thinnestStart : Self.boldStart
         let targetSegments = progress < 0 ? Self.thinnestSegments : Self.boldSegments
+        // Fit the two original endpoint drawings to the counter in Square Bot Sans.
+        let endpointScale: CGFloat = progress < 0 ? 34.0 / 38 : 16.0 / 20
         let fraction = abs(progress)
         func point(from thin: CGPoint, to target: CGPoint) -> CGPoint {
-            mapped(CGPoint(
-                x: thin.x + (target.x - thin.x) * fraction,
-                y: thin.y + (target.y - thin.y) * fraction
+            let fitted = CGPoint(x: 42 + (target.x - 42) * endpointScale,
+                                 y: 42 + (target.y - 42) * endpointScale)
+            return mapped(CGPoint(
+                x: thin.x + (fitted.x - thin.x) * fraction,
+                y: thin.y + (fitted.y - thin.y) * fraction
             ), in: rect)
         }
 
@@ -79,6 +88,74 @@ nonisolated struct LogomarkStarMorphShape: Shape {
         path.closeSubpath()
         return path
     }
+
+    // Both SVGs have flat tips. Trace one corner and reflect it around the
+    // drawing centre, reversing the cubic handles on alternate corners.
+    private func newStar(in rect: CGRect) -> Path {
+        let fraction = progress < 0 ? (progress + 1) * 8 / 18 : (8 + progress * 10) / 18
+        let thinScale: CGFloat = 34.0 / 41
+        let blackScale: CGFloat = 16.0 / 20
+        func blend(_ thin: CGFloat, _ black: CGFloat) -> CGFloat {
+            thin * thinScale * (1 - fraction) + black * blackScale * fraction
+        }
+
+        var path = Path()
+        for corner in 0..<4 {
+            let left = corner == 0 || corner == 3
+            let upper = corner < 2
+            let forward = corner == 0 || corner == 2
+            func point(_ thin: CGPoint, _ black: CGPoint) -> CGPoint {
+                // The thin SVG's right ray extends one unit further than the left.
+                let x = blend((left ? -thin.x : thin.x) - 0.5, left ? -black.x : black.x)
+                let y = blend(thin.y, black.y) * (upper ? -1 : 1)
+                return mapped(CGPoint(x: 42 + x, y: 42 + y), in: rect)
+            }
+            let sideTip = point(CGPoint(x: left ? 20 : 21, y: 1), CGPoint(x: 9, y: 3))
+            let topTip = point(CGPoint(x: 1, y: 19), CGPoint(x: 3, y: 10))
+            let start = point(Self.newThinStart, Self.newBlackStart)
+            if corner == 0 { path.move(to: sideTip) }
+            else { path.addLine(to: forward ? sideTip : topTip) }
+            let segments = Self.newThinCorner.indices
+            if forward {
+                path.addLine(to: start)
+                for i in segments {
+                    let thin = Self.newThinCorner[i], black = Self.newBlackCorner[i]
+                    path.addCurve(to: point(thin.end, black.end), control1: point(thin.control1, black.control1),
+                                  control2: point(thin.control2, black.control2))
+                }
+                path.addLine(to: topTip)
+            } else {
+                path.addLine(to: point(Self.newThinCorner[3].end, Self.newBlackCorner[3].end))
+                for i in segments.reversed() {
+                    let thin = Self.newThinCorner[i], black = Self.newBlackCorner[i]
+                    let end = i == 0 ? start : point(Self.newThinCorner[i - 1].end, Self.newBlackCorner[i - 1].end)
+                    path.addCurve(to: end, control1: point(thin.control2, black.control2),
+                                  control2: point(thin.control1, black.control1))
+                }
+                path.addLine(to: sideTip)
+            }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    // New/star-shape-thin.svg, distances from its symmetry axes.
+    private static let newThinStart = CGPoint(x: 10.6, y: 1)
+    private static let newThinCorner = [
+        MorphCubicSegment(control1: CGPoint(x: 8.91985, y: 1), control2: CGPoint(x: 7.659725, y: 1), end: CGPoint(x: 6.6592125, y: 1.08175)),
+        MorphCubicSegment(control1: CGPoint(x: 5.6587, y: 1.1635), control2: CGPoint(x: 4.9178, y: 1.327), end: CGPoint(x: 4.2761, y: 1.654)),
+        MorphCubicSegment(control1: CGPoint(x: 3.1471, y: 2.2292), control2: CGPoint(x: 2.2292, y: 3.1471), end: CGPoint(x: 1.654, y: 4.2761)),
+        MorphCubicSegment(control1: CGPoint(x: 1, y: 5.5595), control2: CGPoint(x: 1, y: 7.2397), end: CGPoint(x: 1, y: 10.6)),
+    ]
+
+    // New/star-shape-black.svg, distances from its symmetry axes.
+    private static let newBlackStart = CGPoint(x: 9, y: 3)
+    private static let newBlackCorner = [
+        MorphCubicSegment(control1: CGPoint(x: 8.5858, y: 3), control2: CGPoint(x: 8.264, y: 3), end: CGPoint(x: 8, y: 3.0055)),
+        MorphCubicSegment(control1: CGPoint(x: 7.6719, y: 3.0122), control2: CGPoint(x: 7.4332, y: 3.0274), end: CGPoint(x: 7.2178, y: 3.0616)),
+        MorphCubicSegment(control1: CGPoint(x: 5.0784, y: 3.4004), control2: CGPoint(x: 3.4004, y: 5.0784), end: CGPoint(x: 3.0616, y: 7.2178)),
+        MorphCubicSegment(control1: CGPoint(x: 3, y: 7.6065), control2: CGPoint(x: 3, y: 8.071), end: CGPoint(x: 3, y: 9)),
+    ]
 
     private func mapped(_ point: CGPoint, in rect: CGRect) -> CGPoint {
         CGPoint(

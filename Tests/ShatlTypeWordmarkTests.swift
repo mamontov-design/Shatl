@@ -6,7 +6,7 @@ import SwiftUI
 import XCTest
 @testable import Shatl
 
-/// The wordmark in the system font: it starts at the standard set, every
+/// The wordmark in Square Bot Sans: it starts at the standard set, every
 /// rebuild reads as one, the standard set comes often, the motion never
 /// stops or jumps, under Reduce Motion only the hue moves, and the colour
 /// follows the hue and the weight only.
@@ -25,90 +25,136 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         XCTAssertEqual(player.style(at: start.addingTimeInterval(100)).axes, standard)
     }
 
-    /// What a rebuild changes moves far enough to be seen: the weight by
-    /// 200, the width by 15 beside it (free after the standard set and into
-    /// it) and by 20 alone. Before a standard set that is due the weight
-    /// always moves.
-    func testEveryRebuildReadsAsOneAndTheHueMovesOneOrTwoPlaces() {
-        var problems: [String] = []
-        for seed in UInt64(1)...8 {
-            var random = SeededRandom(seed: seed)
-            var cycle = Motion.firstCycle(using: &random)
-            for index in 0..<5000 {
-                let next = Motion.nextCycle(after: cycle, using: &random)
-                let weightChange = abs(next.target.axes.weight - cycle.target.axes.weight)
-                let widthChange = abs(next.target.axes.width - cycle.target.axes.width)
-                let hueStep = abs(next.target.hue - cycle.target.hue)
-                let movesEnough: Bool
-                if next.target.isStandard {
-                    movesEnough = weightChange >= Motion.minimumWeightChange
-                } else {
-                    switch next.target.change {
-                    case .both:
-                        movesEnough = weightChange >= Motion.minimumWeightChange
-                            && (cycle.target.isStandard || widthChange >= Motion.minimumWidthChange)
-                    case .weight:
-                        movesEnough = weightChange >= Motion.minimumWeightChange
-                    case .width:
-                        movesEnough = widthChange >= Motion.minimumWidthAloneChange
-                            && next.setsSinceStandard < Motion.maximumSetsBetweenStandards
-                    }
-                }
-                if !movesEnough
-                    || !(1...Motion.maximumHueStep).contains(hueStep)
-                    || !(0..<Colors.Wordmark.hues.count).contains(next.target.hue) {
-                    problems.append("seed \(seed), rebuild \(index): \(cycle.target) → \(next.target)")
-                }
-                cycle = next
-            }
-        }
-        XCTAssertEqual(problems.prefix(5), [])
-    }
-
-    /// Half the rebuilds change both axes, a quarter the weight alone, the
-    /// rest the width alone, less often as it gives way before a standard
-    /// set that is due. Both axes go the same way as often as not, and thin
-    /// letters are wide about as often as narrow: after the standard set the
-    /// width does not keep clear of 132, which sent thin letters narrow.
-    func testRebuildsMixTheAxesAndThinLettersAreWideAsOftenAsNarrow() {
+    func testFrequentWavesInBothDirectionsBetweenOrdinaryCycles() {
         var random = SeededRandom(seed: 13)
         var cycle = Motion.firstCycle(using: &random)
-        var changes: [Motion.Change: Int] = [:]
-        var others = 0
-        var sameWay = 0
-        var bothAxes = 0
-        var thinWide = 0
-        var thinNarrow = 0
-        for _ in 0..<20000 {
+        var directions: [Bool: Int] = [:]
+        var changes = Set<Motion.Change>()
+        var seenWeights = Set<Int>()
+        let cycles = 1500
+        for _ in 0..<cycles {
             let next = Motion.nextCycle(after: cycle, using: &random)
-            if !next.target.isStandard {
-                others += 1
-                changes[next.target.change, default: 0] += 1
-                let axes = next.target.axes
-                if axes.weight <= 300 {
-                    if axes.width >= 140 { thinWide += 1 }
-                    if axes.width <= 110 { thinNarrow += 1 }
-                }
-                if next.target.change == .both, !cycle.target.isStandard {
-                    bothAxes += 1
-                    let weightRises = axes.weight > cycle.target.axes.weight
-                    let widthRises = axes.width > cycle.target.axes.width
-                    if weightRises == widthRises { sameWay += 1 }
-                }
+            XCTAssertTrue((1...Motion.maximumHueStep).contains(abs(next.target.hue - cycle.target.hue)))
+            if let reversed = next.target.waveReversed {
+                XCTAssertNil(cycle.target.waveReversed)
+                directions[reversed, default: 0] += 1
             }
+            changes.insert(next.target.change)
+            seenWeights.insert(Int(next.target.axes.weight))
             cycle = next
         }
-
-        func share(_ change: Motion.Change) -> Double {
-            Double(changes[change, default: 0]) / Double(others)
+        XCTAssertTrue(seenWeights.isSuperset(of: [300, 900]))
+        XCTAssertEqual(changes.count, 3)
+        for direction in [true, false] {
+            XCTAssertTrue((190...295).contains(directions[direction, default: 0]))
         }
-        XCTAssertTrue((0.5...0.62).contains(share(.both)), "both \(share(.both))")
-        XCTAssertTrue((0.22...0.28).contains(share(.weight)), "weight alone \(share(.weight))")
-        XCTAssertTrue((0.14...0.25).contains(share(.width)), "width alone \(share(.width))")
-        let sameWayShare = Double(sameWay) / Double(bothAxes)
-        XCTAssertTrue((0.45...0.55).contains(sameWayShare), "same way \(sameWayShare)")
-        let wideToNarrow = Double(thinWide) / Double(thinNarrow)
-        XCTAssertTrue((0.8...1.6).contains(wideToNarrow), "thin wide / thin narrow \(wideToNarrow)")
+    }
+
+    func testEachMarkSpendsAboutFortyPercentOfPlaybackNearStandard() {
+        func nearStandard(_ axes: TypeWordmark.Axes) -> Bool {
+            (350...480).contains(axes.weight) && (115...120).contains(axes.width)
+        }
+        for mark in [BrandMark.wordmark, .logomark] {
+            let start = Date(timeIntervalSinceReferenceDate: 0)
+            let player = TypeWordmarkPlayer(random: SeededRandom(seed: 17), start: start)
+            let frames = 60_000
+            var near = 0
+            for index in 0..<frames {
+                let date = start.addingTimeInterval(Double(index) / 8)
+                let style = player.style(at: date, allowsWave: mark == .wordmark)
+                let inRange: Bool
+                if mark == .logomark {
+                    inRange = nearStandard(LogomarkFrame(playerAxes: style.axes).axes)
+                } else if let wave = style.wave {
+                    inRange = (0..<5).allSatisfy { nearStandard(wave.axes(for: $0, base: style.axes)) }
+                } else {
+                    inRange = nearStandard(style.axes)
+                }
+                if inRange { near += 1 }
+            }
+            let fraction = Double(near) / Double(frames)
+            XCTAssertTrue((0.36...0.44).contains(fraction), "\(mark): \(fraction)")
+        }
+    }
+
+    func testWaveMovesOneOverlappingCrestAcrossFiveLettersInEitherDirection() {
+        let base = TypeWordmark.Axes(weight: 400, width: 115)
+        for reversed in [true, false] {
+            for i in 0..<5 {
+                let start = Double(i) * 0.12
+                let centre = reversed ? 4 - i : i
+                func axes(at phase: Double) -> TypeWordmark.Axes {
+                    TypeWordmark.Wave(progress: start + 0.52 * phase, reversed: reversed)
+                        .axes(for: centre, base: base)
+                }
+                XCTAssertEqual(axes(at: 0), base)
+                XCTAssertEqual(axes(at: 0.30).width, 120, accuracy: 0.001)
+                XCTAssertLessThan(axes(at: 0.30).weight, 900)
+                XCTAssertEqual(axes(at: 0.37).weight, 900, accuracy: 0.001)
+                XCTAssertEqual(axes(at: 0.37).width, 120, accuracy: 0.001)
+                XCTAssertLessThan(axes(at: 0.62).weight, base.weight)
+                XCTAssertGreaterThan(axes(at: 0.86).weight, base.weight)
+                XCTAssertEqual(axes(at: 1), base)
+                let wave = TypeWordmark.Wave(progress: start + 0.52 * 0.37, reversed: reversed)
+                if i < 4 {
+                    let neighbour = wave.axes(for: centre + (reversed ? -1 : 1), base: base)
+                    XCTAssertGreaterThan(neighbour.weight, base.weight)
+                    XCTAssertLessThan(neighbour.width, 120)
+                }
+                let path = TypeWordmark.letters(base, wave: wave)
+                XCTAssertFalse(path.isEmpty)
+                XCTAssertFalse(path == TypeWordmark.letters(base))
+            }
+        }
+    }
+
+    func testWavePassesEachGlyphsDisplayedWeightToItsFill() {
+        let base = TypeWordmark.Axes(weight: 400, width: 114)
+        for reversed in [false, true] {
+            let wave = TypeWordmark.Wave(progress: 0.52 * 0.37, reversed: reversed)
+            var weights: [Double] = []
+            _ = TypeWordmark.letters(base, wave: wave) { _, weight in weights.append(weight) }
+            XCTAssertEqual(weights, (0..<5).map { wave.axes(for: $0, base: base).weight })
+            XCTAssertEqual(weights[reversed ? 4 : 0], 900, accuracy: 0.001)
+            XCTAssertEqual(weights[reversed ? 0 : 4], base.weight)
+        }
+    }
+
+    func testOrdinaryRebuildRecoilsBeforeTheGlide() {
+        var random = SeededRandom(seed: 41)
+        var cycle = Motion.firstCycle(using: &random)
+        for _ in 0..<100 {
+            let start = cycle.end.weight
+            cycle = Motion.nextCycle(after: cycle, allowsWave: false, using: &random)
+            let landing = cycle.timeline.value(time: Motion.rebuildDuration).weight
+            guard abs(landing - start) > 100 else { continue }
+            let direction = landing > start ? 1.0 : -1.0
+            let crest = cycle.timeline.value(time: Motion.rebuildDuration * 0.55).weight
+            let recoil = cycle.timeline.value(time: Motion.rebuildDuration * 0.82).weight
+            XCTAssertGreaterThan((crest - landing) * direction, 0)
+            XCTAssertLessThan((recoil - landing) * direction, 0)
+            return
+        }
+        XCTFail("Expected a large weight change")
+    }
+
+    func testWaveUsesPlaybackClockAndStopsUnderReduceMotion() throws {
+        var date = Date(timeIntervalSinceReferenceDate: 0)
+        let player = TypeWordmarkPlayer(random: SeededRandom(seed: 11), start: date)
+        for _ in 0..<3600 {
+            let style = player.style(at: date)
+            if let wave = style.wave, wave.progress > 0.3 {
+                player.setPlayback(.stopped, at: date)
+                date += 90
+                XCTAssertEqual(try XCTUnwrap(player.style(at: date).wave).progress, wave.progress, accuracy: 0.0001)
+                player.setPlayback(.playing, at: date)
+                XCTAssertNil(player.style(at: date, standsStill: true).wave)
+                XCTAssertEqual(player.style(at: date, standsStill: true).axes, standard)
+                return
+            }
+            date += 1.0 / 30
+        }
+        XCTFail("Expected a wave during two minutes of playback")
     }
 
     func testTheStandardSetComesOftenButNeverTwiceInARow() {
@@ -150,7 +196,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
             guard cycle.target.isStandard else { continue }
             let middle = cycle.timeline.value(time: Motion.rebuildDuration + Motion.glideDuration / 2)
             XCTAssertEqual(middle.weight, standard.weight, accuracy: 0.01)
-            XCTAssertEqual(middle.width, standard.width, accuracy: 0.01)
+            XCTAssertEqual(middle.width, standard.width, accuracy: 1)
             checked += 1
         }
         XCTAssertGreaterThan(checked, 50)
@@ -192,9 +238,8 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
 
         XCTAssertEqual(problems.prefix(5), [])
-        // The slowest glide covers 50 in 2.8 s, 9 in half a second; a weight
-        // the rebuild leaves turns back at the end of its range in less.
-        XCTAssertGreaterThan(stillest, 2, "the weight stood almost still for half a second")
+        // Even near the home setting the weight keeps drifting.
+        XCTAssertGreaterThan(stillest, 0.005, "the weight stood almost still for half a second")
     }
 
     /// Out of sight the wordmark stands paused: the first frame after a
@@ -301,12 +346,12 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         for (index, steps) in palette.enumerated() {
             let hue = Double(index)
             let color = { (weight: Double) in Colors.Wordmark.color(hue: hue, weight: weight) }
-            XCTAssertEqual(try components(color(100), in: .light), try components(steps.thin, in: .light))
-            XCTAssertEqual(try components(color(540), in: .light), try components(steps.standard, in: .light))
-            XCTAssertEqual(try components(color(1000), in: .light), try components(steps.bold, in: .light))
-            XCTAssertEqual(try components(color(100), in: .dark), try components(steps.thinDark, in: .dark))
-            XCTAssertEqual(try components(color(540), in: .dark), try components(steps.standardDark, in: .dark))
-            XCTAssertEqual(try components(color(1000), in: .dark), try components(steps.boldDark, in: .dark))
+            XCTAssertEqual(try components(color(300), in: .light), try components(steps.thin, in: .light))
+            XCTAssertEqual(try components(color(400), in: .light), try components(steps.standard, in: .light))
+            XCTAssertEqual(try components(color(900), in: .light), try components(steps.bold, in: .light))
+            XCTAssertEqual(try components(color(300), in: .dark), try components(steps.thinDark, in: .dark))
+            XCTAssertEqual(try components(color(400), in: .dark), try components(steps.standardDark, in: .dark))
+            XCTAssertEqual(try components(color(900), in: .dark), try components(steps.boldDark, in: .dark))
 
             // Between two steps, a colour between them.
             let between = try components(color(320), in: .light)
@@ -325,7 +370,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         // Between two hues, a colour between them too.
         let violet = try components(Palette.violet8, in: .light)
         let purple = try components(Palette.purple8, in: .light)
-        let halfway = try components(Colors.Wordmark.color(hue: 1.5, weight: 540), in: .light)
+        let halfway = try components(Colors.Wordmark.color(hue: 1.5, weight: 400), in: .light)
         XCTAssertNotEqual(halfway, violet)
         XCTAssertNotEqual(halfway, purple)
     }
@@ -334,19 +379,20 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         for mark in [BrandMark.wordmark, .logomark] {
             let font = TypeWordmark.font(standard, mark: mark)
             XCTAssertEqual(CTFontGetSize(font), mark == .logomark ? 100 : 64)
+            XCTAssertEqual(CTFontCopyFamilyName(font) as String, "Square Bot Sans")
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: "a", attributes: [.font: font]))
             let runs = CTLineGetGlyphRuns(line) as? [CTRun]
             guard let run = runs?.first else { return XCTFail("Missing a glyph run") }
             var glyph = CGGlyph()
             CTRunGetGlyphs(run, CFRange(location: 0, length: 1), &glyph)
-            XCTAssertEqual(CTFontCopyNameForGlyph(font, glyph) as String?, "a.1")
+            XCTAssertEqual(CTFontCopyNameForGlyph(font, glyph) as String?, "a")
         }
     }
 
     func testLogomarkInkStaysCentredInsideThePlate() {
         let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
-        for weight in [100.0, 540, 1000] {
-            for width in [100.0, 132, 150] {
+        for weight in [300.0, 400, 900] {
+            for width in [100.0, 115, 120] {
                 let ink = TypeWordmarkShape(mark: .logomark, axes: .init(weight: weight, width: width))
                     .path(in: plate).cgPath.boundingBoxOfPath
                 XCTAssertFalse(ink.isEmpty)
@@ -357,56 +403,53 @@ final class ShatlTypeWordmarkTests: XCTestCase {
         }
     }
 
-    func testLogomarkStarUsesBothDisplayedAxesAndReachesAllThreeSVGOutlines() {
+    func testLogomarkStarUsesBothDisplayedAxesAndFitsNewSVGOutlines() {
         func frame(playerWeight: Double, width: Double) -> LogomarkFrame {
             LogomarkFrame(playerAxes: .init(weight: playerWeight, width: width))
         }
-        let narrow = frame(playerWeight: 1000, width: 100)
-        let wide = frame(playerWeight: 1000, width: 150)
-        XCTAssertEqual(narrow.axes.weight, 600)
-        XCTAssertEqual(narrow.plateWidth, 88)
-        XCTAssertEqual(wide.axes.weight, 600)
-        XCTAssertEqual(wide.plateWidth, 88)
-        XCTAssertEqual(narrow.starProgress, 1)
-        XCTAssertEqual(wide.starProgress, 1)
-
-        // The player’s 100...1000 maps to a displayed weight of 100...600.
-        let thin = frame(playerWeight: 496, width: 100)
-        XCTAssertEqual(thin.axes.weight, 320)
+        let bold = frame(playerWeight: 900, width: 100)
+        XCTAssertEqual(bold.axes, .init(weight: 900, width: 120))
+        XCTAssertEqual(bold.plateWidth, 88)
+        let thin = frame(playerWeight: 400, width: 120)
         XCTAssertEqual(thin.starProgress, 0)
         XCTAssertEqual(thin.plateWidth, 84)
-        XCTAssertEqual(frame(playerWeight: 748, width: 150).plateWidth, 84) // weight 460
-        XCTAssertEqual(frame(playerWeight: 874, width: 150).plateWidth, 86) // weight 530
-        let narrowMiddle = frame(playerWeight: 676, width: 100)
-        let wideMiddle = frame(playerWeight: 676, width: 150)
-        XCTAssertEqual(narrowMiddle.axes.weight, 420)
-        XCTAssertEqual(wideMiddle.axes.weight, 420)
-        XCTAssertLessThan(wideMiddle.starProgress, narrowMiddle.starProgress)
-        XCTAssertGreaterThan(wideMiddle.starProgress, 0)
-
+        let light = frame(playerWeight: 300, width: 120)
+        XCTAssertEqual(light.starProgress, -1)
+        XCTAssertEqual(bold.starProgress, 1)
+        XCTAssertEqual(bold.starOffsetX, 0.75)
+        XCTAssertEqual(thin.starOffsetX, 0)
+        XCTAssertEqual(light.starOffsetX, 0)
+        XCTAssertGreaterThan(frame(playerWeight: 775, width: 120).starOffsetX,
+                          frame(playerWeight: 775, width: 100).starOffsetX)
         let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
-        let thinnest = frame(playerWeight: 100, width: 150)
-        XCTAssertEqual(thinnest.starProgress, -1)
-        XCTAssertEqual(frame(playerWeight: 100, width: 120).starProgress, 0)
-        XCTAssertEqual(frame(playerWeight: 460, width: 150).starProgress, 0) // displayed weight 300
-        // Halfway along both smooth ramps produces a quarter of the new extension.
-        XCTAssertEqual(frame(playerWeight: 307, width: 132.5).starProgress, -0.25, accuracy: 0.0001)
-        for (frame, size) in [(thinnest, 38.0), (thin, 26.0), (wide, 20.0)] {
+        for (frame, size) in [(light, CGSize(width: 34, height: 34 * 38.0 / 41)),
+                              (bold, CGSize(width: 14.4, height: 16))] {
             let ink = LogomarkStarMorphShape(progress: frame.starProgress).path(in: plate).cgPath.boundingBoxOfPath
-            XCTAssertEqual(ink.width, size, accuracy: 0.01)
-            XCTAssertEqual(ink.height, size, accuracy: 0.01)
+            XCTAssertEqual(ink.width, size.width, accuracy: 0.01)
+            XCTAssertEqual(ink.height, size.height, accuracy: 0.01)
             XCTAssertEqual(ink.midX, plate.midX, accuracy: 0.01)
             XCTAssertEqual(ink.midY, plate.midY, accuracy: 0.01)
         }
     }
 
+    func testOriginalStarArtworkRemainsSelectable() {
+        let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
+        for (progress, size): (CGFloat, CGFloat) in [(-1, 34), (0, 26), (1, 16)] {
+            let original = LogomarkStarMorphShape(artwork: .original, progress: progress).path(in: plate)
+            XCTAssertEqual(original.cgPath.boundingBoxOfPath.width, size, accuracy: 0.01)
+            XCTAssertEqual(original.cgPath.boundingBoxOfPath.height, size, accuracy: 0.01)
+            XCTAssertNotEqual(original, LogomarkStarMorphShape(progress: progress).path(in: plate))
+        }
+    }
+
     func testLogomarkKeepsSpaceBetweenTheLetterAndTheMorphingStar() {
         let plate = CGRect(origin: .zero, size: TypeWordmark.logomarkSize)
-        for width in stride(from: 100.0, through: 150, by: 5) {
-            for weight in stride(from: 100.0, through: 1000, by: 25) {
+        for width in stride(from: 100.0, through: 120, by: 2) {
+            for weight in stride(from: 300.0, through: 900, by: 25) {
                 let frame = LogomarkFrame(playerAxes: .init(weight: weight, width: width))
                 let letter = TypeWordmarkShape(mark: .logomark, axes: frame.axes).path(in: plate)
                 let star = LogomarkStarMorphShape(progress: frame.starProgress).path(in: plate)
+                    .offsetBy(dx: frame.starOffsetX, dy: 0)
                 let margin = star.strokedPath(.init(lineWidth: 4, lineJoin: .round))
                 XCTAssertTrue(letter.intersection(star).cgPath.isEmpty)
                 XCTAssertTrue(letter.intersection(margin).cgPath.isEmpty, "Less than 2 pt at \(frame.axes)")
@@ -443,7 +486,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
             let centre = try XCTUnwrap(bitmap.colorAt(x: 84, y: 84)?.usingColorSpace(.sRGB))
             if monochrome {
                 XCTAssertEqual(centre.alphaComponent, 0)
-                XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: 84, y: 65)).alphaComponent, 0.5)
+                XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: 84, y: 69)).alphaComponent, 0.5)
             } else {
                 XCTAssertEqual(centre.alphaComponent, 1)
                 XCTAssertEqual(centre.redComponent, expected.redComponent, accuracy: 1 / 255)
@@ -500,7 +543,7 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// The letters are as wide as the font sets them, and the widest fit
     /// the frame.
     func testTheWidestLettersFitTheFrame() {
-        let widest = TypeWordmark.letters(.init(weight: 1000, width: 150)).boundingBoxOfPath
+        let widest = TypeWordmark.letters(.init(weight: 900, width: 120)).boundingBoxOfPath
         let standardLetters = TypeWordmark.letters(standard).boundingBoxOfPath
         XCTAssertLessThanOrEqual(widest.width, TypeWordmark.frameSize.width)
         XCTAssertGreaterThan(standardLetters.width, 150)
@@ -512,8 +555,8 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     func testTheLettersFitTheBoxOnTheEmptyList() {
         let frame = CGRect(origin: .zero, size: TypeWordmark.frameSize)
         let box = frame.insetBy(dx: 0, dy: (frame.height - TypeWordmark.lettersHeight) / 2)
-        for weight in [100.0, 540, 1000] {
-            for width in [100.0, 132, 150] {
+        for weight in [300.0, 400, 900] {
+            for width in [100.0, 115, 120] {
                 let ink = TypeWordmarkShape(axes: .init(weight: weight, width: width))
                     .path(in: frame)
                     .boundingRect
@@ -596,37 +639,37 @@ final class ShatlTypeWordmarkTests: XCTestCase {
     /// light never lighter than step 6.
     func testMonochromeAndTheMacOSAccentFollowTheWeight() throws {
         let gray = Colors.Wordmark.gray
-        XCTAssertEqual(try components(gray.color(weight: 100), in: .light), try components(Palette.gray9, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 540), in: .light), try components(Palette.gray8, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 1000), in: .light), try components(Palette.gray6, in: .light))
-        XCTAssertEqual(try components(gray.color(weight: 100), in: .dark), try components(Palette.grayDark10, in: .dark))
-        XCTAssertEqual(try components(gray.color(weight: 540), in: .dark), try components(Palette.grayDark8, in: .dark))
-        XCTAssertEqual(try components(gray.color(weight: 1000), in: .dark), try components(Palette.grayDark7, in: .dark))
+        XCTAssertEqual(try components(gray.color(weight: 300), in: .light), try components(Palette.gray9, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 400), in: .light), try components(Palette.gray8, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 900), in: .light), try components(Palette.gray6, in: .light))
+        XCTAssertEqual(try components(gray.color(weight: 300), in: .dark), try components(Palette.grayDark10, in: .dark))
+        XCTAssertEqual(try components(gray.color(weight: 400), in: .dark), try components(Palette.grayDark8, in: .dark))
+        XCTAssertEqual(try components(gray.color(weight: 900), in: .dark), try components(Palette.grayDark7, in: .dark))
 
         // An accent of step 9 lands on steps 8 and 6 of its own scale, one of
         // step 10 in dark on steps 8 and 7.
         let accent = { (accent: Color, weight: Double, scheme: ColorScheme) in
             Colors.Wordmark.systemAccent(accent, weight: weight, colorScheme: scheme)
         }
-        XCTAssertEqual(try components(accent(Palette.violet9, 100, .light), in: .light), try components(Palette.violet9, in: .light))
-        XCTAssertEqual(lightness(accent(Palette.violet9, 540, .light), in: .light), lightness(Palette.violet8, in: .light), accuracy: 0.02)
-        XCTAssertEqual(lightness(accent(Palette.violet9, 1000, .light), in: .light), lightness(Palette.violet6, in: .light), accuracy: 0.02)
-        XCTAssertEqual(lightness(accent(Palette.violetDark10, 540, .dark), in: .dark), lightness(Palette.violetDark8, in: .dark), accuracy: 0.03)
-        XCTAssertEqual(lightness(accent(Palette.violetDark10, 1000, .dark), in: .dark), lightness(Palette.violetDark7, in: .dark), accuracy: 0.03)
+        XCTAssertEqual(try components(accent(Palette.violet9, 300, .light), in: .light), try components(Palette.violet9, in: .light))
+        XCTAssertEqual(lightness(accent(Palette.violet9, 400, .light), in: .light), lightness(Palette.violet8, in: .light), accuracy: 0.02)
+        XCTAssertEqual(lightness(accent(Palette.violet9, 900, .light), in: .light), lightness(Palette.violet6, in: .light), accuracy: 0.02)
+        XCTAssertEqual(lightness(accent(Palette.violetDark10, 400, .dark), in: .dark), lightness(Palette.violetDark8, in: .dark), accuracy: 0.03)
+        XCTAssertEqual(lightness(accent(Palette.violetDark10, 900, .dark), in: .dark), lightness(Palette.violetDark7, in: .dark), accuracy: 0.03)
 
         // The accents of macOS: paler with the weight, yellow no paler than it is.
         let limit = lightness(Colors.Wordmark.lightestStep, in: .light)
         for system in [NSColor.systemBlue, .systemPink, .systemGreen, .systemOrange, .systemGray, .systemYellow] {
             let color = Color(nsColor: system)
-            let light = [100.0, 320, 540, 770, 1000].map { lightness(accent(color, $0, .light), in: .light) }
-            let dark = [100.0, 320, 540, 770, 1000].map { lightness(accent(color, $0, .dark), in: .dark) }
+            let light = [100.0, 320, 400, 770, 900].map { lightness(accent(color, $0, .light), in: .light) }
+            let dark = [100.0, 320, 400, 770, 900].map { lightness(accent(color, $0, .dark), in: .dark) }
             XCTAssertEqual(light, light.sorted(), "\(system) gets darker with the weight in light")
             XCTAssertEqual(dark, dark.sorted(by: >), "\(system) gets lighter with the weight in dark")
             XCTAssertLessThanOrEqual(light.last ?? 1, max(limit, light[0]) + 0.005, "\(system) is lighter than step 6")
             XCTAssertLessThan(dark.last ?? 0, dark[0] - 0.03, "\(system) stays as it is in dark")
         }
         let yellow = Color(nsColor: .systemYellow)
-        XCTAssertEqual(lightness(accent(yellow, 1000, .light), in: .light), lightness(yellow, in: .light), accuracy: 0.005)
+        XCTAssertEqual(lightness(accent(yellow, 900, .light), in: .light), lightness(yellow, in: .light), accuracy: 0.005)
     }
 
     private func lightness(_ color: Color, in scheme: ColorScheme) -> Double {

@@ -12,10 +12,14 @@
 		50C000112FF1000000000011 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 50C000012FF1000000000001 /* LICENSE */; };
 		50C000122FF1000000000012 /* THIRD-PARTY-NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 50C000022FF1000000000002 /* THIRD-PARTY-NOTICES.md */; };
 		50C000132FF1000000000013 /* Licenses in Resources */ = {isa = PBXBuildFile; fileRef = 50C000032FF1000000000003 /* Licenses */; };
-		5396C8C830B388810044ACB1 /* AppIconRelease.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5396C8C730B388810044ACB1 /* AppIconRelease.icon */; };
-		5396C8C930B388810044ACB1 /* AppIconRelease.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5396C8C730B388810044ACB1 /* AppIconRelease.icon */; };
-		5396C8CD30B60C2A0044ACB1 /* AppIconDebug.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5396C8CC30B60C2A0044ACB1 /* AppIconDebug.icon */; };
-		5396C8CE30B60C2A0044ACB1 /* AppIconDebug.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5396C8CC30B60C2A0044ACB1 /* AppIconDebug.icon */; };
+		539C5E7930C5482F00A21186 /* AppIconRelease.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E7830C5482F00A21186 /* AppIconRelease.icon */; };
+		539C5E7A30C5482F00A21186 /* AppIconRelease.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E7830C5482F00A21186 /* AppIconRelease.icon */; };
+		539C5E7E30C58A5600A21186 /* AppIconReleaseThin.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E7D30C58A5600A21186 /* AppIconReleaseThin.icon */; };
+		539C5E7F30C58A5600A21186 /* AppIconReleaseThin.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E7D30C58A5600A21186 /* AppIconReleaseThin.icon */; };
+		539C5E8130C58B3900A21186 /* AppIconDebug.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E8030C58B3900A21186 /* AppIconDebug.icon */; };
+		539C5E8230C58B3900A21186 /* AppIconDebug.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E8030C58B3900A21186 /* AppIconDebug.icon */; };
+		539C5E8430C58BC400A21186 /* DocumentIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E8330C58BC400A21186 /* DocumentIcon.icon */; };
+		539C5E8530C58BC400A21186 /* DocumentIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 539C5E8330C58BC400A21186 /* DocumentIcon.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,8 +46,10 @@
 		50C000012FF1000000000001 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		50C000022FF1000000000002 /* THIRD-PARTY-NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "THIRD-PARTY-NOTICES.md"; sourceTree = "<group>"; };
 		50C000032FF1000000000003 /* Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Licenses; path = Vendor/Licenses; sourceTree = "<group>"; };
-		5396C8C730B388810044ACB1 /* AppIconRelease.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIconRelease.icon; sourceTree = "<group>"; };
-		5396C8CC30B60C2A0044ACB1 /* AppIconDebug.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIconDebug.icon; sourceTree = "<group>"; };
+		539C5E7830C5482F00A21186 /* AppIconRelease.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIconRelease.icon; sourceTree = "<group>"; };
+		539C5E7D30C58A5600A21186 /* AppIconReleaseThin.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIconReleaseThin.icon; sourceTree = "<group>"; };
+		539C5E8030C58B3900A21186 /* AppIconDebug.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIconDebug.icon; sourceTree = "<group>"; };
+		539C5E8330C58BC400A21186 /* DocumentIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = DocumentIcon.icon; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -81,8 +87,10 @@
 		4FBD3B6B2F5EA8CF000486BA = {
 			isa = PBXGroup;
 			children = (
-				5396C8C730B388810044ACB1 /* AppIconRelease.icon */,
-				5396C8CC30B60C2A0044ACB1 /* AppIconDebug.icon */,
+				539C5E7830C5482F00A21186 /* AppIconRelease.icon */,
+				539C5E8030C58B3900A21186 /* AppIconDebug.icon */,
+				539C5E7D30C58A5600A21186 /* AppIconReleaseThin.icon */,
+				539C5E8330C58BC400A21186 /* DocumentIcon.icon */,
 				4F1F71AB2F79837E00EB7B05 /* Shatl-Info.plist */,
 				4FF6C5BD2F72FAAA0008033E /* Localizable.strings */,
 				50C000012FF1000000000001 /* LICENSE */,
@@ -214,10 +222,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				50C000112FF1000000000011 /* LICENSE in Resources */,
-				5396C8CD30B60C2A0044ACB1 /* AppIconDebug.icon in Resources */,
+				539C5E7930C5482F00A21186 /* AppIconRelease.icon in Resources */,
+				539C5E7E30C58A5600A21186 /* AppIconReleaseThin.icon in Resources */,
 				50C000122FF1000000000012 /* THIRD-PARTY-NOTICES.md in Resources */,
-				5396C8C830B388810044ACB1 /* AppIconRelease.icon in Resources */,
 				50C000132FF1000000000013 /* Licenses in Resources */,
+				539C5E8130C58B3900A21186 /* AppIconDebug.icon in Resources */,
+				539C5E8430C58BC400A21186 /* DocumentIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,8 +235,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5396C8C930B388810044ACB1 /* AppIconRelease.icon in Resources */,
-				5396C8CE30B60C2A0044ACB1 /* AppIconDebug.icon in Resources */,
+				539C5E8230C58B3900A21186 /* AppIconDebug.icon in Resources */,
+				539C5E8530C58BC400A21186 /* DocumentIcon.icon in Resources */,
+				539C5E7A30C5482F00A21186 /* AppIconRelease.icon in Resources */,
+				539C5E7F30C58A5600A21186 /* AppIconReleaseThin.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

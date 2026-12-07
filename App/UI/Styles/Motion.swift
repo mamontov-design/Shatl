@@ -202,6 +202,7 @@ enum Motion {
     /// rebuild. The speed carries over from one to the other, so neither
     /// begins from a stop.
     static let wordmarkRebuildDuration: TimeInterval = 1.6
+    static let wordmarkWaveDuration: TimeInterval = 2.3
     static let wordmarkGlideDuration: TimeInterval = 2.8
     /// Under Reduce Motion the letters stand at the standard set and only
     /// the hue moves: each move takes a whole cycle and flows into the next.

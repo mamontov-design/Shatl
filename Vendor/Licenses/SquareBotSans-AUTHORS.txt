@@ -1,0 +1,17 @@
+Square Bot Sans
+
+Copyright 2024 The Square Bot Sans Project Authors (https://github.com/thierryc/SquareBotSans)
+
+The Square Bot Sans public distribution does not reserve Square Bot Sans as a
+Reserved Font Name.
+
+Project author:
+
+- Thierry Charbonnel (https://ap.cx)
+
+Square Bot Sans is derived from Hubot Sans.
+
+Hubot Sans
+
+Copyright 2021 The Hubot Sans Project Authors (https://github.com/github/hubot-sans),
+with Reserved Font Name "Hubot".

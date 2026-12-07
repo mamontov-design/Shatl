@@ -1,0 +1,7 @@
+Square Bot Sans contributors
+
+- Thierry Charbonnel
+
+Upstream project
+
+- The Hubot Sans Project Authors

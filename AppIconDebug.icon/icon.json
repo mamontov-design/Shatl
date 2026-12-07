@@ -43,7 +43,44 @@
           ],
           "glass" : true,
           "image-name" : "level-1-a-letter.svg",
-          "name" : "level-1-a-letter",
+          "name" : "level-1-a-letter-v3",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "blend-mode" : "normal",
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.09412,0.09412,0.10588,1.00000",
+                  "srgb:0.24706,0.24706,0.27451,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.89412,0.89412,0.90588,1.00000",
+                  "srgb:0.97647,0.98039,0.98431,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
+          "image-name" : "level-1-a-letter.svg",
+          "name" : "level-1-a-letter-v2",
           "position" : {
             "scale" : 8,
             "translation-in-points" : [
@@ -110,6 +147,115 @@
             }
           ],
           "glass" : true,
+          "hidden" : false,
+          "image-name" : "level-2-star.svg",
+          "name" : "level-2-star-v4",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              -1,
+              0
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
+          "image-name" : "level-2-star.svg",
+          "name" : "level-2-star-v3",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              -1,
+              0
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
+          "image-name" : "level-2-star (1).svg",
+          "name" : "level-2-star-v2",
+          "position" : {
+            "scale" : 8,
+            "translation-in-points" : [
+              -1,
+              0
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.26275,0.21961,0.79216,1.00000",
+                  "srgb:0.65490,0.54510,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "hidden" : true,
           "image-name" : "level-2-star.svg",
           "name" : "level-2-star",
           "position" : {

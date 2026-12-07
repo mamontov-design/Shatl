@@ -9,6 +9,7 @@ Shatl includes or links against the following third-party software:
   `App/UI/Styles/Palette.swift`), licensed under the MIT License.
 - Sparkle 2.9.2, licensed under the MIT License and including components under
   the additional permissive licenses reproduced in its license file.
+- Square Bot Sans 2.009, derived from Hubot Sans and licensed under the SIL Open Font License 1.1.
 
 These components are not covered by Shatl's GPL-3.0-only license. Their
 complete license texts are available in
