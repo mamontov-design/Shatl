@@ -32,7 +32,7 @@ final class AutomaticQuitTests: XCTestCase {
     }
 
     func testCountdownWaitsUntilPresentationFinishes() async throws {
-        let coordinator = AutomaticQuitCoordinator(wait: { try await Task.sleep(for: .milliseconds(5)) })
+        let coordinator = AutomaticQuitCoordinator(wait: { _ in try await Task.sleep(for: .milliseconds(5)) })
         var requests = 0
         coordinator.requestQuit = { requests += 1 }
         coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
@@ -43,7 +43,7 @@ final class AutomaticQuitTests: XCTestCase {
     }
 
     func testCancelledEntranceCannotStartTheNextCountdown() async throws {
-        let coordinator = AutomaticQuitCoordinator(wait: { try await Task.sleep(for: .milliseconds(5)) })
+        let coordinator = AutomaticQuitCoordinator(wait: { _ in try await Task.sleep(for: .milliseconds(5)) })
         coordinator.requestQuit = { XCTFail("Stale animation completion must not quit") }
         coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
         let oldID = try XCTUnwrap(coordinator.presentationID)
@@ -97,8 +97,8 @@ final class AutomaticQuitTests: XCTestCase {
     }
 
     func testTenTicksThenQuitAndCloseDuringCountdownDoesNotShortenIt() async {
-        let gate = QuitTickGate()
-        let coordinator = AutomaticQuitCoordinator(wait: { await gate.wait() })
+        let clock = QuitTestClock()
+        let coordinator = AutomaticQuitCoordinator(now: { clock.now }, wait: { try await clock.wait($0) })
         var requests = 0
         coordinator.requestQuit = { requests += 1 }
         coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
@@ -106,7 +106,7 @@ final class AutomaticQuitTests: XCTestCase {
         coordinator.presentationDidAppear(id: coordinator.presentationID!)
         coordinator.isWindowOpen = { false }
         for expected in (0..<10).reversed() {
-            await gate.advanceWhenWaiting()
+            await clock.advanceWhenWaiting(by: 1)
             let changed = await waitForCondition { coordinator.secondsRemaining == expected }
             XCTAssertTrue(changed)
             if expected > 0 { XCTAssertEqual(requests, 0) }
@@ -116,18 +116,18 @@ final class AutomaticQuitTests: XCTestCase {
 
     func testCancelBusyAndDisabledConsumeCountdown() async {
         for reason in 0..<3 {
-            let gate = QuitTickGate()
-            let coordinator = AutomaticQuitCoordinator(wait: { await gate.wait() })
+            let clock = QuitTestClock()
+            let coordinator = AutomaticQuitCoordinator(now: { clock.now }, wait: { try await clock.wait($0) })
             var requests = 0
             coordinator.requestQuit = { requests += 1 }
             coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
             coordinator.presentationDidAppear(id: coordinator.presentationID!)
-            await gate.advanceWhenWaiting()
+            await clock.advanceWhenWaiting(by: 1)
             _ = await waitForCondition { coordinator.secondsRemaining == 9 }
             if reason == 0 { coordinator.cancel() }
             else { coordinator.synchronize(records: [], enabled: reason != 1, busy: reason == 2) }
             coordinator.synchronize(records: [], enabled: true, busy: false)
-            await gate.release()
+            clock.advance(by: 1)
             await Task.yield()
             XCTAssertNil(coordinator.secondsRemaining)
             XCTAssertFalse(coordinator.canFinishQuit)
@@ -193,6 +193,89 @@ final class AutomaticQuitTests: XCTestCase {
         XCTAssertTrue(requested)
     }
 
+    func testPausePreservesFractionAndStopsAllWakeupsUntilResume() async throws {
+        let clock = QuitTestClock()
+        let coordinator = AutomaticQuitCoordinator(now: { clock.now }, wait: { try await clock.wait($0) })
+        var requests = 0
+        coordinator.requestQuit = { requests += 1 }
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        let id = try XCTUnwrap(coordinator.presentationID)
+        coordinator.presentationDidAppear(id: id)
+        await clock.advanceWhenWaiting(by: 2.25)
+        coordinator.setPaused(true, presentationID: id)
+        XCTAssertEqual(coordinator.countdown.remaining, 7.75, accuracy: 0.0001)
+        XCTAssertEqual(coordinator.secondsRemaining, 8)
+        XCTAssertNil(coordinator.countdown.deadline)
+        let stopped = await waitForCondition { clock.waitingCount == 0 }
+        XCTAssertTrue(stopped)
+        var updates = 0
+        let subscription = coordinator.objectWillChange.sink { updates += 1 }
+        defer { subscription.cancel(); coordinator.cancel() }
+        clock.advance(by: 100)
+        coordinator.setPaused(true, presentationID: id)
+        await Task.yield()
+        XCTAssertEqual(updates, 0)
+        XCTAssertEqual(requests, 0)
+
+        coordinator.setPaused(false, presentationID: id)
+        XCTAssertEqual(coordinator.countdown.remaining, 7.75, accuracy: 0.0001)
+        await clock.advanceWhenWaiting(by: 7.74)
+        let almostDone = await waitForCondition { coordinator.secondsRemaining == 1 }
+        XCTAssertTrue(almostDone)
+        XCTAssertEqual(requests, 0)
+        await clock.advanceWhenWaiting(by: 0.02)
+        let finished = await waitForCondition { requests == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(coordinator.secondsRemaining, 0)
+        XCTAssertTrue(coordinator.canFinishQuit)
+    }
+
+    func testHoverDuringEntranceWaitsAndHiddenWindowResumesRemainingCountdown() async throws {
+        let clock = QuitTestClock()
+        let coordinator = AutomaticQuitCoordinator(now: { clock.now }, wait: { try await clock.wait($0) })
+        coordinator.requestQuit = { XCTFail("Cancelled countdown must not quit") }
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        let id = try XCTUnwrap(coordinator.presentationID)
+        coordinator.setPaused(true, presentationID: id)
+        coordinator.presentationDidAppear(id: id)
+        clock.advance(by: 50)
+        await Task.yield()
+        XCTAssertEqual(clock.waitingCount, 0)
+        XCTAssertEqual(coordinator.secondsRemaining, 10)
+        coordinator.resumeAfterWindowHidden()
+        await clock.advanceWhenWaiting(by: 1)
+        let resumed = await waitForCondition { coordinator.secondsRemaining == 9 }
+        XCTAssertTrue(resumed)
+        coordinator.cancel()
+    }
+
+    func testRepeatedHoverAndStaleHoverCannotRestartCancelledExit() async throws {
+        let clock = QuitTestClock()
+        let coordinator = AutomaticQuitCoordinator(now: { clock.now }, wait: { try await clock.wait($0) })
+        coordinator.requestQuit = { XCTFail("Cancelled countdown must not quit") }
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        let oldID = try XCTUnwrap(coordinator.presentationID)
+        coordinator.presentationDidAppear(id: oldID)
+        await clock.advanceWhenWaiting(by: 0.25)
+        for _ in 0..<10 {
+            coordinator.setPaused(true, presentationID: oldID)
+            coordinator.setPaused(false, presentationID: oldID)
+        }
+        coordinator.setPaused(true, presentationID: oldID)
+        XCTAssertEqual(coordinator.countdown.remaining, 9.75, accuracy: 0.0001)
+        coordinator.synchronize(records: [], enabled: false, busy: false)
+        coordinator.setPaused(false, presentationID: oldID)
+        clock.advance(by: 100)
+        await Task.yield()
+        XCTAssertNil(coordinator.presentationID)
+        XCTAssertFalse(coordinator.canFinishQuit)
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+        coordinator.setPaused(true, presentationID: oldID)
+        XCTAssertFalse(coordinator.countdown.isPaused)
+        XCTAssertEqual(coordinator.secondsRemaining, 10)
+        coordinator.cancel()
+    }
+
     func testPreferenceDefaultsOffAndRoundTrips() throws {
         var preferences = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(Preferences.defaultValue))
         XCTAssertFalse(preferences.quitsAfterDownloads)
@@ -201,12 +284,40 @@ final class AutomaticQuitTests: XCTestCase {
     }
 }
 
-private actor QuitTickGate {
-    private var continuation: CheckedContinuation<Void, Never>?
-    func wait() async { await withCheckedContinuation { continuation = $0 } }
-    func release() { continuation?.resume(); continuation = nil }
-    func advanceWhenWaiting() async {
-        while continuation == nil { await Task.yield() }
-        release()
+@MainActor
+private final class QuitTestClock {
+    var now = ContinuousClock.now
+    private struct Wait {
+        let deadline: ContinuousClock.Instant
+        let continuation: CheckedContinuation<Void, Error>
+    }
+    private var waits: [UUID: Wait] = [:]
+    var waitingCount: Int { waits.count }
+
+    func wait(_ duration: Duration) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { continuation in
+                waits[id] = Wait(deadline: now.advanced(by: duration), continuation: continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.waits.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
+            }
+        }
+    }
+
+    func advance(by seconds: Double) {
+        now = now.advanced(by: .seconds(seconds))
+        for id in waits.filter({ $0.value.deadline <= now }).map(\.key) {
+            waits.removeValue(forKey: id)?.continuation.resume()
+        }
+    }
+
+    func advanceWhenWaiting(by seconds: Double) async {
+        let waiting = await waitForCondition { self.waitingCount > 0 }
+        XCTAssertTrue(waiting)
+        advance(by: seconds)
     }
 }

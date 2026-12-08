@@ -29,6 +29,7 @@ struct AddTorrentReviewParametersView: View {
     let onChooseSavePath: () -> Void
     let onSetSavePathAsDefault: () -> Void
     let onAliasEscape: () -> KeyPress.Result
+    let onAliasSubmit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -181,6 +182,7 @@ struct AddTorrentReviewParametersView: View {
                 )
                 .textFieldStyle(.roundedBorder)
                 .focused(aliasFocus)
+                .onSubmit(onAliasSubmit)
                 .onKeyPress(.escape) {
                     onAliasEscape()
                 }

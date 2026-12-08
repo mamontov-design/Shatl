@@ -12,6 +12,7 @@ struct MessageBlockPrimaryButton {
     var lineLimit: Int?
     /// Esc for the button that closes or cancels.
     var keyboardShortcut: KeyboardShortcut?
+    var onHover: ((Bool) -> Void)?
     let action: () -> Void
 
     init(
@@ -19,12 +20,14 @@ struct MessageBlockPrimaryButton {
         isDisabled: Bool = false,
         lineLimit: Int? = nil,
         keyboardShortcut: KeyboardShortcut? = nil,
+        onHover: ((Bool) -> Void)? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.isDisabled = isDisabled
         self.lineLimit = lineLimit
         self.keyboardShortcut = keyboardShortcut
+        self.onHover = onHover
         self.action = action
     }
 }
@@ -65,6 +68,7 @@ struct MessageBlockPrimary: View {
     var customTextRows: [Int: (String) -> AnyView] = [:]
     var progressAccessibilityLabel: String? = nil
     var progressAnimation: Animation = Motion.progressBarFill
+    var customProgress: (() -> AnyView)? = nil
     /// The block's width; `nil` takes its container's.
     var width: CGFloat? = 340
     var progress: Double?
@@ -261,9 +265,13 @@ struct MessageBlockPrimary: View {
             MessageParts(parts: presentation.parts, titleNumericValue: presentation.titleNumericValue, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
                 .geometryGroup()
             if let visibleProgress = presentation.progress {
-                DownloadProgressBar(progress: visibleProgress, isComplete: false, fillAnimation: progressAnimation)
+                Group {
+                    if let customProgress { customProgress() }
+                    else { DownloadProgressBar(progress: visibleProgress, isComplete: false, fillAnimation: progressAnimation) }
+                }
                     .accessibilityLabel(progressAccessibilityLabel.map { Text($0) } ?? Text("add_torrent.review.metadata.receiving.title"))
                     .transition(.opacity)
+
             }
         }
         .padding(8)
@@ -304,6 +312,7 @@ struct MessageBlockPrimary: View {
             action: button.action
         )
         .keyboardShortcut(button.keyboardShortcut)
+        .onHover { button.onHover?($0) }
     }
 
     private var messageBlockShape: RoundedRectangle {

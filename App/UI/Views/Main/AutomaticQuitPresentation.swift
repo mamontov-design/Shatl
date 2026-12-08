@@ -7,7 +7,7 @@ struct AutomaticQuitPresentation: ViewModifier {
     @ObservedObject var coordinator: AutomaticQuitCoordinator
     let locale: LocaleOverride
     var onCancel: (() -> Void)? = nil
-    @State private var remainingProgress: Double = 1
+    @State private var displayedCountdown = AutomaticQuitCoordinator.Countdown()
     @State private var showsMessage = false
     @State private var displayedSeconds = 10
     @State private var displayedSeeding = false
@@ -27,6 +27,10 @@ struct AutomaticQuitPresentation: ViewModifier {
                     .transition(reduceMotion ? .opacity : Motion.mainContent)
                 }
             }
+            .onChange(of: coordinator.countdown) { _, countdown in
+                if coordinator.presentationID != nil { displayedCountdown = countdown }
+            }
+            .onDisappear { coordinator.resumeAfterWindowHidden() }
             .onChange(of: coordinator.secondsRemaining) { _, seconds in
                 if let seconds { displayedSeconds = seconds }
             }
@@ -40,7 +44,7 @@ struct AutomaticQuitPresentation: ViewModifier {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
-                        remainingProgress = 1
+                        displayedCountdown = coordinator.countdown
                         displayedSeconds = coordinator.secondsRemaining ?? 10
                         displayedSeeding = coordinator.isSeeding
                     }
@@ -50,7 +54,6 @@ struct AutomaticQuitPresentation: ViewModifier {
                 } completion: {
                     guard let id, coordinator.presentationID == id else { return }
                     coordinator.presentationDidAppear(id: id)
-                    remainingProgress = 0
                 }
             }
             .background { AutomaticQuitWindowReader(coordinator: coordinator).frame(width: 0, height: 0) }
@@ -61,20 +64,49 @@ struct AutomaticQuitPresentation: ViewModifier {
             L10n.pluralKey("automatic_quit.countdown", count: seconds, localeOverride: locale),
             localeOverride: locale, defaultValue: "%lld", seconds)
         let paragraphs = (displayedSeeding ? [text("automatic_quit.seeding")] : []) + [countdown]
+        let presentationID = coordinator.presentationID
         return MessageBlockPrimary(
-            systemImage: "arrow.triangle.branch",
+            systemImage: "door.left.hand.open",
             title: text("automatic_quit.title"),
             message: text("automatic_quit.message"),
             paragraphs: paragraphs,
             primaryButton: MessageBlockPrimaryButton(
                 title: text("automatic_quit.stay"), keyboardShortcut: .cancelAction,
+                onHover: { hovered in
+                    guard let presentationID else { return }
+                    coordinator.setPaused(hovered, presentationID: presentationID)
+                },
                 action: { if let onCancel { onCancel() } else { coordinator.cancel() } }),
-            iconColorOverride: Colors.automaticQuitIcon,
             primaryTextIndices: [paragraphs.count + 1],
             customTextRows: [paragraphs.count + 1: { AnyView(AutomaticQuitCountdownText(text: $0)) }],
             progressAccessibilityLabel: countdown,
-            progressAnimation: .linear(duration: 10),
-            progress: remainingProgress)
+            customProgress: { AnyView(AutomaticQuitProgressBar(countdown: displayedCountdown)) },
+            progress: 1)
+        .overlay(alignment: .bottomLeading) {
+            pauseHint
+                // Match the block's 10 pt outer + 8 pt text insets.
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .fixedSize(horizontal: false, vertical: true)
+                // The hint starts below the block and never contributes to its
+                // centred height, even when a translation wraps onto more lines.
+                .alignmentGuide(.bottom) { $0[.top] }
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var pauseHint: some View {
+        let caption = text(displayedCountdown.isPaused ? "automatic_quit.resume_hint" : "automatic_quit.pause_hint")
+        return ZStack(alignment: .topLeading) {
+            Text(caption)
+                .shatlTypography(Typography.captionRegular)
+                .foregroundStyle(Colors.typographyPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(caption)
+                .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Motion.primaryMessageTransition, value: caption)
     }
 
     private func text(_ key: String) -> String { L10n.string(key, localeOverride: locale) }
@@ -85,6 +117,7 @@ private struct AutomaticQuitWindowReader: NSViewRepresentable {
     let coordinator: AutomaticQuitCoordinator
     func makeNSView(context: Context) -> WindowReader {
         let view = WindowReader()
+        view.onHidden = { [weak coordinator] in coordinator?.resumeAfterWindowHidden() }
         coordinator.isWindowOpen = { [weak view] in !(view?.wasClosed ?? false) }
         return view
     }
@@ -92,6 +125,7 @@ private struct AutomaticQuitWindowReader: NSViewRepresentable {
 
     final class WindowReader: NSView {
         var wasClosed = false
+        var onHidden: (() -> Void)?
         private var observers: [NSObjectProtocol] = []
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -100,7 +134,16 @@ private struct AutomaticQuitWindowReader: NSViewRepresentable {
             guard let window else { return }
             observers = [
                 NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.wasClosed = true }
+                    MainActor.assumeIsolated {
+                        self?.wasClosed = true
+                        self?.onHidden?()
+                    }
+                },
+                NotificationCenter.default.addObserver(forName: NSWindow.didMiniaturizeNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.onHidden?() }
+                },
+                NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.onHidden?() }
                 },
                 NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.wasClosed = false }
@@ -153,3 +196,57 @@ private struct AutomaticQuitCountdownText: View {
         .accessibilityLabel(text)
     }
 }
+
+/// One linear segment per resume, no frame timer or per-second retargeting.
+private struct AutomaticQuitProgressBar: View {
+    let countdown: AutomaticQuitCoordinator.Countdown
+
+    var body: some View {
+        DownloadProgressBar(
+            progress: countdown.deadline == nil ? countdown.progress : 0,
+            isComplete: false,
+            fillAnimation: .linear(duration: countdown.deadline == nil ? 0 : countdown.remaining)
+        )
+    }
+}
+
+#if DEBUG
+/// Uses the production presentation with an isolated coordinator and no OS quit action.
+struct AutomaticQuitDebugView: View {
+    let locale: LocaleOverride
+    @StateObject private var coordinator = AutomaticQuitCoordinator()
+    @State private var didFinish = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(L10n.string(didFinish ? "automatic_quit.debug.finished" : "automatic_quit.debug.ready", localeOverride: locale))
+                .shatlTypography(Typography.bodyRegular)
+                .foregroundStyle(Colors.typographyPrimary)
+            ShatlButton(title: L10n.string("automatic_quit.debug.restart", localeOverride: locale), role: .borderedColored) {
+                start()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Colors.backgroundWindow)
+        .modifier(AutomaticQuitPresentation(coordinator: coordinator, locale: locale))
+        .frame(minWidth: 440, minHeight: 448)
+        .onAppear {
+            coordinator.requestQuit = {
+                didFinish = true
+                coordinator.cancel()
+            }
+            start()
+        }
+        .onDisappear {
+            coordinator.cancel()
+            coordinator.requestQuit = nil
+        }
+    }
+
+    private func start() {
+        didFinish = false
+        coordinator.cancel()
+        coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
+    }
+}
+#endif

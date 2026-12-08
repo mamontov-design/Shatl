@@ -245,6 +245,55 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         }
     }
 
+    func testDemoStatusAndTransferMetricsFitWithoutWideningCard() throws {
+        let record = makeTestRecord(status: .downloading, progress: 0.01)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let initialRow = try XCTUnwrap(bundle.store.rowState(for: record.id))
+
+        for locale in LocaleOverride.allCases where locale != .system {
+            for mode in MetricsPresentationMode.allCases {
+                let preview = TorrentCardPreviewView(localeOverride: locale, metricsMode: mode)
+                let width = try XCTUnwrap(preview.cardWidth)
+                let profiles: [TypographyProfile] = (locale == .japanese || locale == .simplifiedChinese)
+                    ? [.standard, .cjk] : [.standard]
+                for profile in profiles {
+                    for sample in [(percent: 1, speed: 6, eta: 4_752), (percent: 99, speed: 14, eta: 48)] {
+                        var row = initialRow
+                        row.title = "Demo"
+                        row.statusTitle = L10n.string("torrent.status.downloading", localeOverride: locale)
+                        row.progress = Double(sample.percent) / 100
+                        row.localeOverride = locale
+                        row.metricsMode = mode
+                        row.animatesNumberChanges = false
+                        row.compactTransferMetricSet = TorrentPresentation.compactTransferMetricSet(
+                            for: ShownDownload(bytesPerSecond: Int64(sample.speed) * 1_024 * 1_024,
+                                               etaSeconds: sample.eta),
+                            mode: mode, localeOverride: locale
+                        )
+                        let card = TorrentCardView(
+                            row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+                            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+                            onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+                            onRemove: {}, onRemoveWithFiles: {}, presentationMode: .onboardingDemo,
+                            statusTitleWidth: preview.statusTitleWidth
+                        )
+                        var cardWidth: CGFloat = 0
+                        let host = NSHostingView(rootView: card
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
+                            .frame(width: width)
+                            .environment(\.shatlTypographyProfile, profile))
+                        host.frame = CGRect(x: 0, y: 0, width: width, height: 150)
+                        host.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                        XCTAssertEqual(cardWidth, width, accuracy: 0.5,
+                            "\(locale) / \(mode) / \(profile) / \(sample): the metrics must fit inside the demo card")
+                    }
+                }
+            }
+        }
+    }
+
     func testStatusBadgeWidthFollowsThePercentageAndStaysStableWhenTheSymbolChanges() {
         let downloading = "square.and.arrow.down.fill"
         let stopped = "stop.fill"

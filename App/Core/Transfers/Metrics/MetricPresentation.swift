@@ -97,6 +97,7 @@ nonisolated extension Array where Element == MetricGroupPresentation {
 nonisolated struct ExpandedMetricGroupsPresentation: Equatable, Sendable {
     var dynamicGroups: [MetricGroupPresentation]
     var sizeGroup: MetricGroupPresentation
+    var holdsSizeTrailing = false
 }
 
 nonisolated enum BottomTransferChipKind: String, Identifiable, Sendable {

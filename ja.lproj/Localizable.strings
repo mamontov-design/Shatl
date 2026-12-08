@@ -722,3 +722,10 @@
 "bottom_status.sleep.title" = "Macの自動スリープを防止しています";
 "bottom_status.sleep.message" = "ダウンロード中またはファイルの検証中は、Macは自動的にスリープしません。";
 "bottom_status.sleep.battery" = "ノートブックではバッテリーの消費が増える場合があります。";
+
+"automatic_quit.pause_hint" = "ボタンにポインタを合わせると、カウントダウンが一時停止します。";
+"automatic_quit.resume_hint" = "ボタンからポインタを離すと、カウントダウンが再開します。";
+"menu.debug.automatic_quit" = "自動終了をテスト";
+"automatic_quit.debug.ready" = "カウントダウンをもう一度開始できます。";
+"automatic_quit.debug.finished" = "カウントダウンが終了しました。このウインドウではアプリは終了しません。";
+"automatic_quit.debug.restart" = "カウントダウンを再開始";

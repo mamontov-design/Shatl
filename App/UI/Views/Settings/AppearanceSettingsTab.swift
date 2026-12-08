@@ -62,7 +62,6 @@ struct AppearanceSettingsTab: View {
                 metricSetOutlineFlashColor: shatlAccent,
                 shadowStyle: .settings,
                 cardWidth: nil,
-                statusTitleWidth: 96,
                 focus: previewFocus
             )
             .padding(.horizontal, 28)

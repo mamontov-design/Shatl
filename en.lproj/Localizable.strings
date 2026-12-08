@@ -730,3 +730,10 @@
 "bottom_status.sleep.title" = "Mac stays awake";
 "bottom_status.sleep.message" = "While downloading or checking files, your Mac does not go to sleep automatically.";
 "bottom_status.sleep.battery" = "On a laptop, this may increase battery use.";
+
+"automatic_quit.pause_hint" = "Hover over the button to pause the countdown.";
+"automatic_quit.resume_hint" = "Move the pointer away from the button to resume the countdown.";
+"menu.debug.automatic_quit" = "Test Automatic Quit";
+"automatic_quit.debug.ready" = "You can start the countdown again.";
+"automatic_quit.debug.finished" = "The countdown has finished. This window does not quit the app.";
+"automatic_quit.debug.restart" = "Restart countdown";

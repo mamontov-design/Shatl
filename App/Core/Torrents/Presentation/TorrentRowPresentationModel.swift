@@ -60,3 +60,60 @@ final class TorrentRowPresentationModel: ObservableObject, Identifiable {
         state = newState
     }
 }
+
+/// Only the expanded row needs a placement hold. The store owns one instance;
+/// its one-shot completion refreshes that row through the normal input cache.
+@MainActor
+final class ExpandedMetricSizePlacement {
+    private(set) var torrentID: UUID?
+    private(set) var holdsTrailing = false
+    private var task: Task<Void, Never>?
+    private var generation = 0
+    private let wait: @MainActor (Duration) async throws -> Void
+
+    init(wait: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.wait = wait
+    }
+
+    deinit { task?.cancel() }
+
+    func update(id: UUID?, hasDynamicMetrics: Bool, onSettled: @escaping (UUID) -> Void) {
+        guard let id else { reset(); return }
+        if torrentID != id {
+            reset()
+            torrentID = id
+            // Opening an already empty row must not cause a delayed move.
+            holdsTrailing = hasDynamicMetrics
+            return
+        }
+        if hasDynamicMetrics {
+            cancelWait()
+            holdsTrailing = true
+            return
+        }
+        guard holdsTrailing, task == nil else { return }
+        generation += 1
+        let ticket = generation
+        task = Task { [weak self, wait] in
+            do { try await wait(.seconds(3)) } catch { return }
+            guard let self, !Task.isCancelled, self.generation == ticket,
+                  self.torrentID == id else { return }
+            self.task = nil
+            self.holdsTrailing = false
+            onSettled(id)
+        }
+    }
+
+    func reset() {
+        cancelWait()
+        torrentID = nil
+        holdsTrailing = false
+    }
+
+    private func cancelWait() {
+        guard task != nil else { return }
+        generation += 1
+        task?.cancel()
+        task = nil
+    }
+}

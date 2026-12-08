@@ -6,6 +6,22 @@ import XCTest
 
 @MainActor
 final class TorrentPresentationTests: XCTestCase {
+    func testDynamicMetricPresenceMatchesFormattedGroupsForEveryStatusAndMode() {
+        for status in TorrentStatus.allCases {
+            for mode: MetricsPresentationMode in [.simplified, .detailed] {
+                for metrics in [TorrentMetrics(), TorrentMetrics(seeds: 1), TorrentMetrics(peers: 1),
+                                TorrentMetrics(uploadSpeedBytesPerSecond: 1), TorrentMetrics(uploadedBytes: 1),
+                                TorrentMetrics(seeds: -1, peers: -1)] {
+                    var record = makeTestRecord(status: status)
+                    record.metrics = metrics
+                    XCTAssertEqual(TorrentPresentation.hasExpandedDynamicMetrics(for: record),
+                        !TorrentPresentation.expandedMetricGroups(for: record, mode: mode).dynamicGroups.isEmpty,
+                        "\(status) / \(mode) / \(metrics)")
+                }
+            }
+        }
+    }
+
     func testModernBottomChipLayoutReservesChipHeightAndSixPointGaps() {
         XCTAssertEqual(MetricLayout.containerHeight, 27)
         XCTAssertEqual(BottomChipLayout.modernEdgePadding, 6)

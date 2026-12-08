@@ -730,3 +730,10 @@
 "bottom_status.sleep.title" = "Le Mac reste éveillé";
 "bottom_status.sleep.message" = "Pendant le téléchargement ou la vérification des fichiers, le Mac ne se met pas automatiquement en veille.";
 "bottom_status.sleep.battery" = "Sur un ordinateur portable, cela peut augmenter la consommation de la batterie.";
+
+"automatic_quit.pause_hint" = "Placez le pointeur sur le bouton pour suspendre le compte à rebours.";
+"automatic_quit.resume_hint" = "Éloignez le pointeur du bouton pour reprendre le compte à rebours.";
+"menu.debug.automatic_quit" = "Tester la fermeture automatique";
+"automatic_quit.debug.ready" = "Vous pouvez relancer le compte à rebours.";
+"automatic_quit.debug.finished" = "Le compte à rebours est terminé. Cette fenêtre ne ferme pas l’application.";
+"automatic_quit.debug.restart" = "Relancer le compte à rebours";

@@ -30,6 +30,10 @@ struct ApplicationCommands: Commands {
                 set: { menuBarSpeeds.setPreviewing($0) }
             ))
 
+            Button("menu.debug.automatic_quit") {
+                openWindow(id: "debug-automatic-quit")
+            }
+
             Button("menu.debug.message_block") {
                 openWindow(id: "debug-message-block")
             }

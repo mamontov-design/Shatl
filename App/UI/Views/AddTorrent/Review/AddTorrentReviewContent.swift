@@ -1701,7 +1701,8 @@ struct AddTorrentReviewContent: View {
     }
 
     private var settingsTabContent: some View {
-        AddTorrentReviewParametersView(
+        let itemID = review.currentItemID
+        return AddTorrentReviewParametersView(
             localeOverride: store.preferences.localeOverride,
             displayedFolderName: displayedFolderName,
             displayedFolderPath: displayedFolderPath,
@@ -1739,7 +1740,8 @@ struct AddTorrentReviewContent: View {
                 isAliasFocused = false
                 if !review.isBatch { closeWindow() }
                 return .handled
-            }
+            },
+            onAliasSubmit: { performConfirmation(for: itemID, downloadOnly: true) }
         )
         .id(review.currentItemID)
     }
@@ -1819,15 +1821,21 @@ struct AddTorrentReviewContent: View {
     /// With no room for the download, or no folder to put it in, the button
     /// saves it to the list instead of starting it, so the window is never a
     /// dead end.
-    private var confirmButton: some View {
+    private var confirmationState: (choice: AddTorrentConfirmation, request: AddTorrentSpaceReview?, isEnabled: Bool) {
         let promised = promisedBytes
         let request = spaceReview(promised: promised)
         let isCheckingSpace = request != nil && (measuredSpace?.review != request || downloadAwaitingSpace == request)
-        let confirmation = AddTorrentConfirmation.decide(
+        let choice = AddTorrentConfirmation.decide(
             lacksSpace: spaceShortfall(neededBytes: filePresentation.selectedBytes, promised: promised, review: request) != nil,
             folderIsUnavailable: isFolderUnavailable
         )
-        let savesToList = confirmation != .download
+        return (choice, request, areSettingsControlsEnabled && filePresentation.selectedFileCount > 0 && !isCheckingSpace)
+    }
+
+    private var confirmButton: some View {
+        let state = confirmationState
+        let itemID = review.currentItemID
+        let savesToList = state.choice != .download
         return ShatlButton(
             title: L10n.string(
                 savesToList ? "add_torrent.review.save_to_list" : "add_torrent.review.confirm",
@@ -1835,22 +1843,32 @@ struct AddTorrentReviewContent: View {
                 defaultValue: savesToList ? "Сохранить в список" : "Скачать"
             ),
             role: .borderedColored,
-            isDisabled: !areSettingsControlsEnabled || filePresentation.selectedFileCount == 0 || isCheckingSpace
+            isDisabled: !state.isEnabled
         ) {
-            isAliasFocused = false
-            windowFocus.release()
-            switch confirmation {
-            case .download:
-                if let request {
-                    downloadAwaitingSpace = request
-                } else {
-                    store.confirmDraft()
-                }
-            case let .saveToList(byChoice):
-                store.saveDraftToList(byChoice: byChoice)
-            }
+            performConfirmation(for: itemID, downloadOnly: false)
         }
         .keyboardShortcut(savesToList ? nil : .defaultAction)
+    }
+
+    /// Both the button and the alias field use current readiness and disk checks.
+    /// A callback from a departing field/button cannot confirm the next batch item.
+    private func performConfirmation(for itemID: UUID?, downloadOnly: Bool) {
+        guard let itemID, review.currentItemID == itemID,
+              review.draft?.canConfirmDownload == true else { return }
+        let state = confirmationState
+        guard state.isEnabled, !downloadOnly || state.choice == .download else { return }
+        isAliasFocused = false
+        windowFocus.release()
+        switch state.choice {
+        case .download:
+            if let request = state.request {
+                downloadAwaitingSpace = request
+            } else {
+                store.confirmDraft()
+            }
+        case let .saveToList(byChoice):
+            store.saveDraftToList(byChoice: byChoice)
+        }
     }
 
     private var displayedFolderPath: String {

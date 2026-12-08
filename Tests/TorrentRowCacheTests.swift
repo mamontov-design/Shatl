@@ -375,6 +375,102 @@ final class TorrentRowCacheTests: XCTestCase {
         )
     }
 
+    func testExpandedSizeWaitsThreeSecondsAndOnlyRefreshesItsOwnRow() async throws {
+        var record = makeTestRecord(status: .downloading)
+        record.metrics = TorrentMetrics(seeds: 2, selectedBytes: 100)
+        let neighbour = makeTestRecord(status: .stopped)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record, neighbour])
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        store.expandedTorrentID = record.id
+        let model = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        var empty = record
+        empty.metrics.seeds = 0
+        store.applySnapshotsForTesting([EngineTorrentSnapshot(id: record.id, status: record.status,
+            progress: record.progress, metrics: empty.metrics, errorState: nil)])
+        XCTAssertTrue(try XCTUnwrap(model.state.expandedMetricGroups).dynamicGroups.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(model.state.expandedMetricGroups).holdsSizeTrailing)
+        assertCardsAreFresh(store, "empty but held")
+
+        var storePublications = 0
+        let observation = store.objectWillChange.sink { storePublications += 1 }
+        defer { observation.cancel() }
+        let builds = store.recordRowStateBuildCountForTesting
+        // A repeated empty snapshot must not restart the hold or rebuild the row.
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(try XCTUnwrap(model.state.expandedMetricGroups).holdsSizeTrailing)
+        store.applySnapshotsForTesting([EngineTorrentSnapshot(id: record.id, status: record.status,
+            progress: record.progress, metrics: empty.metrics, errorState: nil)])
+        let settled = await waitForCondition(timeoutNanoseconds: 3_500_000_000) {
+            model.state.expandedMetricGroups?.holdsSizeTrailing == false
+        }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds + 1)
+        XCTAssertEqual(storePublications, 0, "A size-position update belongs only to its row")
+        assertCardsAreFresh(store, "hold expired")
+    }
+
+    func testExpandedSizeHoldDoesNotRestartOnEmptyUpdatesAndCancelsWhenMetricsReturn() async {
+        let gate = SizePlacementWaitGate()
+        let placement = ExpandedMetricSizePlacement(wait: { await gate.wait($0) })
+        defer { placement.reset(); gate.releaseAll() }
+        let id = UUID()
+        var completions = 0
+        let settle: (UUID) -> Void = { XCTAssertEqual($0, id); completions += 1 }
+        placement.update(id: id, hasDynamicMetrics: false, onSettled: settle)
+        XCTAssertFalse(placement.holdsTrailing, "An initially empty row starts on the left")
+        placement.update(id: id, hasDynamicMetrics: true, onSettled: settle)
+        placement.update(id: id, hasDynamicMetrics: false, onSettled: settle)
+        let waiting = await waitForCondition { gate.durations.count == 1 }
+        XCTAssertTrue(waiting)
+        XCTAssertEqual(gate.durations, [.seconds(3)])
+        for _ in 0..<10 { placement.update(id: id, hasDynamicMetrics: false, onSettled: settle) }
+        await Task.yield()
+        XCTAssertEqual(gate.durations.count, 1)
+        placement.update(id: id, hasDynamicMetrics: true, onSettled: settle)
+        gate.releaseAll()
+        await Task.yield()
+        XCTAssertTrue(placement.holdsTrailing)
+        XCTAssertEqual(completions, 0, "An old wait cannot move the size after metrics return")
+
+        placement.update(id: id, hasDynamicMetrics: false, onSettled: settle)
+        let waitingAgain = await waitForCondition { gate.durations.count == 2 }
+        XCTAssertTrue(waitingAgain)
+        gate.releaseAll()
+        let finished = await waitForCondition { completions == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertFalse(placement.holdsTrailing)
+        placement.update(id: id, hasDynamicMetrics: false, onSettled: settle)
+        await Task.yield()
+        XCTAssertEqual(gate.durations.count, 2, "No periodic waits while the row stays empty")
+    }
+
+    func testExpandedSizeHoldDoesNotFollowAnotherCardOrSurviveCollapse() async {
+        let gate = SizePlacementWaitGate()
+        let placement = ExpandedMetricSizePlacement(wait: { await gate.wait($0) })
+        defer { placement.reset(); gate.releaseAll() }
+        let old = UUID(), next = UUID()
+        let settle: (UUID) -> Void = { _ in XCTFail("A discarded hold must not publish") }
+        placement.update(id: old, hasDynamicMetrics: true, onSettled: settle)
+        placement.update(id: old, hasDynamicMetrics: false, onSettled: settle)
+        let waiting = await waitForCondition { gate.durations.count == 1 }
+        XCTAssertTrue(waiting)
+        placement.update(id: next, hasDynamicMetrics: false, onSettled: settle)
+        gate.releaseAll()
+        await Task.yield()
+        XCTAssertEqual(placement.torrentID, next)
+        XCTAssertFalse(placement.holdsTrailing)
+        placement.update(id: next, hasDynamicMetrics: true, onSettled: settle)
+        placement.update(id: next, hasDynamicMetrics: false, onSettled: settle)
+        let waitingAgain = await waitForCondition { gate.durations.count == 2 }
+        XCTAssertTrue(waitingAgain)
+        placement.reset()
+        gate.releaseAll()
+        await Task.yield()
+        XCTAssertNil(placement.torrentID)
+        XCTAssertFalse(placement.holdsTrailing)
+    }
+
     // MARK: - Helpers
 
     private func foldedSpeedFixture() throws -> (AppStore, TorrentRowPresentationModel, EngineTorrentSnapshot) {
@@ -448,5 +544,21 @@ final class TorrentRowCacheTests: XCTestCase {
                 line: line
             )
         }
+    }
+}
+
+/// Deliberately lets cancelled waits finish, to exercise stale-completion guards.
+@MainActor
+private final class SizePlacementWaitGate {
+    var durations: [Duration] = []
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    func wait(_ duration: Duration) async {
+        durations.append(duration)
+        await withCheckedContinuation { continuations.append($0) }
+    }
+    func releaseAll() {
+        let pending = continuations
+        continuations = []
+        pending.forEach { $0.resume() }
     }
 }

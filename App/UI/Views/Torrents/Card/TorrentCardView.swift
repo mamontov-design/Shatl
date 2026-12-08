@@ -15,6 +15,7 @@ private struct CompactTransferMetricAnimationKey: Equatable {
 private struct ExpandedMetricAnimationKey: Equatable {
     var dynamicGroups: [MetricGroupWidthAnimationSignature]
     var sizeGroup: MetricGroupWidthAnimationSignature
+    var keepsSizeTrailing: Bool
 }
 
 private struct ProgressGroupResizeAnimationKey: Equatable {
@@ -859,9 +860,11 @@ struct TorrentCardView: View, Equatable {
     private func extraMetric(_ metricGroups: ExpandedMetricGroupsPresentation) -> some View {
         let dynamicGroups = compactedDynamicMetricGroups(metricGroups.dynamicGroups)
         let sizeGroup = compactedMetricGroup(metricGroups.sizeGroup)
+        let keepsSizeTrailing = !dynamicGroups.isEmpty || metricGroups.holdsSizeTrailing
         let animationKey = ExpandedMetricAnimationKey(
             dynamicGroups: dynamicGroups.groupWidthAnimationSignature,
-            sizeGroup: sizeGroup.widthAnimationSignature
+            sizeGroup: sizeGroup.widthAnimationSignature,
+            keepsSizeTrailing: keepsSizeTrailing
         )
 
         return HStack(alignment: .bottom, spacing: 0) {
@@ -876,10 +879,11 @@ struct TorrentCardView: View, Equatable {
                     .layoutPriority(2)
                     .transition(Motion.appearFromTop)
 
-                if !sizeGroup.items.isEmpty {
-                    Spacer(minLength: MetricLayout.groupSpacing)
-                        .layoutPriority(0)
-                }
+            }
+
+            if keepsSizeTrailing, !sizeGroup.items.isEmpty {
+                Spacer(minLength: MetricLayout.groupSpacing)
+                    .layoutPriority(0)
             }
 
             if !sizeGroup.items.isEmpty {

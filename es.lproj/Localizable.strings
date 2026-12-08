@@ -730,3 +730,10 @@
 "bottom_status.sleep.title" = "El Mac permanece despierto";
 "bottom_status.sleep.message" = "Mientras se descargan o verifican archivos, el Mac no entra en reposo automáticamente.";
 "bottom_status.sleep.battery" = "En un portátil, esto puede aumentar el consumo de batería.";
+
+"automatic_quit.pause_hint" = "Sitúa el cursor sobre el botón para pausar la cuenta atrás.";
+"automatic_quit.resume_hint" = "Aparta el cursor del botón para reanudar la cuenta atrás.";
+"menu.debug.automatic_quit" = "Probar el cierre automático";
+"automatic_quit.debug.ready" = "Puedes iniciar la cuenta atrás de nuevo.";
+"automatic_quit.debug.finished" = "La cuenta atrás ha terminado. Esta ventana no cierra la aplicación.";
+"automatic_quit.debug.restart" = "Reiniciar la cuenta atrás";

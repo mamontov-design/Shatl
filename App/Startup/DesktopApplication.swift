@@ -101,6 +101,18 @@ struct DesktopApplication: App {
         .windowToolbarStyle(.unified(showsTitle: true))
 
         #if DEBUG
+        Window("menu.debug.automatic_quit", id: "debug-automatic-quit") {
+            AutomaticQuitDebugView(locale: store.preferences.localeOverride)
+                .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
+                .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
+                .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
+                .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+        .defaultSize(width: 440, height: 540)
+
         Window("menu.debug.message_block", id: "debug-message-block") {
             MessageBlockDebugView()
                 .environment(\.locale, store.preferences.localeOverride.swiftUILocale)

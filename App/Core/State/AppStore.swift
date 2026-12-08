@@ -430,6 +430,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// What each record card was last built from. The 1 Hz tick rebuilds only
     /// cards whose inputs changed, not the whole list.
     private var torrentRowInputsByID: [UUID: TorrentRowInputs] = [:]
+    private let expandedMetricSizePlacement = ExpandedMetricSizePlacement()
     /// Positions in `torrents`, so lookups by ID do not scan the list.
     private var torrentIndexByID: [UUID: Int] = [:]
     #if DEBUG
@@ -742,6 +743,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
 
         var record: TorrentRecord
+        var holdsExpandedSizeTrailing = false
         var speedLevels: TransferSpeedLevels?
         var isIdle: Bool
         var foldedDownload: FoldedDownload?
@@ -798,6 +800,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         var transitioningTorrentIDs: Set<UUID>
         var pendingIDs: Set<UUID>
         var speedLevels: [UUID: TransferSpeedLevels]
+        var holdsExpandedSizeTrailingID: UUID?
         var shared: TorrentRowInputs.Shared
 
         func inputs(for record: TorrentRecord) -> (row: TorrentRowInputs, speed: FoldedDownloadSpeed.Reading?) {
@@ -818,6 +821,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     live.downloadQueueOrder = initial?.downloadQueueOrder ?? record.downloadTasterOrder
                     return live
                 } ?? record,
+                holdsExpandedSizeTrailing: holdsExpandedSizeTrailingID == record.id,
                 speedLevels: levels,
                 isIdle: isIdle,
                 isSelected: selectedIDs.contains(record.id),
@@ -873,6 +877,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             transitioningTorrentIDs: transitioningTorrentIDs,
             pendingIDs: pendingIDs,
             speedLevels: transferSpeedLevels,
+            holdsExpandedSizeTrailingID: expandedMetricSizePlacement.holdsTrailing ? expandedMetricSizePlacement.torrentID : nil,
             shared: sharedRowInputs
         )
     }
@@ -918,7 +923,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 speedLevels: inputs.speedLevels
             )
         } else { nil }
-        let expandedMetricGroups = errorState == nil && inputs.isExpanded
+        var expandedMetricGroups = errorState == nil && inputs.isExpanded
             ? TorrentPresentation.expandedMetricGroups(
                 for: record,
                 mode: shared.metricsMode,
@@ -926,6 +931,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 speedLevels: inputs.speedLevels
             )
             : nil
+        expandedMetricGroups?.holdsSizeTrailing = inputs.holdsExpandedSizeTrailing
         let navigationAvailabilityKey = [
             record.id.uuidString,
             errorState?.kind.rawValue ?? "healthy",
@@ -1078,9 +1084,22 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         #if DEBUG
         recordRowInputEvaluationCountForTesting += records.count
         #endif
+        if expandedMetricSizePlacement.torrentID != expandedTorrentID
+            || expandedTorrentID.flatMap({ torrentRecord(for: $0) }) == nil {
+            expandedMetricSizePlacement.reset()
+        }
         let sources = rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id)))
         for record in records {
-            let (inputs, speed) = sources.inputs(for: record)
+            var (inputs, speed) = sources.inputs(for: record)
+            if inputs.isExpanded {
+                expandedMetricSizePlacement.update(
+                    id: inputs.record.errorState == nil ? record.id : nil,
+                    hasDynamicMetrics: TorrentPresentation.hasExpandedDynamicMetrics(for: inputs.record)
+                ) { [weak self] id in
+                    self?.refreshTorrentPresentations(for: id)
+                }
+                inputs.holdsExpandedSizeTrailing = expandedMetricSizePlacement.holdsTrailing
+            }
             let existingModel = torrentRowPresentationModelsByID[record.id]
             existingModel?.foldedDownloadSpeed.update(speed)
             if existingModel != nil, torrentRowInputsByID[record.id] == inputs {

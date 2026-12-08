@@ -730,3 +730,10 @@
 "bottom_status.sleep.title" = "Der Mac bleibt wach";
 "bottom_status.sleep.message" = "Beim Herunterladen oder Überprüfen von Dateien wechselt der Mac nicht automatisch in den Ruhezustand.";
 "bottom_status.sleep.battery" = "Auf einem Laptop kann dies den Akkuverbrauch erhöhen.";
+
+"automatic_quit.pause_hint" = "Bewegen Sie den Zeiger auf die Taste, um den Countdown anzuhalten.";
+"automatic_quit.resume_hint" = "Bewegen Sie den Zeiger von der Taste weg, um den Countdown fortzusetzen.";
+"menu.debug.automatic_quit" = "Automatisches Beenden testen";
+"automatic_quit.debug.ready" = "Sie können den Countdown erneut starten.";
+"automatic_quit.debug.finished" = "Der Countdown ist abgelaufen. Dieses Fenster beendet die App nicht.";
+"automatic_quit.debug.restart" = "Countdown neu starten";

@@ -77,6 +77,15 @@ nonisolated enum TorrentPresentation {
         return CompactTransferMetricSet(items: items)
     }
 
+    /// Same visibility rules as expandedMetricGroups, without formatting values.
+    /// Used for the size-placement hold before the row-input cache is compared.
+    nonisolated static func hasExpandedDynamicMetrics(for record: TorrentRecord) -> Bool {
+        if record.metrics.uploadedBytes > 0 { return true }
+        guard record.status == .downloading || record.status == .seeding else { return false }
+        return (record.metrics.seeds ?? 0) > 0 || (record.metrics.peers ?? 0) > 0
+            || record.metrics.hasVisibleUploadSpeed
+    }
+
     nonisolated static func expandedMetricGroups(
         for record: TorrentRecord,
         mode: MetricsPresentationMode,

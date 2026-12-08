@@ -9,18 +9,33 @@ final class AutomaticQuitCoordinator: ObservableObject {
     @Published private(set) var secondsRemaining: Int?
     @Published private(set) var presentationID: Int?
     @Published private(set) var isSeeding = false
+    /// Publishes only on entrance, pause and resume, never on each timer tick.
+    struct Countdown: Equatable {
+        var remaining: TimeInterval = 10
+        var deadline: ContinuousClock.Instant?
+        var isPaused = false
+        var progress: Double { remaining / 10 }
+    }
+    @Published private(set) var countdown = Countdown()
     var isWindowOpen: () -> Bool = { true }
     var requestQuit: (() -> Void)?
-    private let wait: @Sendable () async throws -> Void
+    private let now: () -> ContinuousClock.Instant
+    private let wait: @MainActor (Duration) async throws -> Void
+    private var hasAppeared = false
+    private var runGeneration = 0
     private var task: Task<Void, Never>?
     private var generation = 0
     private var armed = false
     private var eligible = false
     private(set) var hasRequestedQuit = false
 
-    init(wait: @escaping @Sendable () async throws -> Void = {
-        try await Task.sleep(for: .seconds(1))
-    }) { self.wait = wait }
+    init(
+        now: @escaping () -> ContinuousClock.Instant = { .now },
+        wait: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.now = now
+        self.wait = wait
+    }
 
     deinit { task?.cancel() }
 
@@ -39,6 +54,8 @@ final class AutomaticQuitCoordinator: ObservableObject {
         generation += 1
         let ticket = generation
         let showsCountdown = isWindowOpen()
+        hasAppeared = false
+        if countdown != Countdown() { countdown = Countdown() }
         secondsRemaining = showsCountdown ? 10 : nil
         if showsCountdown {
             presentationID = ticket
@@ -50,22 +67,64 @@ final class AutomaticQuitCoordinator: ObservableObject {
     /// The view acknowledges the actual entrance animation, not an estimated delay.
     /// A cancelled or superseded presentation must never start a later countdown.
     func presentationDidAppear(id: Int) {
-        guard presentationID == id, generation == id, eligible, task == nil else { return }
+        guard presentationID == id, generation == id, eligible, !hasAppeared else { return }
+        hasAppeared = true
+        guard !countdown.isPaused else { return }
         beginCountdown(ticket: id, showsCountdown: true)
     }
 
+    func setPaused(_ paused: Bool, presentationID id: Int) {
+        guard presentationID == id, generation == id, !hasRequestedQuit,
+              countdown.isPaused != paused else { return }
+        let remaining = remainingTime()
+        // Once the deadline has passed, hovering must not resurrect an exit.
+        guard remaining > 0 else { return }
+        stopTimer()
+        countdown = Countdown(remaining: remaining, isPaused: paused)
+        secondsRemaining = Int(ceil(remaining))
+        if !paused, hasAppeared { beginCountdown(ticket: id, showsCountdown: true) }
+    }
+
+    func resumeAfterWindowHidden() {
+        if let id = presentationID { setPaused(false, presentationID: id) }
+    }
+
+    private func remainingTime() -> TimeInterval {
+        guard let deadline = countdown.deadline else { return countdown.remaining }
+        let parts = now().duration(to: deadline).components
+        return max(0, Double(parts.seconds) + Double(parts.attoseconds) / 1e18)
+    }
+
+    private func stopTimer() {
+        runGeneration += 1
+        task?.cancel()
+        task = nil
+    }
+
     private func beginCountdown(ticket: Int, showsCountdown: Bool) {
+        runGeneration += 1
+        let run = runGeneration
+        if showsCountdown {
+            countdown = Countdown(remaining: countdown.remaining,
+                                  deadline: now().advanced(by: .seconds(countdown.remaining)))
+        }
         task = Task { [weak self, wait] in
             // Let the caller finish applying and saving its completion batch.
             await Task.yield()
-            if showsCountdown {
-                for remaining in (0..<10).reversed() {
-                    do { try await wait() } catch { return }
-                    guard let self, !Task.isCancelled, self.generation == ticket else { return }
-                    self.secondsRemaining = remaining
-                }
+            while showsCountdown {
+                guard let self, !Task.isCancelled, self.generation == ticket,
+                      self.runGeneration == run else { return }
+                let remaining = self.remainingTime()
+                let seconds = Int(ceil(remaining))
+                if self.secondsRemaining != seconds { self.secondsRemaining = seconds }
+                if remaining <= 0 { break }
+                // Wake only at the next displayed second, using the same deadline
+                // as the progress bar. Pausing cancels this wait completely.
+                let untilNextSecond = remaining - Double(seconds - 1)
+                do { try await wait(.seconds(untilNextSecond)) } catch { return }
             }
-            guard let self, !Task.isCancelled, self.generation == ticket, self.eligible else { return }
+            guard let self, !Task.isCancelled, self.generation == ticket,
+                  self.runGeneration == run, self.eligible else { return }
             self.task = nil
             self.armed = false
             self.hasRequestedQuit = true
@@ -74,14 +133,17 @@ final class AutomaticQuitCoordinator: ObservableObject {
     }
 
     func cancel() {
+        let remaining = remainingTime()
         generation += 1
-        task?.cancel()
-        task = nil
+        stopTimer()
+        hasAppeared = false
         armed = false
         eligible = false
         hasRequestedQuit = false
         if secondsRemaining != nil { secondsRemaining = nil }
         if presentationID != nil { presentationID = nil }
+        let frozen = Countdown(remaining: remaining)
+        if countdown != frozen { countdown = frozen }
     }
 
     var canFinishQuit: Bool { hasRequestedQuit && eligible }

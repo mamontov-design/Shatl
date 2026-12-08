@@ -42,7 +42,14 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         return editsField || window.firstResponder is NSText
     }
 
-    private func makeWindow(store: AppStore) -> NSWindow {
+    private final class AliasTestWindow: NSWindow {
+        var modelsUncoveredDisplay = false
+        override var occlusionState: NSWindow.OcclusionState {
+            modelsUncoveredDisplay ? .visible : super.occlusionState
+        }
+    }
+
+    private func makeWindow(store: AppStore, modelsUncoveredDisplay: Bool = false) -> NSWindow {
         let size = NSSize(width: AddTorrentReviewLayout.minimumWindowWidth, height: AddTorrentReviewLayout.minimumWindowHeight)
         let hosting = NSHostingView(
             rootView: AddTorrentReviewView()
@@ -50,15 +57,122 @@ final class AddTorrentAliasFocusTests: XCTestCase {
                 .frame(width: size.width, height: size.height)
         )
         hosting.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(
+        let window = AliasTestWindow(
             contentRect: hosting.frame,
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
+        window.modelsUncoveredDisplay = modelsUncoveredDisplay
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         return window
+    }
+
+    private actor AliasTestDisk: DiskSpaceReading {
+        let bytes: Int64?
+        private(set) var reads = 0
+        init(bytes: Int64?) { self.bytes = bytes }
+        func diskSpace(atPath path: String) async -> DiskSpaceInfo? {
+            reads += 1
+            return bytes.map { DiskSpaceInfo(availableBytes: $0, volumeName: "Test Disk", volumeURL: nil) }
+        }
+    }
+
+    private func editAlias(_ text: String, in window: NSWindow) throws -> NSTextView {
+        let field = try XCTUnwrap(allViews(in: try XCTUnwrap(window.contentView))
+            .compactMap { $0 as? NSTextField }.first(where: \.isEditable))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        return editor
+    }
+
+    private func pressReturn(in editor: NSTextView, window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        editor.keyDown(with: event)
+    }
+
+    func testReturnFromAliasDownloadsWithTheLastTypedText() async throws {
+        let engine = FakeTorrentEngine()
+        let disk = AliasTestDisk(bytes: 4_000_000_000)
+        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft(isReady: true)
+        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        let measured = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(measured)
+        try await Task.sleep(for: .milliseconds(400))
+        let editor = try editAlias("Название без потери последней буквы", in: window)
+        try pressReturn(in: editor, window: window)
+        let added = await waitForCondition { bundle.store.torrents.count == 1 }
+        XCTAssertTrue(added)
+        XCTAssertEqual(bundle.store.torrents.first?.alias, "Название без потери последней буквы")
+        XCTAssertNil(bundle.store.currentAddTorrentDraft)
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testReturnFromAliasDoesNotSaveOrConfirmWithoutSelectedFiles() async throws {
+        // No files, a full disk, and an unavailable folder respectively.
+        for reason in 0..<3 {
+            let engine = FakeTorrentEngine()
+            let disk = AliasTestDisk(bytes: reason == 2 ? nil : (reason == 1 ? 0 : 4_000_000_000))
+            let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+            addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            var draft = makeDraft(isReady: true)
+            if reason == 0 { draft.files[0].isSelected = false }
+            bundle.store.currentAddTorrentDraft = draft
+            let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true)
+            defer { window.orderOut(nil) }
+            window.makeKeyAndOrderFront(nil)
+            let measured = await waitForAsyncCondition { await disk.reads > 0 }
+            XCTAssertTrue(measured)
+            try await Task.sleep(for: .milliseconds(400))
+            let editor = try editAlias("Оставить в окне", in: window)
+            try pressReturn(in: editor, window: window)
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, draft.id, "reason \(reason)")
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.alias, "Оставить в окне")
+            XCTAssertTrue(bundle.store.torrents.isEmpty)
+            let calls = await engine.addCallCount()
+            XCTAssertEqual(calls, 0)
+        }
+    }
+
+    func testAliasSubmitInBatchDoesNotConfirmTheFollowingDownload() async throws {
+        let engine = FakeTorrentEngine()
+        let disk = AliasTestDisk(bytes: 4_000_000_000)
+        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft(isReady: true)
+        let review = bundle.store.addTorrentReview
+        review.enqueue(AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/Second.torrent"),
+                       suggestedSavePath: NSTemporaryDirectory(), stopAfterDownload: false,
+                       alias: "", savePathBookmarkData: nil)
+        let ready = await waitForCondition { review.items.count == 2 && review.items.allSatisfy { $0.draft.canConfirmDownload } }
+        XCTAssertTrue(ready)
+        let nextID = try XCTUnwrap(review.items.last?.id)
+        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        let measured = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(measured)
+        try await Task.sleep(for: .milliseconds(400))
+        let editor = try editAlias("Только первая", in: window)
+        try pressReturn(in: editor, window: window)
+        let added = await waitForCondition { bundle.store.torrents.count == 1 }
+        XCTAssertTrue(added)
+        XCTAssertEqual(review.currentItemID, nextID)
+        XCTAssertEqual(review.count, 1)
+        XCTAssertEqual(bundle.store.torrents.first?.alias, "Только первая")
+        XCTAssertEqual(review.draft?.alias, "")
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 1)
     }
 
     func testFilesAlreadyInTheWindowDoNotFocusTheAliasFieldAsItIsShown() async throws {

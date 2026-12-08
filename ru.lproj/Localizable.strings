@@ -746,3 +746,10 @@
 "bottom_status.sleep.title" = "Mac не засыпает автоматически";
 "bottom_status.sleep.message" = "Пока идёт скачивание или проверка файлов, Mac не переходит в сон автоматически.";
 "bottom_status.sleep.battery" = "На ноутбуке это может увеличить расход заряда аккумулятора.";
+
+"automatic_quit.pause_hint" = "Наведите курсор на кнопку, чтобы приостановить отсчёт.";
+"automatic_quit.resume_hint" = "Уберите курсор с кнопки, чтобы продолжить отсчёт.";
+"menu.debug.automatic_quit" = "Проверить автоматический выход";
+"automatic_quit.debug.ready" = "Можно запустить отсчёт снова.";
+"automatic_quit.debug.finished" = "Отсчёт завершён. В этом окне приложение не закрывается.";
+"automatic_quit.debug.restart" = "Запустить отсчёт заново";

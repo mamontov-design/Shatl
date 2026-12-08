@@ -94,7 +94,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   outline and unit, and the resting behavior text color for its number. System
   accent and monochrome keep the normal outline and tertiary number/unit.
   The status title below the progress bar occupies a fixed 150 pt slot. The
-  Settings demo uses 96 pt for its single localized downloading status.
+  Settings and onboarding demos use 96 pt for their single localized downloading
+  status, leaving room for the speed/ETA set inside the narrower preview card.
   Text keeps its intrinsic horizontal size on one line and may overflow the
   slot without truncation or clipping (owner's choice).
   Its Text updates immediately without a changing .id or content transition;
@@ -153,6 +154,17 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   lone cell of 1 it says "Сид" or "Пир" once the 1 has held 3 s, and goes
   back to the plural the moment the number changes; over 21 it stays plural,
   whatever a language's plural rules say.
+  In expanded metrics, the size cell keeps its trailing position for 3 seconds
+  after the last dynamic group disappears. Zero metrics still hide immediately;
+  only the spacer is held. A returning group cancels the one-shot wait and keeps
+  size trailing. A newly opened empty row starts leading without a hold.
+  ExpandedMetricSizePlacement (beside TorrentRowPresentationModel) owns one wait
+  for the expanded row; collapse, switching rows, errors and removal discard it.
+  AppStore passes its flag through TorrentRowInputs into the expanded groups in
+  TorrentRowState. Completion refreshes only that ID, without a store publication
+  or a new list scan. Repeated empty inputs do not restart the wait; settled
+  emptiness schedules nothing. The spacer's presence is part of the existing
+  metricResize animation key, so the delayed move stays animated.
   With many active downloads the cards leave out their costliest motion
   (`CardSimplificationLevel`: from 10, no metric shadows, a
   bar that steps 5 % and a download speed that shows its level icon alone,
@@ -714,6 +726,14 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   An unchanged draft (including changes restored to their original values) closes
   without a question. The close sheet ignores repeated requests while open.
 
+- Return in the alias field uses native `onSubmit` and the same confirmation
+  action as Download. The action checks the current draft, selected files and
+  disk-review readiness again; a pending HFS+ recheck is still required.
+  The field's callback captures the review item ID, so a departing batch item
+  cannot confirm the next one. Return never activates Save to List, whether
+  the alias field has focus or not. `AddTorrentAliasFocusTests` covers native
+  Return, the last typed character, blocked actions and batch advancement.
+
 - In the add window nothing is shown or hidden through an effect of its own
   over the settings plate: no opacity, scale or blur on the files stage. For
   as long as such an effect lasts, SwiftUI keeps the plate's labels in one
@@ -803,6 +823,16 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   Entrance and cancellation reuse the main-window stage transition, retaining the
   list underneath. The countdown starts on entrance completion, guarded by a
   presentation ID; stale completion callbacks cannot resurrect a cancelled exit.
+  Hovering Stay pauses both the seconds and progress. The coordinator retains
+  the fractional remaining duration with ContinuousClock; resume creates one new
+  deadline. Paused countdowns have no waiting task or periodic updates. Repeated
+  hover and old presentation callbacks cannot restart a cancelled exit.
+  Closing/minimizing the window, hiding the application or removing the view
+  releases a hover pause and continues the remaining duration, never quits early.
+  Debug → Test Automatic Quit uses the same presentation with an isolated
+  coordinator, no AppStore or OS termination callback, and a restart action.
+  The debug view stays beside its owner in AutomaticQuitPresentation.swift;
+  its scene and command are compiled only in DEBUG.
   New additions, manual activity and disabling the preference cancel the pending exit.
   Cancellation lasts until a new completion; the preference persists, the arm does not.
   Automatic requests enter NSApp.terminate through TerminationRequestDispatcher
@@ -871,7 +901,16 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   Configure Behavior acknowledges that notice and routes to the Behavior tab without
   acknowledging the introduction. New installs only see the Settings introduction.
   Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
-  digits and a separately replaced plural suffix. Other message rows keep their defaults.
+  digits and a separately replaced plural suffix. It uses door.left.hand.open in
+  the block's default icon color. Its progress is one linear animation per run or
+  resume, frozen at the actual remaining fraction on pause, not retargeted by ticks.
+  The pause hint sits outside the message, 12 pt below its bottom edge, aligned
+  with the text's 18 pt horizontal inset. Its overlay does not contribute to the
+  centred block's height: wrapping and blurReplace never move the button. It uses
+  captionRegular / typographyPrimary, opacity under Reduce Motion and no reserved
+  height. The hint belongs to AutomaticQuitPresentation, not the shared block.
+  MessageBlockPrimary accepts optional custom progress and a button hover callback;
+  automatic quit is their consumer. Other message rows keep their defaults.
 
 - Brand marks (`Wordmark`: the type wordmark `TypeWordmark` and
   the logomark): the empty list, where the box follows the mark shown

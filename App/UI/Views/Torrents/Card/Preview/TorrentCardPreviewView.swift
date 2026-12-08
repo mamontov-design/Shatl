@@ -33,6 +33,8 @@ struct TorrentCardPreviewView: View {
     private enum Layout {
         static let cardWidth: CGFloat = 376
         static let estimatedCompactCardHeight: CGFloat = 116
+        /// The demo only shows Downloading; leave room for speed and ETA.
+        static let statusTitleWidth: CGFloat = 96
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -88,7 +90,7 @@ struct TorrentCardPreviewView: View {
         cardOutlineColorOverride: Color? = nil,
         shadowStyle: TorrentCardPreviewShadowStyle = .onboarding,
         cardWidth: CGFloat? = Layout.cardWidth,
-        statusTitleWidth: CGFloat = TorrentCardLayout.statusTitleWidth,
+        statusTitleWidth: CGFloat = Layout.statusTitleWidth,
         focus: TorrentCardPreviewFocus? = nil
     ) {
         self.localeOverride = localeOverride
@@ -235,7 +237,9 @@ struct TorrentCardPreviewView: View {
     private var expandHintCircle: some View {
         Circle()
             .fill(expandHintColor)
-            .frame(width: 34, height: 34)
+            // At the 2 pt inset its center matches the button's 16 pt slot
+            // inside the card's 10 pt padding, throughout the pulse.
+            .frame(width: 32, height: 32)
             .blendMode(expandHintBlendMode)
     }
 

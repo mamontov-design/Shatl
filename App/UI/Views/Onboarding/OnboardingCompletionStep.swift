@@ -170,7 +170,7 @@ private struct OnboardingMetricsModeIllustration: View {
     @State private var sampleIndex = 0
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
             MetricSet(items: metricSet(for: .detailed))
             MetricSet(items: metricSet(for: .simplified))
         }
