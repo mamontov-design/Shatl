@@ -17,6 +17,19 @@ final class ColorTokenTests: XCTestCase {
         XCTAssertEqual(try components(token, in: .dark), [0xDD, 0xEE, 0xFF, 0x80])
     }
 
+    func testBehaviorIndicatorMatchesFigmaInBothAppearances() throws {
+        let tokens: [(Color, [Int], [Int])] = [
+            (Colors.Extra.behaviorHighlightDefault, [83,185,171,255], [32,126,115,255]),
+            (Colors.Extra.behaviorHighlightHover, [18,165,148,255], [18,165,148,255]),
+            (Colors.Extra.behaviorHighlightDefaultMonochrome, [100,100,100,255], [180,180,180,255]),
+            (Colors.Extra.behaviorHighlightHoverMonochrome, [32,32,32,255], [238,238,238,255])
+        ]
+        for (token, light, dark) in tokens {
+            XCTAssertEqual(try components(token, in: .light), light)
+            XCTAssertEqual(try components(token, in: .dark), dark)
+        }
+    }
+
     /// AppKit and Core Animation ask a dynamic colour for its value on their
     /// own threads, as when a gradient is drawn off the main thread. The
     /// choice between light and dark must not demand the main thread there.
@@ -46,7 +59,7 @@ final class ColorTokenTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("App", isDirectory: true)
-        let literal = try NSRegularExpression(pattern: #"Color\(\s*(red|rgb|rgba|white|hue|light):"#)
+        let literal = try NSRegularExpression(pattern: #"\bColor\(\s*(red|rgb|rgba|white|hue|light):"#)
         let files = try XCTUnwrap(FileManager.default.enumerator(at: appURL, includingPropertiesForKeys: nil))
         var scanned = 0
         var offenders: [String] = []

@@ -1584,3 +1584,173 @@ private func escapedLayoutValue(_ value: String) -> String {
         .replacingOccurrences(of: "\"", with: "\\\"")
 }
 #endif
+
+// MARK: - Card popovers
+
+struct TorrentBehaviorBadge: View {
+    let presentation: TorrentBehaviorPresentation
+    let monochrome: Bool
+    let locale: LocaleOverride
+    @State private var isHovered = false
+    @Binding var isPresented: Bool
+    @State private var openedContent: TorrentBehaviorPopoverContent?
+    #if DEBUG
+    var diagnosticsTorrentID: UUID?
+
+    func recordingDiagnostics(for torrentID: UUID?) -> Self {
+        var badge = self
+        badge.diagnosticsTorrentID = torrentID
+        return badge
+    }
+
+    private func record(_ event: DownloadQueueJournal.BadgeEvent) {
+        guard let diagnosticsTorrentID else { return }
+        DownloadQueueJournal.shared?.recordBehaviorBadge(event, id: diagnosticsTorrentID)
+    }
+    #endif
+
+    var body: some View {
+        // Read the snapshot in the anchor body, not only in the lazy popover closure.
+        // The first presentation therefore already has complete, localized content.
+        let preparedContent = TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
+        let content = openedContent ?? preparedContent
+        return Button {
+            guard presentation.isVisible || isPresented else { return }
+            if !isPresented { openedContent = preparedContent }
+            isPresented.toggle()
+        } label: {
+            BehaviorBadge(monochrome: monochrome, isHovered: isHovered)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+            #if DEBUG
+            record(hovering ? .hoverEntered : .hoverExited)
+            #endif
+        }
+        // The visible/hit circle overflows the 16 pt layout slot by 2 pt on each side.
+        .frame(width: 16, height: 16)
+        .accessibilityLabel(Text(L10n.string(presentation.titleKey, localeOverride: locale)))
+        .shatlPopover(isPresented: $isPresented) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: content.title)
+                    .shatlTypography(Typography.subheadlineBold)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(content.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                        Text(paragraph).shatlTypography(Typography.bodyRegular)
+                    }
+                }
+            }
+            .foregroundStyle(Colors.typographyPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
+            .frame(width: 340, alignment: .leading)
+        }
+        .onChange(of: isPresented) { _, shown in
+            if !shown { openedContent = nil }
+        }
+        #if DEBUG
+        .onAppear { record(.appeared) }
+        #endif
+        .onDisappear {
+            isPresented = false
+            #if DEBUG
+            record(.disappeared)
+            #endif
+        }
+    }
+
+}
+
+/// A fully prepared value, frozen for the lifetime of an open popover.
+struct TorrentBehaviorPopoverContent: Equatable {
+    let title: String
+    let paragraphs: [String]
+
+    init(presentation: TorrentBehaviorPresentation, locale: LocaleOverride) {
+        title = L10n.string(presentation.titleKey, localeOverride: locale)
+        paragraphs = presentation.paragraphs(locale: locale)
+    }
+}
+
+/// What the "i" beside "Сохранена" opens: why the download is in the list
+/// unstarted, and whether its disk has room for it now. The card owns the
+/// disk's answer and hands it over, so the popover is whole when it opens; a
+/// later answer replaces the old one in place.
+struct SavedDownloadInfoPopover: View {
+    let status: SavedDownloadSpaceStatus?
+    /// Saved by choice among several downloads, not for lack of room.
+    var isSavedByChoice = false
+    let metricsMode: MetricsPresentationMode
+    let localeOverride: LocaleOverride
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let refreshInterval = Duration.seconds(2)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            paragraph(L10n.string(
+                isSavedByChoice ? "torrent.saved.info.reason.chosen" : "torrent.saved.info.reason",
+                localeOverride: localeOverride
+            ))
+
+            // Old and new text overlap while one replaces the other, as in a
+            // message block.
+            ZStack(alignment: .topLeading) {
+                if let statusText {
+                    paragraph(statusText)
+                        .id(statusText)
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+                }
+            }
+            .animation(Motion.messageBlockContent, value: statusText)
+        }
+        .padding(16)
+        .frame(width: 340, alignment: .leading)
+    }
+
+    private var statusText: String? {
+        status.map {
+            Self.statusText($0, metricsMode: metricsMode, localeOverride: localeOverride)
+        }
+    }
+
+    private func paragraph(_ text: String) -> some View {
+        Text(text)
+            .shatlTypography(Typography.bodyRegular)
+            .foregroundStyle(Colors.typographyPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    static func statusText(
+        _ status: SavedDownloadSpaceStatus,
+        metricsMode: MetricsPresentationMode,
+        localeOverride: LocaleOverride
+    ) -> String {
+        switch status {
+        case let .known(check) where check.fits:
+            // Numbers help while room is missing; once it is there, the
+            // answer alone is enough.
+            L10n.string("torrent.saved.info.fits", localeOverride: localeOverride)
+        case let .known(check):
+            L10n.format(
+                "torrent.saved.info.short",
+                localeOverride: localeOverride,
+                defaultValue: "",
+                check.volumeName,
+                check.availableText(mode: metricsMode, localeOverride: localeOverride),
+                check.neededText(mode: metricsMode, localeOverride: localeOverride),
+                check.shortfallText(mode: metricsMode, localeOverride: localeOverride)
+            )
+        case let .unknown(folderName):
+            L10n.format(
+                "torrent.saved.info.unknown",
+                localeOverride: localeOverride,
+                defaultValue: "",
+                ErrorCatalog.shortenedTorrentName(folderName)
+            )
+        }
+    }
+}

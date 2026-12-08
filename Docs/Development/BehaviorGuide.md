@@ -60,7 +60,9 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   the first manual edit; returning to that value clears its override. Persist these
   three flags as explicitBehaviorChoices. Inherited values and legacy addition
   markers alone never qualify; a saved contextMenu seeding source still does.
-  Automatic seeding suppression by removal is not a manual seeding choice.
+  Inherited seeding suppression by removal is not a manual seeding choice.
+  An explicit draft edit records both members of the mutually exclusive pair
+  against their initial effective choices, so switching either back clears its flag.
   Global changes never rewrite drafts or saved choices.
   Sequential ends at completion; seeding remains only while relevant (finished cards
   must actually be seeding); removal lasts through pending deletion. Errors hide it.
@@ -72,6 +74,12 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   old records must not claim an origin. Consuming a stop rule clears its provenance.
   Figma behavior badge: 16 pt slot, 20 pt circle overflowing 2 pt, symbol 10 pt Bold;
   local hover and native `shatlPopover`, 4 pt between explanation paragraphs.
+  `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
+  its consumers are the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
+  `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
+  diagnostics and popover lifetime. `SavedDownloadInfoPopover` also lives in
+  that card file; its existing two-second refresh remains active only while open.
+  The add-window header uses a 20 × 16 pt slot and its own explanatory popover.
   Its effective palette (monochrome or system accent versus brand) animates
   with cardState independently of hover.
   The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
@@ -527,25 +535,53 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
 [queue](#queue-and-adaptive-taster), [messages](#messages-and-brand-marks) and [metrics](#metrics-and-transfer-limits) when they participate in the change.
 
 - Original-torrent removal controls:
-  Original-torrent removal defaults off, mode Trash, and snapshots the
-  chosen mode at Confirm. The add window uses "Удалить .torrent-файл" under its
-  own key for a per-draft opt-out, shown only for file sources while global removal is on.
-  Hiding it preserves that draft's choice; new drafts default to allowing removal.
-  Confirm combines global enablement with the draft choice, including Save to list.
-  AddTorrentOriginalRemovalRow uses the metrics' centre scale/fade and metricResize
-  timing for the row and its divider. Keep its full-width, full-height drawing
-  space while only the outer layout height collapses, without clipping. An empty
-  conditional VStack collapsed to zero width and shifted the effect diagonally.
-  This is a local exception
-  to the add-window compositing restriction; do not apply effects to the panel
-  or files stage. Reduce Motion uses opacity without scale.
+  Original-torrent removal defaults off, mode Trash. Each review item snapshots
+  enablement and removal mode when it is created, before metadata preparation.
+  Confirm and Save to list use that draft choice independently of later global
+  changes. A local opt-in can authorize cleanup even when the global default is off.
+  Magnet drafts never enable original-file cleanup. The captured source identity
+  and the archive/session-before-cleanup safety guards remain unchanged.
+  The row is always visible for a file source, including when the global default
+  is off, and hidden for magnets. Its divider follows it as the first Behavior row.
 
-- The add window separates path/sequential/original-file removal/alias from
-  the completion group. Alias help uses shatlPopover, titled «Псевдоним».
-  Completion groups say «Делиться с участниками раздачи»; context menus keep
-  «Раздавать после завершения загрузки» with a separate localization key.
-  The automatic-removal explanation uses the colored app accent or selected
-  system accent while enabled, and secondary text while disabled; not error red.
+- The first add-window group contains only destination and alias. Alias help uses
+  shatlPopover, titled «Псевдоним». The second group is «Поведение»: original-file
+  removal, sequential downloading, continued sharing, completed-card removal.
+  Sharing says «Продолжать делиться с участниками раздачи после скачивания»;
+  context menus retain their separate wording and localization key.
+  No sleep control or sleep notice appears in this window.
+
+- Attention indicators use the Figma behavior-highlight tokens: an 8 pt circle
+  inside a 16 pt hover/click frame, with 4 pt gaps to the label area and switch.
+  The optional trailing accessory in SettingsToggleRow resizes only the label
+  area with metricResize and enters/exits with appearFromTop (opacity under
+  Reduce Motion). Native switches stay outside that animation transaction.
+  Indicator hover and palette changes use cardState, matching BehaviorBadge.
+  Both system accent and monochrome use the neutral palette, as in the card.
+  The header and indicators use shatlPopover; only the header popover has a title.
+  Removal explanations describe the result, recovery/files left on disk, then
+  the Settings origin in three paragraphs. Popover copy exists in all seven locales.
+
+- Draft behavior choices survive metadata completion, failure presentation,
+  magnet retry and navigation between batch items. Review item identity is stable
+  even when the prepared draft gets another ID. First explicit interaction with
+  an inherited original/card-removal switch dismisses its attention marker for
+  that item, including an off/on round trip. Enabling seeding also dismisses the
+  marker for the card removal it disables. These session-only markers are separate
+  from `explicitBehaviorChoices` and from the close guard's choice comparison.
+  Opening a popover is not an edit. Acknowledgment is immediate, while marker
+  dismissal waits for the shared Settings 500 ms debounce. Every explicit click
+  restarts that delay, even if the model acknowledgment is already recorded.
+
+- In draft state, the last explicitly enabled choice wins: enabling card removal
+  stops seeding, and enabling seeding disables card removal, in one publication.
+  Disabling either alone does not enable the other; sequential downloading is
+  independent. Confirm consumes the final pair immediately, without waiting for
+  the 500 ms visual delay. Both switches remain interactive; the clicked one
+  updates immediately and the dependent one follows after the debounce. Settings
+  use the same rule; context-menu rules remain unchanged. Presentation
+  uses SelectionChoiceAvailability, cancels on disappearance, and resets with
+  the stable review item ID on batch navigation; delayed state never edits drafts.
 
 - “Make default” in the add window applies the current folder and its bookmark
   to every draft still in that window, including manual choices and pending
@@ -714,8 +750,14 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   Window closure does not release it. Never prevent display or manual sleep.
 
 - Automatic completed-download removal is per draft/record; its global default
-  is off. It suppresses seeding while retaining the preferred seeding choice
-  in preferences/drafts, and never changes sequential downloading.
+  is off. Settings and add drafts use the last-enabled-choice rule described
+  above. Preferences publish and persist both values together, before the 500 ms
+  dependent-switch presentation delay. Disabling either choice does not enable
+  the other. Legacy stored combinations still decode unchanged; the next explicit
+  choice normalizes the effective state. Settings retain AutomaticRemovalCaption
+  and its active coloring. Leaving the tab cancels delayed switch updates;
+  returning resets them from saved preferences. Global changes do not rewrite
+  open drafts or existing records. Neither choice changes sequential downloading.
   AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore
   only adapts existing session/removal operations. Persist the pending bit before
   waiting, resume after bootstrap, and never remove payload. Pending cards skip

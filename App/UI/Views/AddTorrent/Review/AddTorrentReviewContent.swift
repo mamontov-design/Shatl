@@ -1708,12 +1708,15 @@ struct AddTorrentReviewContent: View {
             areSettingsControlsEnabled: areSettingsControlsEnabled,
             isSuggestedSavePathDefault: isSuggestedSavePathDefault,
             showsOriginalRemovalOption: showsOriginalRemovalOption,
+            originalRemovalMode: draft?.originalRemovalMode ?? .trash,
+            showsOriginalRemovalAttention: draft?.showsOriginalRemovalAttention ?? false,
+            showsCompletedRemovalAttention: draft?.showsCompletedRemovalAttention ?? false,
             sequentialDownload: Binding(
                 get: { draft?.sequentialDownload ?? false },
                 set: { store.updateDraftSequentialDownload($0) }
             ),
             removesOriginalTorrent: Binding(
-                get: { draft?.removesOriginalTorrent ?? true },
+                get: { draft?.removesOriginalTorrent ?? false },
                 set: { store.updateDraftRemovesOriginalTorrent($0) }
             ),
             alias: Binding(
@@ -1738,10 +1741,11 @@ struct AddTorrentReviewContent: View {
                 return .handled
             }
         )
+        .id(review.currentItemID)
     }
 
     private var showsOriginalRemovalOption: Bool {
-        draft?.showsOriginalRemovalOption(globalEnabled: store.preferences.removesOriginalTorrent) ?? false
+        draft?.showsOriginalRemovalOption ?? false
     }
 
     private var areSettingsControlsEnabled: Bool {

@@ -89,6 +89,91 @@ final class AddTorrentReviewModelTests: XCTestCase {
         XCTAssertEqual(bundle.store.currentAddTorrentDraft?.fileSelectionRevision, draft.fileSelectionRevision)
     }
 
+    func testDependentBehaviorChoicesPublishAtomicallyWithoutRefreshingMainList() async throws {
+        let bundle = makeBundle(engine: FakeTorrentEngine())
+        bundle.store.continueFromTorrentFile(at: "/tmp/atomic-behavior.torrent")
+        let ready = await waitForCondition { bundle.store.currentAddTorrentDraft?.reviewState == .ready }
+        XCTAssertTrue(ready)
+        let counts = PublicationCounts(store: bundle.store)
+        defer { counts.cancel() }
+
+        bundle.store.updateDraftRemovesAfterDownload(true)
+        XCTAssertEqual(counts.review, 1)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.removesAfterDownload, true)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, true)
+        // No delay is needed before Confirm; the presentation delay must never own the choice.
+        bundle.store.updateDraftStopAfterDownload(false)
+        XCTAssertEqual(counts.review, 2)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.removesAfterDownload, false)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, false)
+        XCTAssertEqual(counts.store, 0)
+    }
+
+    func testAcknowledgingInheritedActionsDoesNotCreateEditsAfterRoundTrip() async throws {
+        let bundle = makeBundle(engine: FakeTorrentEngine())
+        bundle.store.preferences.removesOriginalTorrent = true
+        bundle.store.preferences.removesCompletedDownloads = true
+        bundle.store.continueFromTorrentFile(at: "/tmp/attention.torrent")
+        let ready = await waitForCondition { bundle.store.currentAddTorrentDraft?.reviewState == .ready }
+        XCTAssertTrue(ready)
+        let model = bundle.store.addTorrentReview
+        let original = try XCTUnwrap(model.draft)
+        XCTAssertTrue(original.showsOriginalRemovalAttention)
+        XCTAssertTrue(original.showsCompletedRemovalAttention)
+        model.updateRemovesOriginalTorrent(false)
+        model.updateRemovesOriginalTorrent(true)
+        model.updateRemovesAfterDownload(false)
+        model.updateRemovesAfterDownload(true)
+        let changed = try XCTUnwrap(model.draft)
+        XCTAssertFalse(changed.showsOriginalRemovalAttention)
+        XCTAssertFalse(changed.showsCompletedRemovalAttention)
+        XCTAssertTrue(changed.hasSameChoices(as: original))
+        XCTAssertEqual(changed.explicitBehaviorChoices, .init())
+        XCTAssertFalse(try XCTUnwrap(model.items.first).isEdited)
+    }
+
+    func testPreparationAndMagnetRetryPreserveBehaviorAndAcknowledgment() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setPrepareSuspended(true)
+        await engine.setPrepareError(TorrentEngineError(kind: .metadataTimeout))
+        let bundle = makeBundle(engine: engine)
+        bundle.store.networkIsOffline = { false }
+        bundle.store.preferences.removesOriginalTorrent = true
+        bundle.store.preferences.originalTorrentRemovalMode = .permanently
+        bundle.store.preferences.removesCompletedDownloads = true
+        bundle.store.continueFromEntry(with: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
+        let model = bundle.store.addTorrentReview
+        let itemID = model.currentItemID
+        XCTAssertEqual(model.draft?.showsOriginalRemovalAttention, false)
+        XCTAssertEqual(model.draft?.removesOriginalTorrent, false)
+        model.updateRemovesAfterDownload(false)
+        model.updateRemovesAfterDownload(true)
+        model.updateSequentialDownload(true)
+        let expected = try XCTUnwrap(model.draft)
+        bundle.store.preferences.removesCompletedDownloads = false
+        bundle.store.preferences.originalTorrentRemovalMode = .trash
+        let preparing = await waitForAsyncCondition { await engine.recordedPrepareSources().count == 1 }
+        XCTAssertTrue(preparing)
+        await engine.setPrepareSuspended(false)
+        let failed = await waitForCondition { model.draft?.errorState?.kind == .metadataTimeout }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(model.currentItemID, itemID)
+        XCTAssertEqual(model.draft?.behaviorAttention, expected.behaviorAttention)
+        XCTAssertEqual(model.draft?.explicitBehaviorChoices, expected.explicitBehaviorChoices)
+        await engine.setPrepareError(nil)
+        model.retryCurrentMagnet()
+        let ready = await waitForCondition { model.draft?.reviewState == .ready }
+        XCTAssertTrue(ready)
+        let retried = try XCTUnwrap(model.draft)
+        XCTAssertEqual(model.currentItemID, itemID)
+        XCTAssertEqual(retried.behaviorAttention, expected.behaviorAttention)
+        XCTAssertEqual(retried.explicitBehaviorChoices, expected.explicitBehaviorChoices)
+        XCTAssertEqual(retried.removesAfterDownload, expected.removesAfterDownload)
+        XCTAssertEqual(retried.stopAfterDownload, expected.stopAfterDownload)
+        XCTAssertEqual(retried.sequentialDownload, expected.sequentialDownload)
+        XCTAssertEqual(retried.originalRemovalMode, .permanently)
+    }
+
     private func makeBundle(engine: FakeTorrentEngine) -> TestStoreBundle {
         let bundle = makeTestStoreBundle(engine: engine)
         addTeardownBlock {

@@ -16,7 +16,7 @@ struct SettingsStatusDot: Equatable {
     var description: String
 }
 
-struct SettingsToggleRow: View {
+struct SettingsToggleRow<Accessory: View>: View {
     let title: TextContent
     @Binding var isOn: Bool
     var isEnabled = true
@@ -28,63 +28,63 @@ struct SettingsToggleRow: View {
     var animatesStatusDot = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(title: String, isOn: Binding<Bool>, isEnabled: Bool = true) {
-        self.title = .verbatim(title)
-        self._isOn = isOn
-        self.isEnabled = isEnabled
-    }
+    private let accessory: Accessory
+    private var showsAccessory = false
+    private var usesAccessoryLayout = false
 
-    init(
-        localizedTitle key: String,
-        isOn: Binding<Bool>,
-        isEnabled: Bool = true,
-        statusDot: SettingsStatusDot? = nil,
-        animatesStatusDot: Bool = true,
-        showsBeta: Bool = false,
-        animatesTitle: Bool = false
-    ) {
-        self.title = .localized(key)
-        self._isOn = isOn
-        self.isEnabled = isEnabled
-        self.statusDot = statusDot
-        self.animatesStatusDot = animatesStatusDot
-        self.showsBeta = showsBeta
-        self.animatesTitle = animatesTitle
+    init(localizedTitle key: String, isOn: Binding<Bool>, showsAccessory: Bool,
+         @ViewBuilder accessory: () -> Accessory) {
+        title = .localized(key)
+        _isOn = isOn
+        self.showsAccessory = showsAccessory
+        self.accessory = accessory()
+        usesAccessoryLayout = true
     }
 
     var body: some View {
-        HStack(spacing: 16) {
-            // The dot enters like a metric set and the title slides aside with it.
-            HStack(spacing: 4) {
-                if let statusDot {
-                    Circle()
-                        .fill(statusDot.color)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(statusDot.outline ?? .clear, lineWidth: 1)
-                        }
-                        .animation(animatesStatusDot ? Motion.speedMetricColor : nil, value: statusDot)
-                        .frame(width: 8, height: 8)
-                        .transition(reduceMotion ? .opacity : Motion.appearFromTop)
-                        .accessibilityElement()
-                        .accessibilityLabel(statusDot.description)
+        HStack(spacing: usesAccessoryLayout ? 4 : 16) {
+            HStack(spacing: usesAccessoryLayout ? 4 : 16) {
+                // The dot enters like a metric set and the title slides aside with it.
+                HStack(spacing: 4) {
+                    if let statusDot {
+                        Circle()
+                            .fill(statusDot.color)
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(statusDot.outline ?? .clear, lineWidth: 1)
+                            }
+                            .animation(animatesStatusDot ? Motion.speedMetricColor : nil, value: statusDot)
+                            .frame(width: 8, height: 8)
+                            .transition(reduceMotion ? .opacity : Motion.appearFromTop)
+                            .accessibilityElement()
+                            .accessibilityLabel(statusDot.description)
+                    }
+
+                    title.text
+                        .id(animatesTitle ? String(describing: title) : "title")
+                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                        .shatlTypography(Typography.bodyRegular)
+                        .foregroundStyle(Colors.typographyPrimary)
+                        .opacity(isEnabled ? 1 : 0.5)
+                        .animation(reduceMotion ? nil : Motion.cardState, value: isEnabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 }
+                .animation(animatesTitle && !reduceMotion ? Motion.onboardingStepChange : nil, value: title)
+                .help(statusDot?.description ?? "")
+                .animation(animatesStatusDot ? Motion.metricResize : nil, value: statusDot != nil)
+                .frame(maxWidth: usesAccessoryLayout ? .infinity : nil, alignment: .leading)
 
-                title.text
-                    .id(animatesTitle ? String(describing: title) : "title")
-                    .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
-                    .shatlTypography(Typography.bodyRegular)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .opacity(isEnabled ? 1 : 0.5)
-                    .animation(reduceMotion ? nil : Motion.cardState, value: isEnabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
+                if !usesAccessoryLayout { Spacer(minLength: 0) }
+
+                if showsAccessory {
+                    accessory
+                        .transition(reduceMotion ? .opacity : Motion.appearFromTop)
+                }
             }
-            .animation(animatesTitle && !reduceMotion ? Motion.onboardingStepChange : nil, value: title)
-            .help(statusDot?.description ?? "")
-            .animation(animatesStatusDot ? Motion.metricResize : nil, value: statusDot != nil)
-
-            Spacer(minLength: 0)
+            // Resize the label and accessory only; native switches stay outside
+            // this transaction, including a delayed dependent-switch change.
+            .animation(Motion.metricResize, value: showsAccessory)
 
             if showsBeta { BetaBadge() }
 
@@ -102,5 +102,33 @@ struct SettingsToggleRow: View {
                 .disabled(!isEnabled)
         }
         .shatlSettingsRow()
+    }
+}
+
+extension SettingsToggleRow where Accessory == EmptyView {
+    init(title: String, isOn: Binding<Bool>, isEnabled: Bool = true) {
+        self.title = .verbatim(title)
+        self._isOn = isOn
+        self.isEnabled = isEnabled
+        self.accessory = EmptyView()
+    }
+
+    init(
+        localizedTitle key: String,
+        isOn: Binding<Bool>,
+        isEnabled: Bool = true,
+        statusDot: SettingsStatusDot? = nil,
+        animatesStatusDot: Bool = true,
+        showsBeta: Bool = false,
+        animatesTitle: Bool = false
+    ) {
+        self.title = .localized(key)
+        self._isOn = isOn
+        self.isEnabled = isEnabled
+        self.accessory = EmptyView()
+        self.statusDot = statusDot
+        self.animatesStatusDot = animatesStatusDot
+        self.showsBeta = showsBeta
+        self.animatesTitle = animatesTitle
     }
 }

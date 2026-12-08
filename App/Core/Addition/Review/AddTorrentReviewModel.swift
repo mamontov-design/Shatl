@@ -155,7 +155,7 @@ final class AddTorrentReviewModel: ObservableObject {
             items[currentIndex].metadataProgress = 0
             items[currentIndex].firstMetadataBlockAt = nil
         }
-        setDraft(makeLoadingDraft(
+        var loading = makeLoadingDraft(
             for: draft.source,
             suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
@@ -163,7 +163,9 @@ final class AddTorrentReviewModel: ObservableObject {
             removesAfterDownload: draft.removesAfterDownload,
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData
-        ), forItem: item.id)
+        )
+        loading.preserveBehavior(from: draft)
+        setDraft(loading, forItem: item.id)
         startPreparation(
             of: item.id, source: draft.source, suggestedSavePath: draft.suggestedSavePath,
             stopAfterDownload: draft.stopAfterDownload,
@@ -254,6 +256,8 @@ final class AddTorrentReviewModel: ObservableObject {
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
         removesAfterDownload: Bool = false,
+        removesOriginalTorrent: Bool = false,
+        originalRemovalMode: OriginalTorrentRemovalMode = .trash,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -268,6 +272,8 @@ final class AddTorrentReviewModel: ObservableObject {
                     stopAfterDownload: stopAfterDownload,
                     sequentialDownload: sequentialDownload,
                     removesAfterDownload: removesAfterDownload,
+                    removesOriginalTorrent: removesOriginalTorrent,
+                    originalRemovalMode: originalRemovalMode,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -296,6 +302,8 @@ final class AddTorrentReviewModel: ObservableObject {
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
         removesAfterDownload: Bool = false,
+        removesOriginalTorrent: Bool = false,
+        originalRemovalMode: OriginalTorrentRemovalMode = .trash,
         alias: String,
         savePathBookmarkData: Data?
     ) {
@@ -316,6 +324,8 @@ final class AddTorrentReviewModel: ObservableObject {
                     stopAfterDownload: stopAfterDownload,
                     sequentialDownload: sequentialDownload,
                     removesAfterDownload: removesAfterDownload,
+                    removesOriginalTorrent: removesOriginalTorrent,
+                    originalRemovalMode: originalRemovalMode,
                     alias: alias,
                     savePathBookmarkData: savePathBookmarkData
                 )
@@ -456,8 +466,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
                 originalSource?.trace.log("prepare.success")
                 preparedDraft.originalTorrentSource = originalSource
-                preparedDraft.sequentialDownload = sequentialDownload
-                preparedDraft.removesAfterDownload = removesAfterDownload
+                preparedDraft.preserveBehavior(from: live.draft)
                 preparedDraft.alias = alias
                 preparedDraft.suggestedSavePath = live.draft.suggestedSavePath
                 preparedDraft.savePathBookmarkData = live.draft.savePathBookmarkData
@@ -566,7 +575,8 @@ final class AddTorrentReviewModel: ObservableObject {
         removesAfterDownload: Bool = false,
         alias: String,
         savePathBookmarkData: Data? = nil,
-        duplicateOfTorrentID: UUID? = nil
+        duplicateOfTorrentID: UUID? = nil,
+        preservingBehaviorFrom original: AddTorrentDraft? = nil
     ) {
         presentInvalid(
             for: source,
@@ -578,7 +588,8 @@ final class AddTorrentReviewModel: ObservableObject {
             alias: alias,
             savePathBookmarkData: savePathBookmarkData,
             duplicateOfTorrentID: duplicateOfTorrentID,
-            in: nil
+            in: nil,
+            preservingBehaviorFrom: original
         )
     }
 
@@ -601,7 +612,8 @@ final class AddTorrentReviewModel: ObservableObject {
             alias: draft.alias,
             savePathBookmarkData: draft.savePathBookmarkData,
             duplicateOfTorrentID: duplicate.duplicateID,
-            in: itemID
+            in: itemID,
+            preservingBehaviorFrom: draft
         )
     }
 
@@ -617,7 +629,8 @@ final class AddTorrentReviewModel: ObservableObject {
         alias: String,
         savePathBookmarkData: Data?,
         duplicateOfTorrentID: UUID?,
-        in itemID: UUID?
+        in itemID: UUID?,
+        preservingBehaviorFrom original: AddTorrentDraft? = nil
     ) {
         var invalidDraft = AddTorrentDraft(
             source: source,
@@ -634,6 +647,7 @@ final class AddTorrentReviewModel: ObservableObject {
             errorState: errorState
         )
 
+        if let original { invalidDraft.preserveBehavior(from: original) }
         let targetID = itemID ?? currentItem?.id
         guard let targetID, contains(targetID) else {
             // No window yet: it opens with the message.
@@ -648,6 +662,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
         // Preparation can finish after the window applies another destination.
         if let itemID, let live = items.first(where: { $0.id == itemID }) {
+            invalidDraft.preserveBehavior(from: live.draft)
             invalidDraft.suggestedSavePath = live.draft.suggestedSavePath
             invalidDraft.savePathBookmarkData = live.draft.savePathBookmarkData
         }
@@ -683,18 +698,11 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func updateStopAfterDownload(_ isEnabled: Bool) {
-        editCurrentDraft {
-            guard !$0.removesAfterDownload else { return }
-            if $0.initialStopAfterDownload == nil { $0.initialStopAfterDownload = $0.stopAfterDownload }
-            $0.stopAfterDownload = isEnabled
-        }
+        editCurrentDraft { $0.chooseStopAfterDownload(isEnabled) }
     }
 
     func updateRemovesAfterDownload(_ enabled: Bool) {
-        editCurrentDraft {
-            if $0.initialRemovesAfterDownload == nil { $0.initialRemovesAfterDownload = $0.removesAfterDownload }
-            $0.removesAfterDownload = enabled
-        }
+        editCurrentDraft { $0.chooseRemovesAfterDownload(enabled) }
     }
 
     func updateSequentialDownload(_ isEnabled: Bool) {
@@ -705,7 +713,10 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func updateRemovesOriginalTorrent(_ isEnabled: Bool) {
-        editCurrentDraft { $0.removesOriginalTorrent = isEnabled }
+        editCurrentDraft {
+            $0.removesOriginalTorrent = isEnabled
+            $0.behaviorAttention.originalRemoval = false
+        }
     }
 
     func setFileSelection(id: UUID, isSelected: Bool) {
@@ -778,17 +789,23 @@ final class AddTorrentReviewModel: ObservableObject {
         stopAfterDownload: Bool,
         sequentialDownload: Bool = false,
         removesAfterDownload: Bool = false,
+        removesOriginalTorrent: Bool = false,
+        originalRemovalMode: OriginalTorrentRemovalMode = .trash,
         alias: String,
         savePathBookmarkData: Data?
     ) -> AddTorrentDraft {
         AddTorrentDraft(
             source: source,
+            removesOriginalTorrent: source.kind != .magnet && removesOriginalTorrent,
+            originalRemovalMode: originalRemovalMode,
+            behaviorAttention: .init(originalRemoval: source.kind != .magnet && removesOriginalTorrent,
+                                     completedRemoval: removesAfterDownload),
             originalName: L10n.string("add_torrent.loading_metadata", localeOverride: localeOverride, defaultValue: "Получение метаданных..."),
             infoHash: nil,
             suggestedSavePath: suggestedSavePath,
             savePathBookmarkData: savePathBookmarkData,
             alias: alias,
-            stopAfterDownload: stopAfterDownload,
+            stopAfterDownload: stopAfterDownload || removesAfterDownload,
             sequentialDownload: sequentialDownload,
             removesAfterDownload: removesAfterDownload,
             files: [],

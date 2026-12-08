@@ -231,6 +231,12 @@ extension Colors {
     /// Colours of small, rare elements, kept apart so they do not crowd the
     /// main tokens; `extra/…` in Figma.
     enum Extra {
+        /// Figma extra/behavior-highlight-indicator, 5807:23302.
+        static let behaviorHighlightDefault = Color(light: Palette.teal8, dark: Palette.tealDark8)
+        static let behaviorHighlightHover = Color(light: Palette.teal9, dark: Palette.tealDark9)
+        static let behaviorHighlightDefaultMonochrome = Color(light: Palette.gray11, dark: Palette.grayDark11)
+        static let behaviorHighlightHoverMonochrome = Color(light: Palette.gray12, dark: Palette.grayDark12)
+
         /// The crosses beside what is not sent, in Settings → Data and in
         /// onboarding, while the accent comes from the system.
         static let dataCollectionCross = Color(light: Palette.gray11, dark: Palette.grayDark10)

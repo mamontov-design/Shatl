@@ -609,7 +609,7 @@
 "settings.behavior.remove_completed.caption" = "Heruntergeladene Dateien bleiben auf dem Datenträger. Karten angehaltener, für später gespeicherter und fehlerhafter Downloads bleiben in der Liste.";
 "settings.behavior.quit" = "App beenden";
 
-"add_torrent.review.remove_after_download" = "Download-Karte aus der Liste entfernen";
+"add_torrent.review.remove_after_download" = "Downloadkarte nach dem Herunterladen aus der Liste entfernen";
 
 "settings.behavior.remove_completed.seeding" = "Das automatische Entfernen der Downloadkarte deaktiviert „Weiterhin mit anderen Teilnehmern teilen“.";
 
@@ -709,3 +709,19 @@
 "rate_limit.message.upload" = "Die Uploadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
 "rate_limit.message.both" = "Die Downloadgeschwindigkeit ist auf %1$@ und die Uploadgeschwindigkeit auf %2$@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
 "rate_limit.message.equal" = "Die Download- und Uploadgeschwindigkeit sind auf %@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "Nach dem Herunterladen weiter mit anderen Teilnehmern teilen";
+"add_torrent.behavior.help" = "Mehr zum Downloadverhalten";
+"add_torrent.behavior.explanation" = "Hier können Sie die Downloadreihenfolge und die Aktionen nach dem Herunterladen ändern.";
+"add_torrent.behavior.indicators" = "Punkte markieren Aktionen, die unter Einstellungen → Verhalten aktiviert sind und Ihre Aufmerksamkeit verdienen.";
+"add_torrent.behavior.original.help" = "Mehr zum Entfernen der Originaldatei";
+"add_torrent.behavior.original.trash" = "Nach dem Hinzufügen des Downloads wird die ursprüngliche .torrent-Datei in den Papierkorb verschoben.";
+"add_torrent.behavior.original.restore" = "Bei Bedarf können Sie sie manuell aus dem Papierkorb wiederherstellen.";
+"add_torrent.behavior.original.permanent" = "Nach dem Hinzufügen des Downloads wird die ursprüngliche .torrent-Datei unwiderruflich gelöscht.";
+"add_torrent.behavior.original.unrecoverable" = "Die Datei kann nach dem Löschen nicht wiederhergestellt werden.";
+"add_torrent.behavior.original.origin" = "Das automatische Entfernen von Originaldateien ist unter Einstellungen → Verhalten aktiviert.";
+"add_torrent.behavior.completed.help" = "Mehr zum automatischen Entfernen der Downloadkarte";
+"add_torrent.behavior.completed.result" = "Nach dem Herunterladen wird die Downloadkarte automatisch aus der Liste entfernt.";
+"add_torrent.behavior.completed.files" = "Die heruntergeladenen Dateien bleiben auf dem Laufwerk.";
+"add_torrent.behavior.completed.origin" = "Das automatische Entfernen von Downloadkarten ist unter Einstellungen → Verhalten aktiviert.";

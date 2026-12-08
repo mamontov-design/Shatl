@@ -222,6 +222,20 @@ nonisolated struct Preferences: Equatable, Codable, Sendable {
 }
 
 extension Preferences {
+    /// Commit both defaults together. Disabling one never re-enables the other.
+    mutating func chooseSeedingAfterDownload(_ enabled: Bool) {
+        alwaysStopAfterDownload = !enabled
+        if enabled { removesCompletedDownloads = false }
+    }
+
+    mutating func chooseCompletedDownloadRemoval(_ enabled: Bool) {
+        // Older preferences may remember sharing underneath enabled removal.
+        // An explicit choice keeps the currently effective stopped state.
+        let wasStopped = !seedsAfterDownload
+        alwaysStopAfterDownload = enabled || wasStopped
+        removesCompletedDownloads = enabled
+    }
+
     /// "Анимировать смену чисел" is kept in the code but hidden from
     /// Settings for 1.0.6 (the owner, 2026-11-14). While it is hidden,
     /// digits roll whatever was saved: whoever turned it off could not turn

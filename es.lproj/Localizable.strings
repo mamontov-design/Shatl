@@ -609,7 +609,7 @@
 "settings.behavior.remove_completed.caption" = "Los archivos descargados permanecen en el disco. Las tarjetas de descargas detenidas, guardadas para más tarde o con errores permanecen en la lista.";
 "settings.behavior.quit" = "Salir de la aplicación";
 
-"add_torrent.review.remove_after_download" = "Quitar la tarjeta de descarga de la lista";
+"add_torrent.review.remove_after_download" = "Eliminar la tarjeta de la lista al finalizar la descarga";
 
 "settings.behavior.remove_completed.seeding" = "La eliminación automática de la tarjeta de descarga desactiva «Seguir compartiendo con otros participantes».";
 
@@ -709,3 +709,19 @@
 "rate_limit.message.upload" = "La velocidad de subida está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
 "rate_limit.message.both" = "La velocidad de descarga está limitada a %1$@ y la de subida a %2$@. Los límites se aplican al conjunto de todas las descargas.";
 "rate_limit.message.equal" = "Las velocidades de descarga y subida están limitadas a %@. Los límites se aplican al conjunto de todas las descargas.";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "Seguir compartiendo con otros participantes después de descargar";
+"add_torrent.behavior.help" = "Más sobre el comportamiento de la descarga";
+"add_torrent.behavior.explanation" = "Aquí puedes cambiar el orden de descarga y las acciones al finalizar.";
+"add_torrent.behavior.indicators" = "Los puntos señalan acciones activadas en Ajustes → Comportamiento que merecen tu atención.";
+"add_torrent.behavior.original.help" = "Más sobre la eliminación del archivo original";
+"add_torrent.behavior.original.trash" = "Tras añadir la descarga, el archivo .torrent original se trasladará a la Papelera.";
+"add_torrent.behavior.original.restore" = "Si lo necesitas, podrás recuperarlo manualmente de la Papelera.";
+"add_torrent.behavior.original.permanent" = "Tras añadir la descarga, el archivo .torrent original se eliminará de forma permanente.";
+"add_torrent.behavior.original.unrecoverable" = "No será posible recuperar el archivo después de eliminarlo.";
+"add_torrent.behavior.original.origin" = "La eliminación automática de archivos originales está activada en Ajustes → Comportamiento.";
+"add_torrent.behavior.completed.help" = "Más sobre la eliminación automática de la tarjeta de descarga";
+"add_torrent.behavior.completed.result" = "Tras completar la descarga, su tarjeta se eliminará automáticamente de la lista.";
+"add_torrent.behavior.completed.files" = "Los archivos descargados permanecerán en el disco.";
+"add_torrent.behavior.completed.origin" = "La eliminación automática de tarjetas de descarga está activada en Ajustes → Comportamiento.";

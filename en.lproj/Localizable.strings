@@ -609,7 +609,7 @@
 "settings.behavior.remove_completed.caption" = "Downloaded files stay on disk. Cards for stopped downloads, downloads saved for later and downloads with errors stay in the list.";
 "settings.behavior.quit" = "Quit the app";
 
-"add_torrent.review.remove_after_download" = "Remove the download card from the list";
+"add_torrent.review.remove_after_download" = "Remove the download card from the list after downloading";
 
 "settings.behavior.remove_completed.seeding" = "Automatically removing the download card disables “Continue sharing with other participants”.";
 
@@ -709,3 +709,19 @@
 "rate_limit.message.upload" = "Upload speed is limited to %@. The limit applies to all downloads combined.";
 "rate_limit.message.both" = "Download speed is limited to %1$@ and upload speed to %2$@. The limits apply to all downloads combined.";
 "rate_limit.message.equal" = "Download and upload speeds are limited to %@. The limits apply to all downloads combined.";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "Continue sharing with peers after downloading";
+"add_torrent.behavior.help" = "More about download behavior";
+"add_torrent.behavior.explanation" = "You can change the download order and what happens after downloading.";
+"add_torrent.behavior.indicators" = "Dots mark actions enabled in Settings → Behavior that deserve your attention.";
+"add_torrent.behavior.original.help" = "More about removing the original file";
+"add_torrent.behavior.original.trash" = "After the download is added, the original .torrent file will move to the Trash.";
+"add_torrent.behavior.original.restore" = "You can restore it from the Trash manually if needed.";
+"add_torrent.behavior.original.permanent" = "After the download is added, the original .torrent file will be permanently deleted.";
+"add_torrent.behavior.original.unrecoverable" = "The file cannot be recovered after deletion.";
+"add_torrent.behavior.original.origin" = "Automatic removal of original files is enabled in Settings → Behavior.";
+"add_torrent.behavior.completed.help" = "More about automatic download card removal";
+"add_torrent.behavior.completed.result" = "After downloading, the download card will be automatically removed from the list.";
+"add_torrent.behavior.completed.files" = "Downloaded files will stay on disk.";
+"add_torrent.behavior.completed.origin" = "Automatic removal of download cards is enabled in Settings → Behavior.";

@@ -625,7 +625,7 @@
 "settings.behavior.remove_completed.caption" = "Скачанные файлы остаются на диске. Карточки остановленных, сохранённых и загрузок с ошибками остаются в списке.";
 "settings.behavior.quit" = "Выходить из приложения";
 
-"add_torrent.review.remove_after_download" = "Удалить карточку загрузки из списка";
+"add_torrent.review.remove_after_download" = "Удалить карточку загрузки из списка после скачивания";
 
 "settings.behavior.remove_completed.seeding" = "Автоматическое удаление карточки загрузки отключает настройку «Продолжать делиться с участниками раздачи».";
 
@@ -725,3 +725,19 @@
 "rate_limit.message.upload" = "Скорость раздачи ограничена до %@. Лимит действует на все загрузки вместе.";
 "rate_limit.message.both" = "Скорость скачивания ограничена до %1$@, а раздачи — до %2$@. Лимиты действуют на все загрузки вместе.";
 "rate_limit.message.equal" = "Скорость скачивания и раздачи ограничена до %@. Лимиты действуют на все загрузки вместе.";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "Продолжать делиться с участниками раздачи после скачивания";
+"add_torrent.behavior.help" = "Подробнее о поведении загрузки";
+"add_torrent.behavior.explanation" = "Здесь можно изменить порядок скачивания и действия после его завершения.";
+"add_torrent.behavior.indicators" = "Точками отмечены включённые в разделе «Поведение» Настроек действия, на которые стоит обратить внимание.";
+"add_torrent.behavior.original.help" = "Подробнее об удалении исходного файла";
+"add_torrent.behavior.original.trash" = "После добавления загрузки исходный .torrent‑файл переместится в Корзину.";
+"add_torrent.behavior.original.restore" = "При необходимости его можно будет вернуть из Корзины вручную.";
+"add_torrent.behavior.original.permanent" = "После добавления загрузки исходный .torrent‑файл удалится безвозвратно.";
+"add_torrent.behavior.original.unrecoverable" = "Восстановить файл после удаления будет невозможно.";
+"add_torrent.behavior.original.origin" = "Автоматическое удаление исходных файлов включено в Настройках → Поведение.";
+"add_torrent.behavior.completed.help" = "Подробнее об автоматическом удалении карточки загрузки";
+"add_torrent.behavior.completed.result" = "После скачивания карточка загрузки автоматически удалится из списка.";
+"add_torrent.behavior.completed.files" = "Скачанные файлы останутся на диске.";
+"add_torrent.behavior.completed.origin" = "Автоматическое удаление карточек загрузок включено в Настройках → Поведение.";

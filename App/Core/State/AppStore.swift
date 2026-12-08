@@ -1750,10 +1750,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 suggestedSavePath: deferredAddTorrentFailure.draft.suggestedSavePath,
                 stopAfterDownload: deferredAddTorrentFailure.draft.stopAfterDownload,
                 sequentialDownload: deferredAddTorrentFailure.draft.sequentialDownload,
-            removesAfterDownload: deferredAddTorrentFailure.draft.removesAfterDownload,
+                removesAfterDownload: deferredAddTorrentFailure.draft.removesAfterDownload,
                 alias: deferredAddTorrentFailure.draft.alias,
                 savePathBookmarkData: deferredAddTorrentFailure.draft.savePathBookmarkData,
-                duplicateOfTorrentID: duplicateID
+                duplicateOfTorrentID: duplicateID,
+                preservingBehaviorFrom: deferredAddTorrentFailure.draft
             )
         }
     }
@@ -3276,8 +3277,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             queueOrder: preferences.downloadQueueEnabled && !savesToList ? nextDownloadQueueOrder() : nil,
             savesToList: savesToList,
             savesByChoice: savesToList && byChoice,
-            originalRemovalMode: preferences.removesOriginalTorrent && draft.removesOriginalTorrent
-                ? preferences.originalTorrentRemovalMode : nil
+            originalRemovalMode: draft.removesOriginalTorrent && draft.source.kind != .magnet
+                ? draft.originalRemovalMode : nil
         )
         draft.originalTorrentSource?.trace.log("confirmed", [
             "mode": addition.originalRemovalMode?.rawValue ?? "off", "saveToList": String(savesToList)
@@ -3558,7 +3559,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             removesAfterDownload: addition.draft.removesAfterDownload,
             alias: addition.draft.alias,
             savePathBookmarkData: addition.draft.savePathBookmarkData,
-            duplicateOfTorrentID: duplicateID
+            duplicateOfTorrentID: duplicateID,
+            preservingBehaviorFrom: addition.draft
         )
     }
 
@@ -4404,6 +4406,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 stopAfterDownload: stopAfterDownload,
                 sequentialDownload: sequentialDownload,
                 removesAfterDownload: removesAfterDownload,
+                removesOriginalTorrent: preferences.removesOriginalTorrent,
+                originalRemovalMode: preferences.originalTorrentRemovalMode,
                 alias: alias,
                 savePathBookmarkData: savePathBookmarkData
             )
@@ -4415,7 +4419,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             suggestedSavePath: suggestedSavePath,
             stopAfterDownload: stopAfterDownload,
             sequentialDownload: sequentialDownload,
-                removesAfterDownload: removesAfterDownload,
+            removesAfterDownload: removesAfterDownload,
+            removesOriginalTorrent: preferences.removesOriginalTorrent,
+            originalRemovalMode: preferences.originalTorrentRemovalMode,
             alias: alias,
             savePathBookmarkData: savePathBookmarkData
         )

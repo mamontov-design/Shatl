@@ -78,6 +78,42 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         XCTAssertNil(notice.revealURL)
     }
 
+    func testPreparedDraftChoiceAndModeOverrideLaterGlobalsForDownloadAndSave() async throws {
+        for savesToList in [false, true] {
+            for inheritedRemoval in [false, true] {
+                let (_, file, _) = try temporarySource()
+                let engine = FakeTorrentEngine()
+                await engine.setPrepareSuspended(true)
+                let bundle = makeTestStoreBundle(engine: engine)
+                defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+                let store = bundle.store
+                store.preferences.removesOriginalTorrent = inheritedRemoval
+                store.preferences.originalTorrentRemovalMode = .permanently
+                store.continueFromTorrentFile(at: file.path)
+                // Changing preferences while metadata is pending must not change the draft.
+                store.preferences.removesOriginalTorrent = !inheritedRemoval
+                store.preferences.originalTorrentRemovalMode = .trash
+                await engine.setPrepareSuspended(false)
+                let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
+                XCTAssertTrue(ready)
+                XCTAssertEqual(store.currentAddTorrentDraft?.removesOriginalTorrent, inheritedRemoval)
+                XCTAssertEqual(store.currentAddTorrentDraft?.originalRemovalMode, .permanently)
+                if !inheritedRemoval { store.updateDraftRemovesOriginalTorrent(true) }
+                store.preferences.removesOriginalTorrent = false
+                if savesToList { store.saveDraftToList(byChoice: true) }
+                else { store.confirmDraft() }
+                let removed = await waitForCondition { !FileManager.default.fileExists(atPath: file.path) }
+                XCTAssertTrue(removed, "The draft choice must work even with global removal disabled")
+                let record = try XCTUnwrap(store.torrents.first)
+                let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+                XCTAssertEqual(snapshot.torrents.first?.torrentID, record.id)
+                let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: archive.path))
+                XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+            }
+        }
+    }
+
     func testDraftOptOutKeepsSourceWhenSavingToList() async throws {
         let (_, file, source) = try temporarySource()
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
@@ -126,12 +162,12 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         var prepared = draft(path: file.path)
         prepared.originalTorrentSource = source
         prepared.removesOriginalTorrent = false
-        XCTAssertTrue(prepared.showsOriginalRemovalOption(globalEnabled: true))
-        XCTAssertFalse(prepared.showsOriginalRemovalOption(globalEnabled: false))
+        XCTAssertTrue(prepared.showsOriginalRemovalOption)
+        XCTAssertTrue(prepared.showsOriginalRemovalOption, "Visibility no longer depends on the global preference")
         XCTAssertFalse(prepared.removesOriginalTorrent)
-        XCTAssertTrue(prepared.showsOriginalRemovalOption(globalEnabled: true))
+        XCTAssertTrue(prepared.showsOriginalRemovalOption)
         prepared.source = .init(kind: .magnet, rawValue: "magnet:?xt=test")
-        XCTAssertFalse(prepared.showsOriginalRemovalOption(globalEnabled: true))
+        XCTAssertFalse(prepared.showsOriginalRemovalOption)
     }
 
     func testAddedCardAppearsOnlyAfterArchiveAndSessionAreSaved() async throws {
@@ -285,7 +321,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         XCTAssertTrue(bundle.store.originalTorrentRemovalNotices.isEmpty)
     }
 
-    func testModeIsCapturedAtConfirmationAndRemovalFailureKeepsDownload() async throws {
+    func testDraftModeSurvivesConfirmationAndRemovalFailureKeepsDownload() async throws {
         let (_, file, source) = try temporarySource()
         let engine = FakeTorrentEngine()
         await engine.setAddSuspended(true)
@@ -358,9 +394,13 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         let ready = await waitForCondition { bundle.store.currentAddTorrentDraft?.reviewState == .ready }
         XCTAssertTrue(ready)
         XCTAssertNotNil(bundle.store.currentAddTorrentDraft?.originalTorrentSource?.fingerprint)
+        // A later global opt-in must not retroactively authorize deletion for this draft.
+        bundle.store.preferences.removesOriginalTorrent = true
+        bundle.store.preferences.originalTorrentRemovalMode = .permanently
         bundle.store.confirmDraft()
         let added = await waitForCondition { bundle.store.torrents.count == 1 }
         XCTAssertTrue(added)
+        _ = await bundle.store.prepareForTermination()
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
@@ -392,6 +432,14 @@ final class OriginalTorrentRemovalTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), failure)
             XCTAssertTrue(bundle.store.torrents.isEmpty, failure)
             XCTAssertTrue(bundle.store.originalTorrentRemovalNotices.isEmpty, failure)
+            if failure != "cancel" {
+                let reopened = try XCTUnwrap(bundle.store.currentAddTorrentDraft)
+                XCTAssertEqual(reopened.removesOriginalTorrent, prepared.removesOriginalTorrent)
+                XCTAssertEqual(reopened.originalRemovalMode, prepared.originalRemovalMode)
+                XCTAssertEqual(reopened.behaviorAttention, prepared.behaviorAttention)
+                XCTAssertFalse(reopened.canConfirmDownload)
+                XCTAssertNil(reopened.originalTorrentSource, "Failure must not recapture deletion authority")
+            }
         }
     }
 
@@ -443,7 +491,8 @@ final class OriginalTorrentRemovalTests: XCTestCase {
     }
 
     private func draft(path: String) -> AddTorrentDraft {
-        AddTorrentDraft(source: .init(kind: .torrentFile, rawValue: path), originalName: "Source", infoHash: UUID().uuidString,
+        AddTorrentDraft(source: .init(kind: .torrentFile, rawValue: path),
+            removesOriginalTorrent: true, originalRemovalMode: .permanently, originalName: "Source", infoHash: UUID().uuidString,
             suggestedSavePath: NSTemporaryDirectory(), alias: "", stopAfterDownload: false,
             files: [.init(name: "payload", sizeBytes: 10, fileIndex: 0, isSelected: true)], reviewState: .ready, errorState: nil)
     }

@@ -2,33 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 
-/// Keep the full-size row's coordinate space while its layout slot collapses.
-/// Removing it from an empty VStack also collapses width and shifts the scale
-/// anchor. No clipping: the label and switch fade as whole controls.
+/// First Behavior row, present for file sources regardless of the global default.
+/// The source kind is fixed for a review item; only its attention marker animates.
 struct AddTorrentOriginalRemovalRow: View {
     let isVisible: Bool
     @Binding var isOn: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var contentHeight: CGFloat = 0
+    var showsAttention = false
+    var removalMode: OriginalTorrentRemovalMode = .trash
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsParameterDivider()
-            SettingsToggleRow(
-                localizedTitle: "add_torrent.review.remove_torrent",
-                isOn: $isOn
-            )
+            if isVisible {
+                SettingsToggleRow(
+                    localizedTitle: "add_torrent.review.remove_torrent",
+                    isOn: $isOn,
+                    showsAccessory: showsAttention
+                ) {
+                    AddTorrentBehaviorIndicator(explanation: .originalRemoval(removalMode))
+                }
+                SettingsParameterDivider()
+            }
         }
-        .frame(maxWidth: .infinity)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-        .scaleEffect(isVisible || reduceMotion ? 1 : 0.85, anchor: .center)
-        .opacity(isVisible ? 1 : 0)
-        .frame(height: isVisible ? contentHeight : 0, alignment: .top)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .allowsHitTesting(isVisible)
-        .disabled(!isVisible)
-        .accessibilityHidden(!isVisible)
-        .animation(Motion.metricResize, value: isVisible)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

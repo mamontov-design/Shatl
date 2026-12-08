@@ -247,7 +247,7 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
     }
 
     /// The labels of the settings plate, as they lie once the window is at
-    /// rest: what is drawn in the right column above the alias field.
+    /// rest: text-sized layers in both right-hand parameter groups.
     private func settingsLabels(in hosted: HostedWindow) throws -> [CGRect] {
         let aliasField = try XCTUnwrap(
             allViews(in: hosted.hosting).compactMap { $0 as? NSTextField }.first(where: \.isEditable)
@@ -256,7 +256,8 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         return drawn(in: hosted.hosting)
             .filter { $0.isInTheWindowsOwnView }
             .map(\.frame)
-            .filter { $0.minX >= field.minX - 4 && $0.maxY <= field.minY + 1 && $0.width > 30 }
+            .filter { $0.minX >= field.minX - 4 && $0.maxY <= hosted.hosting.bounds.height - 60
+                && $0.width > 30 && $0.height <= 64 }
     }
 
     private func lies(_ frame: CGRect, at label: CGRect) -> Bool {
@@ -299,6 +300,7 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         // The review is ready after 100 ms, while its cover is still fading.
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertTrue(hosted.window.isVisible)
+        XCTAssertNil(bundle.store.addTorrentReview.closingLoss, "Presentation must not edit the draft")
         let point = NSPoint(x: hosted.hosting.bounds.width - 125, y: 26)
         try click(at: point, in: hosted.window)
         try await Task.sleep(for: .milliseconds(100))
@@ -350,8 +352,8 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(800))
         let labels = try settingsLabels(in: hosted)
         XCTAssertGreaterThanOrEqual(labels.count, 6)
-        // Seeding is the only enabled, on switch in this fixture. The hidden
-        // original-removal switch stays mounted for its reveal animation.
+        // Seeding is the only enabled, on switch in this fixture.
+        // Original removal is visible and off even with the global default off.
         let controls = allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }
         let enabledChoices = controls.filter { $0.isEnabled && $0.state == .on }
         XCTAssertEqual(enabledChoices.count, 1)
@@ -362,6 +364,68 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
             XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, shouldStop)
             XCTAssertTrue(labelsInAppKitViews(samples, labels: labels).isEmpty,
                           "Pulsing the row must not move its labels into an AppKit control's surface")
+        }
+    }
+
+    func testBehaviorControlsApplyImmediatelyAndOnlyDependentSwitchWaits() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.currentAddTorrentDraft = makeDraft()
+        let hosted = makeWindow(store: bundle.store)
+        defer { hosted.window.close() }
+        hosted.window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(700))
+        let controls = allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }.sorted {
+            let first = $0.convert($0.bounds, to: hosted.hosting).midY
+            let second = $1.convert($1.bounds, to: hosted.hosting).midY
+            return hosted.hosting.isFlipped ? first < second : first > second
+        }
+        XCTAssertEqual(controls.count, 4)
+        guard controls.count == 4 else { return }
+        XCTAssertTrue(controls.allSatisfy(\.isEnabled))
+        XCTAssertEqual(controls.map(\.state), [.off, .off, .on, .off])
+        controls[3].performClick(nil)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.removesAfterDownload, true)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(controls[2].state, .on, "The dependent switch waits 500 ms")
+        let stopped = await waitForCondition { controls[2].state == .off }
+        XCTAssertTrue(stopped)
+        XCTAssertTrue(controls[2].isEnabled, "Both controls remain available")
+        controls[2].performClick(nil)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.removesAfterDownload, false)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft?.stopAfterDownload, false)
+        XCTAssertEqual(controls[3].state, .on)
+        let removalOff = await waitForCondition { controls[3].state == .off }
+        XCTAssertTrue(removalOff)
+    }
+
+    func testBehaviorPanelFitsAllTranslationsAtMinimumWindowSize() async throws {
+        let locales: [LocaleOverride] = [.russian, .english, .german, .french, .spanish, .japanese, .simplifiedChinese]
+        for locale in locales {
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            bundle.store.preferences.localeOverride = locale
+            var draft = makeDraft()
+            draft.removesOriginalTorrent = true
+            draft.removesAfterDownload = true
+            draft.stopAfterDownload = true
+            draft.behaviorAttention = .init(originalRemoval: true, completedRemoval: true)
+            bundle.store.currentAddTorrentDraft = draft
+            let content = AddTorrentReviewView().environmentObject(bundle.store)
+                .environment(\.locale, locale.swiftUILocale)
+                .shatlTypographyProfile(localeOverride: locale)
+                .environment(\.colorScheme, .light)
+            let hosted = makeWindow(content: content)
+            defer { hosted.window.close() }
+            hosted.window.orderFrontRegardless()
+            try await Task.sleep(for: .milliseconds(700))
+            let switches = allViews(in: hosted.hosting).compactMap { $0 as? NSSwitch }
+            XCTAssertEqual(switches.count, 4, "\(locale)")
+            for control in switches {
+                let frame = control.convert(control.bounds, to: hosted.hosting)
+                XCTAssertTrue(hosted.hosting.bounds.contains(frame), "\(locale): \(frame)")
+            }
         }
     }
 

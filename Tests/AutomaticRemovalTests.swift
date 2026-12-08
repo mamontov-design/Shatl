@@ -113,7 +113,56 @@ final class AutomaticRemovalTests: XCTestCase {
         XCTAssertFalse(old.removesCompletedDownloads)
     }
 
-    func testDraftCapturesGlobalChoiceAndRestoresSeedingWithoutTouchingSequential() async throws {
+    func testExplicitCompletionChoicesAreExclusiveAndSurviveSaving() throws {
+        for stops in [false, true] {
+            for removes in [false, true] {
+                var initial = Preferences.defaultValue
+                initial.alwaysStopAfterDownload = stops
+                initial.removesCompletedDownloads = removes
+                initial.sequentialDownload = true
+                for enables in [false, true] {
+                    var sharing = initial
+                    sharing.chooseSeedingAfterDownload(enables)
+                    let restoredSharing = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(sharing))
+                    XCTAssertEqual(restoredSharing.seedsAfterDownload, enables)
+                    XCTAssertEqual(restoredSharing.removesCompletedDownloads, enables ? false : removes)
+                    XCTAssertTrue(restoredSharing.sequentialDownload)
+
+                    var removal = initial
+                    removal.chooseCompletedDownloadRemoval(enables)
+                    let restoredRemoval = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(removal))
+                    XCTAssertEqual(restoredRemoval.removesCompletedDownloads, enables)
+                    XCTAssertEqual(restoredRemoval.seedsAfterDownload, enables ? false : initial.seedsAfterDownload)
+                    XCTAssertTrue(restoredRemoval.sequentialDownload)
+                }
+            }
+        }
+    }
+
+    func testGlobalCompletionChoiceLeavesOpenDraftAndExistingRecordUntouched() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setPrepareSuspended(true)
+        let record = makeTestRecord(infoHash: "existing-other-hash")
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.continueFromEntry(with: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
+        let preparing = await waitForAsyncCondition { await engine.recordedPrepareSources().count == 1 }
+        XCTAssertTrue(preparing)
+        let draft = try XCTUnwrap(bundle.store.currentAddTorrentDraft)
+        bundle.store.preferences.chooseCompletedDownloadRemoval(true)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft, draft)
+        XCTAssertEqual(bundle.store.torrents, [record])
+        bundle.store.preferences.chooseSeedingAfterDownload(true)
+        XCTAssertEqual(bundle.store.currentAddTorrentDraft, draft)
+        XCTAssertEqual(bundle.store.torrents, [record])
+        await engine.setPrepareSuspended(false)
+        let ready = await waitForCondition { bundle.store.currentAddTorrentDraft?.reviewState == .ready }
+        XCTAssertTrue(ready)
+        XCTAssertFalse(try XCTUnwrap(bundle.store.currentAddTorrentDraft).removesAfterDownload)
+        XCTAssertFalse(try XCTUnwrap(bundle.store.currentAddTorrentDraft).effectiveStopAfterDownload)
+    }
+
+    func testDraftCapturesGlobalChoiceAndKeepsSeedingStoppedUntilExplicitlyEnabled() async throws {
         let engine = FakeTorrentEngine()
         await engine.setPrepareSuspended(true)
         let bundle = makeTestStoreBundle(engine: engine)
@@ -129,9 +178,10 @@ final class AutomaticRemovalTests: XCTestCase {
         _ = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
         let baseline = try XCTUnwrap(store.currentAddTorrentDraft)
         XCTAssertTrue(baseline.effectiveStopAfterDownload)
-        XCTAssertFalse(baseline.stopAfterDownload)
-        store.updateDraftStopAfterDownload(true) // blocked while removal is on
+        XCTAssertTrue(baseline.stopAfterDownload)
         store.updateDraftRemovesAfterDownload(false)
+        XCTAssertTrue(try XCTUnwrap(store.currentAddTorrentDraft).effectiveStopAfterDownload)
+        store.updateDraftStopAfterDownload(false)
         XCTAssertFalse(try XCTUnwrap(store.currentAddTorrentDraft).effectiveStopAfterDownload)
         XCTAssertTrue(try XCTUnwrap(store.currentAddTorrentDraft).sequentialDownload)
         XCTAssertFalse(try XCTUnwrap(store.currentAddTorrentDraft).hasSameChoices(as: baseline))

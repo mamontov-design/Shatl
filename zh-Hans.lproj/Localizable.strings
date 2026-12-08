@@ -601,7 +601,7 @@
 "settings.behavior.remove_completed.caption" = "已下载的文件仍保留在磁盘上。已停止、已保存以供稍后下载以及出错的下载卡片仍保留在列表中。";
 "settings.behavior.quit" = "退出应用";
 
-"add_torrent.review.remove_after_download" = "从列表中移除下载卡片";
+"add_torrent.review.remove_after_download" = "下载完成后从列表中移除下载卡片";
 
 "settings.behavior.remove_completed.seeding" = "自动移除下载卡片会停用“继续与其他参与者共享”。";
 
@@ -701,3 +701,19 @@
 "rate_limit.message.upload" = "上传速度限制为%@。此限制适用于所有下载任务的总速度。";
 "rate_limit.message.both" = "下载速度限制为%1$@，上传速度限制为%2$@。这些限制适用于所有下载任务的总速度。";
 "rate_limit.message.equal" = "下载和上传速度限制为%@。这些限制适用于所有下载任务的总速度。";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "下载完成后继续与其他参与者共享";
+"add_torrent.behavior.help" = "关于下载行为";
+"add_torrent.behavior.explanation" = "你可以更改下载顺序和完成后的操作。";
+"add_torrent.behavior.indicators" = "圆点标记了在“设置”→“行为”中启用且值得注意的操作。";
+"add_torrent.behavior.original.help" = "关于删除原始文件";
+"add_torrent.behavior.original.trash" = "添加下载后，原始 .torrent 文件将被移到废纸篓。";
+"add_torrent.behavior.original.restore" = "如有需要，你可以从废纸篓中手动恢复该文件。";
+"add_torrent.behavior.original.permanent" = "添加下载后，原始 .torrent 文件将被永久删除。";
+"add_torrent.behavior.original.unrecoverable" = "文件删除后将无法恢复。";
+"add_torrent.behavior.original.origin" = "原始文件的自动删除已在“设置”→“行为”中启用。";
+"add_torrent.behavior.completed.help" = "关于自动移除下载卡片";
+"add_torrent.behavior.completed.result" = "下载完成后，下载卡片将自动从列表中移除。";
+"add_torrent.behavior.completed.files" = "已下载的文件将保留在磁盘上。";
+"add_torrent.behavior.completed.origin" = "下载卡片的自动移除已在“设置”→“行为”中启用。";

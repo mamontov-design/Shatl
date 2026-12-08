@@ -47,6 +47,7 @@ final class AddTorrentQueueTests: XCTestCase {
     func testOriginalRemovalOptOutBelongsToEachQueuedDraft() async throws {
         let (_, bundle) = await makeBundle()
         let review = bundle.store.addTorrentReview
+        bundle.store.preferences.removesOriginalTorrent = true
         open(["Alpha", "Bravo"], in: bundle.store)
         let ready = await waitUntilReady(review, count: 2)
         XCTAssertTrue(ready)
@@ -58,6 +59,47 @@ final class AddTorrentQueueTests: XCTestCase {
         bundle.store.preferences.removesOriginalTorrent = false
         bundle.store.preferences.removesOriginalTorrent = true
         XCTAssertEqual(review.draft?.removesOriginalTorrent, false)
+    }
+
+    func testEachQueuedDraftKeepsItsDefaultsAndAcknowledgmentThroughPreparation() async throws {
+        let (engine, bundle) = await makeBundle()
+        await engine.setPrepareSuspended(true)
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.preferences.removesOriginalTorrent = true
+        store.preferences.originalTorrentRemovalMode = .permanently
+        store.preferences.removesCompletedDownloads = true
+        open(["Inherited"], in: store)
+        let firstID = review.currentItemID
+        store.updateDraftRemovesOriginalTorrent(false)
+        store.updateDraftRemovesOriginalTorrent(true)
+        store.updateDraftRemovesAfterDownload(false)
+        store.updateDraftRemovesAfterDownload(true)
+        store.preferences.removesOriginalTorrent = false
+        store.preferences.originalTorrentRemovalMode = .trash
+        store.preferences.removesCompletedDownloads = false
+        open(["Unchanged"], in: store)
+        await engine.setPrepareSuspended(false)
+        let ready = await waitUntilReady(review, count: 2)
+        XCTAssertTrue(ready)
+        XCTAssertEqual(review.currentItemID, firstID)
+        XCTAssertEqual(review.draft?.removesOriginalTorrent, true)
+        XCTAssertEqual(review.draft?.originalRemovalMode, .permanently)
+        XCTAssertEqual(review.draft?.removesAfterDownload, true)
+        XCTAssertEqual(review.draft?.showsOriginalRemovalAttention, false)
+        XCTAssertEqual(review.draft?.showsCompletedRemovalAttention, false)
+        review.showNext()
+        XCTAssertEqual(review.draft?.removesOriginalTorrent, false)
+        XCTAssertEqual(review.draft?.originalRemovalMode, .trash)
+        XCTAssertEqual(review.draft?.removesAfterDownload, false)
+        store.updateDraftRemovesOriginalTorrent(true)
+        store.updateDraftRemovesAfterDownload(true)
+        XCTAssertEqual(review.draft?.showsOriginalRemovalAttention, false)
+        XCTAssertEqual(review.draft?.showsCompletedRemovalAttention, false)
+        review.showPrevious()
+        XCTAssertEqual(review.currentItemID, firstID)
+        XCTAssertEqual(review.draft?.showsOriginalRemovalAttention, false)
+        XCTAssertEqual(review.draft?.showsCompletedRemovalAttention, false)
     }
 
     func testDefaultFolderAppliesToOpenDraftsThroughPreparationAndRetry() async throws {
@@ -520,8 +562,8 @@ final class AddTorrentQueueTests: XCTestCase {
         bundle.store.updateDraftStopAfterDownload(draft.stopAfterDownload)
         XCTAssertNil(review.closingLoss, "The switch is as it came")
 
-        bundle.store.updateDraftRemovesOriginalTorrent(false)
-        XCTAssertNotNil(review.closingLoss, "Keeping the original is also a local choice")
+        bundle.store.updateDraftRemovesOriginalTorrent(!draft.removesOriginalTorrent)
+        XCTAssertNotNil(review.closingLoss, "Changing original removal is also a local choice")
         bundle.store.updateDraftRemovesOriginalTorrent(draft.removesOriginalTorrent)
         XCTAssertNil(review.closingLoss)
 

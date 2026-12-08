@@ -609,7 +609,7 @@
 "settings.behavior.remove_completed.caption" = "Les fichiers téléchargés restent sur le disque. Les cartes des téléchargements arrêtés, enregistrés pour plus tard ou présentant des erreurs restent dans la liste.";
 "settings.behavior.quit" = "Quitter l’application";
 
-"add_torrent.review.remove_after_download" = "Retirer la carte du téléchargement de la liste";
+"add_torrent.review.remove_after_download" = "Retirer la carte de la liste après le téléchargement";
 
 "settings.behavior.remove_completed.seeding" = "Le retrait automatique de la carte du téléchargement désactive « Continuer le partage avec les autres participants ».";
 
@@ -709,3 +709,19 @@
 "rate_limit.message.upload" = "La vitesse d’envoi est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
 "rate_limit.message.both" = "La vitesse de téléchargement est limitée à %1$@ et la vitesse d’envoi à %2$@. Ces limites s’appliquent à l’ensemble des téléchargements.";
 "rate_limit.message.equal" = "Les vitesses de téléchargement et d’envoi sont limitées à %@. Ces limites s’appliquent à l’ensemble des téléchargements.";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "Continuer à partager avec les autres participants après le téléchargement";
+"add_torrent.behavior.help" = "À propos du comportement du téléchargement";
+"add_torrent.behavior.explanation" = "Vous pouvez modifier l’ordre de téléchargement et les actions après sa fin.";
+"add_torrent.behavior.indicators" = "Les points signalent les actions activées dans Réglages → Comportement qui méritent votre attention.";
+"add_torrent.behavior.original.help" = "À propos de la suppression du fichier d’origine";
+"add_torrent.behavior.original.trash" = "Après l’ajout du téléchargement, le fichier .torrent d’origine sera placé dans la Corbeille.";
+"add_torrent.behavior.original.restore" = "Vous pourrez le récupérer manuellement dans la Corbeille si nécessaire.";
+"add_torrent.behavior.original.permanent" = "Après l’ajout du téléchargement, le fichier .torrent d’origine sera supprimé définitivement.";
+"add_torrent.behavior.original.unrecoverable" = "Le fichier ne pourra pas être récupéré après sa suppression.";
+"add_torrent.behavior.original.origin" = "La suppression automatique des fichiers d’origine est activée dans Réglages → Comportement.";
+"add_torrent.behavior.completed.help" = "À propos du retrait automatique de la carte de téléchargement";
+"add_torrent.behavior.completed.result" = "Après le téléchargement, sa carte sera automatiquement retirée de la liste.";
+"add_torrent.behavior.completed.files" = "Les fichiers téléchargés resteront sur le disque.";
+"add_torrent.behavior.completed.origin" = "Le retrait automatique des cartes de téléchargement est activé dans Réglages → Comportement.";

@@ -7,6 +7,62 @@ import XCTest
 
 @MainActor
 final class AddTorrentOriginalRemovalRowTests: XCTestCase {
+    func testEveryClickRestartsAttentionDelayAndNavigationCancelsPendingChanges() async throws {
+        let presentation = AddTorrentBehaviorPresentation()
+        let inherited = AddTorrentBehaviorPresentation.Values(
+            seeds: true, removes: false, originalAttention: true, completedAttention: false)
+        presentation.reset(inherited)
+        presentation.acknowledgeOriginalRemoval()
+        try await Task.sleep(for: .milliseconds(300))
+        presentation.acknowledgeOriginalRemoval()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(presentation.originalAttention.isEnabled,
+                      "The second click must postpone the same pending dismissal")
+        let hidden = await waitForCondition { !presentation.originalAttention.isEnabled }
+        XCTAssertTrue(hidden)
+
+        presentation.chooseCompletedRemoval(true)
+        XCTAssertTrue(presentation.removes.isEnabled, "The clicked control changes immediately")
+        XCTAssertTrue(presentation.seeds.isEnabled, "The dependent control waits")
+        try await Task.sleep(for: .milliseconds(200))
+        presentation.chooseSeeding(true)
+        XCTAssertTrue(presentation.seeds.isEnabled)
+        let settled = await waitForCondition { !presentation.removes.isEnabled }
+        XCTAssertTrue(settled)
+        XCTAssertTrue(presentation.seeds.isEnabled, "An obsolete timer must not turn seeding off")
+
+        presentation.reset(inherited)
+        presentation.acknowledgeOriginalRemoval()
+        presentation.chooseCompletedRemoval(true)
+        let nextItem = AddTorrentBehaviorPresentation.Values(
+            seeds: true, removes: false, originalAttention: true, completedAttention: true)
+        presentation.reset(nextItem)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(presentation.originalAttention.isEnabled)
+        XCTAssertTrue(presentation.completedAttention.isEnabled)
+        XCTAssertTrue(presentation.seeds.isEnabled)
+        XCTAssertFalse(presentation.removes.isEnabled)
+        presentation.acknowledgeOriginalRemoval()
+        presentation.cancel()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(presentation.originalAttention.isEnabled)
+    }
+
+    func testBehaviorPopoverParagraphsResolveInEveryLanguage() {
+        let cases: [AddTorrentBehaviorExplanation] = [.overview, .originalRemoval(.trash),
+                                                     .originalRemoval(.permanently), .completedRemoval]
+        for locale in LocaleOverride.allCases {
+            for explanation in cases {
+                XCTAssertEqual(explanation.paragraphKeys.count, explanation == .overview ? 2 : 3)
+                for key in explanation.paragraphKeys + [explanation.helpKey] {
+                    let text = L10n.string(key, localeOverride: locale)
+                    XCTAssertFalse(text.isEmpty)
+                    XCTAssertNotEqual(text, key)
+                }
+            }
+        }
+    }
+
     @Observable final class State {
         var visible = false
         var enabled = true

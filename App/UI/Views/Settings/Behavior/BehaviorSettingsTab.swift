@@ -13,6 +13,9 @@ struct BehaviorSettingsTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var queueChoices = SelectionChoiceAvailability(isEnabled: false)
+    @State private var seedingChoice = SelectionChoiceAvailability(isEnabled: false)
+    @State private var removalChoice = SelectionChoiceAvailability(isEnabled: false)
+    @State private var completionChoicesInitialized = false
     @State private var queueCountCaption = SelectionChoiceCaption(5)
 
     var body: some View {
@@ -81,14 +84,23 @@ struct BehaviorSettingsTab: View {
                 SettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
                 SettingsParameter {
                     SettingsToggleRow(localizedTitle: "settings.behavior.share",
-                        isOn: Binding(get: { store.preferences.seedsAfterDownload },
-                                      set: { if !store.preferences.removesCompletedDownloads { store.preferences.alwaysStopAfterDownload = !$0 } }),
-                        isEnabled: !store.preferences.removesCompletedDownloads)
+                        isOn: Binding(get: {
+                            completionChoicesInitialized ? seedingChoice.isEnabled : store.preferences.seedsAfterDownload
+                        }, set: { enabled in
+                            store.preferences.chooseSeedingAfterDownload(enabled)
+                            seedingChoice.reset(enabled)
+                            if enabled { removalChoice.update(false) }
+                        }))
                     SettingsParameterDivider()
                     SettingsInfoToggleRow(localizedTitle: "settings.behavior.remove_completed",
                         localizedHelp: "settings.behavior.remove_completed.help",
-                        isOn: Binding(get: { store.preferences.removesCompletedDownloads },
-                                      set: { store.preferences.removesCompletedDownloads = $0 })) {
+                        isOn: Binding(get: {
+                            completionChoicesInitialized ? removalChoice.isEnabled : store.preferences.removesCompletedDownloads
+                        }, set: { enabled in
+                            store.preferences.chooseCompletedDownloadRemoval(enabled)
+                            removalChoice.reset(enabled)
+                            if enabled { seedingChoice.update(false) }
+                        })) {
                         BehaviorInfoPopover(title: "settings.behavior.remove_completed.title",
                                             lines: ["settings.behavior.remove_completed.caption"])
                     }
@@ -110,6 +122,9 @@ struct BehaviorSettingsTab: View {
         }
         .frame(height: SettingsPageLayout.viewportHeight)
         .onAppear {
+            seedingChoice.reset(store.preferences.seedsAfterDownload)
+            removalChoice.reset(store.preferences.removesCompletedDownloads)
+            completionChoicesInitialized = true
             queueChoices.reset(preferenceValues.current.downloadQueueEnabled)
             queueCountCaption.reset(store.preferences.downloadQueueLimit)
         }
@@ -119,7 +134,16 @@ struct BehaviorSettingsTab: View {
         .onChange(of: store.preferences.downloadQueueLimit) { _, limit in
             queueCountCaption.update(limit)
         }
+        .onChange(of: store.preferences.seedsAfterDownload) { _, enabled in
+            seedingChoice.update(enabled)
+        }
+        .onChange(of: store.preferences.removesCompletedDownloads) { _, enabled in
+            removalChoice.update(enabled)
+        }
         .onDisappear {
+            seedingChoice.cancel()
+            removalChoice.cancel()
+            completionChoicesInitialized = false
             queueChoices.cancel()
             queueCountCaption.cancel()
         }

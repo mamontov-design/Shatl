@@ -66,8 +66,11 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var id: UUID = UUID()
     var source: AddTorrentSource
     var originalTorrentSource: OriginalTorrentSource? = nil
-    /// Per-draft opt-out; the global preference still gates removal at Confirm.
-    var removesOriginalTorrent = true
+    /// Captured when the review item is created, independent of later preferences.
+    var removesOriginalTorrent = false
+    var originalRemovalMode: OriginalTorrentRemovalMode = .trash
+    var behaviorAttention = BehaviorAttention()
+
     var originalName: String
     var infoHash: String?
     var suggestedSavePath: String
@@ -93,6 +96,53 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var reviewState: AddTorrentReviewState
     var errorState: TorrentErrorState?
     var trackerObservation: TrackerObservation? = nil
+
+    struct BehaviorAttention: Equatable, Sendable {
+        var originalRemoval = false
+        var completedRemoval = false
+    }
+
+    var showsOriginalRemovalAttention: Bool {
+        source.kind != .magnet && removesOriginalTorrent && behaviorAttention.originalRemoval
+    }
+    var showsCompletedRemovalAttention: Bool {
+        removesAfterDownload && behaviorAttention.completedRemoval
+    }
+
+    /// Review-owned values survive metadata replacement; source identity stays with preparation.
+    mutating func preserveBehavior(from draft: Self) {
+        removesOriginalTorrent = draft.removesOriginalTorrent
+        originalRemovalMode = draft.originalRemovalMode
+        behaviorAttention = draft.behaviorAttention
+        stopAfterDownload = draft.stopAfterDownload
+        sequentialDownload = draft.sequentialDownload
+        removesAfterDownload = draft.removesAfterDownload
+        initialStopAfterDownload = draft.initialStopAfterDownload
+        initialSequentialDownload = draft.initialSequentialDownload
+        initialRemovesAfterDownload = draft.initialRemovesAfterDownload
+    }
+
+    mutating func chooseStopAfterDownload(_ enabled: Bool) {
+        if initialStopAfterDownload == nil { initialStopAfterDownload = effectiveStopAfterDownload }
+        stopAfterDownload = enabled
+        if !enabled && removesAfterDownload {
+            if initialRemovesAfterDownload == nil { initialRemovesAfterDownload = removesAfterDownload }
+            removesAfterDownload = false
+            behaviorAttention.completedRemoval = false
+        }
+    }
+
+    mutating func chooseRemovesAfterDownload(_ enabled: Bool) {
+        if initialRemovesAfterDownload == nil { initialRemovesAfterDownload = removesAfterDownload }
+        // Normalize the initial effective choice before removing the old suppression rule.
+        let wasStopped = effectiveStopAfterDownload
+        if enabled && !wasStopped {
+            if initialStopAfterDownload == nil { initialStopAfterDownload = wasStopped }
+        }
+        stopAfterDownload = enabled || wasStopped
+        removesAfterDownload = enabled
+        behaviorAttention.completedRemoval = false
+    }
 
     /// Session-only evidence. A draft left open cannot refresh an old answer at Confirm.
     struct TrackerObservation: Equatable, Sendable {
@@ -132,8 +182,8 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
         reviewState == .ready && hasSelectedFiles
     }
 
-    nonisolated func showsOriginalRemovalOption(globalEnabled: Bool) -> Bool {
-        globalEnabled && source.kind != .magnet && originalTorrentSource != nil
+    nonisolated var showsOriginalRemovalOption: Bool {
+        source.kind != .magnet
     }
 
     /// The same files ticked, the same folder, alias and "Остановить раздачу":

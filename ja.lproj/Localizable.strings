@@ -601,7 +601,7 @@
 "settings.behavior.remove_completed.caption" = "ダウンロードしたファイルはディスクに残ります。停止中、後でダウンロードするために保存したもの、エラーのあるダウンロードのカードはリストに残ります。";
 "settings.behavior.quit" = "アプリを終了する";
 
-"add_torrent.review.remove_after_download" = "ダウンロードカードをリストから削除する";
+"add_torrent.review.remove_after_download" = "ダウンロード後にダウンロードカードをリストから削除する";
 
 "settings.behavior.remove_completed.seeding" = "ダウンロードカードの自動削除を有効にすると、「他の参加者との共有を継続」は無効になります。";
 
@@ -701,3 +701,19 @@
 "rate_limit.message.upload" = "アップロード速度は%@に制限されています。この制限はすべてのダウンロードの合計速度に適用されます。";
 "rate_limit.message.both" = "ダウンロード速度は%1$@、アップロード速度は%2$@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";
 "rate_limit.message.equal" = "ダウンロード速度とアップロード速度は%@に制限されています。これらの制限はすべてのダウンロードの合計速度に適用されます。";
+
+/* Behavior in the add-download window */
+"add_torrent.behavior.share" = "ダウンロード後も他の参加者との共有を続ける";
+"add_torrent.behavior.help" = "ダウンロードの動作について";
+"add_torrent.behavior.explanation" = "ダウンロードの順序と完了後の動作を変更できます。";
+"add_torrent.behavior.indicators" = "点は「設定」→「動作」で有効になっている、注意が必要な動作を示します。";
+"add_torrent.behavior.original.help" = "元のファイルの削除について";
+"add_torrent.behavior.original.trash" = "ダウンロードを追加すると、元の .torrent ファイルがゴミ箱に移動します。";
+"add_torrent.behavior.original.restore" = "必要に応じて、ゴミ箱から手動で元に戻せます。";
+"add_torrent.behavior.original.permanent" = "ダウンロードを追加すると、元の .torrent ファイルが完全に削除されます。";
+"add_torrent.behavior.original.unrecoverable" = "削除したファイルは復元できません。";
+"add_torrent.behavior.original.origin" = "元のファイルの自動削除は「設定」→「動作」で有効になっています。";
+"add_torrent.behavior.completed.help" = "ダウンロードカードの自動削除について";
+"add_torrent.behavior.completed.result" = "ダウンロードが完了すると、ダウンロードカードがリストから自動的に削除されます。";
+"add_torrent.behavior.completed.files" = "ダウンロードしたファイルはディスクに残ります。";
+"add_torrent.behavior.completed.origin" = "ダウンロードカードの自動削除は「設定」→「動作」で有効になっています。";

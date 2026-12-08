@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import Shatl
@@ -227,6 +228,58 @@ final class SettingsBuiltInCardTests: XCTestCase {
                 try data.write(to: URL(fileURLWithPath: "/tmp/shatl-\(name).png"))
             }
         }
+    }
+
+    func testCompletionChoicesCommitTogetherBeforeDependentSwitchChanges() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.preferences.hasDismissedBehaviorIntroduction = true
+        let host = NSHostingView(rootView: BehaviorSettingsTab(preferenceValues: bundle.store.preferenceValues)
+            .environmentObject(bundle.store).frame(width: 440))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(600))
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
+        let controls = descendants(host).compactMap { $0 as? NSSwitch }.sorted {
+            let a = $0.convert($0.bounds, to: host).midY
+            let b = $1.convert($1.bounds, to: host).midY
+            return host.isFlipped ? a < b : a > b
+        }
+        XCTAssertEqual(controls.count, 7)
+        guard controls.count == 7 else { return }
+        let share = controls[4], remove = controls[5]
+        var changes: [Preferences] = []
+        let observation = bundle.store.preferenceValues.$current.dropFirst().sink { changes.append($0) }
+        defer { observation.cancel() }
+        remove.performClick(nil)
+        XCTAssertEqual(changes.count, 1, "The two choices must be published and saved together")
+        XCTAssertTrue(bundle.store.preferences.removesCompletedDownloads)
+        XCTAssertTrue(bundle.store.preferences.alwaysStopAfterDownload)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(share.isEnabled)
+        XCTAssertEqual(share.state, .on, "Only the dependent control waits")
+        let shareOff = await waitForCondition { share.state == .off }
+        XCTAssertTrue(shareOff)
+        share.performClick(nil)
+        XCTAssertEqual(changes.count, 2)
+        XCTAssertTrue(bundle.store.preferences.seedsAfterDownload)
+        XCTAssertFalse(bundle.store.preferences.removesCompletedDownloads)
+        XCTAssertEqual(remove.state, .on)
+        let removalOff = await waitForCondition { remove.state == .off }
+        XCTAssertTrue(removalOff)
+        // Reverse before the pending dependent change can run.
+        remove.performClick(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        remove.performClick(nil)
+        XCTAssertFalse(bundle.store.preferences.seedsAfterDownload,
+                       "Disabling removal must not silently restore sharing")
+        XCTAssertFalse(bundle.store.preferences.removesCompletedDownloads)
+        let bothOff = await waitForCondition { share.state == .off && remove.state == .off }
+        XCTAssertTrue(bothOff)
     }
 
     private func card(_ selected: Bool, _ enabled: Bool) -> some View {
