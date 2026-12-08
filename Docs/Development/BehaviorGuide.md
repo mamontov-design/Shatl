@@ -296,22 +296,97 @@ when changing shared formats or rolling numbers.
   restoring transfers. Session limits include LAN peers and taster probes;
   profiles preserve them. Both taster models receive the selected ceiling.
 
-- Transfer limit notice (`TransferRateLimitNoticeModel`, `TransferRateLimitBadge`):
-  a 32 × 27 pt button centered over the bottom of the main download list,
-  independently of side speed chips. Uses their 6 pt/macOS 27 and 12 pt/macOS 26
-  bottom insets and reserves scrolling room for the last card. Shares their
-  BottomChipSurface glass, 6 pt content padding and OS-specific corners;
-  red tint, exclamationmark.brakesignal, monochrome accent in monochrome.
-  It appears during any transfer activity when either direction has a limit,
-  including one transfer or upload-only activity. Do not require activity in
-  the limited direction: a downloading torrent can upload intermittently. The existing totals feed it without another list scan;
-  five seconds of zero speed are tolerated, stopped directions clear immediately
-  on the next aggregate update. Empty/search-empty/message/drop screens hide it.
-  It publishes only limits/visibility changes, not individual speed ticks.
-  shatlPopover shows one paragraph for download-only, upload-only, equal or
-  differing limits; unlimited directions are omitted. Limits apply to all downloads
-  together. Configure routes to Settings → Downloads even if Settings is open.
-  There is no separate visibility preference and it does not change engine limits.
+- Bottom status panel (`TorrentListStatusPresentation`, `TorrentListStatusModel`,
+  `BottomStatusPanel`; connected 2026-12-09) replaces the single red transfer-limit
+  badge and its throughput timeout. Item order and identity are download limit /
+  upload limit / automatic quit / prevent sleep. `TorrentTransferTotals` folds
+  activity flags into its existing loop; no extra list scan or per-card input.
+  Downloading (including idle), checking and automatic queue intent keep both
+  limited directions visible regardless of throughput. Seeding alone shows only
+  the upload limit. Saved, stopped, completed, error and pending-removal records
+  do not themselves count as transfer work. Empty, search-empty, message, drop
+  and quit-countdown screens hide all items.
+  Enabled automatic quit is a reminder while there is download, queue/checking
+  or seeding activity, not proof that its countdown is armed. A list containing
+  only stopped, completed or saved downloads does not show the door. Only `cancelAutomaticQuitByUser` suppresses the reminder
+  for the session. A successfully committed addition or manual download start
+  restores it; saving for later and failed starts do not. Internal coordinator
+  resets do not suppress it. Explicitly re-enabling the preference restores it.
+  This does not alter the coordinator's exit policy, persistence or termination.
+  Sleep input is the acquired `IdleSleepController.isPreventingSleep` lease;
+  failed acquisition is false and release hides the cup. Window closure does
+  not release the real lease.
+  The model publishes only changed semantic targets. Settings changes coalesce
+  for 500 ms, matching Settings controls; engine and sleep policy apply at once.
+  Runtime facts arriving during that short settle period replace stale facts;
+  the final target uses the latest activity and actual lease. Otherwise runtime
+  changes are immediate. Countdown observation maps presentationID to a Boolean
+  before removeDuplicates, so countdown seconds never redraw the panel.
+  `BottomStatusPanel` has an Equatable parent boundary and observes only this
+  model; it has no AppStore subscription, runtime timer or periodic polling.
+  The viewport observes a separate deduplicated visibility flag, so changing a
+  limit value does not invalidate scroll clearance or the list.
+  Circle buttons always lay out at 24 × 24 pt inside a fixed expanded canvas.
+  Their real slots form a fixed HStack at expanded positions. Render-only
+  translation supplies the compact displacement and reaches identity when
+  expanded. Do not overlap real buttons in a ZStack: the owner observed hover
+  targeting a neighboring icon when only their artwork was moved apart.
+  Expansion changes Shape contours (8 ↔ 24 pt circles and the capsule) and a
+  translation-only GeometryEffect.ignoredByLayout(), in the same metricResize
+  transaction. It does not scale artwork or change layout frames/positions on
+  each animation frame. The former Animatable view rebuilding positions and
+  parent frames was removed after the owner observed lateral jitter.
+  Gaps and padding stay constant; the expanded hit region remains fixed.
+  The capsule path can receive a constant-width stroke without scaling it.
+  The animated capsule path also clips departing/arriving indicators; each
+  indicator clips its symbol to the same animated circle contour. Clipping
+  precedes the fixed expanded contentShape so the panel's hover area stays put.
+  Capsule width is at least its height. On final removal, renderedItems retains
+  the last circle until the whole-panel animation completion: no zero-width
+  layout or independent final-circle transition. New targets reconcile after
+  that completion; hidden-window cancellation clears the departing snapshot.
+  Compact 8 pt dots expand to 24 pt circles in the same view identities, with
+  11 pt Medium symbols, 4 pt outer padding plus 1 pt Slot padding and 4 pt
+  gaps between indicators. The component's outer 8 pt slot spacing is not the
+  indicator gap (Figma instance 5830:25796 is 118 × 34 pt with four icons).
+  Indicators have no outline (owner revision). Colors.BottomStatus maps alpha palette tokens from Figma
+  5830:25734 in both appearances; monochrome and system accent force Neutral.
+  The panel uses Colors.backgroundStatusPanel (white / #333333), without glass.
+  Its external 1 pt outline uses black at 4% / white at 15%, from Figma
+  5830:25767. Compact dots use grayA8/grayDarkA8 and tealA8/tealDarkA8.
+  The shared backgroundTertiary token is unchanged.
+  A fixed expanded hit region waits 180 ms on hover; click or keyboard focus
+  expands immediately. Collapse waits 1.5 s after exit and is suspended while
+  a popover is open or focus stays inside. Window hiding cancels these one-shot
+  tasks and settles the latest target without an animation backlog.
+  Composition changes run in two serial phases: reserve an invisible slot,
+  wait for geometry completion, then fade the circle in; fade a departing
+  circle out in its unchanged slot, then close the slot after completion.
+  Hidden slots are noninteractive and inaccessible. Item slot transitions are
+  identity; both geometry and opacity phases reuse metricResize. Each phase
+  reconciles the latest target at actual animation completion (no delay timer),
+  so cancelled additions never flash and restored items can reveal in place.
+  Stale completions are ignored after hiding the window. First/last-circle
+  entrance/exit stays a single whole-panel transition using mainContentMode. Pointer events change hover
+  state inside an explicit Motion.cardState animation. Do not attach an implicit
+  animation to `highlighted`: expansion changes it too, retiming the circle
+  ahead of the glass. Scoped foregroundStyle animation did not preserve the
+  visible hover color transition and was removed. Hosted tests inject a pointer over an icon without moving
+  the real cursor and check painted bounds in intermediate frames.
+  Popover dismissal retains its
+  anchor until the native popover has closed. Each shatlPopover has a title and
+  explanation, no button; exact limits never use simplified live-speed rounding.
+  Indicator buttons use a private label-only ButtonStyle: hover colors are
+  explicit, with no native pressed dimming or scaling. Button actions and
+  keyboard activation remain native.
+  Panel insets match the side chips: 6 pt on macOS 27, 12 pt on macOS 26. The
+  list reserves the maximum expanded height, independently of hover. Side-chip
+  rows keep a fixed height even when empty, so their centered scale/opacity
+  transition no longer also moves vertically through geometryGroup.
+  Tests cover semantic deduplication, real store events and lease state,
+  debounce, stale animation targets, focus/hover/popover closure and hidden
+  windows, exact localized limits and hosted light/dark rendering. Live visual
+  smoothness and native glass compositing still require the owner's check.
 
 - Performance profiles (`LTMakePerformanceSettingsPack`): the speedometers;
   README. Halo retains resource tuning but has no private transfer-rate caps,

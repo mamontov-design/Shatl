@@ -20,6 +20,9 @@ final class IdleSleepController {
     private var lease: IdleSleepLease?
     private var requested = false
 
+    /// Read the acquired lease without querying IOKit or changing sleep policy.
+    var isPreventingSleep: Bool { lease != nil }
+
     init(acquire: @escaping () -> IdleSleepLease?) {
         self.acquire = acquire
     }

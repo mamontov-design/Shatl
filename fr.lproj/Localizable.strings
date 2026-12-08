@@ -703,12 +703,6 @@
 "settings.downloads.rate_limits.up_to" = "Jusqu’à %@";
 "settings.downloads.rate_limits.unlimited" = "Sans limite";
 
-"rate_limit.title" = "Limitation de vitesse";
-"rate_limit.configure" = "Modifier les limites…";
-"rate_limit.message.download" = "La vitesse de téléchargement est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
-"rate_limit.message.upload" = "La vitesse d’envoi est limitée à %@. Cette limite s’applique à l’ensemble des téléchargements.";
-"rate_limit.message.both" = "La vitesse de téléchargement est limitée à %1$@ et la vitesse d’envoi à %2$@. Ces limites s’appliquent à l’ensemble des téléchargements.";
-"rate_limit.message.equal" = "Les vitesses de téléchargement et d’envoi sont limitées à %@. Ces limites s’appliquent à l’ensemble des téléchargements.";
 
 /* Behavior in the add-download window */
 "add_torrent.behavior.share" = "Continuer à partager avec les autres participants après le téléchargement";
@@ -725,3 +719,14 @@
 "add_torrent.behavior.completed.result" = "Après le téléchargement, sa carte sera automatiquement retirée de la liste.";
 "add_torrent.behavior.completed.files" = "Les fichiers téléchargés resteront sur le disque.";
 "add_torrent.behavior.completed.origin" = "Le retrait automatique des cartes de téléchargement est activé dans Réglages → Comportement.";
+
+/* Bottom status panel */
+"bottom_status.download" = "Vitesse de téléchargement limitée à %@";
+"bottom_status.upload" = "Vitesse d’envoi limitée à %@";
+"bottom_status.limit.shared" = "La limite s’applique à l’ensemble des téléchargements.";
+"bottom_status.limit.settings" = "Vous pouvez la modifier dans Réglages → Téléchargements.";
+"bottom_status.quit.title" = "La fermeture automatique est activée";
+"bottom_status.quit.message" = "L’application se fermera une fois les téléchargements terminés. Le partage des fichiers cessera.";
+"bottom_status.sleep.title" = "Le Mac reste éveillé";
+"bottom_status.sleep.message" = "Pendant le téléchargement ou la vérification des fichiers, le Mac ne se met pas automatiquement en veille.";
+"bottom_status.sleep.battery" = "Sur un ordinateur portable, cela peut augmenter la consommation de la batterie.";

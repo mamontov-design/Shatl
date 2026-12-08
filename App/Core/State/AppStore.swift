@@ -156,7 +156,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 refreshAutomaticQuit()
             }
             if oldValue.allowsSleepDuringDownloads != preferences.allowsSleepDuringDownloads {
-                refreshIdleSleepPolicy()
+                refreshIdleSleepPolicy(publishesStatus: false)
+            }
+            if oldValue.downloadRateLimit != preferences.downloadRateLimit
+                || oldValue.uploadRateLimit != preferences.uploadRateLimit
+                || oldValue.quitsAfterDownloads != preferences.quitsAfterDownloads
+                || oldValue.allowsSleepDuringDownloads != preferences.allowsSleepDuringDownloads {
+                torrentListStatus.settingsChanged(.init(preferences: preferences),
+                    isPreventingSleep: idleSleepController?.isPreventingSleep ?? false)
             }
             #if DEBUG
             FileLogger.shared.setEnabled(preferences.isLoggingEnabled)
@@ -177,13 +184,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    private func refreshIdleSleepPolicy() {
+    private func refreshIdleSleepPolicy(publishesStatus: Bool = true) {
         guard let idleSleepController else { return }
         let mayHoldSleep = !isPreparingForTermination
             && (!didBootstrap || didCompleteRuntimeBootstrap)
             && !preferences.allowsSleepDuringDownloads
         idleSleepController.update(preventSleep: mayHoldSleep
             && torrents.contains(where: IdleSleepController.needsWakefulness))
+        if publishesStatus { torrentListStatus.sleepChanged(idleSleepController.isPreventingSleep) }
     }
 
     @Published var payloadDeletionAlert: PayloadDeletionAlert?
@@ -247,7 +255,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     @Published private(set) var selectedTorrentNavigationAvailability = TorrentNavigationAvailability()
 
     let torrentTransferSummary = TorrentTransferSummaryModel()
-    let transferRateLimitNotice = TransferRateLimitNoticeModel()
+    let torrentListStatus = TorrentListStatusModel()
+    private var quitStatusObservation: AnyCancellable?
     let dockSpeedBadges = DockSpeedBadgeModel()
     /// When each card shows its new numbers; the list tells it how fast it
     /// moves. See the type.
@@ -500,6 +509,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
         let resolvedPreferences = preferences ?? preferencesStore?.load() ?? .defaultValue
         self.preferenceValues = PreferenceValues(resolvedPreferences)
+        torrentListStatus.update(settings: .init(preferences: resolvedPreferences), facts: .init())
         self.portForwardingIndicator = PortForwardingIndicator(
             isEnabled: resolvedPreferences.opensRouterPortAutomatically,
             status: nil
@@ -520,6 +530,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         refreshTorrentRowOrder()
         refreshTorrentPresentations()
         refreshIdleSleepPolicy()
+        // Observe only countdown visibility, never its one-second numbers.
+        quitStatusObservation = automaticQuit.$presentationID.map { $0 != nil }
+            .removeDuplicates().sink { [weak torrentListStatus] visible in
+                torrentListStatus?.quitPresentationChanged(visible)
+            }
         self.automaticRemovalCoordinator.host = self
         refreshAutomaticRemoval()
         addTorrentReview.host = self
@@ -1096,8 +1111,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return
         }
         let totals = TorrentTransferTotals(records: torrents)
-        transferRateLimitNotice.update(totals: totals, download: preferences.downloadRateLimit,
-                                       upload: preferences.uploadRateLimit)
+        torrentListStatus.activityChanged(totals.statusActivity,
+            isPreventingSleep: idleSleepController?.isPreventingSleep ?? false)
         torrentTransferSummary.update(chips: TorrentPresentation.bottomTransferChips(
             for: totals, mode: preferences.metricsMode, localeOverride: preferences.localeOverride
         ))
@@ -2128,6 +2143,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
+    /// Only this user action suppresses the reminder. Internal countdown resets
+    /// keep their existing semantics and never masquerade as a manual cancellation.
+    func cancelAutomaticQuitByUser() {
+        torrentListStatus.receive(.automaticQuitCancelledByUser)
+        automaticQuit.cancel()
+    }
+
     func startTorrent(id: UUID) {
         automaticQuit.cancel()
         guard let record = torrents.first(where: { $0.id == id }),
@@ -2137,7 +2159,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             transitioningTorrentIDs.insert(id)
             Task {
                 defer { transitioningTorrentIDs.remove(id) }
-                _ = await enqueueExistingDownload(record, order: order)
+                if await enqueueExistingDownload(record, order: order) {
+                    torrentListStatus.receive(.downloadStarted)
+                }
             }
             return
         }
@@ -2195,7 +2219,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     return
                 }
                 self.traceTransition(torrentID: record.id, phase: "restore-start.begin", level: .notice, extra: [:])
-                await self.restoreAndStart(record: record, isManualStart: true)
+                if await self.restoreAndStart(record: record, isManualStart: true) == .started,
+                   !record.isFinishedForOpening {
+                    self.torrentListStatus.receive(.downloadStarted)
+                }
                 #if DEBUG
                 transitionOutcome = self.torrents.first(where: { $0.id == record.id })?.errorState == nil
                     ? "restore-start.completed"
@@ -2229,6 +2256,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     self.torrents[index].runtimeErrorState = nil
                 }
 
+                if !record.isFinishedForOpening { self.torrentListStatus.receive(.downloadStarted) }
                 Self.logger.notice("Direct start succeeded for torrent id=\(record.id.uuidString)")
                 #if DEBUG
                 transitionOutcome = "succeeded"
@@ -2247,7 +2275,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     extra: self.engineErrorFields(error)
                 )
                 if engineError.kind == .torrentNotFound {
-                    await self.restoreAndStart(record: record, isManualStart: true)
+                    if await self.restoreAndStart(record: record, isManualStart: true) == .started,
+                       !record.isFinishedForOpening {
+                        self.torrentListStatus.receive(.downloadStarted)
+                    }
                     #if DEBUG
                     transitionOutcome = self.torrents.first(where: { $0.id == record.id })?.errorState == nil
                         ? "restore-start.completed"
@@ -3375,6 +3406,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
 
             completePendingTorrentAddition(with: record, olderIDs: olderIDs)
+            if !addition.savesToList { torrentListStatus.receive(.downloadStarted) }
             addition.draft.originalTorrentSource?.trace.log("addition.committed")
             if let mode = addition.originalRemovalMode, let source = addition.draft.originalTorrentSource {
                 let service = OriginalTorrentRemovalService(protectedRoot: torrentArchiveStore.directories.applicationSupportURL)

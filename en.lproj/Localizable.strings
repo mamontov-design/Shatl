@@ -703,12 +703,6 @@
 "settings.downloads.rate_limits.up_to" = "Up to %@";
 "settings.downloads.rate_limits.unlimited" = "Unlimited";
 
-"rate_limit.title" = "Speed limit";
-"rate_limit.configure" = "Change Limits…";
-"rate_limit.message.download" = "Download speed is limited to %@. The limit applies to all downloads combined.";
-"rate_limit.message.upload" = "Upload speed is limited to %@. The limit applies to all downloads combined.";
-"rate_limit.message.both" = "Download speed is limited to %1$@ and upload speed to %2$@. The limits apply to all downloads combined.";
-"rate_limit.message.equal" = "Download and upload speeds are limited to %@. The limits apply to all downloads combined.";
 
 /* Behavior in the add-download window */
 "add_torrent.behavior.share" = "Continue sharing with peers after downloading";
@@ -725,3 +719,14 @@
 "add_torrent.behavior.completed.result" = "After downloading, the download card will be automatically removed from the list.";
 "add_torrent.behavior.completed.files" = "Downloaded files will stay on disk.";
 "add_torrent.behavior.completed.origin" = "Automatic removal of download cards is enabled in Settings → Behavior.";
+
+/* Bottom status panel */
+"bottom_status.download" = "Download speed is limited to %@";
+"bottom_status.upload" = "Upload speed is limited to %@";
+"bottom_status.limit.shared" = "The limit applies to all downloads combined.";
+"bottom_status.limit.settings" = "You can change it in Settings → Downloads.";
+"bottom_status.quit.title" = "Automatic quit is enabled";
+"bottom_status.quit.message" = "The app will quit when downloading is complete. File sharing will stop.";
+"bottom_status.sleep.title" = "Mac stays awake";
+"bottom_status.sleep.message" = "While downloading or checking files, your Mac does not go to sleep automatically.";
+"bottom_status.sleep.battery" = "On a laptop, this may increase battery use.";

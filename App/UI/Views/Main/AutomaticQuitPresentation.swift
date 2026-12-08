@@ -6,6 +6,7 @@ import SwiftUI
 struct AutomaticQuitPresentation: ViewModifier {
     @ObservedObject var coordinator: AutomaticQuitCoordinator
     let locale: LocaleOverride
+    var onCancel: (() -> Void)? = nil
     @State private var remainingProgress: Double = 1
     @State private var showsMessage = false
     @State private var displayedSeconds = 10
@@ -67,7 +68,7 @@ struct AutomaticQuitPresentation: ViewModifier {
             paragraphs: paragraphs,
             primaryButton: MessageBlockPrimaryButton(
                 title: text("automatic_quit.stay"), keyboardShortcut: .cancelAction,
-                action: { coordinator.cancel() }),
+                action: { if let onCancel { onCancel() } else { coordinator.cancel() } }),
             iconColorOverride: Colors.automaticQuitIcon,
             primaryTextIndices: [paragraphs.count + 1],
             customTextRows: [paragraphs.count + 1: { AnyView(AutomaticQuitCountdownText(text: $0)) }],

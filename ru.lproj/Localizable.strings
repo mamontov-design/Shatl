@@ -719,12 +719,6 @@
 "settings.downloads.rate_limits.up_to" = "До %@";
 "settings.downloads.rate_limits.unlimited" = "Без ограничений";
 
-"rate_limit.title" = "Ограничение скорости";
-"rate_limit.configure" = "Изменить ограничения…";
-"rate_limit.message.download" = "Скорость скачивания ограничена до %@. Лимит действует на все загрузки вместе.";
-"rate_limit.message.upload" = "Скорость раздачи ограничена до %@. Лимит действует на все загрузки вместе.";
-"rate_limit.message.both" = "Скорость скачивания ограничена до %1$@, а раздачи — до %2$@. Лимиты действуют на все загрузки вместе.";
-"rate_limit.message.equal" = "Скорость скачивания и раздачи ограничена до %@. Лимиты действуют на все загрузки вместе.";
 
 /* Behavior in the add-download window */
 "add_torrent.behavior.share" = "Продолжать делиться с участниками раздачи после скачивания";
@@ -741,3 +735,14 @@
 "add_torrent.behavior.completed.result" = "После скачивания карточка загрузки автоматически удалится из списка.";
 "add_torrent.behavior.completed.files" = "Скачанные файлы останутся на диске.";
 "add_torrent.behavior.completed.origin" = "Автоматическое удаление карточек загрузок включено в Настройках → Поведение.";
+
+/* Bottom status panel */
+"bottom_status.download" = "Скорость скачивания ограничена до %@";
+"bottom_status.upload" = "Скорость раздачи ограничена до %@";
+"bottom_status.limit.shared" = "Лимит действует на все загрузки вместе.";
+"bottom_status.limit.settings" = "Изменить его можно в Настройках → Загрузки.";
+"bottom_status.quit.title" = "Включён автоматический выход";
+"bottom_status.quit.message" = "После завершения скачивания приложение закроется. Раздача файлов прекратится.";
+"bottom_status.sleep.title" = "Mac не засыпает автоматически";
+"bottom_status.sleep.message" = "Пока идёт скачивание или проверка файлов, Mac не переходит в сон автоматически.";
+"bottom_status.sleep.battery" = "На ноутбуке это может увеличить расход заряда аккумулятора.";

@@ -13,9 +13,11 @@ nonisolated struct TorrentTransferTotals: Equatable, Sendable {
     var runningDownloadCount = 0
     var runningUploadCount = 0
     var hasActiveTorrents = false
+    var statusActivity = TorrentListStatusPresentation.Activity()
 
     init(records: [TorrentRecord] = []) {
         for record in records {
+            statusActivity.include(record)
             if record.status.isActive { hasActiveTorrents = true }
             if record.status == .downloading {
                 runningDownloadCount += 1

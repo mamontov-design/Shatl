@@ -96,7 +96,8 @@ struct MainWindowView: View {
                 regularWindowContent
             }
         }
-        .modifier(AutomaticQuitPresentation(coordinator: store.automaticQuit, locale: store.preferences.localeOverride))
+        .modifier(AutomaticQuitPresentation(coordinator: store.automaticQuit, locale: store.preferences.localeOverride,
+            onCancel: store.cancelAutomaticQuitByUser))
         .onChange(of: store.hasLoadedInitialSession) { _, hasLoadedInitialSession in
             guard hasLoadedInitialSession else { return }
             store.presentInitialOnboardingIfNeeded()
@@ -209,9 +210,10 @@ struct MainWindowView: View {
                 .opacity(displayedDropOffer == nil ? 1 : 0)
                 .animation(Motion.mainContentMode, value: displayedDropOffer)
 
-            TransferRateLimitOverlay(model: store.transferRateLimitNotice,
-                automaticQuit: store.automaticQuit, isListVisible: allowsRateLimitBadge,
+            BottomStatusPanel(model: store.torrentListStatus,
+                isListVisible: allowsBottomStatusPanel,
                 locale: store.preferences.localeOverride)
+                .equatable()
         }
         // In light the list stands on a grey ground under the white cards;
         // the other stages, and every stage in dark, keep the system's
@@ -381,7 +383,7 @@ struct MainWindowView: View {
         .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
     }
 
-    private var allowsRateLimitBadge: Bool {
+    private var allowsBottomStatusPanel: Bool {
         stage == .list && currentStage == .list && displayedDropOffer == nil
             && !store.showsUpdateMessage && !store.isRestoringSession
             && !store.torrentRowIDs(matching: searchText).isEmpty
@@ -423,8 +425,8 @@ struct MainWindowView: View {
             case .list:
                 TorrentListViewport(
                     summaryVisibility: store.torrentTransferSummary.visibility,
-                    rateLimitNotice: store.transferRateLimitNotice,
-                    allowsRateLimitBadge: allowsRateLimitBadge,
+                    statusVisibility: store.torrentListStatus.visibility,
+                    allowsBottomStatusPanel: allowsBottomStatusPanel,
                     searchText: searchText,
                     onRemoveSelected: presentToolbarRemovalDialog
                 )

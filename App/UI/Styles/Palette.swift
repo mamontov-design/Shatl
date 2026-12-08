@@ -26,6 +26,7 @@ enum Palette {
     static let mintDark12 = Color(rgb: 0xC4F5E1)
     static let white = Color(rgb: 0xFFFFFF)
     static let black = Color(rgb: 0x000000)
+    static let statusPanelBackgroundDark = Color(rgb: 0x333333)
     static let clear = Color(rgba: 0x00000000)
     /// What macOS draws as a window's background in dark, without the
     /// wallpaper's tint; not a Radix colour.

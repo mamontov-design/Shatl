@@ -703,12 +703,6 @@
 "settings.downloads.rate_limits.up_to" = "Bis zu %@";
 "settings.downloads.rate_limits.unlimited" = "Unbegrenzt";
 
-"rate_limit.title" = "Geschwindigkeitsbegrenzung";
-"rate_limit.configure" = "Begrenzungen ändern…";
-"rate_limit.message.download" = "Die Downloadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
-"rate_limit.message.upload" = "Die Uploadgeschwindigkeit ist auf %@ begrenzt. Die Begrenzung gilt für alle Downloads zusammen.";
-"rate_limit.message.both" = "Die Downloadgeschwindigkeit ist auf %1$@ und die Uploadgeschwindigkeit auf %2$@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
-"rate_limit.message.equal" = "Die Download- und Uploadgeschwindigkeit sind auf %@ begrenzt. Die Begrenzungen gelten für alle Downloads zusammen.";
 
 /* Behavior in the add-download window */
 "add_torrent.behavior.share" = "Nach dem Herunterladen weiter mit anderen Teilnehmern teilen";
@@ -725,3 +719,14 @@
 "add_torrent.behavior.completed.result" = "Nach dem Herunterladen wird die Downloadkarte automatisch aus der Liste entfernt.";
 "add_torrent.behavior.completed.files" = "Die heruntergeladenen Dateien bleiben auf dem Laufwerk.";
 "add_torrent.behavior.completed.origin" = "Das automatische Entfernen von Downloadkarten ist unter Einstellungen → Verhalten aktiviert.";
+
+/* Bottom status panel */
+"bottom_status.download" = "Downloadgeschwindigkeit auf %@ begrenzt";
+"bottom_status.upload" = "Uploadgeschwindigkeit auf %@ begrenzt";
+"bottom_status.limit.shared" = "Das Limit gilt für alle Downloads zusammen.";
+"bottom_status.limit.settings" = "Du kannst es unter Einstellungen → Downloads ändern.";
+"bottom_status.quit.title" = "Automatisches Beenden ist aktiviert";
+"bottom_status.quit.message" = "Die App wird beendet, sobald das Herunterladen abgeschlossen ist. Die Dateifreigabe wird beendet.";
+"bottom_status.sleep.title" = "Der Mac bleibt wach";
+"bottom_status.sleep.message" = "Beim Herunterladen oder Überprüfen von Dateien wechselt der Mac nicht automatisch in den Ruhezustand.";
+"bottom_status.sleep.battery" = "Auf einem Laptop kann dies den Akkuverbrauch erhöhen.";

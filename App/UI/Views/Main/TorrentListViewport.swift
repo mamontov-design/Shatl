@@ -6,8 +6,8 @@ import SwiftUI
 
 struct TorrentListViewport: View {
     @ObservedObject var summaryVisibility: TorrentTransferSummaryVisibilityModel
-    @ObservedObject var rateLimitNotice: TransferRateLimitNoticeModel
-    let allowsRateLimitBadge: Bool
+    @ObservedObject var statusVisibility: TorrentListStatusModel.Visibility
+    let allowsBottomStatusPanel: Bool
     let searchText: String
     let onRemoveSelected: () -> Void
 
@@ -28,8 +28,8 @@ struct TorrentListViewport: View {
         if #available(macOS 27.0, *), summaryVisibility.hasChips {
             padding = BottomChipLayout.modernListBottomPadding
         }
-        if allowsRateLimitBadge && rateLimitNotice.notice.isVisible {
-            padding = max(padding, TransferRateLimitBadgeLayout.listBottomPadding)
+        if allowsBottomStatusPanel && statusVisibility.isVisible {
+            padding = max(padding, BottomStatusPanelLayout.listBottomPadding)
         }
         return padding
     }
@@ -52,6 +52,9 @@ struct TorrentTransferSummaryLayer: View {
                     .transition(Motion.appearFromTop)
             }
         }
+        // A permanent height keeps entrance/exit scale centered; a zero-height
+        // empty HStack used to move both chips vertically inside geometryGroup.
+        .frame(height: MetricLayout.containerHeight, alignment: .bottom)
         .padding(.horizontal, edgePadding)
         .padding(.bottom, edgePadding)
         .frame(maxWidth: .infinity, alignment: .bottom)

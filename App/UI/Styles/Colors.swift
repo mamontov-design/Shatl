@@ -53,6 +53,23 @@ enum Colors {
     static let speedTextDockBadgeNumber = Color(light: Palette.gray1, dark: Palette.grayDark1)
     static let speedTextDockBadgeUnit = Color(light: Palette.gray8, dark: Palette.grayDark8)
 
+    /// Figma bottom-status-indicator, 5830:25734. Alpha palettes are intentional:
+    /// these dots use the dedicated status-panel background.
+    enum BottomStatus {
+        static let neutralFill = Color(light: Palette.grayA3, dark: Palette.grayDarkA5)
+        static let neutralHover = Color(light: Palette.grayA4, dark: Palette.grayDarkA6)
+        static let neutralCompact = Color(light: Palette.grayA8, dark: Palette.grayDarkA8)
+        static let neutralOutline = Color(light: Palette.grayA7, dark: Palette.grayDarkA10)
+        static let neutralText = Color(light: Palette.grayA9, dark: Palette.grayDarkA10)
+        static let neutralTextHover = Color(light: Palette.grayA10, dark: Palette.grayDarkA11)
+        static let behaviorFill = Color(light: Palette.tealA4, dark: Palette.tealDarkA6)
+        static let behaviorHover = Color(light: Palette.tealA5, dark: Palette.tealDarkA7)
+        static let behaviorCompact = Color(light: Palette.tealA8, dark: Palette.tealDarkA8)
+        static let behaviorOutline = Color(light: Palette.tealA6, dark: Palette.tealDarkA9)
+        static let behaviorText = Color(light: Palette.tealA9, dark: Palette.tealDarkA10)
+        static let behaviorTextHover = Color(light: Palette.tealA10, dark: Palette.tealDarkA11)
+    }
+
     /// The app's accent: the `AccentColor` asset (gray 12 in light, gray-dark
     /// 12 in dark) unless the user picked an accent in System Settings.
     static let accent = Color.accentColor
@@ -65,6 +82,9 @@ enum Colors {
 
     static let backgroundPrimary = Color(light: Palette.gray2, dark: Palette.grayDarkA4)
     static let backgroundSecondary = Color(light: Palette.gray3, dark: Palette.grayDarkA3)
+    static let backgroundStatusPanel = Color(light: Palette.white, dark: Palette.statusPanelBackgroundDark)
+    static let outlineStatusPanel = Color(light: Palette.black.opacity(0.04), dark: Palette.white.opacity(0.15))
+
     static let backgroundTertiary = Color(light: Palette.white, dark: Palette.black)
     /// The add window's own background, under its settings, and the cover
     /// its files are shown from under: what the system draws as a window's
@@ -121,9 +141,6 @@ enum Colors {
 
     /// Figma `card/background/progress-bar/track`: gray/2 and gray-dark/2.
     static let progressBarTrack = Color(light: Palette.gray2.opacity(0.85), dark: Palette.grayDark2)
-
-    /// Figma error/solid-background, used by the transfer limit notice.
-    static let transferLimitBackground = Color(light: Palette.red9, dark: Palette.redDark9)
 
     static let speedBadgeTortoise = Color(light: Palette.slate3, dark: Palette.slateDark4)
     static let speedBadgeWalk = Color(light: Palette.grass3, dark: Palette.grassDark4)

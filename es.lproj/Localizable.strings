@@ -703,12 +703,6 @@
 "settings.downloads.rate_limits.up_to" = "Hasta %@";
 "settings.downloads.rate_limits.unlimited" = "Sin límite";
 
-"rate_limit.title" = "Límite de velocidad";
-"rate_limit.configure" = "Cambiar límites…";
-"rate_limit.message.download" = "La velocidad de descarga está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
-"rate_limit.message.upload" = "La velocidad de subida está limitada a %@. El límite se aplica al conjunto de todas las descargas.";
-"rate_limit.message.both" = "La velocidad de descarga está limitada a %1$@ y la de subida a %2$@. Los límites se aplican al conjunto de todas las descargas.";
-"rate_limit.message.equal" = "Las velocidades de descarga y subida están limitadas a %@. Los límites se aplican al conjunto de todas las descargas.";
 
 /* Behavior in the add-download window */
 "add_torrent.behavior.share" = "Seguir compartiendo con otros participantes después de descargar";
@@ -725,3 +719,14 @@
 "add_torrent.behavior.completed.result" = "Tras completar la descarga, su tarjeta se eliminará automáticamente de la lista.";
 "add_torrent.behavior.completed.files" = "Los archivos descargados permanecerán en el disco.";
 "add_torrent.behavior.completed.origin" = "La eliminación automática de tarjetas de descarga está activada en Ajustes → Comportamiento.";
+
+/* Bottom status panel */
+"bottom_status.download" = "Velocidad de descarga limitada a %@";
+"bottom_status.upload" = "Velocidad de subida limitada a %@";
+"bottom_status.limit.shared" = "El límite se aplica al conjunto de todas las descargas.";
+"bottom_status.limit.settings" = "Puedes cambiarlo en Ajustes → Descargas.";
+"bottom_status.quit.title" = "El cierre automático está activado";
+"bottom_status.quit.message" = "La aplicación se cerrará cuando terminen las descargas. Se dejarán de compartir archivos.";
+"bottom_status.sleep.title" = "El Mac permanece despierto";
+"bottom_status.sleep.message" = "Mientras se descargan o verifican archivos, el Mac no entra en reposo automáticamente.";
+"bottom_status.sleep.battery" = "En un portátil, esto puede aumentar el consumo de batería.";
