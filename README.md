@@ -17,6 +17,7 @@ settings, and follow progress without unnecessary visual noise.
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-required-111111)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)
 ![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-6E56CF)
+[![Listed on OpenMacApps](https://openmacapps.com/badge.svg)](https://openmacapps.com/apps/shatl/)
 
 <img src=".github/assets/shatl-hero.png" alt="Shatl showing active downloads on macOS" width="760">
 
