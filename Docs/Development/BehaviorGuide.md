@@ -543,7 +543,7 @@ updates on disappearance and reset from saved preferences on appearance.
 Also read [cards and scrolling](#download-cards-and-selection), [add-window disk estimates](#add-window-and-download-choices),
 and [automatic actions](#automatic-actions-and-lifecycle) before changing queue integration in AppStore.
 
-- Settings → Behavior enables the download queue and adaptive taster v19 in live
+- Settings → Behavior enables the download queue and adaptive taster v21 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
@@ -555,11 +555,29 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   On disable, release the probe caps immediately. Analysis-only badges leave
   in list order one second apart, with their analysis actions already inactive.
   Every probe card shows its current status as soon as analysis ends.
-  A healthy full group
-  scouts one candidate after 30 seconds. Slow places can open urgent parallel probes.
-  Confirm a 35% advantage over one incumbent using useful payload. Candidate retries
-  wait 2/4/6/8/10 minutes. Model changes and
-  manual evidence live in the internal Shatl Download Taster reference.
+  A healthy full group scouts periodically. Slow places can open urgent probes.
+  A scout can win by a confirmed 35% speed advantage or by completing at least
+  25% and 30 seconds earlier than the earliest ordinary completion forecast
+  captured before its trial. Protect a download within three minutes of finishing.
+  Vacancy selection uses fresh useful rates and remaining selected bytes.
+  When the default scout is still seeking first contact, a candidate with
+  fresh measured payload can take the ordinary place while the scout continues.
+  After 30 minutes waiting, the oldest eligible gets the next ordinary opening
+  and two minutes of protection. Only one such turn can be protected at a time.
+
+- At 95% of the manual download cap over ten seconds, pause regular searches.
+  Reopen after three consecutive ten-second windows below 70/75/80/85% for
+  2/5/10/15 MiB/s respectively. A scout already measuring can finish its
+  comparison. At saturation allow one targeted ETA trial, using a fresh rate
+  or an idle place. At limit one, two minutes of useful ordinary service also
+  permit an unknown challenger. The ordinary handle keeps transferring until
+  proof. After failure, an untried challenger is immediately eligible once the
+  place opens. Failed single-slot retries also observe a five-minute shared delay.
+  With one slot, a previously productive download waiting 30 minutes can earn
+  a two-minute turn even when the incumbent still has over 30 minutes left.
+  Confirm delivery when restoring the interrupted owner. Finish protection,
+  manual priority and ordinary vacancy admission still apply. Model details
+  and the manual scenarios live in the internal Shatl Download Taster reference.
 
 - After detach, the bridge tracks the old libtorrent handle by the card’s record
   ID. While that handle is valid, the card keeps its queue rank and the scheduler

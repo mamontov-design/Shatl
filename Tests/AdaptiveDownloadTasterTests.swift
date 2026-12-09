@@ -195,13 +195,13 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
 
     private typealias Candidate = DownloadTasterModel.Candidate
 
-    func testHealthySoloSlotScoutsEveryThirtySecondsWhenFreshCandidatesAreAvailable() {
+    func testHealthySoloSlotGivesTwoMinutesThenTriesTheNextUnmeasuredCandidateAfterTimeout() {
         var model = AdaptiveDownloadTaster()
         let incumbent = UUID()
         let waiting = (1...2).map { Candidate(id: UUID(), fifoOrder: Int64($0)) }
         var starts: [Int] = []
         var parks: [Int] = []
-        for t in 0...155 {
+        for t in 0...185 {
             var active = [AdaptiveDownloadTaster.Input(id: incumbent, bytes: Int64(t) * 3_000_000,
                 remaining: 9_000_000_000, connected: true, canYield: true)]
             for id in model.probes.keys {
@@ -221,7 +221,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
             }
         }
         XCTAssertEqual(parks.count, 1)
-        XCTAssertEqual(starts, [30, (parks.first ?? 0) + 30])
+        XCTAssertEqual(starts, [120, (parks.first ?? 0) + 1])
     }
 
     /// Real policy entry point, with a full idle group and space for four scouts.
@@ -286,20 +286,20 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     }
 
     func testProbeRetryRequiresBothStorageReleaseAndCooldown() {
-        for releaseAt in [110, 210] {
+        for releaseAt in [110, 410] {
             var model = AdaptiveDownloadTaster()
             let regular = AdaptiveDownloadTaster.Input(id: UUID(), bytes: 0, remaining: 1_000_000, connected: false, canYield: true)
             let candidate = Candidate(id: UUID(), fifoOrder: 1)
             var starts: [Int] = []
             var reasons: [AdaptiveDownloadTaster.Reason] = []
-            for t in 0...max(200, releaseAt) {
+            for t in 0...max(380, releaseAt) {
                 let running = model.probes[candidate.id] != nil
                 let active = running ? [regular, .init(id: candidate.id, bytes: 0, remaining: 1_000_000,
                                                        connected: false, canYield: false)] : [regular]
                 let closing = t > 80 && t < releaseAt
                 let actions = model.observe(at: Double(t), active: active, waiting: running ? [] : [candidate],
                                             limit: 1, profile: .balanced, closingIDs: closing ? [candidate.id] : [])
-                if t > 80 && t < max(200, releaseAt) { XCTAssertEqual(model.searchState?.eligible, 0) }
+                if t > 80 && t < max(380, releaseAt) { XCTAssertEqual(model.searchState?.eligible, 0) }
                 for action in actions {
                     if action.operation == .start {
                         starts.append(t)
@@ -308,7 +308,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                     model.acknowledge(action, at: Double(t))
                 }
             }
-            XCTAssertEqual(starts, [20, max(200, releaseAt)])
+            XCTAssertEqual(starts, [20, max(380, releaseAt)])
             XCTAssertEqual(reasons, [.freshCandidate, .retryCandidate])
         }
     }
@@ -554,5 +554,226 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         }
         XCTAssertEqual(results[queue[0]], 20)
         XCTAssertEqual(results[queue[4]], 81)
+    }
+}
+
+extension AdaptiveDownloadTasterTests {
+    func testManualCeilingPausesAllSearchWidthsAndReopensOnlyAfterThreeLowWindows() {
+        for (cap, reopen) in [(2, 70), (5, 75), (10, 80), (15, 85)] {
+            for places in [1, 5, 10, 15] {
+                let ceiling = cap * 1_048_576
+                let regular = (0..<places).map { _ in UUID() }
+                let waiter = Candidate(id: UUID(), fifoOrder: 1)
+                var model = AdaptiveDownloadTaster()
+                var bytes: Int64 = 0
+                for t in 0...90 {
+                    // 20 s below threshold, one ten-second recovery, then 30 s low.
+                    let low = (21...40).contains(t) || t > 50
+                    bytes += Int64(low ? ceiling * (reopen - 1) / 100 : ceiling)
+                    let inputs = regular.enumerated().map { i, id in
+                        AdaptiveDownloadTaster.Input(id: id, bytes: i == 0 ? bytes : 0, remaining: 100_000_000_000,
+                                                     connected: i == 0, canYield: true)
+                    }
+                    let actions = model.observe(at: Double(t), active: inputs, waiting: [waiter], limit: places,
+                                                profile: .balanced, downloadLimit: ceiling)
+                    if (10..<80).contains(t) {
+                        XCTAssertEqual(model.searchState?.atProfileLimit, true)
+                        XCTAssertFalse(actions.contains { $0.operation == .start })
+                    } else if t >= 80 { XCTAssertEqual(model.searchState?.atProfileLimit, false) }
+                }
+            }
+        }
+    }
+
+    func testSaturatedGroupGrantsOneETAProbeForAnIdlePlaceButNotForOrdinaryWalkers() {
+        for places in [5, 10, 15] {
+            for idle in [false, true] {
+                var model = AdaptiveDownloadTaster()
+                let ids = (0..<places).map { _ in UUID() }
+                let waiting = (0..<5).map { Candidate(id: UUID(), fifoOrder: Int64($0), remainingBytes: 500_000_000) }
+                let cap = 5 * 1_048_576
+                var starts = 0
+                for t in 0...45 {
+                    let contributors = idle ? 1 : places
+                    var inputs = ids.enumerated().map { i, id in
+                        AdaptiveDownloadTaster.Input(id: id, bytes: i < contributors ? Int64(t * cap / contributors) : 0,
+                            remaining: 100_000_000_000, connected: true, canYield: true)
+                    }
+                    inputs += model.probes.keys.map { .init(id: $0, bytes: 0, remaining: 500_000_000,
+                                                             connected: false, canYield: false) }
+                    let actions = model.observe(at: Double(t), active: inputs, waiting: waiting.filter { model.probes[$0.id] == nil },
+                                                limit: places, profile: .maximum, downloadLimit: cap)
+                    for a in actions {
+                        if a.operation == .start { starts += 1; XCTAssertEqual(a.reason, .cappedETA) }
+                        model.acknowledge(a, at: Double(t))
+                    }
+                }
+                XCTAssertEqual(starts, idle ? 1 : 0)
+            }
+        }
+    }
+
+    func testVacancyRequiresAFreshUsefulRateToBypassAScoutStillSeekingContact() {
+        let silent = UUID(), unknown = UUID(), productive = UUID()
+        let waiting = [Candidate(id: unknown, fifoOrder: 1), Candidate(id: productive, fifoOrder: 2)]
+        let choices = waiting + [Candidate(id: silent, fifoOrder: 3)]
+        for places in [1, 5, 10, 15] {
+            var model = AdaptiveDownloadTaster()
+            model.acknowledge(.init(id: productive, operation: .park, reason: .noGain,
+                                    candidateRate: 40_000, speedSeconds: 8), at: 10)
+            model.acknowledge(.init(id: silent, operation: .start, reason: .freshCandidate), at: 11)
+            let restored = AdaptiveDownloadTaster.Input(id: silent, bytes: 5_000_000,
+                remaining: 9_000_000, connected: false, canYield: false)
+            _ = model.observe(at: 12, active: [restored], waiting: waiting, limit: places, profile: .maximum)
+            let choice = model.admission(choices, fallback: silent, limit: places, at: 12)
+            XCTAssertEqual(choice.id, productive)
+            XCTAssertEqual(choice.reason, .recentPayload)
+            XCTAssertEqual(model.admission(choices, fallback: silent, limit: places, at: 1210).id, silent)
+            XCTAssertEqual(model.admission(choices, fallback: unknown, limit: places, at: 12).id, unknown)
+            var newBudget = model
+            newBudget.updateDownloadLimit(5 * 1_048_576)
+            XCTAssertEqual(newBudget.admission(choices, fallback: silent, limit: places, at: 13).id, silent)
+            // A connection or new bytes on the vacancy poll itself ends this preference.
+            for connected in [false, true] {
+                var live = model
+                let contact = AdaptiveDownloadTaster.Input(id: silent, bytes: restored.bytes! + (connected ? 0 : 16_384),
+                    remaining: restored.remaining, connected: connected, canYield: false)
+                _ = live.observe(at: 13, active: [contact], waiting: waiting, limit: places, profile: .maximum)
+                XCTAssertEqual(live.admission(choices, fallback: silent, limit: places, at: 13).id, silent)
+            }
+        }
+    }
+
+    func testThirtyMinuteVacancyHasOneProtectedTurnAndThenUsesFreshETA() {
+        let ids = (0..<3).map { _ in UUID() }
+        let candidates = ids.enumerated().map { i, id in
+            Candidate(id: id, fifoOrder: Int64(i), remainingBytes: i == 0 ? 100_000_000_000 : 4_000_000_000)
+        }
+        for places in [5, 10, 15] {
+            var model = AdaptiveDownloadTaster()
+            // All three have the same known useful rate, then move onto the bench.
+            for t in 0...12 {
+                let active = ids.map { AdaptiveDownloadTaster.Input(id: $0, bytes: Int64(t * 2_000_000),
+                    remaining: 100_000_000_000, connected: true, canYield: true) }
+                _ = model.observe(at: Double(t), active: active, waiting: [], limit: places, profile: .balanced)
+            }
+            _ = model.observe(at: 13, active: [], waiting: candidates, limit: places, profile: .balanced)
+            XCTAssertEqual(model.admission(candidates, fallback: ids[0], limit: places, at: 14).id, ids[1])
+            XCTAssertEqual(model.admission(candidates, fallback: ids[0], limit: places, at: 1213).id, ids[0])
+            let first = model.admission(candidates, fallback: ids[2], limit: places, at: 1813)
+            XCTAssertEqual(first.id, ids[0])
+            XCTAssertEqual(first.reason, .fairService)
+            model.admitted(first, at: 1813)
+            let others = Array(candidates.dropFirst())
+            XCTAssertEqual(model.admission(others, fallback: ids[2], limit: places, at: 1932).id, ids[2])
+            XCTAssertEqual(model.admission(others, fallback: ids[2], limit: places, at: 1933).id, ids[1])
+        }
+    }
+
+    func testSoloRestoresInterruptedDownloadAfterTwoProductiveMinutesOfFairService() {
+        let big = UUID(), interrupted = UUID()
+        let cap = 5 * 1_048_576
+        var model = AdaptiveDownloadTaster()
+        var ordinary = big
+        var bytes = [UUID: Int64]()
+        var exchanges: [(AdaptiveDownloadTaster.Reason, Int)] = []
+        for t in 0...2040 {
+            if t == 20 { ordinary = interrupted }
+            let other = ordinary == big ? interrupted : big
+            let remaining: (UUID) -> Int64 = { $0 == big ? 100_000_000_000 : 20_000_000_000 }
+            let probeRate = min(model.probes[other]?.cap ?? 0, cap / 2)
+            bytes[ordinary, default: 0] += Int64(cap - probeRate)
+            var inputs = [AdaptiveDownloadTaster.Input(id: ordinary, bytes: bytes[ordinary], remaining: remaining(ordinary),
+                                                       connected: true, canYield: true)]
+            var waiting: [Candidate] = []
+            if model.probes[other] != nil {
+                bytes[other, default: 0] += Int64(probeRate)
+                inputs.append(.init(id: other, bytes: bytes[other], remaining: remaining(other), connected: true, canYield: false))
+            } else if t >= 20 {
+                waiting.append(.init(id: other, fifoOrder: 1, remainingBytes: remaining(other)))
+            }
+            for a in model.observe(at: Double(t), active: inputs, waiting: waiting, limit: 1, profile: .balanced, downloadLimit: cap) {
+                model.acknowledge(a, at: Double(t))
+                if case .keep(let id) = a.operation {
+                    XCTAssertEqual(id, ordinary)
+                    ordinary = other
+                    exchanges.append((a.reason, t))
+                }
+            }
+        }
+        XCTAssertEqual(exchanges.map(\.0), [.fairService, .resumeAfterFairService])
+        if exchanges.count == 2 {
+            XCTAssertGreaterThanOrEqual(exchanges[0].1, 1820)
+            XCTAssertGreaterThanOrEqual(exchanges[1].1 - exchanges[0].1, 120)
+        }
+        XCTAssertEqual(ordinary, interrupted)
+    }
+}
+
+extension AdaptiveDownloadTasterTests {
+    func testCappedProbeCannotWinByInflatingTheIncumbentsETA() {
+        let regular = UUID(), scout = UUID(), ceiling = 5 * 1_048_576
+        var model = AdaptiveDownloadTaster()
+        var ordinaryBytes: Int64 = 0, scoutBytes: Int64 = 0
+        var result: AdaptiveDownloadTaster.Action?
+        for t in 0...155 {
+            let probe = model.probes[scout]
+            let rate = min(probe?.cap ?? 0, ceiling / 2)
+            ordinaryBytes += Int64(ceiling - rate)
+            scoutBytes += Int64(rate)
+            var inputs = [AdaptiveDownloadTaster.Input(id: regular, bytes: ordinaryBytes, remaining: 100_000_000_000,
+                                                       connected: true, canYield: true)]
+            let waiting = probe == nil ? [Candidate(id: scout, fifoOrder: 1, remainingBytes: 60_000_000_000)] : []
+            if probe != nil {
+                inputs.append(.init(id: scout, bytes: scoutBytes, remaining: 60_000_000_000, connected: true, canYield: false))
+            }
+            for a in model.observe(at: Double(t), active: inputs, waiting: waiting, limit: 1,
+                                   profile: .maximum, downloadLimit: ceiling) {
+                model.acknowledge(a, at: Double(t))
+                if a.operation == .park || a.operation == .keep(regular) { result = a }
+            }
+        }
+        XCTAssertEqual(result?.reason, .noGain)
+        XCTAssertEqual(result?.operation, .park)
+    }
+
+    func testRegularTrafficFillsCeilingDuringPeerDiscoveryWithoutChargingFailedAttempt() {
+        let regular = UUID(), candidate = UUID(), ceiling = 5 * 1_048_576
+        var model = AdaptiveDownloadTaster()
+        var bytes: Int64 = 0
+        var park: AdaptiveDownloadTaster.Action?
+        for t in 0...50 {
+            bytes += Int64(t <= 24 ? 500_000 : ceiling)
+            var inputs = [AdaptiveDownloadTaster.Input(id: regular, bytes: bytes, remaining: 100_000_000_000,
+                                                       connected: true, canYield: true)]
+            let running = model.probes[candidate] != nil
+            let waiting = running ? [] : [Candidate(id: candidate, fifoOrder: 1)]
+            if running { inputs.append(.init(id: candidate, bytes: 0, remaining: nil, connected: false, canYield: false)) }
+            for a in model.observe(at: Double(t), active: inputs, waiting: waiting, limit: 1,
+                                   profile: .economical, downloadLimit: ceiling) {
+                model.acknowledge(a, at: Double(t))
+                if a.operation == .park {
+                    park = a
+                    XCTAssertEqual(model.retryDelay(for: candidate, at: Double(t)), 0)
+                }
+            }
+        }
+        XCTAssertEqual(park?.reason, .manualLimitReached)
+    }
+}
+
+extension AdaptiveDownloadTasterTests {
+    func testSoloETALoserYieldsSubsequentVacanciesToNewArrivalsUntilItsAgeTurn() {
+        var model = AdaptiveDownloadTaster()
+        let large = UUID(), small = UUID(), newcomer = UUID()
+        model.acknowledge(.init(id: small, operation: .keep(large), reason: .earlierFinish), at: 100)
+        let queued = [Candidate(id: large, fifoOrder: 1), Candidate(id: newcomer, fifoOrder: 2)]
+        XCTAssertEqual(model.admission(queued, fallback: large, limit: 1, at: 300).id, newcomer)
+        XCTAssertEqual(model.admission([queued[0]], fallback: large, limit: 1, at: 300).id, large)
+        let protected = model.admission(queued, fallback: newcomer, limit: 1, at: 1900)
+        XCTAssertEqual(protected.id, large)
+        XCTAssertEqual(protected.reason, .fairService)
+        model.admitted(protected, at: 1900)
+        XCTAssertEqual(model.admission(queued, fallback: large, limit: 1, at: 1901).id, large)
     }
 }

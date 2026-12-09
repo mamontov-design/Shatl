@@ -6,7 +6,9 @@ import Foundation
 /// The store serializes these commands with ordinary admissions. Each stage starts only
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
-    static let policyVersion = 19
+    static let policyVersion = 21
+    private static let fairWait: TimeInterval = 30 * 60
+    private static let protectedService: TimeInterval = 120
     static let probeStartInterval: TimeInterval = 1
     static let discovery = 1024
     static let entry = Int(TransferSpeedLevel.walk.threshold)
@@ -29,6 +31,7 @@ nonisolated struct AdaptiveDownloadTaster {
         case keep(UUID)
     }
     enum Reason: String, Encodable {
+        case cappedETA, earlierFinish, recentPayload, fairService, resumeAfterFairService, manualLimitReached, limitChanged
         case freshCandidate, retryCandidate, peerConnected, firstPortion, betweenPortions, secondPortion
         case entryStarted, singleEntry, entryGain, entryInsufficient, candidateFaster, probeExpired
         case measureSpeedLevel, hareReplacesWalker
@@ -71,10 +74,20 @@ nonisolated struct AdaptiveDownloadTaster {
         var soloDecisionAfterDeadline: Bool?
         var protectedFinishID: UUID?
         var protectedETASeconds: Double?
+        var baselineDeadline: Double?
+        var candidateETA: Double?
+        var baselineRates: [UUID: Double] = [:]
+        var downloadLimit = 0
+        var singlePlace = false
     }
     struct Probe {
         var start: Double
         var initialTargets: Set<UUID>
+        var purpose: Reason = .freshCandidate
+        var baselineDeadline: Double?
+        var baselineRates: [UUID: Double] = [:]
+        var downloadLimit = 0
+        var singlePlace = false
         var cap = discovery
         var contact: Double?
         var contactBytes: Int64?
@@ -86,6 +99,18 @@ nonisolated struct AdaptiveDownloadTaster {
         var entryAt: Double?
         var raisedAt: Double?
         var speedStart: Double?
+
+        mutating func observeContact(_ item: Input, firstSampleBytes: Int64?, at t: Double) {
+            // A restored handle's initial counter may already be positive.
+            if let bytes = item.bytes, bytes >= 0, firstObservedBytes.map({ bytes < $0 }) ?? true {
+                firstObservedBytes = bytes
+            }
+            guard contact == nil else { return }
+            if item.connected || (firstSampleBytes.map { (item.bytes ?? 0) > $0 } ?? false) {
+                contact = t
+                contactBytes = item.bytes
+            }
+        }
     }
     private struct Point {
         let t: Double
@@ -94,11 +119,19 @@ nonisolated struct AdaptiveDownloadTaster {
     private struct Series {
         var points: [Point] = []
         var ordinarySince: Double?
+        var productiveSeconds = 0.0
+        var lastPayload: Double?
         mutating func append(_ bytes: Int64, at t: Double, ordinary: Bool = false) {
             if let last = points.last {
                 if t == last.t { return }
-                if t < last.t || t - last.t > 5 || bytes < last.bytes { points.removeAll() }
+                if t < last.t || t - last.t > 5 || bytes < last.bytes {
+                    points.removeAll()
+                } else if ordinary && ordinarySince != nil && bytes > last.bytes {
+                    productiveSeconds += t - last.t
+                    lastPayload = t
+                }
             }
+            if !ordinary || ordinarySince == nil { productiveSeconds = 0; lastPayload = nil }
             ordinarySince = ordinary ? (points.isEmpty ? t : ordinarySince ?? t) : nil
             points.append(Point(t: t, bytes: bytes))
             if let i = points.lastIndex(where: { $0.t < t - 35 }), i > 0 { points.removeFirst(i) }
@@ -128,7 +161,13 @@ nonisolated struct AdaptiveDownloadTaster {
     }
     private var credit: [(at: Double, bytes: Int)] = []
     private var turns = 0
-    private var proposedTargets: Set<UUID> = []
+    private var capWindow = CapWindow()
+    private var waitingSince: [UUID: Double] = [:]
+    private var previouslyProductive: Set<UUID> = []
+    private var yieldedPlace: Set<UUID> = []
+    private var protectedAdmission: (id: UUID, since: Double)?
+    private var borrowedPlace: (holder: UUID, interrupted: UUID)?
+    private var nextSingleRetry = -Double.infinity
     private var previousTime: Double?
     private var healthySince: Double?
     private var ordinaryGroup: Set<UUID> = []
@@ -144,7 +183,9 @@ nonisolated struct AdaptiveDownloadTaster {
         let id = action.id
         switch action.operation {
         case .start:
-            probes[id] = Probe(start: t, initialTargets: proposedTargets)
+            probes[id] = Probe(start: t, initialTargets: Set(action.baselineRates.keys), purpose: action.reason,
+                               baselineDeadline: action.baselineDeadline, baselineRates: action.baselineRates,
+                               downloadLimit: action.downloadLimit, singlePlace: action.singlePlace)
             lastOpportunity[id] = t
             turns += 1
         case .cap(let cap):
@@ -160,6 +201,16 @@ nonisolated struct AdaptiveDownloadTaster {
         case .keep(let displaced):
             lastProbeEnd = t
             if let rate = action.candidateRate { measurements[id] = (at: t, rate: rate) }
+            yieldedPlace.insert(displaced)
+            yieldedPlace.remove(id)
+            waitingSince[displaced] = t
+            waitingSince[id] = nil
+            previouslyProductive.insert(id)
+            if action.reason == .fairService {
+                borrowedPlace = (holder: id, interrupted: displaced)
+            } else {
+                borrowedPlace = nil
+            }
             lastOpportunity[displaced] = t
             retry[displaced] = (after: t + 120, failures: 0)
             probes.removeValue(forKey: id)
@@ -170,11 +221,16 @@ nonisolated struct AdaptiveDownloadTaster {
             if let rate = action.candidateRate, (action.speedSeconds ?? 0) >= 8 {
                 // A capped trial measures a lower bound. Discovery pulses and aborted connections do not.
                 measurements[id] = (at: t, rate: rate)
+                if rate > 0 { previouslyProductive.insert(id) }
             } else if (action.reason == .probeExpired && probes[id]?.contact == nil)
                         || (action.reason == .entryInsufficient && action.candidateBytes == 0) {
                 measurements[id] = (at: t, rate: 0)
             }
-            if action.reason != .widthReduced {
+            if ![.widthReduced, .manualLimitReached, .limitChanged].contains(action.reason) {
+                if probes[id]?.singlePlace == true {
+                    nextSingleRetry = t + 300
+                }
+                if probes[id]?.purpose == .resumeAfterFairService { borrowedPlace = nil }
                 let failures = min(5, (retry[id]?.failures ?? 0) + 1)
                 retry[id] = (after: t + Double(failures * 120), failures: failures)
             }
@@ -202,7 +258,15 @@ nonisolated struct AdaptiveDownloadTaster {
         previousTime = t
         searchState = nil
         let live = Set(active.map(\.id))
-        let known = live.union(waiting.map(\.id))
+        let queued = Set(waiting.map(\.id))
+        let known = live.union(queued)
+        waitingSince = waitingSince.filter { queued.contains($0.key) || probes[$0.key] != nil }
+        for id in queued where waitingSince[id] == nil { waitingSince[id] = t }
+        previouslyProductive.formIntersection(known)
+        yieldedPlace.formIntersection(known)
+        if let turn = protectedAdmission, !live.contains(turn.id) { protectedAdmission = nil }
+        if let turn = borrowedPlace, !known.contains(turn.interrupted) { borrowedPlace = nil }
+        updateDownloadLimit(downloadLimit)
         series = series.filter { live.contains($0.key) }
         lastOpportunity = lastOpportunity.filter { known.contains($0.key) }
         measurements = measurements.filter { known.contains($0.key) && t - $0.value.at < DownloadTasterModel.measuredLifetime }
@@ -213,17 +277,28 @@ nonisolated struct AdaptiveDownloadTaster {
                 series[item.id, default: Series()].append(bytes, at: t, ordinary: ordinary)
                 // Keep an ordinary transfer's useful rate if it later returns to the bench.
                 // Only complete ten-second windows from a yieldable ordinary handle qualify.
-                if let history = series[item.id], let start = history.ordinarySince, t - start >= 10,
+                if let history = series[item.id], let start = history.ordinarySince, t - max(start, capWindow.changedAt) >= 10,
                    t - (measurements[item.id]?.at ?? -.infinity) >= 5,
                    let rate = history.rate(from: t - 10, to: t) {
                     measurements[item.id] = (at: t, rate: rate)
+                    if rate > 0 { previouslyProductive.insert(item.id) }
                 }
             } else {
                 series.removeValue(forKey: item.id)
             }
+            // A peer can connect on the same poll that frees an ordinary place.
+            probes[item.id]?.observeContact(item, firstSampleBytes: series[item.id]?.points.first?.bytes, at: t)
         }
+        if downloadLimit > 0, let previous = capWindow.previousSample {
+            let samples = active.compactMap { series[$0.id]?.rate(from: previous, to: t) }
+            capWindow.observe(elapsed: t - previous, rate: samples.reduce(0, +), complete: samples.count == active.count)
+        }
+        capWindow.previousSample = t
         let regular = active.filter { probes[$0.id] == nil }
         let ids = regular.map(\.id)
+        if let turn = borrowedPlace, regular.count == limit, !ids.contains(turn.holder) {
+            borrowedPlace = nil
+        }
         guard regular.count == limit else {
             ordinaryGroup.removeAll()
             healthySince = nil
@@ -256,7 +331,8 @@ nonisolated struct AdaptiveDownloadTaster {
         var protectedFinishes = 0
         var nearestFinish: (id: UUID, seconds: Double)?
         let targets = regular.filter { item in
-            guard ready, item.canYield, let rate = latest[item.id], let last = secondHalf[item.id],
+            guard ready, item.canYield, !holdsFairPlace(item.id, at: t, limit: limit),
+                  let rate = latest[item.id], let last = secondHalf[item.id],
                   let remaining = item.remaining, remaining > 0 else { return false }
             let useShortWindow = fastTransfer || observedTargets.contains(item.id)
             guard let observed = useShortWindow ? firstHalf[item.id] : earlier[item.id] else { return false }
@@ -276,12 +352,27 @@ nonisolated struct AdaptiveDownloadTaster {
         // A steady group also scouts, one candidate per opportunity. Urgent searches
         // bypass this timer. Each candidate still observes its own retry delay.
         let periodicDue = healthySince.map { t - max($0, lastProbeEnd ?? -.infinity) >= 30 } ?? false
-        let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || !probes.isEmpty)
-        let width = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
-        let atProfileLimit = downloadLimit > 0 && latest.values.reduce(0, +) >= 0.99 * Double(downloadLimit)
-        let eligible = waiting.filter {
-            !closingIDs.contains($0.id) && retryDelay(for: $0.id, at: t) == 0 && probes[$0.id] == nil
+        let singleReady = limit == 1 && targets.first.map {
+            latest[$0.id] == 0 || (series[$0.id]?.productiveSeconds ?? 0) >= Self.protectedService
+        } == true
+        let allowOne = !targets.isEmpty && (!urgent.isEmpty || periodicDue || singleReady || !probes.isEmpty)
+        let ordinaryWidth = max(allowOne ? 1 : 0, Self.width(limit: limit, weak: weakCount))
+        let atProfileLimit = capWindow.paused
+        let eligible = waiting.filter { item in
+            guard !closingIDs.contains(item.id), retryDelay(for: item.id, at: t) == 0, probes[item.id] == nil else { return false }
+            guard limit == 1 else { return true }
+            let returning = item.id == borrowedPlace?.interrupted
+            if returning { return true }
+            return ((retry[item.id]?.failures ?? 0) == 0 || t >= nextSingleRetry)
+                && (singleReady || measuredRate(item.id, at: t) != nil || (!atProfileLimit && !urgent.isEmpty))
         }
+        // Freeze the earliest ordinary completion before the probe can take bandwidth.
+        // Unknown samples cannot justify an ETA swap. A confirmed idle place has no ETA.
+        let baseline = earliestFinish(regular, rates: latest, at: t)
+        let special = specialProbe(eligible, targets: targets, rates: latest,
+                                   baseline: baseline, limit: limit, at: t)
+        let exceptional = !targets.isEmpty && (special != nil || probes.values.contains { Self.isSpecial($0.purpose) })
+        let width = atProfileLimit ? (exceptional ? 1 : 0) : max(ordinaryWidth, exceptional ? 1 : 0)
         searchState = SearchState(
             width: width, weak: weakCount, walkers: targets.count { (latest[$0.id] ?? 0) >= Double(Self.entry) },
             fastTransfer: fastTransfer, eligible: eligible.count,
@@ -301,7 +392,18 @@ nonisolated struct AdaptiveDownloadTaster {
         var canMeasureSpeedLevel = !probes.values.contains { $0.cap >= Self.speedLevelAllowance }
         for (index, item) in running.enumerated() {
             guard var probe = probes[item.id] else { continue }
-            if ready && index >= width {
+            if probe.downloadLimit != downloadLimit {
+                actions.append(.init(id: item.id, operation: .park, reason: .limitChanged))
+                continue
+            }
+            if atProfileLimit && !Self.isSpecial(probe.purpose) && probe.raisedAt == nil
+                && sharedRate >= 0.95 * Double(downloadLimit) {
+                actions.append(.init(id: item.id, operation: .park, reason: .manualLimitReached))
+                continue
+            }
+            // An already measuring scout can itself have filled the cap. Finish its pair.
+            let finishingMeasurement = atProfileLimit && probe.raisedAt != nil && !targets.isEmpty
+            if ready && index >= width && !finishingMeasurement {
                 // A momentary recovery must not tear down a new connection. When a viable
                 // slower target remains, let connected trials finish their existing peer deadline.
                 if probe.surplusSince == nil { probe.surplusSince = t }
@@ -328,14 +430,16 @@ nonisolated struct AdaptiveDownloadTaster {
             }
         }
         // An expired probe can park while another already-vacant scouting place fills.
-        guard ready, width > probes.count,
+        guard ready, width > probes.count, downloadLimit == 0 || t - capWindow.changedAt >= 10,
+            (!atProfileLimit && borrowedPlace == nil) || special != nil,
             !probes.values.contains(where: \.solo), !actions.contains(where: { $0.reason == .singleEntry })
         else { return actions }
         // Re-evaluate the remaining candidates on the next observation. A late poll
         // gets one start too, even if several intervals have elapsed.
         guard t - lastStartProposal >= Self.probeStartInterval else { return actions }
         let fair = (turns + 1).isMultiple(of: 4)
-        guard let candidate = eligible.min(by: { a, b in
+        let pool = special.map { [$0.candidate] } ?? eligible
+        guard let candidate = pool.min(by: { a, b in
             if !fair {
                 let freshA = lastOpportunity[a.id] == nil, freshB = lastOpportunity[b.id] == nil
                 if freshA != freshB { return freshA }
@@ -346,11 +450,13 @@ nonisolated struct AdaptiveDownloadTaster {
                  < (lastOpportunity[b.id] ?? -.infinity, b.fifoOrder)
         }) else { return actions }
         lastStartProposal = t
-        proposedTargets = Set(targets.map(\.id))
         actions.append(.init(id: candidate.id, operation: .start,
-                             reason: lastOpportunity[candidate.id] == nil ? .freshCandidate : .retryCandidate,
+                             reason: special?.reason ?? (lastOpportunity[candidate.id] == nil ? .freshCandidate : .retryCandidate),
                              width: width, selection: Selection(fairness: fair, seeds: candidate.seeds,
-                                 leechers: candidate.peers, measuredBytesPerSecond: measurements[candidate.id]?.rate)))
+                                 leechers: candidate.peers, measuredBytesPerSecond: measurements[candidate.id]?.rate),
+                             baselineDeadline: baseline, baselineRates: Dictionary(uniqueKeysWithValues:
+                                targets.compactMap { item in latest[item.id].map { (item.id, $0) } }),
+                             downloadLimit: downloadLimit, singlePlace: limit == 1))
         return actions
     }
 
@@ -374,17 +480,6 @@ nonisolated struct AdaptiveDownloadTaster {
             value == probe.cap ? nil : Action(id: id, operation: .cap(value), reason: reason)
         }
         func park(_ reason: Reason) -> Action { .init(id: id, operation: .park, reason: reason) }
-        // Restored handles can begin with a nonzero counter. Only payload observed
-        // on this attempt can earn the early measurement allowance.
-        if let bytes = item.bytes, bytes >= 0, probe.firstObservedBytes.map({ bytes < $0 }) ?? true {
-            probe.firstObservedBytes = bytes
-        }
-        if probe.contact == nil,
-            item.connected || (series[id]?.points.first.map { (item.bytes ?? 0) > $0.bytes } ?? false)
-        {
-            probe.contact = t
-            probe.contactBytes = item.bytes
-        }
         guard let contact = probe.contact else {
             return t - probe.start >= (retry[id] == nil ? 60 : 120) ? park(.probeExpired) : nil
         }
@@ -444,15 +539,18 @@ nonisolated struct AdaptiveDownloadTaster {
             else { return age >= 20 ? timeout : nil }
 
             // Require the same candidate to beat the same slow transfer in both windows.
+            let stableRate = min(first, last, candidateNow)
+            let comparableTargets = targets.filter { probe.initialTargets.contains($0.id) }
             var rejection = evidence(.park, .noGain, (first + last) / 2, 8)
-            for target in targets {
+            for target in targets where probe.purpose != .cappedETA && !Self.isFairTurn(probe.purpose) {
                 guard let previous = series[target.id]?.rate(from: end - 8, to: end - 4),
                       let latest = series[target.id]?.rate(from: end - 4, to: end),
                       let incumbentNow = series[target.id]?.rate(from: end - 2, to: end) else { continue }
                 let incumbent = (previous + latest) / 2
                 // A burst can straddle the four-second boundary. Require delivery to
                 // still beat the same incumbent at the end of the eight observed seconds.
-                if min(first, last, candidateNow) > 0,
+                let floor = capWindow.paused ? probe.baselineRates[target.id] ?? .infinity : 0
+                if stableRate > 0, 100 * stableRate >= 135 * floor,
                    100 * first >= 135 * previous,
                    100 * last >= 135 * latest,
                    100 * candidateNow >= 135 * incumbentNow {
@@ -467,6 +565,21 @@ nonisolated struct AdaptiveDownloadTaster {
                     rejection.finalCandidateRate = candidateNow
                     rejection.finalIncumbentRate = incumbentNow
                     rejection.incumbentRate = incumbent
+                }
+            }
+            if stableRate > 0, let target = comparableTargets.first {
+                let purpose = probe.purpose
+                let eta = item.remaining.flatMap { $0 > 0 ? Double($0) / stableRate : nil }
+                let before = probe.baselineDeadline.map { $0 - t }
+                rejection.baselineDeadline = probe.baselineDeadline
+                rejection.candidateETA = eta
+                let earlier = (before ?? 0) > 180 && DownloadTasterModel.finishesEarlier(eta, than: before)
+                if purpose == .resumeAfterFairService || purpose == .fairService || earlier {
+                    var action = evidence(.keep(target.id), Self.isFairTurn(purpose) ? purpose : .earlierFinish, stableRate, 8)
+                    action.baselineDeadline = probe.baselineDeadline
+                    action.candidateETA = eta
+                    action.finalCandidateRate = candidateNow
+                    return action
                 }
             }
             return age >= 20 ? rejection : nil
@@ -502,5 +615,192 @@ nonisolated struct AdaptiveDownloadTaster {
         return cap(
             max(Self.discovery, min(4 * Self.block, probe.grant - used, probe.grant - first - secondUsed)), .secondPortion
         )
+    }
+
+    // MARK: - Admission, useful service and the manual download ceiling
+
+    private struct CapWindow {
+        var limit = 0
+        var paused = false
+        var previousSample: Double?
+        var changedAt = -Double.infinity
+        private var seconds = 0.0
+        private var bytes = 0.0
+        private var lowWindows = 0
+        private var completeWindow = true
+
+        mutating func observe(elapsed: Double, rate: Double, complete: Bool) {
+            guard elapsed > 0, elapsed <= 5 else {
+                completeWindow = true
+                seconds = 0
+                bytes = 0
+                lowWindows = 0
+                return
+            }
+            completeWindow = completeWindow && complete
+            let portion = min(elapsed, 10 - seconds)
+            seconds += portion
+            bytes += portion * rate
+            guard seconds >= 10 else { return }
+            let fraction = bytes / (10 * Double(limit))
+            let reopen: Double
+            switch limit {
+            case 2 * 1024 * 1024: reopen = 0.70
+            case 5 * 1024 * 1024: reopen = 0.75
+            case 10 * 1024 * 1024: reopen = 0.80
+            default: reopen = 0.85
+            }
+            if fraction >= 0.95 { paused = true }
+            lowWindows = paused && completeWindow && fraction < reopen ? lowWindows + 1 : 0
+            if lowWindows == 3 { paused = false; lowWindows = 0 }
+            seconds = elapsed - portion
+            bytes = seconds * rate
+            completeWindow = seconds == 0 || complete
+        }
+    }
+
+    mutating func updateDownloadLimit(_ value: Int) {
+        guard capWindow.limit != value else { return }
+        capWindow = CapWindow()
+        capWindow.limit = value
+        capWindow.changedAt = previousTime ?? -.infinity
+        // Measured throughput under a different budget is not comparable.
+        measurements.removeAll()
+        nextSingleRetry = -.infinity
+    }
+
+    private static func isFairTurn(_ reason: Reason) -> Bool {
+        reason == .fairService || reason == .resumeAfterFairService
+    }
+
+    private static func isSpecial(_ reason: Reason) -> Bool {
+        reason == .cappedETA || isFairTurn(reason)
+    }
+
+    private func earliestFinish(_ regular: [Input], rates: [UUID: Double], at t: Double) -> Double? {
+        var earliest = Double.infinity
+        for item in regular {
+            guard let rate = rates[item.id], let bytes = item.remaining, bytes > 0 else { return nil }
+            if rate > 0 { earliest = min(earliest, Double(bytes) / rate) }
+        }
+        return earliest.isFinite ? t + earliest : nil
+    }
+
+    private func hasProtectedService(_ id: UUID, at t: Double) -> Bool {
+        guard let sample = series[id] else { return true }
+        guard sample.productiveSeconds < Self.protectedService else { return false }
+        // A disconnected turn should not hold an idle slot indefinitely.
+        return t - (sample.lastPayload ?? sample.ordinarySince ?? t) < 60
+    }
+
+    private func holdsFairPlace(_ id: UUID, at t: Double, limit: Int) -> Bool {
+        guard let turn = protectedAdmission, turn.id == id else { return false }
+        return limit == 1 ? hasProtectedService(id, at: t) : t - turn.since < Self.protectedService
+    }
+
+    struct Admission {
+        let id: UUID
+        let reason: Reason?
+    }
+
+    /// Called for a natural vacancy, including live scouts. Peeking never spends a turn.
+    func admission(_ candidates: [DownloadTasterModel.Candidate], fallback: UUID,
+                   limit: Int, at t: Double) -> Admission {
+        if let turn = borrowedPlace, candidates.contains(where: { $0.id == turn.interrupted }) {
+            return Admission(id: turn.interrupted, reason: .resumeAfterFairService)
+        }
+        let protected = protectedAdmission.map { holdsFairPlace($0.id, at: t, limit: limit) } ?? false
+        if !protected, let oldest = candidates.filter({ t - (waitingSince[$0.id] ?? t) >= Self.fairWait })
+            .min(by: { (waitingSince[$0.id] ?? t, $0.fifoOrder) < (waitingSince[$1.id] ?? t, $1.fifoOrder) }) {
+            return Admission(id: oldest.id, reason: .fairService)
+        }
+        // At one place, an ETA loser can otherwise retake the very next vacancy
+        // ahead of every newcomer. Its age turn above still guarantees service.
+        var ordinary = fallback
+        var reason: Reason?
+        var comparable = candidates
+        if limit == 1, yieldedPlace.contains(fallback),
+           let newOwner = candidates.filter({ !yieldedPlace.contains($0.id) && retryDelay(for: $0.id, at: t) == 0 })
+            .min(by: { $0.fifoOrder < $1.fifoOrder }) {
+            ordinary = newOwner.id
+        } else if let scout = probes[fallback], scout.contact == nil {
+            // An open handle still seeking its first peer can keep scouting while a
+            // measured waiter uses the ordinary place. Retry delays govern new probes.
+            let productive = candidates.filter { item in
+                if let probe = probes[item.id], probe.contact == nil { return false }
+                if limit == 1 && yieldedPlace.contains(item.id) { return false }
+                return measuredRate(item.id, at: t) != nil
+            }
+            if let first = productive.min(by: { $0.fifoOrder < $1.fifoOrder }) {
+                ordinary = first.id
+                comparable = productive
+                reason = .recentPayload
+            }
+        }
+        // Only reorder a pair when both estimates are fresh. Preserve the fallback (FIFO
+        // or the already running scout) if its time to completion cannot be compared.
+        func eta(_ item: DownloadTasterModel.Candidate) -> Double? {
+            guard let bytes = item.remainingBytes, bytes > 0, let rate = measuredRate(item.id, at: t) else { return nil }
+            return Double(bytes) / rate
+        }
+        if let first = candidates.first(where: { $0.id == ordinary }), let before = eta(first) {
+            let winners = comparable.compactMap { item -> (DownloadTasterModel.Candidate, Double)? in
+                guard let estimate = eta(item), DownloadTasterModel.finishesEarlier(estimate, than: before) else { return nil }
+                return (item, estimate)
+            }
+            if let best = winners.map(\.1).min(),
+               let next = winners.filter({ !DownloadTasterModel.finishesEarlier(best, than: $0.1) }).min(by: { $0.0.fifoOrder < $1.0.fifoOrder }) {
+                return Admission(id: next.0.id, reason: reason ?? .earlierFinish)
+            }
+        }
+        return Admission(id: ordinary, reason: reason)
+    }
+
+    mutating func admitted(_ choice: Admission, at time: Double) {
+        waitingSince[choice.id] = nil
+        yieldedPlace.remove(choice.id)
+        if choice.reason == .fairService { protectedAdmission = (choice.id, time) }
+        if choice.reason == .resumeAfterFairService { borrowedPlace = nil }
+    }
+
+    private func measuredRate(_ id: UUID, at t: Double) -> Double? {
+        if let probe = probes[id], probe.downloadLimit == capWindow.limit, let start = probe.raisedAt, t - start >= 8,
+           let rate = series[id]?.rate(from: t - 8, to: t), rate > 0 { return rate }
+        guard let sample = measurements[id], t - sample.at < DownloadTasterModel.measuredLifetime,
+              sample.rate > 0 else { return nil }
+        return sample.rate
+    }
+
+    private func specialProbe(_ waiting: [DownloadTasterModel.Candidate], targets: [Input],
+                              rates: [UUID: Double], baseline: Double?,
+                              limit: Int, at t: Double) -> (candidate: DownloadTasterModel.Candidate, reason: Reason)? {
+        guard let target = targets.first else { return nil }
+        if let turn = borrowedPlace, limit == 1, turn.holder == target.id {
+            guard !hasProtectedService(target.id, at: t),
+                  let previous = waiting.first(where: { $0.id == turn.interrupted }) else { return nil }
+            return (previous, .resumeAfterFairService)
+        }
+        if limit == 1, let before = baseline, before - t > Self.fairWait,
+           (series[target.id]?.productiveSeconds ?? 0) >= Self.protectedService,
+           let oldest = waiting.filter({ previouslyProductive.contains($0.id) && t - (waitingSince[$0.id] ?? t) >= Self.fairWait })
+            .min(by: { (waitingSince[$0.id] ?? t, $0.fifoOrder) < (waitingSince[$1.id] ?? t, $1.fifoOrder) }) {
+            return (oldest, .fairService)
+        }
+        guard capWindow.paused, let baseline, baseline - t > 180 else { return nil }
+        let allowUnknown = limit == 1 ? (series[target.id]?.productiveSeconds ?? 0) >= Self.protectedService
+            : targets.contains { rates[$0.id] == 0 }
+        let choices = waiting.compactMap { item -> (DownloadTasterModel.Candidate, Double)? in
+            guard let remaining = item.remainingBytes, remaining > 0 else { return nil }
+            let measured = measuredRate(item.id, at: t)
+            guard measured != nil || allowUnknown else { return nil }
+            let cap = Double(capWindow.limit)
+            let optimistic = Double(remaining) / min(measured ?? cap, cap)
+            return DownloadTasterModel.finishesEarlier(optimistic, than: baseline - t) ? (item, optimistic) : nil
+        }
+        guard let best = choices.min(by: {
+            (lastOpportunity[$0.0.id] == nil ? 0 : 1, $0.1, $0.0.fifoOrder)
+                < (lastOpportunity[$1.0.id] == nil ? 0 : 1, $1.1, $1.0.fifoOrder)
+        }) else { return nil }
+        return (best.0, .cappedETA)
     }
 }

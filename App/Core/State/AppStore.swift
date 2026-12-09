@@ -132,6 +132,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 usageTelemetryRuntime.clearActiveState()
             }
             preferencesStore?.save(preferences)
+            if oldValue.downloadRateLimit != preferences.downloadRateLimit {
+                adaptiveActions.removeAll()
+                adaptiveTaster.updateDownloadLimit(preferences.downloadRateLimit.bytesPerSecond)
+            }
             if oldValue.downloadRateLimit != preferences.downloadRateLimit
                 || oldValue.uploadRateLimit != preferences.uploadRateLimit {
                 schedulePerformanceSettingsApply()
@@ -5460,13 +5464,15 @@ extension AppStore {
         scheduleDownloadQueue()
     }
 
-    private func logQueueDecision(_ reason: DownloadQueueJournal.Reason, id: UUID? = nil, order: Int64? = nil) {
+    private func logQueueDecision(_ reason: DownloadQueueJournal.Reason, id: UUID? = nil, order: Int64? = nil,
+                                  selection: AdaptiveDownloadTaster.Reason? = nil) {
         guard preferences.downloadQueueEnabled || reason == .disabled else { return }
         queueJournal?.record(reason, torrentID: id,
             limit: preferences.downloadQueueEnabled ? preferences.downloadQueueLimit : nil,
             active: torrents.count(where: DownloadQueuePolicy.occupiesSlot),
             waiting: torrents.count(where: \.isWaitingInDownloadQueue),
-            fifoOrder: order ?? id.flatMap(torrentRecord(for:))?.downloadQueueOrder)
+            fifoOrder: order ?? id.flatMap(torrentRecord(for:))?.downloadQueueOrder,
+            context: selection.map { .init(reason: $0.rawValue) })
     }
 
     private func nextDownloadQueueOrder() -> Int64 {
@@ -5598,6 +5604,12 @@ extension AppStore {
         journalWaitingAtCapacity = nil
         if hasRegularSlot, !manual, preferences.downloadQueueEnabled {
             let now = ProcessInfo.processInfo.systemUptime
+            if usesAdaptiveTaster {
+                let choice = adaptiveAdmission(waiting: waiting, fallback: next.id)
+                if let chosen = torrentRecord(for: choice.id) {
+                    return await admitWaitingDownload(chosen, manual: false, extra: false, adaptiveAdmission: choice)
+                }
+            }
             if let id = taster.peekNextAdmission(from: tasterCandidates(waiting, at: now), now: now, closingIDs: closingTorrentIDs),
                let chosen = torrentRecord(for: id) {
                 return await admitWaitingDownload(chosen, manual: false, extra: false, rankedAdmission: true)
@@ -5682,6 +5694,7 @@ extension AppStore {
                                    forProbe candidate: UUID? = nil, retainingParallelWinner winner: UUID? = nil) async -> Bool {
         let generation = tasterGeneration
         let manualRequest = requestedQueueOverride
+        let downloadLimit = preferences.downloadRateLimit
         let ids = Set(changes.map(\.id))
         guard transitioningTorrentIDs.isDisjoint(with: ids) else { return false }
         let plannedDetaches = changes.filter {
@@ -5703,7 +5716,8 @@ extension AppStore {
                     || torrents.count { DownloadQueuePolicy.occupiesSlot($0) && $0.downloadTasterOrder == nil } < preferences.downloadQueueLimit - failedQueueDetaches.count
                     || (id == parallelDownloadID && pendingParallelWinner == id && requestedQueueOverride == nil && !tasterComparisonIsFresh)
             } ?? false
-            if invalidExchange || invalidParallelHandoff || generation != tasterGeneration || manualRequest != requestedQueueOverride {
+            let capChangedDuringSwap = usesAdaptiveTaster && incumbent != nil && downloadLimit != preferences.downloadRateLimit
+            if invalidExchange || invalidParallelHandoff || capChangedDuringSwap || generation != tasterGeneration || manualRequest != requestedQueueOverride {
                 // No handle has been detached. Persist the newer intents and re-evaluate.
                 if usesAdaptiveTaster {
                     let finishing = incumbent.flatMap(torrentRecord(for:)).map(Self.finishingDuringHandoff) == true
@@ -5768,7 +5782,7 @@ extension AppStore {
 
     private func admitWaitingDownload(_ record: TorrentRecord, manual: Bool, extra: Bool, probeIncumbent: UUID? = nil,
                                       parallel: ParallelLaunch? = nil, adaptive: AdaptiveDownloadTaster.Action? = nil,
-                                      rankedAdmission: Bool = false) async -> Bool {
+                                      rankedAdmission: Bool = false, adaptiveAdmission: AdaptiveDownloadTaster.Admission? = nil) async -> Bool {
         let id = record.id
         var interrupted: String? = adaptive == nil ? nil : "admissionChanged"
         defer {
@@ -5812,6 +5826,10 @@ extension AppStore {
                   current.attemptID == record.attemptID, current.downloadQueueOrder == record.downloadQueueOrder,
                   current.errorState == nil, generation == tasterGeneration else { return false }
             if let adaptive { return mayStartAdaptive(adaptive) }
+            if adaptiveAdmission != nil {
+                return preferences.downloadQueueEnabled && adaptiveRegularCount < preferences.downloadQueueLimit - failedQueueDetaches.count
+                    && readyQueueOverride == nil
+            }
             if let parallel { return mayStartParallel(parallel, ownsAdmission: true) }
             if let probeIncumbent { return mayStartProbe(incumbent: probeIncumbent, candidate: id) }
             return !preferences.downloadQueueEnabled || record.expectsCompletedSelection
@@ -5852,6 +5870,8 @@ extension AppStore {
                 tastingInitialRecord = record
                 tastingIncumbentID = probeIncumbent
                 tastingDownloadLimit = taster.activeProbeDownloadLimit
+            } else if let adaptiveAdmission, generation == tasterGeneration {
+                adaptiveTaster.admitted(adaptiveAdmission, at: lastTasterTick)
             } else if rankedAdmission, generation == tasterGeneration {
                 taster.confirmAdmission(id, at: ProcessInfo.processInfo.systemUptime)
             }
@@ -5864,7 +5884,8 @@ extension AppStore {
             } else if let probeIncumbent {
                 logTasterDecision(.probeStarted, candidate: id, incumbent: probeIncumbent, cause: "probeStarted", limit: tastingDownloadLimit)
             } else if !isProbe {
-                logQueueDecision(extra ? .manualOverride : (manual ? .manualStart : .admitted), id: id, order: record.downloadQueueOrder)
+                logQueueDecision(extra ? .manualOverride : (manual ? .manualStart : .admitted), id: id,
+                                 order: record.downloadQueueOrder, selection: adaptiveAdmission?.reason)
             }
         }
         guard outcome == .started else {
@@ -5932,12 +5953,16 @@ extension AppStore {
         waiting.compactMap { record in
             guard let order = record.downloadQueueOrder, !record.expectsCompletedSelection else { return nil }
             let hint = tasterHints[record.id].flatMap { now - $0.at <= 600 ? $0 : nil }
-            let selected = record.metrics.selectedBytes
-            let fractionLeft = 1 - min(1, max(0, record.progress))
-            let remaining = selected > 0 ? Int64(exactly: (Double(selected) * fractionLeft).rounded(.down)) ?? selected : nil
             return .init(id: record.id, fifoOrder: order, seeds: hint?.seeds, peers: hint?.peers,
-                         remainingBytes: remaining)
+                         remainingBytes: Self.selectedBytesLeft(record))
         }
+    }
+
+    private static func selectedBytesLeft(_ record: TorrentRecord) -> Int64? {
+        let selected = record.metrics.selectedBytes
+        guard selected > 0 else { return nil }
+        let fractionLeft = 1 - min(1, max(0, record.progress))
+        return Int64(exactly: (Double(selected) * fractionLeft).rounded(.down)) ?? selected
     }
 
     private func requestTasterHints(for candidates: [DownloadTasterModel.Candidate], at now: TimeInterval) {
@@ -6096,8 +6121,19 @@ extension AppStore {
         torrents.count { DownloadQueuePolicy.occupiesSlot($0) && $0.downloadTasterOrder == nil }
     }
 
+    private func adaptiveAdmission(waiting: [TorrentRecord], fallback: UUID,
+                                   liveScouts: [UUID] = []) -> AdaptiveDownloadTaster.Admission {
+        let now = lastTasterTick
+        var candidates = tasterCandidates(waiting.filter { !closingTorrentIDs.contains($0.id) }, at: now)
+        for id in liveScouts {
+            guard let record = torrentRecord(for: id), let order = record.downloadTasterOrder else { continue }
+            candidates.append(.init(id: id, fifoOrder: order, remainingBytes: Self.selectedBytesLeft(record)))
+        }
+        return adaptiveTaster.admission(candidates, fallback: fallback, limit: preferences.downloadQueueLimit, at: now)
+    }
+
     private func mayStartAdaptive(_ action: AdaptiveDownloadTaster.Action) -> Bool {
-        !closingTorrentIDs.contains(action.id) && preferences.downloadQueueEnabled && !isPreparingForTermination && tasterComparisonIsFresh
+        action.downloadLimit == preferences.downloadRateLimit.bytesPerSecond && !closingTorrentIDs.contains(action.id) && preferences.downloadQueueEnabled && !isPreparingForTermination && tasterComparisonIsFresh
             && readyQueueOverride == nil && failedQueueDetaches.isEmpty && pendingTorrentAdditions.isEmpty
             && adaptiveRegularCount == preferences.downloadQueueLimit && adaptiveInitial.count < (action.width ?? 0)
             && !torrents.contains(where: Self.holdsManualQueueOverride)
@@ -6111,6 +6147,8 @@ extension AppStore {
             incumbentBytesPerSecond: action.incumbentRate.map { Int64($0.rounded()) },
             candidateBytesPerSecond: action.candidateRate.map { Int64($0.rounded()) },
             profile: preferences.performanceProfile.rawValue,
+            incumbentETASeconds: action.baselineDeadline.flatMap { Int64(exactly: max(0, $0 - tasterHandoffTime).rounded()) },
+            candidateETASeconds: action.candidateETA.flatMap { Int64(exactly: $0.rounded()) },
             evidenceSeconds: action.speedSeconds, probeLimitBytesPerSecond: cap,
             retryDelaySeconds: action.operation == .park ? adaptiveTaster.retryDelay(for: action.id, at: tasterHandoffTime) : nil)
         if let probe = endedProbe ?? adaptiveTaster.probes[action.id] {
@@ -6171,7 +6209,7 @@ extension AppStore {
             return true
         }
         let regular = adaptiveRegularCount
-        // If the ordinary pool opens, retain the most advanced live probe without a restart.
+        // The model can fill the vacancy from the bench and leave the live scouts measuring.
         // A manual request for a different waiting torrent owns the next admission.
         let ordered = adaptiveInitial.keys.sorted { lhs, rhs in
             if lhs == requestedQueueOverride { return true }
@@ -6179,18 +6217,28 @@ extension AppStore {
             let a = adaptiveTaster.probes[lhs], b = adaptiveTaster.probes[rhs]
             return (-(a?.cap ?? 0), a?.start ?? 0, lhs.uuidString) < (-(b?.cap ?? 0), b?.start ?? 0, rhs.uuidString)
         }
+        var promotion: AdaptiveDownloadTaster.Admission?
+        if let limit, regular < limit, readyQueueOverride == nil, let fallback = ordered.first {
+            let choice = adaptiveAdmission(waiting: DownloadQueuePolicy.waitingRecords(in: torrents), fallback: fallback, liveScouts: ordered)
+            if !ordered.contains(choice.id), let record = torrentRecord(for: choice.id) {
+                return await admitWaitingDownload(record, manual: false, extra: false, adaptiveAdmission: choice)
+            }
+            promotion = choice
+        }
         for id in ordered {
             guard var record = torrentRecord(for: id), let rank = record.downloadTasterOrder else { continue }
             let vacancy = limit.map { regular < $0 } ?? true
             let requested = requestedQueueOverride == id
+            if vacancy, let promotion, promotion.id != id { continue }
             if requested || (vacancy && readyQueueOverride == nil) {
                 record.downloadTasterOrder = nil
                 record.isDownloadQueueOverride = requested && !vacancy
                 guard await applyQueueChanges([record], forProbe: id) else { return false }
                 if torrentRecord(for: id)?.downloadTasterOrder == nil {
+                    if let promotion, preferences.downloadQueueEnabled { adaptiveTaster.admitted(promotion, at: lastTasterTick) }
                     if requestedQueueOverride == id { requestedQueueOverride = nil }
                     logTasterDecision(requested ? .manualOverride : .probeKept, candidate: id, incumbent: nil,
-                                      cause: requested ? "manualPriority" : "regularVacancy")
+                                      cause: requested ? "manualPriority" : (promotion?.reason?.rawValue ?? "regularVacancy"))
                 }
                 return true
             }

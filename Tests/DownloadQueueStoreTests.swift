@@ -844,7 +844,7 @@ final class DownloadQueueStoreTests: XCTestCase {
             let store = bundle.store
             store.setDownloadQueueLimit(1)
             await store.waitForDownloadQueueForTesting()
-            await driveAdaptiveGroup(store, engine: engine, records: records, until: 60) { i, _ in
+            await driveAdaptiveGroup(store, engine: engine, records: records, until: ordinary < 2_097_152 ? 60 : 165, candidateRemaining: 16_000_000_000) { i, _ in
                 i == 0 ? ordinary : candidate
             }
             let starts = await engine.recordedRestoreSessionEntries()
@@ -858,6 +858,88 @@ final class DownloadQueueStoreTests: XCTestCase {
             let cap = await engine.assignedProbeDownloadLimit(id: winner.id)
             XCTAssertNil(cap, label)
         }
+    }
+
+    func testCappedSoloFinishesEarlierFileWithOneProbeAndPreservesTheIncumbentUntilProof() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        store.torrents[1].metrics.selectedBytes = 4_000_000_000
+        store.setDownloadQueueLimit(1)
+        store.preferences.downloadRateLimit = .five
+        await store.waitForDownloadQueueForTesting()
+        let cap = TransferRateLimit.five.bytesPerSecond
+        var ordinaryBytes: Int64 = 0, candidateBytes: Int64 = 0
+        var started: Int?, kept: Int?
+        for t in 0...155 {
+            let probeCap = await engine.assignedProbeDownloadLimit(id: records[1].id)
+            let rate = started == nil ? 0 : min(probeCap ?? AdaptiveDownloadTaster.discovery, cap / 2)
+            ordinaryBytes += Int64(cap - rate)
+            candidateBytes += Int64(rate)
+            var ordinary = transfer(records[0], rate: 0, seconds: t)
+            ordinary.tasterSample?.payloadDownloadedBytes = ordinaryBytes
+            ordinary.tasterSample?.selectedRemainingBytes = 100_000_000_000 - ordinaryBytes
+            var samples = [ordinary]
+            if started != nil {
+                var scout = transfer(records[1], rate: Int64(rate), seconds: t)
+                scout.tasterSample?.payloadDownloadedBytes = candidateBytes
+                scout.tasterSample?.selectedRemainingBytes = 4_000_000_000 - candidateBytes
+                samples.append(scout)
+            }
+            store.observeDownloadTasterForTesting(samples, at: Double(t))
+            await store.waitForDownloadQueueForTesting()
+            if started == nil, store.torrentRecord(for: records[1].id)?.downloadTasterOrder != nil { started = t }
+            if store.torrentRecord(for: records[0].id)?.isWaitingInDownloadQueue == true { kept = t; break }
+        }
+        XCTAssertEqual(started, 120)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(kept) - 120, 8)
+        let restores = await engine.recordedRestoreSessionEntries()
+        let detaches = await engine.recordedRemoveCalls()
+        XCTAssertEqual(restores.map(\.torrentID), [records[1].id])
+        XCTAssertEqual(detaches.map(\.id), [records[0].id])
+        let finalCap = await engine.assignedProbeDownloadLimit(id: records[1].id)
+        XCTAssertNil(finalCap)
+        XCTAssertEqual(store.preferences.downloadRateLimit, .five)
+    }
+
+    func testNaturalVacancyRestoresMeasuredWaiterWhileSilentProbeKeepsItsHandle() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 2)
+        let store = bundle.store
+        let waiter = records[0].id, winner = records[5].id, scout = records[6].id
+        var bytes = Array(repeating: Int64(0), count: records.count)
+        for t in 0...100 {
+            var samples: [EngineTorrentSnapshot] = []
+            for (index, record) in records.enumerated() where store.torrentRecord(for: record.id)?.status == .downloading {
+                let cap = await engine.assignedProbeDownloadLimit(id: record.id)
+                let isScout = store.torrentRecord(for: record.id)?.downloadTasterOrder != nil
+                let allowance = cap ?? (isScout ? AdaptiveDownloadTaster.discovery : Int.max)
+                let rate = min([50_000, 400_000, 3_000_000, 3_000_000, 3_000_000, 2_000_000, 0][index], allowance)
+                bytes[index] += Int64(rate)
+                var sample = transfer(record, rate: Int64(rate), seconds: t)
+                sample.tasterSample?.payloadDownloadedBytes = bytes[index]
+                if record.id == scout {
+                    sample.tasterSample?.connectedSeeds = 0
+                    sample.tasterSample?.connectedLeechers = 0
+                }
+                samples.append(sample)
+            }
+            store.observeDownloadTasterForTesting(samples, at: Double(t))
+            await store.waitForDownloadQueueForTesting()
+            if store.torrentRecord(for: waiter)?.isWaitingInDownloadQueue == true,
+               store.torrentRecord(for: scout)?.downloadTasterOrder != nil { break }
+        }
+        XCTAssertTrue(store.torrentRecord(for: waiter)?.isWaitingInDownloadQueue == true)
+        let rank = try XCTUnwrap(store.torrentRecord(for: scout)?.downloadTasterOrder)
+        store.applySnapshotsForTesting([.init(id: records[4].id, status: .seeding, progress: 1,
+                                             metrics: TorrentMetrics(), errorState: nil)])
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: waiter)?.status, .downloading)
+        XCTAssertEqual(store.torrentRecord(for: scout)?.downloadTasterOrder, rank)
+        let starts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(starts.filter { $0.torrentID == scout }.compactMap(\.probeDownloadLimit), [AdaptiveDownloadTaster.discovery])
+        XCTAssertNil(try XCTUnwrap(starts.first { $0.torrentID == waiter }).probeDownloadLimit)
+        XCTAssertTrue(store.torrentRecord(for: winner)?.status == .downloading)
+        let uncapped = await engine.clearedProbeDownloadLimitIDs()
+        XCTAssertFalse(uncapped.contains(scout))
     }
 
     func testAdaptivePromotionPreservesCandidateHandleAndReleasesMeasurementCap() async throws {
@@ -891,7 +973,7 @@ final class DownloadQueueStoreTests: XCTestCase {
 
     /// Poll only running handles and accumulate actual bytes across rate changes.
     private func driveAdaptiveGroup(_ store: AppStore, engine: FakeTorrentEngine, records: [TorrentRecord],
-                                    until end: Int,
+                                    until end: Int, candidateRemaining: Int64? = nil,
                                     rate: (Int, Bool) -> Int64) async {
         var bytes = [Int64](repeating: 0, count: records.count)
         var promoted = false
@@ -905,6 +987,7 @@ final class DownloadQueueStoreTests: XCTestCase {
                 bytes[i] += actual
                 var sample = transfer(record, rate: actual, seconds: t)
                 sample.tasterSample?.payloadDownloadedBytes = bytes[i]
+                if i == 1, let candidateRemaining { sample.tasterSample?.selectedRemainingBytes = candidateRemaining }
                 samples.append(sample)
             }
             store.observeDownloadTasterForTesting(samples, at: Double(t))

@@ -823,7 +823,7 @@ nonisolated struct DownloadTasterModel {
         return Double(remaining) / rate
     }
 
-    private static func finishesEarlier(_ candidate: Double?, than previous: Double?) -> Bool {
+    static func finishesEarlier(_ candidate: Double?, than previous: Double?) -> Bool {
         guard let candidate, let previous else { return false }
         return candidate + 30 <= previous && candidate <= 0.75 * previous
     }
