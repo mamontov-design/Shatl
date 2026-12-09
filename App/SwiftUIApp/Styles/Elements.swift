@@ -2337,8 +2337,8 @@ struct ShatlInfoBottomSpeedChip: View {
             glassChip
                 .animation(ShatlMotion.metricResize, value: item.widthAnimationSignature)
         } else {
-            // The same glass as on macOS 27. The list leaves no room under
-            // the chips here, and a chip steps aside under the pointer.
+            // The list leaves no room under the chips here, so each chip
+            // steps aside under the pointer.
             glassChip
                 .scaleEffect(usesScaledHoverTransition && isHovered ? 0.85 : 1)
                 .opacity(isHovered ? 0 : 1)
@@ -2356,11 +2356,9 @@ struct ShatlInfoBottomSpeedChip: View {
     private var glassChip: some View {
         ShatlInfoBottomMetricItem(item: item)
             .padding(6)
-            .glassEffect(
-                .regular
-                    .tint(.accent.opacity(ShatlGlassTint.subtleOpacity))
-                    .interactive(false),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .shatlControlBackground(
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                tint: .accent.opacity(ShatlGlassTint.subtleOpacity)
             )
             .fixedSize()
     }
