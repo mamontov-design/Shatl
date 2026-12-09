@@ -9,7 +9,7 @@
   deletion, or lifecycle bugs, establish the event order with a trace or a
   regression test before changing core behavior.
 - Before resuming the Elara disk-space or deletion work, read the
-  [rollback handoff](Docs/Development/ELARA-ROLLBACK-2026-12-04.md).
+  [archived rollback handoff](Docs/Development/BehaviorGuide.md#elara-rollback).
   It distinguishes restored code, preserved menu-bar work, unresolved failures
   and the newer user-session format; the rollback is not evidence of a fix.
 

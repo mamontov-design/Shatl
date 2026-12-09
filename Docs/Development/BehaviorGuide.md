@@ -12,12 +12,15 @@ its consumer list here. Interface copy that promises behavior is also checked by
 `CopyPromiseTests`; approved wording follows §8 of the owner's Copy Guide.
 Measurements describe the recorded scenario, not proof about every future build.
 
+## Elara rollback
+
 Storage baseline after the 2026-12-04 rollback: local `main` at `756b5e84`
 restores `fa239451` for the engine, filesystem, persistence and lifecycle,
 including libtorrent 2.0.14. The native menu-bar indicator from `f75cd272` and
 `718a6300` remains. Later preparation, durable manual-removal and scroll-recorder
-work is not active. Read the [Elara handoff](ELARA-ROLLBACK-2026-12-04.md)
-before resuming these tasks. Code supports session schemas 3–5; the schema-7
+work is not active. Before resuming these tasks, read the archived handoff with
+`git show 756b5e84:Docs/Development/ELARA-ROLLBACK-2026-12-04.md`.
+Code supports session schemas 3–5; the schema-7
 user session observed during rollback was preserved, not downgraded. An
 unsupported session must remain blocked rather than be rewritten or reset.
 
@@ -785,7 +788,7 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   The empty-list/duplicate-add conflict and long HFS+ close/Trash waits remain
   unresolved. A closed app window is not proof of completed kernel file cleanup;
   the observed kernel lock chain and missing post-reboot reports are documented
-  in the [handoff](ELARA-ROLLBACK-2026-12-04.md). Redownload to another folder
+  in the [archived handoff](#elara-rollback). Redownload to another folder
   still leaves the previous attempt's files. These are known deficiencies, not
   requirements to reproduce in a new implementation.
 
