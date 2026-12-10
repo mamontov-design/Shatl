@@ -66,6 +66,10 @@
 
 "single_instance.already_running.title" = "Shatlはすでに開いています";
 "single_instance.already_running.message" = "Shatlは1つしか起動できないため、このコピーは終了します。「OK」をクリックすると、開いているShatlに切り替わります。";
+"single_instance.lock_unavailable.title" = "ダウンロードリストを開けませんでした";
+"single_instance.lock_unavailable.message" = "データフォルダ「%1$@」に書き込むための準備ができませんでした。\n\n%2$@\n\n問題を解決してから、アプリをもう一度開いてください。";
+"single_instance.lock_unavailable.access" = "フォルダ「%@」にデータを書き込む権限がありません。Finder でフォルダとその中のファイルの読み出しと書き込みの権限を確認してから、アプリをもう一度開いてください。";
+"single_instance.lock_unavailable.space" = "フォルダ「%@」があるディスクの空き容量が不足しています。空き容量を増やしてから、アプリをもう一度開いてください。";
 "session.persistence.redownload_failed.message" = "ダウンロードを最初からやり直せませんでした。ディスクがいっぱいか、データフォルダにアクセスできません。空き容量を確保して「再確認」をクリックし、もう一度「再ダウンロード」をクリックしてください。";
 
 "onboarding.action.next" = "次へ";

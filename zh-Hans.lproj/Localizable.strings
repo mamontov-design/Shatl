@@ -66,6 +66,10 @@
 
 "single_instance.already_running.title" = "Shatl 已打开";
 "single_instance.already_running.message" = "同一时间只能运行一个 Shatl 副本，因此此副本将退出。点按“好”即可切换到已打开的副本。";
+"single_instance.lock_unavailable.title" = "无法打开下载列表";
+"single_instance.lock_unavailable.message" = "无法准备好数据文件夹“%1$@”以供写入。\n\n%2$@\n\n解决问题后，请重新打开应用。";
+"single_instance.lock_unavailable.access" = "没有将数据写入文件夹“%@”的权限。请在 Finder 中检查该文件夹及其文件的读写权限，然后重新打开应用。";
+"single_instance.lock_unavailable.space" = "文件夹“%@”所在磁盘的可用空间不足。请释放磁盘空间，然后重新打开应用。";
 "session.persistence.redownload_failed.message" = "下载未重新开始：磁盘已满或无法访问数据文件夹。请释放空间，点按“再次检查”，然后再次点按“重新下载”。";
 
 "onboarding.action.next" = "下一步";

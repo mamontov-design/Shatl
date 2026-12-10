@@ -68,6 +68,10 @@
 
 "single_instance.already_running.title" = "Shatl ist bereits geöffnet";
 "single_instance.already_running.message" = "Es kann nur eine Kopie von Shatl laufen, daher wird diese beendet. Klicken Sie auf „OK“, um zur geöffneten zu wechseln.";
+"single_instance.lock_unavailable.title" = "Downloadliste konnte nicht geöffnet werden";
+"single_instance.lock_unavailable.message" = "Der Datenordner „%1$@“ konnte nicht zum Schreiben geöffnet werden.\n\n%2$@\n\nÖffnen Sie die App erneut, sobald Sie die Ursache behoben haben.";
+"single_instance.lock_unavailable.access" = "Die Berechtigungen reichen nicht aus, um Daten im Ordner „%@“ zu speichern. Prüfen Sie im Finder die Lese- und Schreibrechte für den Ordner und seine Dateien. Öffnen Sie die App anschließend erneut.";
+"single_instance.lock_unavailable.space" = "Auf dem Datenträger mit dem Ordner „%@“ ist nicht genügend Speicherplatz frei. Geben Sie Speicherplatz frei und öffnen Sie die App erneut.";
 "session.persistence.redownload_failed.message" = "Der Download wurde nicht neu gestartet: Der Datenträger ist voll oder auf den Datenordner kann nicht zugegriffen werden. Geben Sie Speicherplatz frei, klicken Sie auf „Erneut prüfen“ und klicken Sie noch einmal auf „Erneut laden“.";
 
 "onboarding.action.next" = "Weiter";

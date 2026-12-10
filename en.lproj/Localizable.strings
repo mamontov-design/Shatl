@@ -68,6 +68,10 @@
 
 "single_instance.already_running.title" = "Shatl is already open";
 "single_instance.already_running.message" = "Only one copy of Shatl can run at a time, so this one will quit. Click OK to switch to the open one.";
+"single_instance.lock_unavailable.title" = "Couldn’t open the download list";
+"single_instance.lock_unavailable.message" = "The data folder “%1$@” couldn’t be opened for writing.\n\n%2$@\n\nOnce you’ve resolved the issue, open the app again.";
+"single_instance.lock_unavailable.access" = "You don’t have permission to write data to the folder “%@”. In Finder, check the read and write permissions for the folder and its files, then open the app again.";
+"single_instance.lock_unavailable.space" = "There isn’t enough free space on the disk containing the folder “%@”. Free up space, then open the app again.";
 "session.persistence.redownload_failed.message" = "The download wasn’t restarted: the disk is full or the data folder can’t be accessed. Free up space, click Check Again, and click Download Again once more.";
 
 "onboarding.action.next" = "Next";

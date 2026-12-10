@@ -838,6 +838,12 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
 
+- Before SwiftUI starts, a live process must acquire the data folder’s
+  `Shatl.lock`. A second copy hands its launch to the owner, or waits for a
+  closing owner. If macOS cannot create, open or lock the file, the process
+  shows a localized notice and exits before constructing the runtime. After
+  access is restored, the next launch opens the existing session.
+
 - At launch the primary live app presents the file-sharing notice until the
   user accepts, including on upgrades from versions without the notice.
   MainWindowView can bootstrap and restore downloads only after acceptance.

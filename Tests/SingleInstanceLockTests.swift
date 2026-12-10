@@ -8,8 +8,8 @@ import XCTest
 
 /// Two copies of Shatl on one data folder overwrite each other's
 /// `session.json` and clean up each other's archives, so only the first copy
-/// may own the folder. A second descriptor of the lock file in this process
-/// stands for a second copy: `flock` belongs to the open file, not the process.
+/// may own the folder. The tests exercise the launch gate, kernel contention
+/// with another process and recovery with an existing session.
 @MainActor
 final class SingleInstanceLockTests: XCTestCase {
     private let firstCopyPath = "/Applications/Shatl.app"
@@ -107,7 +107,7 @@ final class SingleInstanceLockTests: XCTestCase {
             pollInterval: 0.05
         )
 
-        guard case .primary(let lock?) = role else {
+        guard case .primary(let lock) = role else {
             return XCTFail("The second copy did not take over, got \(role)")
         }
         XCTAssertEqual(SingleInstanceLock.readHolder(at: lock.fileURL)?.bundlePath, secondCopyPath)
@@ -134,8 +134,7 @@ final class SingleInstanceLockTests: XCTestCase {
         XCTAssertEqual(holder?.isClosing, true)
     }
 
-    /// Refusing to start would be worse than running as before.
-    func testGateRunsWithoutLockWhenTheFolderCannotBeLocked() throws {
+    func testGateRefusesAnUnavailableDataFolder() throws {
         let rootURL = makeDirectory()
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let blockerURL = rootURL.appendingPathComponent("blocker", isDirectory: false)
@@ -146,9 +145,83 @@ final class SingleInstanceLockTests: XCTestCase {
             bundlePath: firstCopyPath
         )
 
-        guard case .primary(nil) = role else {
-            return XCTFail("Expected a lockless start, got \(role)")
+        guard case .unavailable = role else {
+            return XCTFail("A folder that cannot be opened cannot grant ownership")
         }
+    }
+
+    func testUnavailableLockInWritableProfilePreservesSessionAndCanRecover() async throws {
+        let directories = makeDirectories()
+        let store = makeSessionStore(directories)
+        let record = makeTestRecord(originalName: "Existing download", progress: 0.42)
+        guard case .missing = await store.load() else { return XCTFail("Expected a new temporary profile") }
+        await store.acceptInitialLoad()
+        let saved = await store.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(saved, .saved)
+        let originalSession = try Data(contentsOf: directories.sessionSnapshotURL)
+
+        // A directory in place of the lock fails even on a writable volume and with elevated permissions.
+        let root = directories.applicationSupportURL
+        let lockURL = root.appendingPathComponent(SingleInstanceLock.fileName)
+        try FileManager.default.createDirectory(at: lockURL, withIntermediateDirectories: false)
+        for copy in [firstCopyPath, secondCopyPath] {
+            guard case .unavailable(let code) = SingleInstanceGate.resolve(directoryURL: root, bundlePath: copy) else {
+                return XCTFail("A launch without a usable lock must not receive the profile")
+            }
+            XCTAssertEqual(code, EISDIR)
+        }
+        XCTAssertEqual(try Data(contentsOf: directories.sessionSnapshotURL), originalSession)
+
+        try FileManager.default.removeItem(at: lockURL)
+        guard case .primary(let lock) = SingleInstanceGate.resolve(directoryURL: root, bundlePath: firstCopyPath) else {
+            return XCTFail("The same profile did not reopen after its lock became available")
+        }
+        let restored = await makeSessionStore(directories).load(expectsExistingSession: true)
+        XCTAssertEqual(restored.snapshot?.torrents.map(\.torrentID), [record.id])
+        XCTAssertEqual(try Data(contentsOf: directories.sessionSnapshotURL), originalSession)
+        withExtendedLifetime(lock) {}
+    }
+
+    func testReadOnlyLockRefusesBothLaunchesInAWritableFolder() throws {
+        // Root bypasses file permissions. The unavailable-entry test above also runs as root.
+        try XCTSkipIf(geteuid() == 0, "File permissions require a non-root test host")
+        let root = makeDirectory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let lockFile = root.appendingPathComponent(SingleInstanceLock.fileName)
+        let original = Data("existing lock record".utf8)
+        try original.write(to: lockFile)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: lockFile.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: lockFile.path) }
+
+        for copy in [firstCopyPath, secondCopyPath] {
+            guard case .unavailable(let code) = SingleInstanceGate.resolve(directoryURL: root, bundlePath: copy) else {
+                return XCTFail("The writable folder does not grant ownership when its lock is read-only")
+            }
+            XCTAssertEqual(code, EACCES)
+        }
+        XCTAssertEqual(try Data(contentsOf: lockFile), original)
+    }
+
+    func testOnlyOneProcessCanOwnTheFolderAtATime() throws {
+        let root = makeDirectory()
+        let lockURL = root.appendingPathComponent(SingleInstanceLock.fileName)
+        // The other process uses the same kernel flock, and keeps the lock file when it exits.
+        func acquireFromOtherProcess() throws -> Int32 {
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
+            child.arguments = ["-ks", "-t", "0", lockURL.path, "/usr/bin/true"]
+            try child.run()
+            child.waitUntilExit()
+            return child.terminationStatus
+        }
+        do {
+            guard case .primary(let lock) = SingleInstanceGate.resolve(directoryURL: root) else {
+                return XCTFail("The first process did not acquire the empty profile")
+            }
+            let competingStatus = try withExtendedLifetime(lock) { try acquireFromOtherProcess() }
+            XCTAssertEqual(competingStatus, EX_TEMPFAIL)
+        }
+        XCTAssertEqual(try acquireFromOtherProcess(), 0)
     }
 
     // MARK: - The lock file and the session

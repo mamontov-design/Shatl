@@ -15,13 +15,45 @@ enum ApplicationEntryPoint {
             return
         }
 
-        switch SingleInstanceGate.resolve(directoryURL: RuntimeEnvironment.liveDirectories.applicationSupportURL) {
+        let directory = RuntimeEnvironment.liveDirectories.applicationSupportURL
+        switch SingleInstanceGate.resolve(directoryURL: directory) {
         case .primary(let lock):
             SingleInstance.lock = lock
             DesktopApplication.main()
         case .secondary(let holder):
             SecondaryInstance.run(handoff: .live(holder: holder))
+        case .unavailable(let code):
+            presentUnavailableFolder(directory, errorCode: code)
+            exit(EXIT_FAILURE)
         }
+    }
+
+    private static func presentUnavailableFolder(_ directory: URL, errorCode: Int32) {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        application.finishLaunching()
+
+        let locale = RuntimeEnvironment.livePreferencesStore.load().localeOverride
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = L10n.string("single_instance.lock_unavailable.title", localeOverride: locale)
+        let messageFormat: String
+        switch errorCode {
+        case EACCES, EPERM:
+            messageFormat = L10n.string("single_instance.lock_unavailable.access", localeOverride: locale)
+        case ENOSPC, EDQUOT:
+            messageFormat = L10n.string("single_instance.lock_unavailable.space", localeOverride: locale)
+        default:
+            messageFormat = L10n.string("single_instance.lock_unavailable.message", localeOverride: locale)
+        }
+        let error = NSError(domain: NSPOSIXErrorDomain, code: Int(errorCode))
+        alert.informativeText = String(
+            format: messageFormat, locale: L10n.locale(for: locale),
+            directory.path, error.localizedFailureReason ?? error.localizedDescription
+        )
+        alert.addButton(withTitle: L10n.string("file_sharing_notice.quit", localeOverride: locale))
+        application.activate()
+        alert.runModal()
     }
 
     /// The unit-test host and Xcode previews run on temporary folders and must

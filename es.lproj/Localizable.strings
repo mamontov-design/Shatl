@@ -68,6 +68,10 @@
 
 "single_instance.already_running.title" = "Shatl ya está abierto";
 "single_instance.already_running.message" = "Solo puede ejecutarse una copia de Shatl, así que esta se cerrará. Haz clic en «Aceptar» para ir a la que está abierta.";
+"single_instance.lock_unavailable.title" = "No se pudo abrir la lista de descargas";
+"single_instance.lock_unavailable.message" = "No se pudo abrir la carpeta de datos «%1$@» para escribir en ella.\n\n%2$@\n\nCuando hayas resuelto el problema, vuelve a abrir la app.";
+"single_instance.lock_unavailable.access" = "No tienes permiso para escribir datos en la carpeta «%@». Comprueba en el Finder los permisos de lectura y escritura de la carpeta y sus archivos. Luego vuelve a abrir la app.";
+"single_instance.lock_unavailable.space" = "No hay suficiente espacio libre en el disco que contiene la carpeta «%@». Libera espacio y vuelve a abrir la app.";
 "session.persistence.redownload_failed.message" = "La descarga no se reinició: el disco está lleno o no hay acceso a la carpeta de datos. Libera espacio, pulsa «Comprobar de nuevo» y vuelve a pulsar «Descargar de nuevo».";
 
 "onboarding.action.next" = "Siguiente";

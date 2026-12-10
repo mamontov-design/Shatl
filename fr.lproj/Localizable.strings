@@ -68,6 +68,10 @@
 
 "single_instance.already_running.title" = "Shatl est déjà ouvert";
 "single_instance.already_running.message" = "Une seule copie de Shatl peut fonctionner à la fois, celle-ci va donc se fermer. Cliquez sur « OK » pour passer à la copie ouverte.";
+"single_instance.lock_unavailable.title" = "Impossible d’ouvrir la liste des téléchargements";
+"single_instance.lock_unavailable.message" = "Impossible d’ouvrir le dossier de données « %1$@ » en écriture.\n\n%2$@\n\nUne fois le problème résolu, ouvrez à nouveau l’app.";
+"single_instance.lock_unavailable.access" = "Les autorisations sont insuffisantes pour écrire dans le dossier « %@ ». Dans le Finder, vérifiez les autorisations de lecture et d’écriture du dossier et de ses fichiers, puis ouvrez à nouveau l’app.";
+"single_instance.lock_unavailable.space" = "L’espace libre sur le disque contenant le dossier « %@ » est insuffisant. Libérez de l’espace, puis ouvrez à nouveau l’app.";
 "session.persistence.redownload_failed.message" = "Le téléchargement n’a pas été relancé : le disque est plein ou le dossier de données est inaccessible. Libérez de l’espace, cliquez sur « Vérifier à nouveau » et cliquez à nouveau sur « Télécharger à nouveau ».";
 
 "onboarding.action.next" = "Suivant";

@@ -99,10 +99,9 @@ nonisolated final class SingleInstanceLock: @unchecked Sendable {
 
 /// Who this process is for its data folder.
 nonisolated enum SingleInstanceRole {
-    /// The lock is nil when the file system gives none: Shatl then runs as
-    /// before rather than refuse to start.
-    case primary(SingleInstanceLock?)
+    case primary(SingleInstanceLock)
     case secondary(SingleInstanceHolder?)
+    case unavailable(errno: Int32)
 }
 
 nonisolated enum SingleInstanceGate {
@@ -120,8 +119,8 @@ nonisolated enum SingleInstanceGate {
             switch SingleInstanceLock.acquire(in: directoryURL, bundlePath: bundlePath) {
             case .acquired(let lock):
                 return .primary(lock)
-            case .unavailable:
-                return .primary(nil)
+            case .unavailable(let code):
+                return .unavailable(errno: code)
             case .heldByAnotherProcess(let holder):
                 guard holder?.isClosing == true, ContinuousClock.now < deadline else {
                     return .secondary(holder)
