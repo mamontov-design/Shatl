@@ -384,6 +384,101 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: rootURL.path))
     }
 
+    func testRetainedPendingFilesProtectSidecarsAndUnmaterializedDirectories() throws {
+        let root = try makeTemporaryDirectory(named: "ProtectedSidecars")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let removed = folder.appendingPathComponent("old.bin")
+        let sidecar = folder.appendingPathComponent(".DS_Store")
+        let future = folder.appendingPathComponent("pending.bin", isDirectory: false)
+        let data = Data("sidecar".utf8)
+        try data.write(to: removed)
+        try data.write(to: sidecar)
+        let fs = SecureTorrentPayloadFileSystem()
+        let protection = fs.protection(for: [future], uncertainRoots: [])
+        let outcome = fs.delete(saveURL: root, managedFiles: [managedFile("bundle/old.bin", rootURL: root)],
+                                protection: protection)
+        guard case .completed(let report) = outcome else { return XCTFail("Expected partial folder cleanup") }
+        XCTAssertEqual(report.deletedFilePaths, ["bundle/old.bin"])
+        XCTAssertEqual(report.deletedDirectoryCount, 0)
+        XCTAssertEqual(report.deletedSidecarCount, 0)
+        XCTAssertEqual(try Data(contentsOf: sidecar), data)
+    }
+
+    func testPendingFolderAboveTargetKeepsFilesButADistinctHardLinkCanBeRemoved() throws {
+        let root = try makeTemporaryDirectory(named: "ProtectedTree")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let nested = root.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let file = nested.appendingPathComponent("original.bin", isDirectory: false)
+        let otherLink = nested.appendingPathComponent("retained.bin", isDirectory: false)
+        let data = Data("one inode, two names".utf8)
+        try data.write(to: file)
+        try FileManager.default.linkItem(at: file, to: otherLink)
+        let fs = SecureTorrentPayloadFileSystem()
+        let target = [managedFile("original.bin", rootURL: nested)]
+        let wholeTree = fs.protection(for: [root], uncertainRoots: [])
+        guard case .completed(let first) = fs.delete(saveURL: nested, managedFiles: target, protection: wholeTree)
+        else { return XCTFail("Expected the pending folder to be retained") }
+        XCTAssertEqual(first.protectedFileCount, 1)
+        XCTAssertEqual(try Data(contentsOf: file), data)
+        let onlyLink = fs.protection(for: [otherLink], uncertainRoots: [])
+        guard case .completed(let second) = fs.delete(saveURL: nested, managedFiles: target, protection: onlyLink)
+        else { return XCTFail("Expected the independent name to be removable") }
+        XCTAssertEqual(second.protectedFileCount, 0)
+        XCTAssertEqual(second.deletedFilePaths, ["original.bin"])
+        XCTAssertEqual(try Data(contentsOf: otherLink), data)
+    }
+
+    func testProtectionRevisitsMissingParentAndUnknownRootBeforeRemovingFiles() throws {
+        let root = try makeTemporaryDirectory(named: "LateOwnership")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let future = root.appendingPathComponent("later", isDirectory: true)
+        let unknown = root.appendingPathComponent("unknown", isDirectory: true)
+        let kept = future.appendingPathComponent("shared.bin", isDirectory: false)
+        let uncertain = unknown.appendingPathComponent("reserved.bin", isDirectory: false)
+        let exclusive = future.appendingPathComponent("exclusive.bin", isDirectory: false)
+        let bytes = Data("created after the plan".utf8)
+        let fs = SecureTorrentPayloadFileSystem()
+        let plan = fs.protection(for: [kept], uncertainRoots: [unknown])
+        for folder in [future, unknown] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        for file in [kept, uncertain, exclusive] { try bytes.write(to: file) }
+        let files = ["later/shared.bin", "unknown/reserved.bin", "later/exclusive.bin"].map { managedFile($0, rootURL: root) }
+        guard case .completed(let report) = fs.delete(saveURL: root, managedFiles: files, protection: plan)
+        else { return XCTFail("Expected separate known and uncertain ownership") }
+        XCTAssertEqual(report.deletedFilePaths, ["later/exclusive.bin"])
+        XCTAssertEqual(report.protectedFileCount, 1)
+        XCTAssertEqual(report.unsafeFileIssues.map(\.relativePath), ["unknown/reserved.bin"])
+        XCTAssertEqual(try Data(contentsOf: kept), bytes)
+        XCTAssertEqual(try Data(contentsOf: uncertain), bytes)
+    }
+
+    func testReplacedParentCannotRedirectUnlinkBetweenTwoHardLinksOfTheSameFile() throws {
+        let root = try makeTemporaryDirectory(named: "ReplacementParent")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = root.appendingPathComponent("original", isDirectory: true)
+        let retained = root.appendingPathComponent("retained", isDirectory: true)
+        let moved = root.appendingPathComponent("moved-original", isDirectory: true)
+        for dir in [original, retained] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let file = original.appendingPathComponent("data.bin", isDirectory: false)
+        let otherName = retained.appendingPathComponent("data.bin", isDirectory: false)
+        let bytes = Data("both directory entries have the same leaf inode".utf8)
+        try bytes.write(to: file)
+        try FileManager.default.linkItem(at: file, to: otherName)
+        let fs = SecureTorrentPayloadFileSystem { event in
+            guard event == .willDeleteFile("original/data.bin") else { return }
+            try? FileManager.default.moveItem(at: original, to: moved)
+            try? FileManager.default.moveItem(at: retained, to: original)
+        }
+        let plan = fs.protection(for: [otherName], uncertainRoots: [])
+        let outcome = fs.delete(saveURL: root, managedFiles: [managedFile("original/data.bin", rootURL: root)], protection: plan)
+        guard case .completed(let report) = outcome else { return XCTFail("Expected refusal at unlink") }
+        XCTAssertEqual(report.unsafeFileIssues.map(\.reason), [.objectChanged])
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertEqual(try Data(contentsOf: moved.appendingPathComponent("data.bin")), bytes)
+    }
+
     private func makeTemporaryDirectory(named name: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("SecurePayload-\(name)-\(UUID().uuidString)", isDirectory: true)

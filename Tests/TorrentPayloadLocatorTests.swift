@@ -473,3 +473,135 @@ final class TorrentPayloadLocatorTests: XCTestCase {
         XCTAssertEqual(failure.reason, .unsafeManifest)
     }
 }
+
+extension TorrentPayloadLocatorTests {
+    func testCancelledPendingAdditionLeavesGateBeforeDeletionFinishes() async {
+        let access = TorrentPayloadAccess()
+        let directory = FileManager.default.temporaryDirectory
+        let deletion = await access.acquire(directories: [directory], deletingFiles: true)
+
+        var finishedAddition = false
+        let addition = Task {
+            let token = await access.acquireForAddition(in: directory)
+            finishedAddition = true
+            return token
+        }
+        let additionWaiting = await waitForAsyncCondition { await access.waitingCount == 1 }
+        XCTAssertTrue(additionWaiting)
+        addition.cancel()
+        let finishedBeforeReleasingDeletion = await waitForCondition { finishedAddition }
+        XCTAssertTrue(finishedBeforeReleasingDeletion)
+        let waitingAfterCancel = await access.waitingCount
+        XCTAssertEqual(waitingAfterCancel, 0)
+        await access.release(deletion)
+        let cancelledToken = await addition.value
+        XCTAssertNil(cancelledToken)
+        if let cancelledToken { await access.release(cancelledToken) }
+
+        // A leaked reader would keep the next deletion queued indefinitely.
+        var nextDeletionGranted = false
+        let next = Task {
+            let token = await access.acquire(directories: [directory], deletingFiles: true)
+            nextDeletionGranted = true
+            await access.release(token)
+        }
+        let gateCleared = await waitForCondition { nextDeletionGranted }
+        XCTAssertTrue(gateCleared)
+        if gateCleared { await next.value }
+    }
+
+    func testPayloadAccessGivesNestedWriterPriorityAndLetsIndependentDirectoryPass() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let parent = root.appendingPathComponent("parent")
+        let child = parent.appendingPathComponent("child")
+        let independent = root.appendingPathComponent("independent")
+        let alias = root.appendingPathComponent("alias")
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: independent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: parent)
+
+        let access = TorrentPayloadAccess()
+        let holder = await access.acquire(directories: [child], deletingFiles: false)
+        var order: [String] = []
+        let writer = Task {
+            let token = await access.acquire(directories: [alias], deletingFiles: true)
+            order.append("delete")
+            await access.release(token)
+        }
+        let writerWaiting = await waitForAsyncCondition { await access.waitingCount == 1 }
+        XCTAssertTrue(writerWaiting)
+        let reader = Task {
+            let token = await access.acquire(directories: [child], deletingFiles: false)
+            order.append("add")
+            await access.release(token)
+        }
+        let readerWaiting = await waitForAsyncCondition { await access.waitingCount == 2 }
+        XCTAssertTrue(readerWaiting)
+        let separate = Task {
+            let token = await access.acquire(directories: [independent], deletingFiles: true)
+            order.append("separate")
+            await access.release(token)
+        }
+        let independentPassed = await waitForCondition { order == ["separate"] }
+        XCTAssertTrue(independentPassed)
+        await access.release(holder)
+        await writer.value
+        await reader.value
+        await separate.value
+        XCTAssertEqual(order, ["separate", "delete", "add"])
+    }
+
+    func testPayloadAccessProtectsDestinationCreatedAfterReservation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let destination = root.appendingPathComponent("requested")
+        let child = destination.appendingPathComponent("child")
+        let sibling = root.appendingPathComponent("unrelated")
+        let access = TorrentPayloadAccess()
+        let holder = await access.acquire(directories: [destination], deletingFiles: true)
+
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        let nested = Task {
+            let token = await access.acquire(directories: [child], deletingFiles: false)
+            await access.release(token)
+        }
+        let nestedWaiting = await waitForAsyncCondition { await access.waitingCount == 1 }
+        XCTAssertTrue(nestedWaiting)
+        var siblingPassed = false
+        let separate = Task {
+            let token = await access.acquire(directories: [sibling], deletingFiles: true)
+            siblingPassed = true
+            await access.release(token)
+        }
+        let independentPassed = await waitForCondition { siblingPassed }
+        XCTAssertTrue(independentPassed)
+        await access.release(holder)
+        await nested.value
+        await separate.value
+    }
+
+    func testPayloadAccessSharesReadersButTreatsUnknownDeletionAsConflicting() async {
+        let access = TorrentPayloadAccess()
+        let directory = FileManager.default.temporaryDirectory
+        let holder = await access.acquire(directories: [directory], deletingFiles: false)
+        var secondReaderPassed = false
+        let reader = Task {
+            let token = await access.acquire(directories: [nil], deletingFiles: false)
+            secondReaderPassed = true
+            await access.release(token)
+        }
+        let readersShare = await waitForCondition { secondReaderPassed }
+        XCTAssertTrue(readersShare)
+        let writer = Task {
+            let token = await access.acquire(directories: [directory, nil], deletingFiles: true)
+            await access.release(token)
+        }
+        let writerWaiting = await waitForAsyncCondition { await access.waitingCount == 1 }
+        XCTAssertTrue(writerWaiting)
+        await access.release(holder)
+        await reader.value
+        await writer.value
+    }
+}

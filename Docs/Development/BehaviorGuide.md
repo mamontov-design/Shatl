@@ -794,6 +794,22 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   still leaves the previous attempt's files. These are known deficiencies, not
   requirements to reproduce in a new implementation.
 
+- Removing downloads with files protects the selected paths of the downloads that
+  stay, including stopped and queued records. A batch first detaches its engine
+  handles. A record removed only from the list, or one whose detach failed,
+  retains its files when they coincide with those of another batch member.
+  A concurrent list-only request keeps its bookmark and archive available
+  until overlapping removal requests have finished. After a detach failure,
+  the archive and bookmark remain available until the engine confirms the retry.
+  Destination changes and
+  confirmed additions wait for deletions at the same or a nested save folder.
+  If the selected files of another download cannot be established, files in
+  its possible save folder are kept and the existing deletion alert reports them.
+  The filesystem service still checks every candidate before unlinking and
+  preserves shared directories during sidecar cleanup. The regression tests
+  in [TorrentMultiSelectionStoreTests](../../Tests/TorrentMultiSelectionStoreTests.swift)
+  check the surviving bytes, session record and archived torrent.
+
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.

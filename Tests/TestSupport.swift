@@ -47,7 +47,12 @@ actor FakeTorrentEngine {
     private var infoHashesBySource: [String: String] = [:]
     private var removeCallsValue: [RemovedTorrentCall] = []
     private var removeError: TorrentEngineError?
-    private var failsNextDetachKeepingHandle = false
+    private enum DetachFailure: Equatable {
+        case next
+        case torrent(UUID)
+        case persistent(UUID)
+    }
+    private var detachFailure: DetachFailure?
     private var removeDelayNanoseconds: UInt64 = 0
     private var closingIDs: Set<UUID> = []
     private var becomesClosingOnRestore: UUID?
@@ -327,8 +332,9 @@ actor FakeTorrentEngine {
 
     func removeTorrent(id: UUID) async throws {
         removeCallsValue.append(RemovedTorrentCall(id: id))
-        if failsNextDetachKeepingHandle {
-            failsNextDetachKeepingHandle = false
+        if detachFailure == .persistent(id) { throw TorrentEngineError(kind: .engineFailure) }
+        if detachFailure == .next || detachFailure == .torrent(id) {
+            detachFailure = nil
             throw TorrentEngineError(kind: .engineFailure)
         }
         activeTorrentIDs.remove(id)
@@ -476,7 +482,13 @@ actor FakeTorrentEngine {
         removeError = error
     }
 
-    func failNextDetachKeepingHandle() { failsNextDetachKeepingHandle = true }
+    func failNextDetachKeepingHandle(id: UUID? = nil) {
+        detachFailure = id.map(DetachFailure.torrent) ?? .next
+    }
+
+    func setPersistentlyFailingDetach(id: UUID?) {
+        detachFailure = id.map(DetachFailure.persistent)
+    }
 
     func setRemoveDelay(nanoseconds: UInt64) async {
         removeDelayNanoseconds = nanoseconds

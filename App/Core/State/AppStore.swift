@@ -451,6 +451,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var readyVerifiedRestores: [UUID: EngineTorrentSnapshot] = [:]
     private var verifiedParkRetryAfter: [UUID: ContinuousClock.Instant] = [:]
     private var removingTorrentHashesByID: [UUID: String] = [:]
+    private let payloadAccess = TorrentPayloadAccess()
+    private var removalOwnership = TorrentRemovalOwnership()
+    private var undetachedRemovedRecords: [UUID: TorrentRecord] = [:]
+    // The committed record and a native handle whose rollback failed may still
+    // own separate destinations under the same torrent ID.
+    private var uncommittedRedownloadFiles: [UUID: [URL]] = [:]
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
     /// cards whose inputs changed, not the whole list.
@@ -1498,7 +1504,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func cancelTerminationPreparation() {
         isPreparingForTermination = false
         scheduleDownloadQueue()
-        if !failedQueueDetaches.isEmpty { retryOrphanedQueueDetaches() }
+        if !failedQueueDetaches.isEmpty || !undetachedRemovedRecords.isEmpty || !uncommittedRedownloadFiles.isEmpty {
+            retryOrphanedQueueDetaches()
+        }
         if didCompleteRuntimeBootstrap { startRuntimeLoop() }
     }
 
@@ -2706,6 +2714,30 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         transitioningTorrentIDs.formUnion(removalIDs)
         defer { transitioningTorrentIDs.subtract(removalIDs) }
 
+        let keeping = removals.compactMap { $0.policy == .removeFromListOnly ? $0.record : nil }
+        let deletesFiles = keeping.count < removals.count
+        let request = removalOwnership.begin(keeping: keeping, deletingFiles: deletesFiles)
+
+        var directories: [URL?] = []
+        for (record, _) in removals {
+            let folder = await bookmarkStore.resolveURL(for: record.bookmarkID, fallbackPath: record.canonicalSavePath)
+            directories.append(folder)
+        }
+        let token = await payloadAccess.acquire(directories: directories, deletingFiles: deletesFiles)
+        let detachedIDs = await removeSelectedRecords(removals, ids: removalIDs, request: request)
+        removalOwnership.end(request, keeping: keeping)
+        for id in removalOwnership.releasableArtifacts(among: detachedIDs) {
+            await sessionStore.finalizeRemovalArtifacts(torrentID: id)
+        }
+        for id in removalIDs { removingTorrentHashesByID[id] = nil }
+        await payloadAccess.release(token)
+    }
+
+    private func removeSelectedRecords(
+        _ removals: [(record: TorrentRecord, policy: TorrentRemovalPolicy)],
+        ids removalIDs: Set<UUID>,
+        request: UUID
+    ) async -> Set<UUID> {
         let sessionSaveOutcome = await sessionStore.commitRemoval(torrentIDs: removalIDs)
         recordSessionSaveOutcome(sessionSaveOutcome)
         guard sessionSaveOutcome == .saved else {
@@ -2715,7 +2747,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             reportSessionPersistenceFailure(
                 removals.contains { $0.policy == .removeFromListAndDeleteFiles } ? .removeWithFiles : .removeFromList
             )
-            return
+            return []
         }
 
         // Keep the hashes reserved until cleanup finishes, so an add cannot
@@ -2728,7 +2760,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         detachedTorrentIDs.subtract(removalIDs)
         userEvents.clearUnreadUserEvents(for: removalIDs)
 
-        // Publish membership once, before any engine or filesystem work.
+        // Publish membership once, before detaching handles or deleting files.
         torrents.removeAll { removalIDs.contains($0.id) }
         selection.remove(removalIDs)
         if let expandedTorrentID, removalIDs.contains(expandedTorrentID) {
@@ -2736,13 +2768,32 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
         refreshSelectedTorrentNavigationAvailability()
 
-        var alerts: [PayloadDeletionAlert] = []
-        for (record, resolvedPolicy) in removals {
-            if let alert = await finishTorrentRemoval(record, policy: resolvedPolicy) {
-                alerts.append(alert)
-            }
-            removingTorrentHashesByID[record.id] = nil
+        // A shared file is disposable only after every deleting owner has detached.
+        for (record, _) in removals {
+            await detachRemovedRecord(record)
         }
+
+        var alerts: [PayloadDeletionAlert] = []
+        let deletions = removals.filter { $0.policy == .removeFromListAndDeleteFiles }
+        if !deletions.isEmpty {
+            var survivors = Dictionary(uniqueKeysWithValues: torrents.map { ($0.id, $0) })
+            survivors.merge(removalOwnership.retained(for: request)) { _, retained in retained }
+            survivors.merge(undetachedRemovedRecords) { _, retained in retained }
+            let protection = await torrentPayloadDeletionService.protection(
+                for: Array(survivors.values),
+                pendingFiles: pendingPayloadFiles + uncommittedRedownloadFiles.values.flatMap { $0 }
+            )
+            for (record, _) in deletions {
+                if let alert = await deleteRemovedPayload(record, protection: protection) {
+                    alerts.append(alert)
+                }
+            }
+        }
+
+        for (record, _) in removals {
+            await diskIssueDetector.forgetTrackedFiles(for: record.id)
+        }
+        if !undetachedRemovedRecords.isEmpty { retryOrphanedQueueDetaches() }
 
         if alerts.count > 1 {
             let revealURLs = alerts.flatMap { [$0.revealURL].compactMap { $0 } + $0.additionalRevealURLs }
@@ -2755,118 +2806,115 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         } else if let alert = alerts.first {
             payloadDeletionAlert = alert
         }
+        return removalIDs.subtracting(undetachedRemovedRecords.keys)
     }
 
-    private func finishTorrentRemoval(
-        _ record: TorrentRecord,
-        policy resolvedPolicy: TorrentRemovalPolicy
-    ) async -> PayloadDeletionAlert? {
+    private var pendingPayloadFiles: [URL] {
+        pendingTorrentAdditions.flatMap { addition -> [URL] in
+            let draft = addition.draft
+            let folder = URL(fileURLWithPath: draft.suggestedSavePath, isDirectory: true)
+            let selected = draft.files.filter(\.isSelected)
+            let paths = selected.compactMap { TorrentPathSafety.normalizedRelativePath($0.name) }
+            guard !paths.isEmpty, paths.count == selected.count else { return [folder] }
+            return paths.map { folder.appendingPathComponent($0, isDirectory: false) }
+        }
+    }
+
+    private func detachRemovedRecord(_ record: TorrentRecord) async {
         let id = record.id
-        var alert: PayloadDeletionAlert?
-        var canDeletePayload = false
         do {
             try await engine.removeTorrent(id: id)
-            canDeletePayload = true
         } catch {
-            let engineError = TorrentEngineError.normalized(from: error)
-            canDeletePayload = engineError.kind == .torrentNotFound
-
-            if engineError.kind == .torrentNotFound {
-                Self.logger.notice(
-                    "Remove already detached for torrent id=\(id.uuidString) kind=\(engineError.kind.rawValue) reason=\(engineError.debugReason ?? "-")"
-                )
-            } else {
-                Self.logger.error(
-                    "Remove failed for torrent id=\(id.uuidString) kind=\(engineError.kind.rawValue) reason=\(engineError.debugReason ?? "-")"
-                )
+            let error = TorrentEngineError.normalized(from: error)
+            if error.kind != .torrentNotFound {
+                Self.logger.error("Remove failed for torrent id=\(id.uuidString) kind=\(error.kind.rawValue)")
+                undetachedRemovedRecords[id] = record
+                if preferences.downloadQueueEnabled && DownloadQueuePolicy.occupiesSlot(record) {
+                    failedQueueDetaches.insert(id)
+                }
+                return
             }
-            // Never restore a torrent to the UI after removing its durable state.
-            // An auxiliary file may remain on disk, but the record must stay removed.
         }
+        uncommittedRedownloadFiles[id] = nil
+        failedQueueDetaches.remove(id)
+    }
 
-        if canDeletePayload {
-            failedQueueDetaches.remove(id)
-        } else if preferences.downloadQueueEnabled && (DownloadQueuePolicy.occupiesSlot(record) || failedQueueDetaches.contains(id)) {
-            failedQueueDetaches.insert(id)
-            retryOrphanedQueueDetaches()
-        }
-
-        if resolvedPolicy == .removeFromListAndDeleteFiles, !canDeletePayload {
-            alert = PayloadDeletionAlert(
+    private func deleteRemovedPayload(
+        _ record: TorrentRecord, protection: TorrentPayloadDeletionService.Batch
+    ) async -> PayloadDeletionAlert? {
+        let id = record.id
+        guard undetachedRemovedRecords[id] == nil else {
+            return PayloadDeletionAlert(
                 title: L10n.string("payload_deletion.files_not_deleted.title", localeOverride: preferences.localeOverride),
                 message: L10n.string("payload_deletion.engine_stop_failed.message", localeOverride: preferences.localeOverride),
                 revealURL: await payloadRevealURL(for: record)
             )
         }
 
-        if resolvedPolicy == .removeFromListAndDeleteFiles, canDeletePayload {
-            switch await torrentPayloadDeletionService.deletePayload(for: record) {
-            case .deleted(let deletionResult):
-                Self.logger.notice(
-                    "Payload deletion completed for torrent id=\(id.uuidString) source=\(deletionResult.payloadSource.rawValue) filesDeleted=\(deletionResult.deletedManagedFileCount) missingFiles=\(deletionResult.missingManagedFileCount) failedFiles=\(deletionResult.failedManagedFileCount) unsafeFiles=\(deletionResult.unsafeManagedFileCount) directoriesDeleted=\(deletionResult.deletedDirectoryCount) sidecarsDeleted=\(deletionResult.deletedSystemSidecarCount) failedDirectoryCleanup=\(deletionResult.failedDirectoryCleanupCount) unsafeCleanupItems=\(deletionResult.unsafeCleanupItemCount)"
-                )
-                let failedItemCount = deletionResult.failedManagedFileCount
-                    + deletionResult.unsafeManagedFileCount
-                if failedItemCount > 0 {
-                    alert = PayloadDeletionAlert(
-                        title: L10n.format(
-                            L10n.pluralKey(
-                                "payload_deletion.partial_failure.title",
-                                count: failedItemCount,
-                                localeOverride: preferences.localeOverride
-                            ),
-                            localeOverride: preferences.localeOverride,
-                            defaultValue: "%lld",
-                            failedItemCount
-                        ),
-                        message: L10n.string("payload_deletion.partial_failure.message", localeOverride: preferences.localeOverride),
-                        revealURL: await payloadRevealURL(for: record)
-                    )
-                } else if deletionResult.failedDirectoryCleanupCount > 0
-                            || deletionResult.unsafeCleanupItemCount > 0 {
-                    alert = PayloadDeletionAlert(
-                        title: L10n.string("payload_deletion.cleanup_failure.title", localeOverride: preferences.localeOverride),
-                        message: L10n.string("payload_deletion.cleanup_failure.message", localeOverride: preferences.localeOverride),
-                        revealURL: await payloadRevealURL(for: record)
-                    )
-                }
-            case .unsafe(let failure):
-                Self.logger.notice(
-                    "Payload deletion refused for torrent id=\(id.uuidString) unsafeIssueCount=\(failure.issues.count)"
-                )
+        var alert: PayloadDeletionAlert?
+        switch await torrentPayloadDeletionService.deletePayload(for: record, protection: protection) {
+        case .deleted(let deletionResult):
+            Self.logger.notice(
+                "Payload deletion completed for torrent id=\(id.uuidString) source=\(deletionResult.payloadSource.rawValue) filesDeleted=\(deletionResult.deletedManagedFileCount) sharedFilesKept=\(deletionResult.protectedManagedFileCount) missingFiles=\(deletionResult.missingManagedFileCount) failedFiles=\(deletionResult.failedManagedFileCount) unsafeFiles=\(deletionResult.unsafeManagedFileCount) directoriesDeleted=\(deletionResult.deletedDirectoryCount) sidecarsDeleted=\(deletionResult.deletedSystemSidecarCount) failedDirectoryCleanup=\(deletionResult.failedDirectoryCleanupCount) unsafeCleanupItems=\(deletionResult.unsafeCleanupItemCount)"
+            )
+            let failedItemCount = deletionResult.failedManagedFileCount
+                + deletionResult.unsafeManagedFileCount
+            if failedItemCount > 0 {
                 alert = PayloadDeletionAlert(
-                    title: L10n.string("payload_deletion.files_not_deleted.title", localeOverride: preferences.localeOverride),
-                    message: L10n.string("payload_deletion.safety_refused.message", localeOverride: preferences.localeOverride),
+                    title: L10n.format(
+                        L10n.pluralKey(
+                            "payload_deletion.partial_failure.title",
+                            count: failedItemCount,
+                            localeOverride: preferences.localeOverride
+                        ),
+                        localeOverride: preferences.localeOverride,
+                        defaultValue: "%lld",
+                        failedItemCount
+                    ),
+                    message: L10n.string("payload_deletion.partial_failure.message", localeOverride: preferences.localeOverride),
                     revealURL: await payloadRevealURL(for: record)
                 )
-            case .unresolved(let failure):
-                let inspectedFileCount = failure.inspectedFileCount.map(String.init) ?? "-"
-                let savePath = failure.savePath ?? "-"
-                Self.logger.notice(
-                    "Payload deletion skipped for torrent id=\(id.uuidString) reason=\(failure.reason.rawValue) selectedFileCount=\(failure.selectedFileCount) totalFileCount=\(failure.totalFileCount) inspectedFileCount=\(inspectedFileCount) savePath=\(savePath) archivePath=\(failure.archivePath)"
-                )
-                DiskDiagnosticsLog.event(
-                    "payload.delete.skipped",
-                    fields: [
-                        "torrentID": id.uuidString,
-                        "reason": failure.reason.rawValue,
-                        "selectedFileCount": "\(failure.selectedFileCount)",
-                        "totalFileCount": "\(failure.totalFileCount)",
-                        "inspectedFileCount": inspectedFileCount,
-                        "savePath": savePath,
-                        "archivePath": failure.archivePath
-                    ]
-                )
+            } else if deletionResult.failedDirectoryCleanupCount > 0
+                        || deletionResult.unsafeCleanupItemCount > 0 {
                 alert = PayloadDeletionAlert(
-                    title: L10n.string("payload_deletion.files_not_deleted.title", localeOverride: preferences.localeOverride),
-                    message: L10n.string("payload_deletion.unresolved.message", localeOverride: preferences.localeOverride),
+                    title: L10n.string("payload_deletion.cleanup_failure.title", localeOverride: preferences.localeOverride),
+                    message: L10n.string("payload_deletion.cleanup_failure.message", localeOverride: preferences.localeOverride),
                     revealURL: await payloadRevealURL(for: record)
                 )
             }
+        case .unsafe(let failure):
+            Self.logger.notice(
+                "Payload deletion refused for torrent id=\(id.uuidString) unsafeIssueCount=\(failure.issues.count)"
+            )
+            alert = PayloadDeletionAlert(
+                title: L10n.string("payload_deletion.files_not_deleted.title", localeOverride: preferences.localeOverride),
+                message: L10n.string("payload_deletion.safety_refused.message", localeOverride: preferences.localeOverride),
+                revealURL: await payloadRevealURL(for: record)
+            )
+        case .unresolved(let failure):
+            let inspectedFileCount = failure.inspectedFileCount.map(String.init) ?? "-"
+            let savePath = failure.savePath ?? "-"
+            Self.logger.notice(
+                "Payload deletion skipped for torrent id=\(id.uuidString) reason=\(failure.reason.rawValue) selectedFileCount=\(failure.selectedFileCount) totalFileCount=\(failure.totalFileCount) inspectedFileCount=\(inspectedFileCount) savePath=\(savePath) archivePath=\(failure.archivePath)"
+            )
+            DiskDiagnosticsLog.event(
+                "payload.delete.skipped",
+                fields: [
+                    "torrentID": id.uuidString,
+                    "reason": failure.reason.rawValue,
+                    "selectedFileCount": "\(failure.selectedFileCount)",
+                    "totalFileCount": "\(failure.totalFileCount)",
+                    "inspectedFileCount": inspectedFileCount,
+                    "savePath": savePath,
+                    "archivePath": failure.archivePath
+                ]
+            )
+            alert = PayloadDeletionAlert(
+                title: L10n.string("payload_deletion.files_not_deleted.title", localeOverride: preferences.localeOverride),
+                message: L10n.string("payload_deletion.unresolved.message", localeOverride: preferences.localeOverride),
+                revealURL: await payloadRevealURL(for: record)
+            )
         }
-
-        await diskIssueDetector.forgetTrackedFiles(for: id)
-        await sessionStore.finalizeRemovalArtifacts(torrentID: id)
         return alert
     }
 
@@ -3007,6 +3055,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return
         }
 
+        let token = await payloadAccess.acquire(directories: [saveURL], deletingFiles: false)
+        await recoverFolder(for: record, at: saveURL)
+        await payloadAccess.release(token)
+    }
+
+    private func recoverFolder(for record: TorrentRecord, at saveURL: URL) async {
         // A folder renamed or moved in Finder: the bookmark followed it.
         var candidate = record
         let resolvedPath = NSString(string: saveURL.path).standardizingPath
@@ -3158,6 +3212,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         saveURL: URL,
         bookmarkData: Data?
     ) async {
+        let previous = await bookmarkStore.resolveURL(for: record.bookmarkID, fallbackPath: record.canonicalSavePath)
+        let token = await payloadAccess.acquire(directories: [previous, saveURL], deletingFiles: false)
+        await startRedownload(record: record, saveURL: saveURL, bookmarkData: bookmarkData)
+        await payloadAccess.release(token)
+    }
+
+    private func startRedownload(record: TorrentRecord, saveURL: URL, bookmarkData: Data?) async {
+        guard await detachUncommittedRedownloadIfNeeded(id: record.id) else { return }
         let normalizedSavePath = NSString(string: saveURL.path).standardizingPath
         func saveNewBookmark(for key: UUID) async {
             if let bookmarkData {
@@ -3244,15 +3306,20 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 reportSessionPersistenceFailure(.redownload)
                 guard !waitsForAdmission else { return }
                 detachedTorrentIDs.insert(record.id)
-                do {
-                    try await engine.removeTorrent(id: record.id)
-                } catch {
-                    let engineError = TorrentEngineError.normalized(from: error)
-                    if engineError.kind != .torrentNotFound {
-                        Self.logger.error(
-                            "Redownload rollback failed for torrent id=\(record.id.uuidString) kind=\(engineError.kind.rawValue) reason=\(engineError.debugReason ?? "-")"
-                        )
+                let folder = URL(fileURLWithPath: normalizedSavePath, isDirectory: true)
+                uncommittedRedownloadFiles[record.id] = [folder]
+                if !(await detachUncommittedRedownloadIfNeeded(id: record.id)) {
+                    let indices = Set(restoreEntry.selectedFileIndices)
+                    if let files = try? await engine.inspectTorrentContents(at: archiveURL.path) {
+                        let selected = files.filter { indices.contains($0.fileIndex) }
+                        let paths = selected.compactMap { TorrentPathSafety.normalizedRelativePathComponents($0.relativePath) }
+                        if !indices.isEmpty, Set(selected.map(\.fileIndex)) == indices, paths.count == selected.count {
+                            uncommittedRedownloadFiles[record.id] = paths.map {
+                                folder.appendingPathComponent($0.joined(separator: "/"), isDirectory: false)
+                            }
+                        }
                     }
+                    retryOrphanedQueueDetaches()
                 }
                 return
             }
@@ -3369,7 +3436,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.performPendingTorrentAddition(addition)
+            let folder = URL(fileURLWithPath: addition.draft.suggestedSavePath, isDirectory: true)
+            if let token = await self.payloadAccess.acquireForAddition(in: folder) {
+                await self.performPendingTorrentAddition(addition)
+                await self.payloadAccess.release(token)
+            } else {
+                self.finishPendingTorrentAddition(id: addition.id)
+            }
             // The addition has owned the prepared metadata since Confirm.
             await self.engine.releasePreparedDraft(id: addition.draft.id)
         }
@@ -3468,7 +3541,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             await refreshActiveSnapshots()
         } catch {
             if let addedRecord {
-                try? await engine.removeTorrent(id: addedRecord.id)
+                await detachRemovedRecord(addedRecord)
+                if undetachedRemovedRecords[addedRecord.id] != nil { retryOrphanedQueueDetaches() }
             }
             await sessionStore.abortAdd(addLease)
 
@@ -3514,8 +3588,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             await sessionStore.abortAdd(lease)
         }
 
-        try? await engine.removeTorrent(id: record.id)
-        if isCommitted {
+        await detachRemovedRecord(record)
+        if undetachedRemovedRecords[record.id] != nil {
+            retryOrphanedQueueDetaches()
+        } else if isCommitted {
             await sessionStore.finalizeRemovalArtifacts(torrentID: record.id)
         }
     }
@@ -4963,6 +5039,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         record: TorrentRecord, isManualStart: Bool = false, retryingRuntimeError: Bool = false, probeDownloadLimit: Int? = nil,
         admissionIsCurrent: () -> Bool = { true }, onQueueAttach: (() -> Void)? = nil
     ) async -> RestoreStartOutcome {
+        guard await detachUncommittedRedownloadIfNeeded(id: record.id) else { return .failed }
         Self.logger.notice("Restore-start requested for torrent id=\(record.id.uuidString) status=\(record.status.rawValue) progress=\(String(format: "%.3f", record.progress))")
         traceTransition(torrentID: record.id, phase: "restore.resolve-save-path.begin", level: .debug)
         guard let saveURL = await bookmarkStore.resolveURL(
@@ -5552,7 +5629,22 @@ extension AppStore {
         }
     }
 
-    /// The user has already removed these records, so no Retry button remains.
+    private func detachUncommittedRedownloadIfNeeded(id: UUID) async -> Bool {
+        guard uncommittedRedownloadFiles[id] != nil else { return true }
+        do {
+            try await engine.removeTorrent(id: id)
+        } catch {
+            let failure = TorrentEngineError.normalized(from: error)
+            if failure.kind != .torrentNotFound {
+                Self.logger.error("Redownload rollback failed for torrent id=\(id.uuidString) kind=\(failure.kind.rawValue)")
+                return false
+            }
+        }
+        uncommittedRedownloadFiles[id] = nil
+        return true
+    }
+
+    /// The failed handle may belong to a removed card or an uncommitted redownload attempt.
     /// Retry only the engine detach. Payload and session membership are never touched.
     private func retryOrphanedQueueDetaches() {
         guard orphanQueueDetachTask == nil else { return }
@@ -5561,18 +5653,27 @@ extension AppStore {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 guard let self else { return }
-                let orphanIDs = failedQueueDetaches.filter { torrentRecord(for: $0) == nil }
-                guard !orphanIDs.isEmpty, !isPreparingForTermination else {
+                let orphanIDs = failedQueueDetaches.union(undetachedRemovedRecords.keys).filter { torrentRecord(for: $0) == nil }
+                let ids = orphanIDs.union(uncommittedRedownloadFiles.keys)
+                guard !ids.isEmpty, !isPreparingForTermination else {
                     orphanQueueDetachTask = nil
                     return
                 }
-                for id in orphanIDs {
+                for id in ids {
+                    guard transitioningTorrentIDs.insert(id).inserted else { continue }
+                    defer { transitioningTorrentIDs.remove(id) }
                     do {
                         try await engine.removeTorrent(id: id)
                     } catch {
                         guard TorrentEngineError.normalized(from: error).kind == .torrentNotFound else { continue }
                     }
+                    uncommittedRedownloadFiles[id] = nil
                     failedQueueDetaches.remove(id)
+                    if undetachedRemovedRecords.removeValue(forKey: id) != nil {
+                        for finishedID in removalOwnership.releasableArtifacts(among: [id]) {
+                            await sessionStore.finalizeRemovalArtifacts(torrentID: finishedID)
+                        }
+                    }
                 }
                 scheduleDownloadQueue()
                 delay = min(delay * 2, 60)
@@ -6771,3 +6872,41 @@ extension AppStore: TorrentTransitionDiagnosticsHost {
     }
 }
 #endif
+
+/// A list-only request may finish while another request is still resolving its
+/// bookmarks. Hold both the records and their archives until that deletion ends.
+struct TorrentRemovalOwnership {
+    private var keeping: [UUID: TorrentRecord] = [:]
+    private var retainedByRequest: [UUID: [UUID: TorrentRecord]] = [:]
+    private var deferredArtifacts: Set<UUID> = []
+
+    mutating func begin(keeping records: [TorrentRecord], deletingFiles: Bool) -> UUID {
+        let request = UUID()
+        let additions = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        if !additions.isEmpty {
+            keeping.merge(additions) { _, newest in newest }
+            for id in retainedByRequest.keys {
+                retainedByRequest[id]?.merge(additions) { _, newest in newest }
+            }
+        }
+        if deletingFiles { retainedByRequest[request] = keeping }
+        return request
+    }
+
+    func retained(for request: UUID) -> [UUID: TorrentRecord] {
+        retainedByRequest[request] ?? [:]
+    }
+
+    mutating func end(_ request: UUID, keeping records: [TorrentRecord]) {
+        retainedByRequest[request] = nil
+        for record in records { keeping[record.id] = nil }
+    }
+
+    mutating func releasableArtifacts(among ids: Set<UUID>) -> Set<UUID> {
+        deferredArtifacts.formUnion(ids)
+        let inUse = retainedByRequest.values.reduce(into: Set<UUID>()) { $0.formUnion($1.keys) }
+        let released = deferredArtifacts.subtracting(inUse)
+        deferredArtifacts.subtract(released)
+        return released
+    }
+}

@@ -155,6 +155,86 @@ final class TorrentPayloadDeletionServiceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: showDirectory.path))
     }
 
+    func testRetainedTorrentWithNestedSymlinkedSaveRootKeepsSharedEntry() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let root = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        let folder = root.appendingPathComponent("bundle", isDirectory: true)
+        let alias = bundle.rootURL.appendingPathComponent("other-save-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
+        let shared = folder.appendingPathComponent("Café.bin")
+        let exclusive = folder.appendingPathComponent("only-removed.bin")
+        let other = folder.appendingPathComponent("only-kept.bin")
+        let data = Data("same bytes in both manifests".utf8)
+        for file in [shared, exclusive, other] { try data.write(to: file) }
+
+        let removed = makeTestRecord(infoHash: "removed", savePath: root.path, selectedFileIndices: [0, 1],
+                                     selectedFileRelativePaths: ["bundle/Café.bin", "bundle/only-removed.bin"],
+                                     selectedFileCount: 2, totalFileCount: 2)
+        // An insensitive volume accepts another case; both names below are canonically equivalent.
+        let sensitive = try folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames
+        let sharedName = sensitive == false ? "CAFE\u{0301}.BIN" : "Cafe\u{0301}.bin"
+        let kept = makeTestRecord(infoHash: "kept", savePath: alias.path, selectedFileIndices: [0, 1],
+                                  selectedFileRelativePaths: [sharedName, "only-kept.bin"],
+                                  selectedFileCount: 2, totalFileCount: 2)
+        let outcome = await bundle.payloadDeletionService.deletePayload(for: removed, protecting: [kept], pendingFiles: [])
+        guard case .deleted(let report) = outcome else { return XCTFail("Expected verified deletion") }
+        XCTAssertEqual(report.protectedManagedFileCount, 1)
+        XCTAssertEqual(report.deletedManagedFileCount, 1)
+        XCTAssertEqual(report.unsafeManagedFileCount, 0)
+        XCTAssertEqual(try Data(contentsOf: shared), data)
+        XCTAssertEqual(try Data(contentsOf: other), data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exclusive.path))
+    }
+
+    func testUnresolvedSurvivorProtectsItsTreeAndDoesNotBlockUnrelatedFiles() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let root = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        let nested = root.appendingPathComponent("unknown", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let inside = nested.appendingPathComponent("shared.bin")
+        let outside = root.appendingPathComponent("exclusive.bin")
+        let bytes = Data("keep where ownership is uncertain".utf8)
+        for file in [inside, outside] { try bytes.write(to: file) }
+        let target = makeTestRecord(savePath: root.path, selectedFileIndices: [0, 1],
+                                    selectedFileRelativePaths: ["unknown/shared.bin", "exclusive.bin"],
+                                    selectedFileCount: 2, totalFileCount: 2)
+        let unresolved = makeTestRecord(savePath: nested.path, selectedFileRelativePaths: ["../invalid"])
+        let offline = makeTestRecord(savePath: bundle.rootURL.appendingPathComponent("absent-volume").path)
+        let result = await bundle.payloadDeletionService.deletePayload(for: target, protecting: [unresolved, offline])
+        guard case .deleted(let report) = result else { return XCTFail("Expected the unaffected entry to be deleted") }
+        XCTAssertEqual(report.deletedManagedFileCount, 1)
+        XCTAssertEqual(report.unsafeManagedFileCount, 1)
+        XCTAssertEqual(try Data(contentsOf: inside), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path))
+    }
+
+    func testBatchNeverUnlinksRecreatedSharedFileDuringSecondRemoval() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let root = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        let folder = root.appendingPathComponent("bundle", isDirectory: true)
+        let target = folder.appendingPathComponent("shared.bin")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: target)
+        let a = makeTestRecord(infoHash: "a", savePath: root.path, selectedFileRelativePaths: ["bundle/shared.bin"])
+        let b = makeTestRecord(infoHash: "b", savePath: folder.path, selectedFileRelativePaths: ["shared.bin"])
+        let batch = await bundle.payloadDeletionService.protection(for: [], pendingFiles: [])
+        guard case .deleted(let first) = await bundle.payloadDeletionService.deletePayload(for: a, protection: batch)
+        else { return XCTFail("Expected the first deletion to complete") }
+        XCTAssertEqual(first.deletedManagedFileCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fresh = Data("created between two removals".utf8)
+        try fresh.write(to: target)
+        guard case .deleted(let second) = await bundle.payloadDeletionService.deletePayload(for: b, protection: batch)
+        else { return XCTFail("Expected the second deletion to recognize the processed entry") }
+        XCTAssertEqual(second.deletedManagedFileCount, 0)
+        XCTAssertEqual(try Data(contentsOf: target), fresh)
+    }
+
     func testDeletePayloadReturnsArchiveMissingReasonWhenArchiveWasPruned() async throws {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([

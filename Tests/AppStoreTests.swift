@@ -1697,15 +1697,15 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNotNil(persistedSnapshot.torrents.first?.resumeCheckpointedAt)
     }
 
-    func testRemoveTorrentPersistsDeletionAndCleansRestoreArtifacts() async throws {
+    func testRemovalPersistsImmediatelyAndCleansArtifactsAfterFailedDetachIsRetried() async throws {
         let engine = FakeTorrentEngine()
-        await engine.setRemoveError(TorrentEngineError(kind: .engineFailure, debugReason: "remove failed"))
 
         let saveRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("RemoveOnly-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
 
         let record = makeTestRecord(savePath: saveRoot.path)
+        await engine.setPersistentlyFailingDetach(id: record.id)
         let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
         addTeardownBlock {
             try? FileManager.default.removeItem(at: saveRoot)
@@ -1729,10 +1729,19 @@ final class AppStoreTests: XCTestCase {
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.directories.sessionSnapshotURL.path))
         XCTAssertTrue(try XCTUnwrap(snapshot).torrents.isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: archiveURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: bookmarkURL.path))
+        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archiveURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bookmarkURL.path))
+
+        await engine.setPersistentlyFailingDetach(id: nil)
+        let cleaned = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            !FileManager.default.fileExists(atPath: archiveURL.path)
+                && !FileManager.default.fileExists(atPath: bookmarkURL.path)
+        }
+        XCTAssertTrue(cleaned)
         let removeCalls = await engine.recordedRemoveCalls()
-        XCTAssertEqual(removeCalls, [RemovedTorrentCall(id: record.id)])
+        XCTAssertGreaterThanOrEqual(removeCalls.count, 2)
+        XCTAssertEqual(Set(removeCalls.map(\.id)), [record.id])
     }
 
     func testRemoveTorrentForgetsTrackedFiles() async throws {
