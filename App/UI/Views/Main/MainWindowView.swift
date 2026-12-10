@@ -9,6 +9,8 @@ struct MainWindowView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
+    @State private var receiptWindowVisible = false
+    @State private var receiptDate = Date()
     @State private var searchText = ""
     @State private var addTorrentEntryAlert: TorrentErrorState?
     @State private var showsRestoreStatus = false
@@ -131,6 +133,14 @@ struct MainWindowView: View {
                 openWindow(id: WindowID.addTorrentReview)
             }
         }
+        .background(WindowVisibilityReader(isVisible: $receiptWindowVisible))
+        .task { await store.loadAutomaticQuitReceipt() }
+        .onChange(of: receiptWindowVisible) { _, visible in
+            if visible { receiptDate = Date() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            if receiptWindowVisible { receiptDate = Date() }
+        }
         .onAppear {
             store.bootstrapRuntimeState()
             store.presentInitialOnboardingIfNeeded()
@@ -173,6 +183,17 @@ struct MainWindowView: View {
                     )
                     .transition(restoreStatusTransition)
                     .zIndex(1)
+                } else if receiptWindowVisible, let receipt = store.automaticQuitReceipt {
+                    LineMessageBar(
+                        title: L10n.string("automatic_quit.receipt.title", localeOverride: store.preferences.localeOverride),
+                        message: L10n.format("automatic_quit.receipt.body", localeOverride: store.preferences.localeOverride,
+                            defaultValue: "%@", RelativeDateFormatter.string(receipt.date, now: receiptDate,
+                                localeOverride: store.preferences.localeOverride)),
+                        buttons: [LineMessageBarButton(title: L10n.string("behavior_intro.got_it", localeOverride: store.preferences.localeOverride)) {
+                            Task { await store.acknowledgeAutomaticQuitReceipt(receipt.id) }
+                        }])
+                        .transition(restoreStatusTransition)
+                        .zIndex(1)
                 } else if store.isHaloSpeedNoticeVisible {
                     haloSpeedNoticeBar
                         .transition(restoreStatusTransition)
@@ -198,6 +219,7 @@ struct MainWindowView: View {
                     }
                     .animation(Motion.mainContentMode, value: displayedDropOffer)
             }
+            .animation(Motion.sessionRestoreStatusBar, value: store.automaticQuitReceipt)
             .animation(Motion.sessionRestoreStatusBar, value: store.isHaloSpeedNoticeVisible)
             .animation(Motion.sessionRestoreStatusBar, value: store.originalTorrentRemovalNotices.first)
             .animation(Motion.sessionRestoreStatusBar, value: store.selectionCountShownInBar != nil)

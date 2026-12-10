@@ -10,10 +10,12 @@ protocol TerminationPreparing: AnyObject {
     func prepareForTermination() async -> Bool
     /// Runs once the quit is decided, right before the app exits.
     func finishTermination() async
+    func recordAutomaticQuit() async
     func cancelTerminationPreparation()
 }
 
 // Existing manual/system handlers need no automatic-quit rollback.
 extension TerminationPreparing {
+    func recordAutomaticQuit() async {}
     func cancelTerminationPreparation() {}
 }

@@ -738,3 +738,13 @@
 "automatic_quit.debug.ready" = "Puedes iniciar la cuenta atrás de nuevo.";
 "automatic_quit.debug.finished" = "La cuenta atrás ha terminado. Esta ventana no cierra la aplicación.";
 "automatic_quit.debug.restart" = "Reiniciar la cuenta atrás";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "Cierre automático";
+"automatic_quit.notification.body" = "La descarga ha terminado. La app se está cerrando.";
+"automatic_quit.receipt.title" = "Comportamiento";
+"automatic_quit.receipt.body" = "%@, la app se cerró automáticamente al terminar las descargas, según los ajustes de comportamiento.";
+"automatic_quit.receipt.day.0" = "Hoy";
+"automatic_quit.receipt.day.1" = "Ayer";
+"automatic_quit.receipt.day.2" = "Anteayer";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

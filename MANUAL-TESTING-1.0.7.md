@@ -409,3 +409,24 @@ Release-сборка после добавления задержки: succeeded
 проверена владельцем; проверка задержки «Размера» на живых загрузках отложена.
 
 Финальная Release-сборка всей ветки перед слиянием 2026-12-09: succeeded.
+
+## Automatic exit feedback — 2026-12-10
+
+Pending manual verification (not exercised by the agent):
+- Finish the last download with automatic exit enabled, with the main window open,
+  minimized, and closed. Expect one final notification “Automatic exit” without
+  the torrent name; no duplicate ordinary completion for that last download.
+- Cancel the countdown, or add another download. Expect the ordinary completion
+  notification and no new successful-exit receipt.
+- Reopen after automatic exit: Behavior bar shows a relative date without time.
+  Close/reopen without “Got it”: keep it. A background launch must not consume it.
+- Acknowledge, reopen: no bar. Complete another automatic exit: a new bar appears.
+- With completed-card removal enabled, check the receipt on the empty list.
+- With notifications denied in macOS, automatic exit and the next-launch bar still work.
+
+Automated verification for this change: focused receipt, cancellation, date and
+termination-flow checks passed; Release build passed. Full suite: 1246 passed,
+7 opt-in/environment skips, 1 failure in
+`LibtorrentEngineResumeDataTests.testRelaunchedSeedOnlyDownloadsItsDamagedPieceAfterOrdinarySlotOpens`
+(checking instead of downloading at line 338). Its isolated rerun passed without
+code changes. The full run is therefore not recorded as entirely green.

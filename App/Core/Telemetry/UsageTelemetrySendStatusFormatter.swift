@@ -63,9 +63,7 @@ nonisolated enum UsageTelemetrySendStatusFormatter {
         }
 
         let calendar = inputCalendar
-        let startOfNow = calendar.startOfDay(for: now)
-        let startOfSentDate = calendar.startOfDay(for: lastSentAt)
-        let daysAgo = calendar.dateComponents([.day], from: startOfSentDate, to: startOfNow).day ?? 0
+        let daysAgo = RelativeDateFormatter.daysAgo(lastSentAt, now: now, calendar: calendar)
 
         switch daysAgo {
         case ..<1:

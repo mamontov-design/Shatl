@@ -730,3 +730,13 @@
 "automatic_quit.debug.ready" = "カウントダウンをもう一度開始できます。";
 "automatic_quit.debug.finished" = "カウントダウンが終了しました。このウインドウではアプリは終了しません。";
 "automatic_quit.debug.restart" = "カウントダウンを再開始";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "自動終了";
+"automatic_quit.notification.body" = "ダウンロードが完了しました。アプリを終了します。";
+"automatic_quit.receipt.title" = "動作";
+"automatic_quit.receipt.body" = "%@、ダウンロードの完了後、動作設定に従ってアプリが自動終了しました。";
+"automatic_quit.receipt.day.0" = "今日";
+"automatic_quit.receipt.day.1" = "昨日";
+"automatic_quit.receipt.day.2" = "一昨日";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

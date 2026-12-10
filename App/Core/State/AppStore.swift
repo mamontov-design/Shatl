@@ -314,6 +314,27 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         didSet { refreshIdleSleepPolicy(); refreshAutomaticRemoval() }
     }
     let automaticQuit = AutomaticQuitCoordinator()
+    private let automaticQuitReceipts: AutomaticQuitReceiptStore
+    @Published private(set) var automaticQuitReceipt: AutomaticQuitReceipt?
+
+    func loadAutomaticQuitReceipt() async {
+        do { automaticQuitReceipt = try await automaticQuitReceipts.load() }
+        catch { Self.logger.error("Cannot read automatic quit receipt: \(error)") }
+    }
+
+    func acknowledgeAutomaticQuitReceipt(_ id: UUID) async {
+        do {
+            try await automaticQuitReceipts.acknowledge(id: id)
+            if automaticQuitReceipt?.id == id { automaticQuitReceipt = nil }
+        } catch { Self.logger.error("Cannot acknowledge automatic quit receipt: \(error)") }
+    }
+
+    func recordAutomaticQuit() async {
+        do { try await automaticQuitReceipts.save(AutomaticQuitReceipt(date: Date())) }
+        catch { Self.logger.error("Cannot save automatic quit receipt: \(error)") }
+        await userEvents.finishAutomaticQuit(localeOverride: preferences.localeOverride)
+    }
+
     private func refreshAutomaticQuit(completed: Bool = false) {
         automaticQuit.synchronize(records: torrents, enabled: preferences.quitsAfterDownloads,
             busy: (didBootstrap && !didCompleteRuntimeBootstrap) || sessionLoadIssue != nil
@@ -481,6 +502,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         self.addTorrentReview = AddTorrentReviewModel(engine: engine)
         self.sessionStore = sessionStore
         self.torrentArchiveStore = torrentArchiveStore
+        self.automaticQuitReceipts = AutomaticQuitReceiptStore(directory: torrentArchiveStore.directories.applicationSupportURL)
         self.bookmarkStore = bookmarkStore
         self.sessionRestoreCoordinator = sessionRestoreCoordinator
         self.diskIssueDetector = diskIssueDetector
@@ -514,6 +536,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
         let resolvedPreferences = preferences ?? preferencesStore?.load() ?? .defaultValue
         self.preferenceValues = PreferenceValues(resolvedPreferences)
+        automaticQuit.onCancel = { [weak userEvents] in userEvents?.cancelDeferredCompletion() }
         torrentListStatus.update(settings: .init(preferences: resolvedPreferences), facts: .init())
         self.portForwardingIndicator = PortForwardingIndicator(
             isEnabled: resolvedPreferences.opensRouterPortAutomatically,
@@ -3964,6 +3987,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard !snapshots.isEmpty else { return }
 
         let snapshotsByID = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
+        userEvents.beginCompletionBatch()
         var updatedTorrents = torrents
         var shouldRefreshSelectedNavigationAvailability = false
         var durableChange = DurableSnapshotChange.none
@@ -4141,6 +4165,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         // Before the records, whose change rebuilds the cards.
         transferSpeedLevels = speedLevels
         replaceTorrentRecords(updatedTorrents, notifyStore: false, mayReorder: false)
+        userEvents.endCompletionBatch(deferringLast: automaticQuit.isAwaitingAutomaticQuit)
         if shouldRefreshSelectedNavigationAvailability {
             refreshSelectedTorrentNavigationAvailability()
         }

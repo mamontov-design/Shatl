@@ -8,6 +8,22 @@ import XCTest
 
 @MainActor
 final class ShatlTerminationFlowTests: XCTestCase {
+    func testOnlySuccessfulAutomaticTerminationRecordsReceiptAfterShutdown() async {
+        for source in [TerminationRequestSource.automatic, .user, .system] {
+            let handler = ScriptedTerminationHandler(results: [true])
+            let result = await TerminationFlow.resolve(handler: handler, source: source,
+                presenter: ScriptedFailurePresenter(choices: []))
+            XCTAssertTrue(result)
+            XCTAssertEqual(handler.receiptCount, source == .automatic ? 1 : 0)
+        }
+        let failed = ScriptedTerminationHandler(results: [false])
+        let result = await TerminationFlow.resolve(handler: failed, source: .automatic,
+            presenter: ScriptedFailurePresenter(choices: []))
+        XCTAssertFalse(result)
+        XCTAssertEqual(failed.receiptCount, 0)
+        XCTAssertEqual(failed.finishCount, 0)
+    }
+
     func testAutomaticSaveFailureStaysWithoutDialogOrShutdown() async {
         let handler = ScriptedTerminationHandler(results: [false])
         let presenter = ScriptedFailurePresenter(choices: [])
@@ -27,6 +43,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(handler.callCount, 1)
         XCTAssertEqual(handler.finishCount, 0)
         XCTAssertEqual(handler.cancelCount, 1)
+        XCTAssertEqual(handler.receiptCount, 0)
     }
 
     func testSuccessfulSaveQuitsWithoutDialog() async {
@@ -279,6 +296,11 @@ private final class ScriptedTerminationHandler: TerminationPreparing {
     private var results: [Bool]
     private let onFinish: () -> Void
     private(set) var callCount = 0
+    private(set) var receiptCount = 0
+    func recordAutomaticQuit() async {
+        XCTAssertEqual(finishCount, 1)
+        receiptCount += 1
+    }
     private(set) var finishCount = 0
     private(set) var cancelCount = 0
     func cancelTerminationPreparation() { cancelCount += 1 }

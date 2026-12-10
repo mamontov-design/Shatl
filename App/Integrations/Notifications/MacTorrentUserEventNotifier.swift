@@ -20,6 +20,29 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
         }
     }
 
+    // Bound the wait even if the notification service does not respond.
+    func notifyBeforeTermination(_ notification: TorrentUserNotification, badgeCount: Int) async {
+        await withCheckedContinuation { continuation in
+            let completion = Completion(continuation)
+            UNUserNotificationCenter.current().add(Self.request(for: notification, badgeCount: badgeCount)) { error in
+                Task { @MainActor in
+                    if let error { Self.logger.error("Failed to schedule exit notification: \(error)") }
+                    completion.finish()
+                }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                completion.finish()
+            }
+        }
+    }
+
+    private final class Completion {
+        var continuation: CheckedContinuation<Void, Never>?
+        init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+        func finish() { continuation?.resume(); continuation = nil }
+    }
+
     private static func request(
         for notification: TorrentUserNotification,
         badgeCount: Int
@@ -31,6 +54,10 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
         let identifier: String
 
         switch notification {
+        case .automaticQuit(let localeOverride):
+            identifier = "automatic-quit"
+            content.title = L10n.string("automatic_quit.notification.title", localeOverride: localeOverride)
+            content.body = L10n.string("automatic_quit.notification.body", localeOverride: localeOverride)
         case .downloadCompleted(let torrentID, let torrentTitle, let localeOverride):
             identifier = "torrent.download-completed.\(torrentID.uuidString)"
             content.title = L10n.string(

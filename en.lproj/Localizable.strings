@@ -738,3 +738,13 @@
 "automatic_quit.debug.ready" = "You can start the countdown again.";
 "automatic_quit.debug.finished" = "The countdown has finished. This window does not quit the app.";
 "automatic_quit.debug.restart" = "Restart countdown";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "Automatic exit";
+"automatic_quit.notification.body" = "Downloading is complete. The app is closing.";
+"automatic_quit.receipt.title" = "Behavior";
+"automatic_quit.receipt.body" = "%@, the app exited automatically after downloading finished, as configured in Behavior settings.";
+"automatic_quit.receipt.day.0" = "Today";
+"automatic_quit.receipt.day.1" = "Yesterday";
+"automatic_quit.receipt.day.2" = "The day before yesterday";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

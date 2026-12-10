@@ -149,33 +149,7 @@ struct DataSettingsTab: View {
     /// named in words; counts from two on come from the system, in the
     /// language's own plural.
     private func reportAgeText(_ age: UsageTelemetryReportAge) -> String {
-        let localeOverride = store.preferences.localeOverride
-        let components: DateComponents
-        switch age {
-        case .weeks(1):
-            return L10n.string("settings.data.status.age.week", localeOverride: localeOverride)
-        case .months(1):
-            return L10n.string("settings.data.status.age.month", localeOverride: localeOverride)
-        case .halfYear:
-            return L10n.string("settings.data.status.age.half_year", localeOverride: localeOverride)
-        case .years(1):
-            return L10n.string("settings.data.status.age.year", localeOverride: localeOverride)
-        case .yearAndHalf:
-            return L10n.string("settings.data.status.age.year_and_half", localeOverride: localeOverride)
-        case .days(let days):
-            components = DateComponents(day: -days)
-        case .weeks(let weeks):
-            components = DateComponents(weekOfMonth: -weeks)
-        case .months(let months):
-            components = DateComponents(month: -months)
-        case .years(let years):
-            components = DateComponents(year: -years)
-        }
-
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = L10n.locale(for: localeOverride)
-        formatter.unitsStyle = .full
-        return formatter.localizedString(from: components)
+        RelativeDateFormatter.ageText(age, localeOverride: store.preferences.localeOverride)
     }
 
     /// The day and the month, and the year too when it is not this one.

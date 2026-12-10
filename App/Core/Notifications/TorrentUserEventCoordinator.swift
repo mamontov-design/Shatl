@@ -8,6 +8,32 @@ import Foundation
 /// Locale arguments stay lazy so ignored runtime ticks do not read preferences.
 @MainActor
 final class TorrentUserEventCoordinator {
+    private var completionBatch: [(event: TorrentUserNotification, badge: Int)]? = nil
+    private var deferredCompletion: TorrentUserNotification?
+    func beginCompletionBatch() { completionBatch = [] }
+    func endCompletionBatch(deferringLast: Bool) {
+        var events = completionBatch ?? []
+        completionBatch = nil
+        if deferringLast, let last = events.popLast() {
+            cancelDeferredCompletion()
+            deferredCompletion = last.event
+        }
+        for entry in events { userEventNotifier?.notify(entry.event, badgeCount: entry.badge) }
+    }
+    func cancelDeferredCompletion() {
+        guard let event = deferredCompletion else { return }
+        deferredCompletion = nil
+        userEventNotifier?.notify(event, badgeCount: userEventBadgeCount)
+    }
+    func finishAutomaticQuit(localeOverride: LocaleOverride) async {
+        guard deferredCompletion != nil else { return }
+        deferredCompletion = nil
+        await userEventNotifier?.notifyBeforeTermination(.automaticQuit(localeOverride: localeOverride), badgeCount: userEventBadgeCount)
+    }
+    private func send(_ event: TorrentUserNotification, badgeCount: Int) {
+        if completionBatch != nil { completionBatch?.append((event, badgeCount)) }
+        else { userEventNotifier?.notify(event, badgeCount: badgeCount) }
+    }
     private let userEventNotifier: (any TorrentUserEventNotifying)?
     private let userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)?
     private var allowsUserFacingNotifications: Bool
@@ -74,14 +100,10 @@ final class TorrentUserEventCoordinator {
 
         notifiedCompletedTorrentIDs.insert(torrent.id)
         registerUnreadCompletionIfNeeded(torrentID: torrent.id)
-        userEventNotifier?.notify(
-            .downloadCompleted(
-                torrentID: torrent.id,
-                torrentTitle: torrent.displayName,
-                localeOverride: localeOverride()
-            ),
-            badgeCount: userEventBadgeCount
-        )
+        let event = TorrentUserNotification.downloadCompleted(
+            torrentID: torrent.id, torrentTitle: torrent.displayName, localeOverride: localeOverride())
+        send(event, badgeCount: userEventBadgeCount)
+
     }
 
     /// A download the engine stopped while running, told once per stop, so a
@@ -113,7 +135,7 @@ final class TorrentUserEventCoordinator {
             hasOneFile: torrent.selectedFileCount == 1,
             localeOverride: localeOverride()
         )
-        userEventNotifier?.notify(
+        send(
             .downloadStopped(
                 torrentID: torrent.id,
                 torrentTitle: torrent.displayName,
@@ -149,7 +171,7 @@ final class TorrentUserEventCoordinator {
 
         notifiedPersistentIssueKeys.insert(notificationKey)
         registerUnreadPersistentIssueIfNeeded(notificationKey)
-        userEventNotifier?.notify(
+        send(
             .persistentIssue(
                 torrentID: torrent.id,
                 issueKind: issue.kind,

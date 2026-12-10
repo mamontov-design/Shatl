@@ -738,3 +738,13 @@
 "automatic_quit.debug.ready" = "Sie können den Countdown erneut starten.";
 "automatic_quit.debug.finished" = "Der Countdown ist abgelaufen. Dieses Fenster beendet die App nicht.";
 "automatic_quit.debug.restart" = "Countdown neu starten";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "Automatisches Beenden";
+"automatic_quit.notification.body" = "Der Download ist abgeschlossen. Die App wird beendet.";
+"automatic_quit.receipt.title" = "Verhalten";
+"automatic_quit.receipt.body" = "%@ wurde die App nach Abschluss der Downloads automatisch beendet, wie in den Verhaltenseinstellungen festgelegt.";
+"automatic_quit.receipt.day.0" = "Heute";
+"automatic_quit.receipt.day.1" = "Gestern";
+"automatic_quit.receipt.day.2" = "Vorgestern";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

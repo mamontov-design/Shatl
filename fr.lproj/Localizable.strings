@@ -738,3 +738,13 @@
 "automatic_quit.debug.ready" = "Vous pouvez relancer le compte à rebours.";
 "automatic_quit.debug.finished" = "Le compte à rebours est terminé. Cette fenêtre ne ferme pas l’application.";
 "automatic_quit.debug.restart" = "Relancer le compte à rebours";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "Fermeture automatique";
+"automatic_quit.notification.body" = "Le téléchargement est terminé. L’application se ferme.";
+"automatic_quit.receipt.title" = "Comportement";
+"automatic_quit.receipt.body" = "%@, l’application s’est fermée automatiquement après la fin des téléchargements, conformément aux réglages de comportement.";
+"automatic_quit.receipt.day.0" = "Aujourd’hui";
+"automatic_quit.receipt.day.1" = "Hier";
+"automatic_quit.receipt.day.2" = "Avant-hier";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

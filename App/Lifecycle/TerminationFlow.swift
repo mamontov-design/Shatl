@@ -80,6 +80,7 @@ enum TerminationFlow {
             }
             willFinish()
             await handler.finishTermination()
+            if source == .automatic { await handler.recordAutomaticQuit() }
         }
         return shouldTerminate
     }

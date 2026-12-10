@@ -730,3 +730,13 @@
 "automatic_quit.debug.ready" = "可以重新开始倒计时。";
 "automatic_quit.debug.finished" = "倒计时已结束。此窗口不会退出应用。";
 "automatic_quit.debug.restart" = "重新开始倒计时";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "自动退出";
+"automatic_quit.notification.body" = "下载已完成。应用正在退出。";
+"automatic_quit.receipt.title" = "行为";
+"automatic_quit.receipt.body" = "%@，下载完成后，应用按照“行为”设置自动退出。";
+"automatic_quit.receipt.day.0" = "今天";
+"automatic_quit.receipt.day.1" = "昨天";
+"automatic_quit.receipt.day.2" = "前天";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

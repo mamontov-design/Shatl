@@ -101,6 +101,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
         let source: TerminationRequestSource = incomingSource == .system ? .system
             : (requestsAutomaticQuit ? .automatic : .user)
         requestsAutomaticQuit = false
+        if source != .automatic { automaticQuitDidCancel() }
         let presenter = terminationFailurePresenter
         let confirmQuit = quitConfirmation
         Task { [weak self, weak sender] in

@@ -754,3 +754,13 @@
 "automatic_quit.debug.ready" = "Можно запустить отсчёт снова.";
 "automatic_quit.debug.finished" = "Отсчёт завершён. В этом окне приложение не закрывается.";
 "automatic_quit.debug.restart" = "Запустить отсчёт заново";
+
+// Automatic exit receipt
+"automatic_quit.notification.title" = "Автоматический выход";
+"automatic_quit.notification.body" = "Скачивание завершено. Приложение закрывается.";
+"automatic_quit.receipt.title" = "Поведение";
+"automatic_quit.receipt.body" = "%@ приложение автоматически завершило работу после окончания скачивания — согласно настройке в разделе «Поведение».";
+"automatic_quit.receipt.day.0" = "Сегодня";
+"automatic_quit.receipt.day.1" = "Вчера";
+"automatic_quit.receipt.day.2" = "Позавчера";
+"automatic_quit.receipt.earlier" = "%@ (%@)";

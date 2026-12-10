@@ -868,6 +868,21 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   Cancelling an idle countdown must keep its published values quiet. Queue
   changes can cancel it repeatedly, and the main window observes this coordinator.
 
+- Automatic-exit feedback (2026-12-10): completion notifications are collected
+  for the entire snapshot batch. Only its last event is deferred when the quit
+  coordinator is armed (including pending completed-card cleanup). Cancellation
+  releases the ordinary completion once. A successful automatic termination
+  sends “Automatic exit” instead, after save/revalidation/shutdown; the macOS
+  delivery request is awaited for at most two seconds. Manual/system exits cancel
+  a pending automatic notification. Notification permissions remain system-owned.
+  `AutomaticQuitReceiptStore` atomically stores the latest exit ID/date separately
+  from session.json, only in the successful automatic path. Loading never consumes
+  it. MainWindowView shows LineMessageBar when its window is visible, below higher
+  priority persistence/restore/removal/selection notices, including an empty list.
+  “Got it” acknowledges that ID; hidden launches and reopening preserve it.
+  RelativeDateFormatter shares calendar-day/age formatting with telemetry, without
+  exact time. Visibility/day changes refresh the date; no polling is introduced.
+
 - Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
   preferences. Only when off, downloading/checking records without errors or
   saved-for-later status hold one `PreventUserIdleSystemSleep` assertion via

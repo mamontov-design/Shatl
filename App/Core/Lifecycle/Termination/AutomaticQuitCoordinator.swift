@@ -18,6 +18,8 @@ final class AutomaticQuitCoordinator: ObservableObject {
     }
     @Published private(set) var countdown = Countdown()
     var isWindowOpen: () -> Bool = { true }
+    var onCancel: (() -> Void)?
+    var isAwaitingAutomaticQuit: Bool { armed || hasRequestedQuit || presentationID != nil }
     var requestQuit: (() -> Void)?
     private let now: () -> ContinuousClock.Instant
     private let wait: @MainActor (Duration) async throws -> Void
@@ -133,6 +135,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     }
 
     func cancel() {
+        onCancel?()
         let remaining = remainingTime()
         generation += 1
         stopTimer()
