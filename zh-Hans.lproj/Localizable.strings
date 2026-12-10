@@ -445,6 +445,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "快照更新诊断";
 "settings.debug.logging.add_torrent_review_diagnostics" = "添加种子窗口诊断";
 "settings.debug.logging.card_layout_diagnostics" = "卡片布局诊断";
+"settings.debug.conductor_from_three" = "有三个或更多活跃下载时启用指挥器";
 "settings.debug.list_scroll_readout" = "显示列表滚动速度";
 "settings.debug.tracker_probe.section" = "查询 Tracker";
 "settings.debug.tracker_probe.caption" = "已停止的下载会向其 Tracker 查询该种子的做种者和下载者数量，不会下载任何内容。";

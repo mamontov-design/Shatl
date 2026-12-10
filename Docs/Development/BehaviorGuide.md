@@ -240,7 +240,9 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   not wait: they stand still and their pause would show. Store tests build
   the conductor with `spreadsCardNumbers: false` so they read numbers right
   after a snapshot. In Debug, "Показывать скорость прокрутки списка" shows
-  the speed and the waiting cards over the list.
+  the speed and the waiting cards over the list. A separate Debug setting enables
+  the conductor from three downloading or checking torrents. It changes only
+  row scheduling and defaults to off.
 
 - Arrow keys do not select cards. Every step drew the whole list anew, and
   with 15 active downloads a held arrow gave one frame of 60-70 ms per step

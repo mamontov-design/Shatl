@@ -287,6 +287,13 @@ struct SettingsView: View {
                     localizedTitle: "settings.debug.list_scroll_readout",
                     isOn: binding(for: \.showsListScrollReadout)
                 )
+
+                SettingsParameterDivider()
+
+                SettingsToggleRow(
+                    localizedTitle: "settings.debug.conductor_from_three",
+                    isOn: binding(for: \.conductsFromThreeDownloads)
+                )
             }
 
             TrackerProbeSettingsSection()

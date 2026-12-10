@@ -453,6 +453,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "Diagnostic des mises à jour snapshot";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Diagnostic de la fenêtre « Ajouter un torrent »";
 "settings.debug.logging.card_layout_diagnostics" = "Diagnostic de la mise en page des cartes";
+"settings.debug.conductor_from_three" = "Activer le chef d’orchestre dès trois téléchargements actifs";
 "settings.debug.list_scroll_readout" = "Afficher la vitesse de défilement de la liste";
 "settings.debug.tracker_probe.section" = "Interrogation des trackers";
 "settings.debug.tracker_probe.caption" = "Les téléchargements arrêtés demandent à leurs trackers combien de seeds et de leechers compte le torrent. Rien n’est téléchargé.";

@@ -453,6 +453,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "Snapshot update diagnostics";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Add Torrent window diagnostics";
 "settings.debug.logging.card_layout_diagnostics" = "Card layout diagnostics";
+"settings.debug.conductor_from_three" = "Enable the conductor for three or more active downloads";
 "settings.debug.list_scroll_readout" = "Show list scroll speed";
 "settings.debug.tracker_probe.section" = "Tracker probe";
 "settings.debug.tracker_probe.caption" = "Stopped downloads ask their trackers how many seeds and leechers the torrent has. Nothing is downloaded.";

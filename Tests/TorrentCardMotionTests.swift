@@ -121,6 +121,26 @@ final class TorrentCardMotionTests: XCTestCase {
 /// and a count wavering at a threshold does not switch them back and forth.
 @MainActor
 final class CardSimplificationTests: XCTestCase {
+    #if DEBUG
+    @MainActor
+    func testDebugConductorThresholdOnlyChangesScheduling() {
+        let records = [TorrentStatus.downloading, .downloading, .checking, .seeding].map { makeTestRecord(status: $0) }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        XCTAssertFalse(store.rowUpdateConductor.isConducting)
+        store.preferences.conductsFromThreeDownloads = true
+        XCTAssertTrue(store.rowUpdateConductor.isConducting)
+        XCTAssertEqual(store.cardSimplification, .full)
+        store.torrents = records.filter { $0.status != .checking }
+        XCTAssertFalse(store.rowUpdateConductor.isConducting)
+        store.torrents = records
+        XCTAssertTrue(store.rowUpdateConductor.isConducting)
+        store.preferences.conductsFromThreeDownloads = false
+        XCTAssertFalse(store.rowUpdateConductor.isConducting)
+    }
+    #endif
+
     func testLevelsStartAtTenAndTwentyFiveActiveDownloads() {
         func level(_ count: Int) -> CardSimplificationLevel {
             CardSimplificationLevel.level(activeDownloads: count, previous: .full)

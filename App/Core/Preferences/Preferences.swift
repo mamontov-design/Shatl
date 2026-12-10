@@ -151,6 +151,9 @@ nonisolated struct Preferences: Equatable, Codable, Sendable {
     /// Debug: a readout over the list with its scroll speed and the cards
     /// that wait for their point in the second (`TorrentRowUpdateConductor`).
     var showsListScrollReadout = false
+    #if DEBUG
+    var conductsFromThreeDownloads = false
+    #endif
     var defaultDownloadPath: String
     var defaultDownloadBookmarkData: Data?
     static let downloadQueueLimits = [1, 5, 10, 15]
@@ -260,6 +263,9 @@ extension Preferences {
         case isCardLayoutDiagnosticsLoggingEnabled
         case isDownloadTasterDiagnosticsLoggingEnabled
         case showsListScrollReadout
+    #if DEBUG
+        case conductsFromThreeDownloads
+    #endif
         case defaultDownloadPath
         case defaultDownloadBookmarkData
         case downloadQueueEnabled
@@ -324,6 +330,9 @@ extension Preferences {
         isDownloadTasterDiagnosticsLoggingEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .isDownloadTasterDiagnosticsLoggingEnabled
         ) ?? false
+        #if DEBUG
+        conductsFromThreeDownloads = try container.decodeIfPresent(Bool.self, forKey: .conductsFromThreeDownloads) ?? false
+        #endif
         showsListScrollReadout = try container.decodeIfPresent(
             Bool.self,
             forKey: .showsListScrollReadout

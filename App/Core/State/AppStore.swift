@@ -1146,14 +1146,19 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     /// Before the rows: the level enters every card through its inputs.
     private func updateCardSimplification() {
+        let activeDownloads = CardSimplificationLevel.activeDownloadCount(in: torrents)
         automaticCardSimplification = CardSimplificationLevel.level(
-            activeDownloads: CardSimplificationLevel.activeDownloadCount(in: torrents),
+            activeDownloads: activeDownloads,
             previous: automaticCardSimplification
         )
         if cardSimplification != automaticCardSimplification {
             cardSimplification = automaticCardSimplification
         }
-        rowUpdateConductor.setConducting(cardSimplification == .lightest)
+        var conducts = cardSimplification == .lightest
+        #if DEBUG
+        if preferences.conductsFromThreeDownloads && activeDownloads >= 3 { conducts = true }
+        #endif
+        rowUpdateConductor.setConducting(conducts)
     }
 
     private static func presentedProgress(for record: TorrentRecord) -> Double {

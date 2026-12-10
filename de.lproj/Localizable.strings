@@ -453,6 +453,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "Diagnose der Snapshot-Aktualisierungen";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Diagnose des Fensters „Torrent hinzufügen“";
 "settings.debug.logging.card_layout_diagnostics" = "Diagnose des Kartenlayouts";
+"settings.debug.conductor_from_three" = "Dirigent ab drei aktiven Downloads";
 "settings.debug.list_scroll_readout" = "Scrollgeschwindigkeit der Liste anzeigen";
 "settings.debug.tracker_probe.section" = "Tracker-Abfrage";
 "settings.debug.tracker_probe.caption" = "Gestoppte Downloads fragen ihre Tracker, wie viele Seeds und Leecher der Torrent hat. Es wird nichts heruntergeladen.";

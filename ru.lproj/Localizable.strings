@@ -469,6 +469,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "Диагностика snapshot‑обновлений";
 "settings.debug.logging.add_torrent_review_diagnostics" = "Диагностика окна добавления торрента";
 "settings.debug.logging.card_layout_diagnostics" = "Диагностика раскладки карточек";
+"settings.debug.conductor_from_three" = "Включать Дирижёра от трёх активных загрузок";
 "settings.debug.list_scroll_readout" = "Показывать скорость прокрутки списка";
 "settings.debug.tracker_probe.section" = "Опрос трекеров";
 "settings.debug.tracker_probe.caption" = "Остановленные загрузки спрашивают у трекеров, сколько у раздачи сидов и личеров. Ничего не скачивается.";

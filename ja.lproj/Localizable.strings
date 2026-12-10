@@ -445,6 +445,7 @@
 "settings.debug.logging.snapshot_diagnostics" = "スナップショット更新診断";
 "settings.debug.logging.add_torrent_review_diagnostics" = "トレント追加ウインドウの診断";
 "settings.debug.logging.card_layout_diagnostics" = "カードレイアウトの診断";
+"settings.debug.conductor_from_three" = "進行中のダウンロードが3件以上でコンダクターを有効にする";
 "settings.debug.list_scroll_readout" = "リストのスクロール速度を表示";
 "settings.debug.tracker_probe.section" = "トラッカーの照会";
 "settings.debug.tracker_probe.caption" = "停止中のダウンロードが、トレントのシードとリーチャーの数をトラッカーに問い合わせます。何もダウンロードされません。";
