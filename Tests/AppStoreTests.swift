@@ -1697,7 +1697,7 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNotNil(persistedSnapshot.torrents.first?.resumeCheckpointedAt)
     }
 
-    func testRemovalPersistsImmediatelyAndCleansArtifactsAfterFailedDetachIsRetried() async throws {
+    func testRemoveTorrentPersistsDeletionAndCleansRestoreArtifacts() async throws {
         let engine = FakeTorrentEngine()
 
         let saveRoot = FileManager.default.temporaryDirectory
