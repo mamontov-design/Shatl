@@ -418,10 +418,12 @@ struct TorrentCardView: View, Equatable {
             GroupSeedingMenuToggle(selection: selection, onChange: onSetGroupSeeding)
         } else if row.showsStopAfterDownloadSetting && !row.isSelectedWithOthers {
             Divider()
-            Toggle("add_torrent.review.seed_after_download", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { !row.stopAfterDownload },
                 set: { onSetStopAfterDownload(!$0) }
-            ))
+            )) {
+                Label("add_torrent.review.seed_after_download", systemImage: "square.and.arrow.up")
+            }
             .disabled(!row.canChangeStopAfterDownload)
         }
     }

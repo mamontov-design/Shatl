@@ -414,7 +414,8 @@ private struct MetricsPresentationInfoPopover: View {
 extension SpeedDisplayLocation {
     var settingsSymbol: String {
         switch self {
-        case .window: "interface.window"
+        case .window:
+            if #available(macOS 27, *) { "interface.window" } else { "macwindow" }
         case .menuBar: "menubar.arrow.up.rectangle"
         case .dock: "dock.arrow.down.rectangle"
         }

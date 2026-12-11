@@ -740,7 +740,7 @@
 
 // Automatic exit receipt
 "automatic_quit.notification.title" = "自动退出";
-"automatic_quit.notification.body" = "下载已完成。应用正在退出。";
+"automatic_quit.notification.body" = "下载已完成。应用已退出。";
 "automatic_quit.receipt.title" = "行为";
 "automatic_quit.receipt.body" = "%@，下载完成后，应用按照“行为”设置自动退出。";
 "automatic_quit.receipt.day.0" = "今天";

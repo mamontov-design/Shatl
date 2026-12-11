@@ -748,7 +748,7 @@
 
 // Automatic exit receipt
 "automatic_quit.notification.title" = "Automatisches Beenden";
-"automatic_quit.notification.body" = "Der Download ist abgeschlossen. Die App wird beendet.";
+"automatic_quit.notification.body" = "Der Download ist abgeschlossen. Die App wurde beendet.";
 "automatic_quit.receipt.title" = "Verhalten";
 "automatic_quit.receipt.body" = "%@ wurde die App nach Abschluss der Downloads automatisch beendet, wie in den Verhaltenseinstellungen festgelegt.";
 "automatic_quit.receipt.day.0" = "Heute";

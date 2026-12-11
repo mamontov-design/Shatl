@@ -748,7 +748,7 @@
 
 // Automatic exit receipt
 "automatic_quit.notification.title" = "Fermeture automatique";
-"automatic_quit.notification.body" = "Le téléchargement est terminé. L’application se ferme.";
+"automatic_quit.notification.body" = "Le téléchargement est terminé. L’application est fermée.";
 "automatic_quit.receipt.title" = "Comportement";
 "automatic_quit.receipt.body" = "%@, l’application s’est fermée automatiquement après la fin des téléchargements, conformément aux réglages de comportement.";
 "automatic_quit.receipt.day.0" = "Aujourd’hui";

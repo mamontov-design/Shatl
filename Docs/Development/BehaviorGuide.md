@@ -966,6 +966,13 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   Cancelling an idle countdown must keep its published values quiet. Queue
   changes can cancel it repeatedly, and the main window observes this coordinator.
 
+- macOS 26 compatibility (2026-12-11): the window-only speed selector uses
+  `macwindow` below macOS 27 and `interface.window` from macOS 27, retaining
+  hierarchical rendering. Single/group seeding menu toggles explicitly use
+  `square.and.arrow.up`; native on/off/mixed semantics remain unchanged.
+  The automatic-exit notification now says the app has closed, since the
+  windows are already hidden when it is sent.
+
 - Automatic-exit feedback (2026-12-10): completion notifications are collected
   for the entire snapshot batch. Only its last event is deferred when the quit
   coordinator is armed (including pending completed-card cleanup). Cancellation

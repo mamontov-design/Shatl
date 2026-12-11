@@ -9,8 +9,10 @@ struct GroupSeedingMenuToggle: View {
     let onChange: ([UUID], Bool) -> Void
 
     var body: some View {
-        Toggle("add_torrent.review.seed_after_download", sources: bindings, isOn: \.self)
-            .disabled(!selection.isEnabled)
+        Toggle(sources: bindings, isOn: \.self) {
+            Label("add_torrent.review.seed_after_download", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!selection.isEnabled)
     }
 
     private var bindings: [Binding<Bool>] {

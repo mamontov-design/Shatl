@@ -748,7 +748,7 @@
 
 // Automatic exit receipt
 "automatic_quit.notification.title" = "Automatic exit";
-"automatic_quit.notification.body" = "Downloading is complete. The app is closing.";
+"automatic_quit.notification.body" = "Downloading is complete. The app has closed.";
 "automatic_quit.receipt.title" = "Behavior";
 "automatic_quit.receipt.body" = "%@, the app exited automatically after downloading finished, as configured in Behavior settings.";
 "automatic_quit.receipt.day.0" = "Today";

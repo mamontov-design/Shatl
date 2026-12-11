@@ -740,7 +740,7 @@
 
 // Automatic exit receipt
 "automatic_quit.notification.title" = "自動終了";
-"automatic_quit.notification.body" = "ダウンロードが完了しました。アプリを終了します。";
+"automatic_quit.notification.body" = "ダウンロードが完了し、アプリが終了しました。";
 "automatic_quit.receipt.title" = "動作";
 "automatic_quit.receipt.body" = "%@、ダウンロードの完了後、動作設定に従ってアプリが自動終了しました。";
 "automatic_quit.receipt.day.0" = "今日";
