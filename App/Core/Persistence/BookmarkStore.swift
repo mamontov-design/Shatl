@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Darwin
 import Foundation
 
 /// Restores access to user-selected folders after relaunch
@@ -19,11 +20,7 @@ actor BookmarkStore {
         do {
             try directories.ensureSessionDirectories()
             clearActiveScopedURL(for: torrentID)
-            let bookmarkData = try url.bookmarkData(
-                options: [.withSecurityScope],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
+            let bookmarkData = try makeBookmarkData(for: url)
 
             try bookmarkData.write(to: bookmarkURL(for: torrentID), options: .atomic)
         } catch {
@@ -41,6 +38,51 @@ actor BookmarkStore {
             // A bookmark is an additional reliability layer. If saving it fails,
             // session restoration can still try the canonical path.
         }
+    }
+
+    /// Stage a new destination before committing its ID and path to the session.
+    /// Only a bookmark that reopens the selected directory can be used by the engine.
+    func stageDestination(for id: UUID, url: URL, bookmarkData: Data?) throws {
+        let data = try bookmarkData ?? makeBookmarkData(for: url)
+        var isStale = false
+        let resolved = try URL(resolvingBookmarkData: data, options: [.withoutUI, .withSecurityScope],
+                               relativeTo: nil, bookmarkDataIsStale: &isStale)
+        guard !Self.isInTrash(url), !Self.isInTrash(resolved),
+              !Self.isInTrash(url.resolvingSymlinksInPath()),
+              !Self.isInTrash(resolved.resolvingSymlinksInPath()),
+              resolved.startAccessingSecurityScopedResource() else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+
+        do {
+            // Different spellings of the same directory (a symlink or a volume alias)
+            // are valid. A bookmark for a different directory must never be committed.
+            let chosenDirectory = try directoryStatus(at: url)
+            let bookmarkedDirectory = try directoryStatus(at: resolved)
+            guard chosenDirectory.st_dev == bookmarkedDirectory.st_dev,
+                  chosenDirectory.st_ino == bookmarkedDirectory.st_ino else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let currentData = isStale ? try makeBookmarkData(for: resolved) : data
+            try directories.ensureSessionDirectories()
+            try currentData.write(to: bookmarkURL(for: id), options: .atomic)
+        } catch {
+            resolved.stopAccessingSecurityScopedResource()
+            throw error
+        }
+
+        clearActiveScopedURL(for: id)
+        activeScopedURLs[id] = resolved
+    }
+
+    private func directoryStatus(at url: URL) throws -> stat {
+        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        var status = stat()
+        guard fstatat(AT_FDCWD, url.path, &status, 0) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        guard status.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }
+        return status
     }
 
     /// The folder a download is saved to, where it is now. A bookmark
@@ -75,7 +117,7 @@ actor BookmarkStore {
                 }
 
                 if isStale {
-                    try? refreshedBookmarkData(for: resolvedURL)
+                    try? makeBookmarkData(for: resolvedURL)
                         .write(to: bookmarkURL(for: torrentID), options: .atomic)
                 }
 
@@ -162,7 +204,7 @@ actor BookmarkStore {
         }
     }
 
-    private func refreshedBookmarkData(for url: URL) throws -> Data {
+    private func makeBookmarkData(for url: URL) throws -> Data {
         try url.bookmarkData(
             options: [.withSecurityScope],
             includingResourceValuesForKeys: nil,

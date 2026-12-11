@@ -71,6 +71,7 @@
 "single_instance.lock_unavailable.access" = "フォルダ「%@」にデータを書き込む権限がありません。Finder でフォルダとその中のファイルの読み出しと書き込みの権限を確認してから、アプリをもう一度開いてください。";
 "single_instance.lock_unavailable.space" = "フォルダ「%@」があるディスクの空き容量が不足しています。空き容量を増やしてから、アプリをもう一度開いてください。";
 "session.persistence.redownload_failed.message" = "ダウンロードを最初からやり直せませんでした。ディスクがいっぱいか、データフォルダにアクセスできません。空き容量を確保して「再確認」をクリックし、もう一度「再ダウンロード」をクリックしてください。";
+"session.persistence.change_folder_failed.message" = "選択したフォルダへのアクセス権を保存できませんでした。ダウンロード先は以前のフォルダのままです。ディスクの空き容量と書き込み権限を確認してから、「別のフォルダにダウンロード…」をクリックしてください。";
 
 "onboarding.action.next" = "次へ";
 "onboarding.action.not_now" = "今はしない";

@@ -73,6 +73,7 @@
 "single_instance.lock_unavailable.access" = "No tienes permiso para escribir datos en la carpeta «%@». Comprueba en el Finder los permisos de lectura y escritura de la carpeta y sus archivos. Luego vuelve a abrir la app.";
 "single_instance.lock_unavailable.space" = "No hay suficiente espacio libre en el disco que contiene la carpeta «%@». Libera espacio y vuelve a abrir la app.";
 "session.persistence.redownload_failed.message" = "La descarga no se reinició: el disco está lleno o no hay acceso a la carpeta de datos. Libera espacio, pulsa «Comprobar de nuevo» y vuelve a pulsar «Descargar de nuevo».";
+"session.persistence.change_folder_failed.message" = "No se pudo guardar el acceso a la carpeta elegida. La descarga conserva su carpeta anterior. Comprueba el espacio libre y los permisos de escritura y pulsa «Descargar en otra carpeta…».";
 
 "onboarding.action.next" = "Siguiente";
 "onboarding.action.not_now" = "Ahora no";

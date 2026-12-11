@@ -220,6 +220,71 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: addedArchiveURL.path))
     }
 
+    func testStaleUpdateCannotRestoreTheOldFolderOfTheSameAttempt() async throws {
+        let fixture = try makeFixture()
+        let original = makeTestRecord(savePath: "/previous")
+        var moved = original
+        moved.canonicalSavePath = "/chosen"
+        moved.destinationBookmarkID = UUID()
+
+        _ = await fixture.sessionStore.load()
+        await fixture.sessionStore.acceptInitialLoad()
+        let saved = await fixture.sessionStore.replaceAllRecordsForTesting(from: [moved])
+        XCTAssertEqual(saved, .saved)
+        let committed = try Data(contentsOf: fixture.directories.sessionSnapshotURL)
+
+        // Saving a download on a full disk changes its folder without creating a new attempt.
+        // A periodic save may already have captured the row with the old destination.
+        _ = await fixture.sessionStore.updateExisting(from: [original])
+        XCTAssertEqual(try Data(contentsOf: fixture.directories.sessionSnapshotURL), committed)
+        let reopened = await makeSessionStore(directories: fixture.directories).load()
+        XCTAssertEqual(reopened.snapshot?.torrents.first?.canonicalSavePath, moved.canonicalSavePath)
+        XCTAssertEqual(reopened.snapshot?.torrents.first?.bookmarkID, moved.bookmarkID)
+    }
+
+    func testRelaunchBeforeDestinationCommitRemovesOnlyTheStagedBookmark() async throws {
+        let fixture = try makeFixture()
+        let oldFolder = fixture.rootURL.appendingPathComponent("Original", isDirectory: true)
+        let newFolder = fixture.rootURL.appendingPathComponent("Chosen", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: newFolder, withIntermediateDirectories: true)
+        let record = makeTestRecord(savePath: oldFolder.path)
+        let session = fixture.sessionStore
+        _ = await session.load()
+        await session.acceptInitialLoad()
+        let saved = await session.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(saved, .saved)
+
+        func bookmarkURL(_ id: UUID) -> URL {
+            fixture.directories.bookmarksDirectoryURL.appendingPathComponent("\(id.uuidString).bookmark")
+        }
+        let original = try oldFolder.bookmarkData(options: [.withSecurityScope])
+        try original.write(to: bookmarkURL(record.bookmarkID), options: .atomic)
+        let pending = await session.reserveDestinationBookmark(for: record)
+        let stagedID = try XCTUnwrap(pending)
+        let staged = try newFolder.bookmarkData(options: [.withSecurityScope])
+        try staged.write(to: bookmarkURL(stagedID), options: .atomic)
+        let activeCleanup = await session.reconcileOrphanedArtifacts()
+        XCTAssertEqual(activeCleanup, .saved)
+        XCTAssertEqual(try Data(contentsOf: bookmarkURL(stagedID)), staged)
+
+        // A new process starts with no in-memory reservation. The last durable
+        // snapshot names the old folder; only accepting it permits deleting the orphan.
+        let relaunched = makeSessionStore(directories: fixture.directories)
+        let restored = await relaunched.load(expectsExistingSession: true)
+        let canonical = try XCTUnwrap(restored.snapshot?.torrents.first)
+        XCTAssertEqual(canonical.canonicalSavePath, oldFolder.path)
+        XCTAssertEqual(canonical.bookmarkID, record.bookmarkID)
+        let prematureCleanup = await relaunched.reconcileOrphanedArtifacts()
+        XCTAssertEqual(prematureCleanup, .blocked)
+        XCTAssertEqual(try Data(contentsOf: bookmarkURL(stagedID)), staged)
+        await relaunched.acceptInitialLoad()
+        let startupCleanup = await relaunched.reconcileOrphanedArtifacts()
+        XCTAssertEqual(startupCleanup, .saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bookmarkURL(stagedID).path))
+        XCTAssertEqual(try Data(contentsOf: bookmarkURL(record.bookmarkID)), original)
+    }
+
     func testUpdateExistingDoesNotReconcileUnrelatedArtifacts() async throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SessionStoreTests-\(UUID().uuidString)", isDirectory: true)
@@ -366,8 +431,10 @@ final class SessionStoreTests: XCTestCase {
             XCTAssertEqual(loadIssue(from: result), .unreadable)
             let criticalOutcome = await fixture.sessionStore.replaceAllRecordsForTesting(from: [])
             let progressOutcome = await fixture.sessionStore.updateExisting(from: [makeTestRecord()])
+            let cleanupOutcome = await fixture.sessionStore.reconcileOrphanedArtifacts()
             XCTAssertEqual(criticalOutcome, .blocked)
             XCTAssertEqual(progressOutcome, .blocked)
+            XCTAssertEqual(cleanupOutcome, .blocked)
             XCTAssertEqual(try Data(contentsOf: fixture.directories.sessionSnapshotURL), corruptData)
             for (url, originalData) in zip(artifactURLs, artifactData) {
                 XCTAssertEqual(try Data(contentsOf: url), originalData)

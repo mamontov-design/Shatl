@@ -3024,6 +3024,249 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(bundle.store.torrents.first?.persistentIssue?.statusBeforeIssue, .downloading)
     }
 
+    private struct DestinationFixture {
+        let bundle: TestStoreBundle
+        let engine: FakeTorrentEngine
+        let record: TorrentRecord
+        let original: URL
+        let destination: URL
+    }
+
+    private func makeDestinationFixture(
+        diskFull: Bool = false,
+        write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+    ) async throws -> DestinationFixture {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let original = root.appendingPathComponent("Old", isDirectory: true)
+        let destination = root.appendingPathComponent("New", isDirectory: true)
+        for folder in [original, destination] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
+                                          statusBeforeIssue: .downloading, debugReason: nil)
+        var record = makeTestRecord(savePath: original.path, status: .error, progress: 0, persistentIssue: issue)
+        if diskFull {
+            record.persistentIssue = nil
+            record.isSavedForLater = true
+            record.runtimeErrorState = ErrorCatalog.notEnoughSpaceError(
+                DiskSpaceCheck(neededBytes: 10_000, availableBytes: 0, volumeName: "Old disk")
+            )
+        }
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = false
+        let engine = FakeTorrentEngine()
+        let disk = FakeDiskSpaceReader(availableBytes: diskFull ? 0 : 1_000_000)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: [record],
+                                         preferences: preferences, diskSpaceReader: disk, sessionWriteData: write)
+        await bundle.bookmarkStore.saveBookmark(for: record.bookmarkID, url: original)
+        let outcome = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(outcome, .saved)
+        let archiveURL = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archiveURL)
+        return DestinationFixture(bundle: bundle, engine: engine, record: record, original: original, destination: destination)
+    }
+
+    private func readDestination(from directories: DataDirectories) async throws -> (SessionTorrentRecord, URL) {
+        let bookmarks = BookmarkStore(directories: directories)
+        let session = SessionStore(directories: directories, archiveStore: TorrentArchiveStore(directories: directories),
+                                   bookmarkStore: bookmarks)
+        let snapshot = await session.load(expectsExistingSession: true).snapshot
+        let persisted = try XCTUnwrap(snapshot?.torrents.first)
+        // An absent fallback distinguishes a real persisted grant from a path that happens to exist.
+        let absent = directories.applicationSupportURL.appendingPathComponent("NoFallback")
+        let resolved = await bookmarks.resolveURL(for: persisted.bookmarkID, fallbackPath: absent.path)
+        return (persisted, try XCTUnwrap(resolved).resolvingSymlinksInPath())
+    }
+
+    func testMovingFolderFrom106SessionSurvivesAColdRelaunch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = root.appendingPathComponent("Legacy Downloads", isDirectory: true)
+        let destination = root.appendingPathComponent("New Downloads", isDirectory: true)
+        let id = try XCTUnwrap(UUID(uuidString: "C2A87F7D-F37A-47F1-A968-64ED5048A106"))
+        let originalAttempt = try XCTUnwrap(UUID(uuidString: "D3B09F71-4840-4E89-A99A-33FC5C62A106"))
+        let hash = "344539fb66d01c8d0d0122bf588b59bb50b698d6"
+        let archive = try XCTUnwrap(Data(base64Encoded:
+            "ZDQ6aW5mb2Q2Omxlbmd0aGk0NmU0Om5hbWUxMTpmaXh0dXJlLnR4dDEyOnBpZWNlIGxlbmd0aGkxNjM4NGU2OnBpZWNlczIwOhMRql5FfSEujwNBfqXCUgWnziX7ZWU="))
+
+        func freshBundle() async -> TestStoreBundle {
+            let engine = FakeTorrentEngine()
+            await engine.setInspectContents([.init(relativePath: "fixture.txt", sizeBytes: 46, fileIndex: 0)])
+            var preferences = Preferences.defaultValue
+            preferences.downloadQueueEnabled = false
+            return makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                       preferences: preferences, sessionStoreStartupMode: .requiresInitialLoad)
+        }
+        func bootstrap(_ bundle: TestStoreBundle) async {
+            bundle.store.bootstrapRuntimeState()
+            let ready = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+                bundle.store.hasLoadedInitialSession && !bundle.store.isRestoringSession
+            }
+            XCTAssertTrue(ready)
+            XCTAssertNil(bundle.store.sessionLoadIssue)
+        }
+        let first = await freshBundle()
+        let archiveURL = first.directories.archivedTorrentsDirectoryURL.appendingPathComponent("\(id.uuidString).torrent")
+
+        // Snapshot and torrent captured from v1.0.6. Only the folder path and its machine-bound grant move.
+        try first.directories.ensureSessionDirectories()
+        try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+        let pathJSON = String(decoding: try JSONEncoder().encode(original.path), as: UTF8.self)
+        let snapshot = """
+        {"savedAt":818659176.78286,"schemaVersion":5,"torrents":[{
+          "alias":"1.0.6 sample","archivedTorrentRelativePath":"\(id.uuidString).torrent",
+          "attemptID":"\(originalAttempt.uuidString)","canonicalSavePath":\(pathJSON),
+          "infoHash":"\(hash)","originalName":"fixture.txt",
+          "persistentIssue":{"debugReason":"Fixture offline","detectedAt":818659176.782432,
+            "kind":"savePathUnavailable","statusBeforeIssue":"completed"},
+          "progress":1,"resumeCheckpointProgress":1,"resumeCheckpointedAt":818659176.782435,
+          "selectedBytes":46,"selectedFileCount":1,"selectedFileIndices":[0],"selectedFileRelativePaths":["fixture.txt"],
+          "status":"error","stopAfterDownload":true,"torrentID":"\(id.uuidString)","totalBytes":46,"totalFileCount":1
+        }]}
+        """
+        try Data(snapshot.utf8).write(to: first.directories.sessionSnapshotURL)
+        try archive.write(to: archiveURL)
+        let grant = try original.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        try grant.write(to: first.directories.bookmarksDirectoryURL.appendingPathComponent("\(id.uuidString).bookmark"))
+
+        try FileManager.default.removeItem(at: original)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        await bootstrap(first)
+        let legacy = try XCTUnwrap(first.store.torrentRecord(for: id))
+        XCTAssertEqual(legacy.attemptID, originalAttempt)
+        XCTAssertEqual(legacy.canonicalSavePath, original.path)
+        XCTAssertEqual(legacy.bookmarkID, id)
+        XCTAssertEqual(legacy.persistentIssue?.kind, .savePathUnavailable)
+        XCTAssertEqual(legacy.persistentIssue?.statusBeforeIssue, .completed)
+
+        first.store.redownloadTorrent(id: id, toSaveLocation: destination, bookmarkData: nil)
+        let moved = await waitForCondition { first.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(moved)
+        let restarted = try XCTUnwrap(first.store.torrentRecord(for: id))
+        XCTAssertNil(restarted.errorState)
+        XCTAssertNotEqual(restarted.attemptID, originalAttempt)
+        XCTAssertNotEqual(restarted.bookmarkID, id)
+        let committed = await first.store.prepareForTermination()
+        XCTAssertTrue(committed)
+        await first.store.finishTermination()
+
+        let second = await freshBundle()
+        await bootstrap(second)
+        let restored = try XCTUnwrap(second.store.torrentRecord(for: id))
+        XCTAssertEqual(second.store.torrents.map(\.id), [id])
+        XCTAssertEqual(restored.infoHash, hash)
+        XCTAssertEqual(restored.alias, "1.0.6 sample")
+        XCTAssertEqual(restored.selectedFileIndices, [0])
+        XCTAssertEqual(restored.attemptID, restarted.attemptID)
+        XCTAssertEqual(restored.bookmarkID, restarted.bookmarkID)
+        XCTAssertEqual(restored.canonicalSavePath, destination.path)
+        XCTAssertNil(restored.errorState)
+        let (persisted, folder) = try await readDestination(from: second.directories)
+        XCTAssertEqual(persisted.bookmarkID, restored.bookmarkID)
+        XCTAssertEqual(folder, destination.resolvingSymlinksInPath())
+        XCTAssertEqual(try Data(contentsOf: archiveURL), archive)
+        await second.store.finishTermination()
+    }
+
+    func testRedownloadDestinationIsRecoverableAtTheSessionWrite() async throws {
+        let crashCopy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: crashCopy) }
+        func snapshotFolder(_ name: String) throws -> DataDirectories {
+            let folder = crashCopy.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return DataDirectories(applicationSupportURL: folder, cachesURL: folder.appendingPathComponent("Caches"))
+        }
+        let before = try snapshotFolder("Before")
+        let after = try snapshotFolder("After")
+        let fixture = try await makeDestinationFixture { data, url in
+            let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: data)
+            let isFirstMove = snapshot.torrents.first?.canonicalSavePath.hasSuffix("/New") == true
+                && !FileManager.default.fileExists(atPath: after.sessionDirectoryURL.path)
+            // Freeze the profile immediately before and after its atomic write, before AppStore can resume.
+            let source = url.deletingLastPathComponent()
+            if isFirstMove { try FileManager.default.copyItem(at: source, to: before.sessionDirectoryURL) }
+            try data.write(to: url, options: .atomic)
+            if isFirstMove { try FileManager.default.copyItem(at: source, to: after.sessionDirectoryURL) }
+        }
+        fixture.bundle.store.redownloadTorrent(id: fixture.record.id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        let finished = await waitForCondition { fixture.bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(finished)
+        let (previous, previousURL) = try await readDestination(from: before)
+        XCTAssertEqual(previous.attemptID, fixture.record.attemptID)
+        XCTAssertEqual(previous.canonicalSavePath, fixture.original.path)
+        XCTAssertEqual(previousURL, fixture.original.resolvingSymlinksInPath())
+        let (persisted, resolved) = try await readDestination(from: after)
+        XCTAssertEqual(persisted.canonicalSavePath, fixture.destination.path)
+        XCTAssertNotEqual(persisted.attemptID, fixture.record.attemptID)
+        XCTAssertEqual(resolved, fixture.destination.resolvingSymlinksInPath())
+    }
+
+    func testFailedBookmarkWriteKeepsDurableDestinationAndSkipsTheEngine() async throws {
+        try XCTSkipIf(geteuid() == 0, "Testing denied writes requires a non-root process")
+        let fixture = try await makeDestinationFixture()
+        let bundle = fixture.bundle
+        let bookmarksFolder = bundle.directories.bookmarksDirectoryURL
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: bookmarksFolder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: bookmarksFolder.path) }
+        let sessionBytes = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
+
+        bundle.store.redownloadTorrent(id: fixture.record.id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        let finished = await waitForCondition { bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(bundle.store.sessionPersistenceIssue?.kind, .changeDownloadFolder)
+        XCTAssertEqual(bundle.store.sessionPersistenceIssue?.torrentID, fixture.record.id)
+        XCTAssertEqual(bundle.store.torrents, [fixture.record])
+        XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), sessionBytes)
+        let (saved, folder) = try await readDestination(from: bundle.directories)
+        XCTAssertEqual(saved.attemptID, fixture.record.attemptID)
+        XCTAssertEqual(folder, fixture.original.resolvingSymlinksInPath())
+        let calls = await fixture.engine.restoreSessionCallCount()
+        XCTAssertEqual(calls, 0)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: bookmarksFolder.path)
+        bundle.store.redownloadTorrent(id: fixture.record.id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        let retried = await waitForCondition { bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(retried)
+        XCTAssertNil(bundle.store.sessionPersistenceIssue)
+        let (_, retriedFolder) = try await readDestination(from: bundle.directories)
+        XCTAssertEqual(retriedFolder, fixture.destination.resolvingSymlinksInPath())
+    }
+
+    func testFullDiskDestinationWaitsForTheSessionWriteAndPreservesTheAttempt() async throws {
+        let writer = ControllableSessionDataWriter()
+        let fixture = try await makeDestinationFixture(diskFull: true, write: writer.write)
+        let bundle = fixture.bundle
+        let resume = bundle.directories.resumeDataDirectoryURL.appendingPathComponent("\(fixture.record.id.uuidString).fastresume")
+        let resumeBytes = Data("existing resume data".utf8)
+        try resumeBytes.write(to: resume)
+        let sessionBytes = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
+        writer.failNextWrite()
+
+        bundle.store.redownloadTorrent(id: fixture.record.id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        var finished = await waitForCondition { bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(bundle.store.sessionPersistenceIssue?.kind, .redownload)
+        XCTAssertEqual(bundle.store.torrents, [fixture.record])
+        XCTAssertEqual(try Data(contentsOf: bundle.directories.sessionSnapshotURL), sessionBytes)
+        let (previous, previousURL) = try await readDestination(from: bundle.directories)
+        XCTAssertEqual(previous.canonicalSavePath, fixture.original.path)
+        XCTAssertEqual(previousURL, fixture.original.resolvingSymlinksInPath())
+
+        bundle.store.redownloadTorrent(id: fixture.record.id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        finished = await waitForCondition { bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(finished)
+        let (persisted, folder) = try await readDestination(from: bundle.directories)
+        XCTAssertEqual(persisted.canonicalSavePath, fixture.destination.path)
+        XCTAssertEqual(folder, fixture.destination.resolvingSymlinksInPath())
+        XCTAssertEqual(persisted.attemptID, fixture.record.attemptID)
+        XCTAssertEqual(persisted.savedForLater, true)
+        XCTAssertEqual(bundle.store.torrents.first?.runtimeErrorState?.kind, .notEnoughSpace)
+        XCTAssertEqual(try Data(contentsOf: resume), resumeBytes)
+        let calls = await fixture.engine.restoreSessionCallCount()
+        XCTAssertEqual(calls, 0)
+    }
+
     func testSavePathUnavailableCanRedownloadToAnotherFolder() async throws {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([
@@ -3155,8 +3398,7 @@ final class AppStoreTests: XCTestCase {
         XCTAssertTrue(deferred)
         await bundle.store.waitForDownloadQueueForTesting()
         let waiting = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
-        let savedSnapshot = await bundle.sessionStore.load().snapshot
-        let saved = try XCTUnwrap(savedSnapshot?.torrents.first)
+        let (saved, resolvedURL) = try await readDestination(from: bundle.directories)
         XCTAssertNotEqual(waiting.attemptID, record.attemptID)
         XCTAssertEqual(saved.attemptID, waiting.attemptID)
         XCTAssertEqual(saved.downloadQueueOrder, waiting.downloadQueueOrder)
@@ -3168,9 +3410,8 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNil(saved.resumeCheckpointedAt)
         XCTAssertNil(waiting.errorState)
         XCTAssertFalse(FileManager.default.fileExists(atPath: resume.path))
-        let bookmarkID = try XCTUnwrap(saved.destinationBookmarkID)
-        let resolved = await bundle.bookmarkStore.resolveURL(for: bookmarkID, fallbackPath: saved.canonicalSavePath)
-        XCTAssertEqual(resolved?.resolvingSymlinksInPath().path, destination.resolvingSymlinksInPath().path)
+        XCTAssertNotNil(saved.destinationBookmarkID)
+        XCTAssertEqual(resolvedURL, destination.resolvingSymlinksInPath())
         return (bundle, engine, waiting)
     }
 

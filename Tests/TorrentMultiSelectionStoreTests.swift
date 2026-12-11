@@ -413,7 +413,18 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [owner.id])
         XCTAssertEqual(snapshot?.torrents.first?.attemptID, owner.attemptID)
         XCTAssertEqual(snapshot?.torrents.first?.canonicalSavePath, original.path)
+        // The lingering engine handle still needs access to the new folder.
+        let bookmarkFolder = bundle.directories.bookmarksDirectoryURL
+        let originalName = owner.bookmarkID.uuidString + ".bookmark"
+        let heldNames = try FileManager.default.contentsOfDirectory(atPath: bookmarkFolder.path)
+        XCTAssertTrue(heldNames.contains(originalName))
+        XCTAssertEqual(heldNames.count, 2)
+
         await engine.setPersistentlyFailingDetach(id: nil)
+        let released = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            (try? FileManager.default.contentsOfDirectory(atPath: bookmarkFolder.path)) == [originalName]
+        }
+        XCTAssertTrue(released, "Only the committed destination keeps its bookmark after detach")
     }
 
     func testRemovingOwnerWaitsForConfirmedAdditionUsingTheSameFile() async throws {

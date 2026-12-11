@@ -73,6 +73,7 @@
 "single_instance.lock_unavailable.access" = "You don’t have permission to write data to the folder “%@”. In Finder, check the read and write permissions for the folder and its files, then open the app again.";
 "single_instance.lock_unavailable.space" = "There isn’t enough free space on the disk containing the folder “%@”. Free up space, then open the app again.";
 "session.persistence.redownload_failed.message" = "The download wasn’t restarted: the disk is full or the data folder can’t be accessed. Free up space, click Check Again, and click Download Again once more.";
+"session.persistence.change_folder_failed.message" = "Access to the selected folder couldn’t be saved. The download still uses its previous folder. Check the available disk space and write permissions, then click “Download to Another Folder…”.";
 
 "onboarding.action.next" = "Next";
 "onboarding.action.not_now" = "Not Now";

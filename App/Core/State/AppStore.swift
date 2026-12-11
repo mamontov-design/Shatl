@@ -456,7 +456,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var undetachedRemovedRecords: [UUID: TorrentRecord] = [:]
     // The committed record and a native handle whose rollback failed may still
     // own separate destinations under the same torrent ID.
-    private var uncommittedRedownloadFiles: [UUID: [URL]] = [:]
+    private struct UncommittedRedownload {
+        var files: [URL]
+        let bookmarkID: UUID?
+    }
+    private var uncommittedRedownloads: [UUID: UncommittedRedownload] = [:]
     private var torrentRowPresentationModelsByID: [UUID: TorrentRowPresentationModel] = [:]
     /// What each record card was last built from. The 1 Hz tick rebuilds only
     /// cards whose inputs changed, not the whole list.
@@ -1504,7 +1508,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func cancelTerminationPreparation() {
         isPreparingForTermination = false
         scheduleDownloadQueue()
-        if !failedQueueDetaches.isEmpty || !undetachedRemovedRecords.isEmpty || !uncommittedRedownloadFiles.isEmpty {
+        if !failedQueueDetaches.isEmpty || !undetachedRemovedRecords.isEmpty || !uncommittedRedownloads.isEmpty {
             retryOrphanedQueueDetaches()
         }
         if didCompleteRuntimeBootstrap { startRuntimeLoop() }
@@ -2090,15 +2094,18 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         return .known(check)
     }
 
-    /// A saved download starts only when it fits: it was put aside for lack
-    /// of room, and a start without room would only fill the disk and stop.
-    /// Returns whether the start may go on; otherwise the card says what the
-    /// disk lacks. A folder that cannot be reached is left to the start
-    /// itself, which reports it.
-    private func confirmsRoomForSavedDownload(_ record: TorrentRecord, savePath: String? = nil) async -> Bool {
-        guard record.isSavedForLater || record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload else { return true }
+    private enum SavedDownloadRoom {
+        case ready
+        case insufficient(DiskSpaceCheck)
+        case changed
+    }
+
+    /// Calculate before publishing: when changing folders the card and its disk
+    /// warning can move only after the chosen destination was saved.
+    private func roomForSavedDownload(_ record: TorrentRecord, savePath: String? = nil) async -> SavedDownloadRoom {
+        guard record.isSavedForLater || record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload else { return .ready }
         let neededBytes = PromisedDiskSpace.remainingBytes(of: record)
-        guard neededBytes > 0 else { return true }
+        guard neededBytes > 0 else { return .ready }
 
         let checkedPath: String
         if let savePath {
@@ -2109,20 +2116,31 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         ) {
             checkedPath = saveURL.path
         } else {
-            return true
+            return .ready
         }
 
-        guard let disk = await diskSpace(atPath: checkedPath) else { return true }
+        guard let disk = await diskSpace(atPath: checkedPath) else { return .ready }
         let candidate = record.isWaitingInDownloadQueue || record.hasUnstartedQueuePayload ? record : nil
         guard let check = await refinedDiskSpaceCheck(neededBytes: neededBytes, savePath: checkedPath, initialDisk: disk,
                                                       scope: .activeTransfers, candidate: candidate),
               let index = torrentIndex(for: record.id), PromisedDiskSpace.Member(torrents[index]) == PromisedDiskSpace.Member(record),
-              torrents[index].downloadQueueOrder == record.downloadQueueOrder else { return false }
-        guard !check.fits else { return true }
-        detachedTorrentIDs.insert(record.id)
-        torrents[index].status = .error
-        torrents[index].runtimeErrorState = ErrorCatalog.notEnoughSpaceError(check)
-        return false
+              torrents[index].downloadQueueOrder == record.downloadQueueOrder else { return .changed }
+        return check.fits ? .ready : .insufficient(check)
+    }
+
+    private func confirmsRoomForSavedDownload(_ record: TorrentRecord) async -> Bool {
+        switch await roomForSavedDownload(record) {
+        case .ready:
+            return true
+        case .changed:
+            return false
+        case .insufficient(let check):
+            guard let index = torrentIndex(for: record.id) else { return false }
+            detachedTorrentIDs.insert(record.id)
+            torrents[index].status = .error
+            torrents[index].runtimeErrorState = ErrorCatalog.notEnoughSpaceError(check)
+            return false
+        }
     }
 
     /// Selects the download alone. One with an error is never selected: the
@@ -2753,6 +2771,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         // Keep the hashes reserved until cleanup finishes, so an add cannot
         // start using the same torrent's files while they are being removed.
         for (record, _) in removals {
+            clearDestinationIssue(for: record.id)
             removingTorrentHashesByID[record.id] = record.infoHash
             lastPersistedProgressBucketByID[record.id] = nil
             clearRestoreVerification(record.id)
@@ -2781,7 +2800,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             survivors.merge(undetachedRemovedRecords) { _, retained in retained }
             let protection = await torrentPayloadDeletionService.protection(
                 for: Array(survivors.values),
-                pendingFiles: pendingPayloadFiles + uncommittedRedownloadFiles.values.flatMap { $0 }
+                pendingFiles: pendingPayloadFiles + uncommittedRedownloads.values.flatMap(\.files)
             )
             for (record, _) in deletions {
                 if let alert = await deleteRemovedPayload(record, protection: protection) {
@@ -2835,7 +2854,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 return
             }
         }
-        uncommittedRedownloadFiles[id] = nil
+        await releaseUncommittedRedownload(id: id)
         failedQueueDetaches.remove(id)
     }
 
@@ -2929,26 +2948,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard let self else { return }
             defer { self.transitioningTorrentIDs.remove(id) }
 
-            guard let saveURL = await self.bookmarkStore.resolveURL(
-                for: record.bookmarkID,
-                fallbackPath: record.canonicalSavePath
-            ) else {
-                let issue = TorrentPersistentIssue(
-                    kind: .savePathUnavailable,
-                    detectedAt: Date(),
-                    statusBeforeIssue: record.persistentIssue?.statusBeforeIssue ?? record.status,
-                    debugReason: "Не удалось разрешить путь для повторной загрузки."
-                )
-                guard await self.commitPersistentIssue(issue, to: record.id) else {
-                    self.reportSessionPersistenceFailure(.redownload)
-                    return
-                }
-
-                self.applyPersistentIssue(issue, to: record.id)
-                return
-            }
-
-            await self.redownloadTorrent(record: record, saveURL: saveURL, bookmarkData: nil)
+            await self.redownloadTorrent(record: record)
         }
     }
 
@@ -3114,7 +3114,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard let self else { return }
             defer { self.transitioningTorrentIDs.remove(id) }
 
-            await self.redownloadTorrent(record: record, saveURL: saveURL, bookmarkData: bookmarkData)
+            await self.redownloadTorrent(record: record, chosenFolder: saveURL, bookmarkData: bookmarkData)
         }
     }
 
@@ -3209,31 +3209,87 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private func redownloadTorrent(
         record: TorrentRecord,
-        saveURL: URL,
-        bookmarkData: Data?
+        chosenFolder: URL? = nil,
+        bookmarkData: Data? = nil
     ) async {
         let previous = await bookmarkStore.resolveURL(for: record.bookmarkID, fallbackPath: record.canonicalSavePath)
-        let token = await payloadAccess.acquire(directories: [previous, saveURL], deletingFiles: false)
-        await startRedownload(record: record, saveURL: saveURL, bookmarkData: bookmarkData)
+        guard let folder = chosenFolder ?? previous else {
+            let issue = TorrentPersistentIssue(
+                kind: .savePathUnavailable,
+                detectedAt: Date(),
+                statusBeforeIssue: record.persistentIssue?.statusBeforeIssue ?? record.status,
+                debugReason: "Не удалось разрешить путь для повторной загрузки."
+            )
+            guard await commitPersistentIssue(issue, to: record.id) else {
+                reportSessionPersistenceFailure(.redownload)
+                return
+            }
+            applyPersistentIssue(issue, to: record.id)
+            return
+        }
+
+        let token = await payloadAccess.acquire(directories: [previous, folder], deletingFiles: false)
+        if await detachUncommittedRedownloadIfNeeded(id: record.id) {
+            if let chosenFolder {
+                await redownloadInChosenFolder(record: record, folder: chosenFolder, bookmarkData: bookmarkData)
+            } else {
+                await startRedownload(record: record, saveURL: folder, stagedBookmarkID: nil)
+            }
+        }
         await payloadAccess.release(token)
     }
 
-    private func startRedownload(record: TorrentRecord, saveURL: URL, bookmarkData: Data?) async {
-        guard await detachUncommittedRedownloadIfNeeded(id: record.id) else { return }
-        let normalizedSavePath = NSString(string: saveURL.path).standardizingPath
-        func saveNewBookmark(for key: UUID) async {
-            if let bookmarkData {
-                await bookmarkStore.saveBookmarkData(for: key, data: bookmarkData)
-            } else if normalizedSavePath != record.canonicalSavePath {
-                await bookmarkStore.saveBookmark(for: key, url: saveURL)
-            }
-        }
-        if record.isSavedForLater, !(await confirmsRoomForSavedDownload(record, savePath: normalizedSavePath)) {
-            // A saved download stays in the chosen folder even when that disk is full.
-            if let index = torrentIndex(for: record.id) { torrents[index].canonicalSavePath = normalizedSavePath }
-            await saveNewBookmark(for: record.bookmarkID)
-            await persistCriticalState()
+    private func redownloadInChosenFolder(record: TorrentRecord, folder: URL, bookmarkData: Data?) async {
+        guard let key = await sessionStore.reserveDestinationBookmark(for: record) else {
+            reportSessionPersistenceFailure(.redownload)
             return
+        }
+        do {
+            try await bookmarkStore.stageDestination(for: key, url: folder, bookmarkData: bookmarkData)
+            clearDestinationIssue(for: record.id)
+            await startRedownload(record: record, saveURL: folder, stagedBookmarkID: key)
+        } catch {
+            let cause = error as NSError
+            Self.logger.error("Destination bookmark failed for torrent id=\(record.id.uuidString) domain=\(cause.domain) code=\(cause.code)")
+            reportSessionPersistenceFailure(.changeDownloadFolder, torrentID: record.id)
+        }
+
+        // A committed key belongs to the session. If rollback could not stop
+        // the engine, keep its temporary access until it actually detaches.
+        if uncommittedRedownloads[record.id]?.bookmarkID != key {
+            await sessionStore.discardReservedDestinationBookmark(key)
+        }
+    }
+
+    private func startRedownload(record: TorrentRecord, saveURL: URL, stagedBookmarkID: UUID?) async {
+        let normalizedSavePath = NSString(string: saveURL.path).standardizingPath
+        var candidateRecord = record
+        candidateRecord.canonicalSavePath = normalizedSavePath
+        candidateRecord.destinationBookmarkID = stagedBookmarkID ?? record.destinationBookmarkID
+
+        if record.isSavedForLater {
+            switch await roomForSavedDownload(record, savePath: normalizedSavePath) {
+            case .ready:
+                break
+            case .changed:
+                return
+            case .insufficient(let check):
+                // No new attempt has started. Keep the saved download and its
+                // resume data, with the disk warning for its committed folder.
+                candidateRecord.status = .error
+                candidateRecord.persistentIssue = nil
+                candidateRecord.runtimeErrorState = ErrorCatalog.notEnoughSpaceError(check)
+                let outcome = await sessionStore.commitAttemptTransition(candidateRecord, replacingAttemptID: record.attemptID)
+                recordSessionSaveOutcome(outcome)
+                guard outcome == .saved else {
+                    reportSessionPersistenceFailure(.redownload)
+                    return
+                }
+                detachedTorrentIDs.insert(record.id)
+                userEvents.clearPersistentIssue(for: record.id)
+                if let index = torrentIndex(for: record.id) { torrents[index] = candidateRecord }
+                return
+            }
         }
         let baselineFootprint = await diskIssueDetector.captureCurrentFootprint(
             for: record,
@@ -3269,15 +3325,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 waitsForAdmission = true
                 snapshots = []
             }
-            // A parked attempt can relaunch before it opens the new folder. Commit
-            // the new path and its bookmark together, even when the queue is off.
-            let stagesDestination = waitsForAdmission && normalizedSavePath != record.canonicalSavePath
-            let stagedBookmarkID = stagesDestination ? UUID() : nil
-            if let stagedBookmarkID { await saveNewBookmark(for: stagedBookmarkID) }
-            var candidateRecord = record
             candidateRecord.attemptID = restoreEntry.attemptID
-            candidateRecord.canonicalSavePath = normalizedSavePath
-            candidateRecord.destinationBookmarkID = stagedBookmarkID ?? record.destinationBookmarkID
             candidateRecord.status = .downloading
             candidateRecord.progress = 0
             candidateRecord.lastKnownProgress = 0
@@ -3302,19 +3350,18 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
             recordSessionSaveOutcome(saveOutcome)
             guard saveOutcome == .saved else {
-                if let stagedBookmarkID { await bookmarkStore.removeBookmark(for: stagedBookmarkID) }
                 reportSessionPersistenceFailure(.redownload)
                 guard !waitsForAdmission else { return }
                 detachedTorrentIDs.insert(record.id)
                 let folder = URL(fileURLWithPath: normalizedSavePath, isDirectory: true)
-                uncommittedRedownloadFiles[record.id] = [folder]
+                uncommittedRedownloads[record.id] = UncommittedRedownload(files: [folder], bookmarkID: stagedBookmarkID)
                 if !(await detachUncommittedRedownloadIfNeeded(id: record.id)) {
                     let indices = Set(restoreEntry.selectedFileIndices)
                     if let files = try? await engine.inspectTorrentContents(at: archiveURL.path) {
                         let selected = files.filter { indices.contains($0.fileIndex) }
                         let paths = selected.compactMap { TorrentPathSafety.normalizedRelativePathComponents($0.relativePath) }
                         if !indices.isEmpty, Set(selected.map(\.fileIndex)) == indices, paths.count == selected.count {
-                            uncommittedRedownloadFiles[record.id] = paths.map {
+                            uncommittedRedownloads[record.id]?.files = paths.map {
                                 folder.appendingPathComponent($0.joined(separator: "/"), isDirectory: false)
                             }
                         }
@@ -3330,7 +3377,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             if let index = torrents.firstIndex(where: { $0.id == record.id }) {
                 torrents[index] = candidateRecord
             }
-            if stagedBookmarkID == nil { await saveNewBookmark(for: record.bookmarkID) }
             if waitsForAdmission {
                 if !preferences.downloadQueueEnabled { drainingDisabledQueue = true }
                 logQueueDecision(.queued, id: record.id)
@@ -4461,15 +4507,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Hides the line message until storage recovers. A later failed user
     /// action shows it again, because that action did not happen.
     func hideSessionPersistenceIssue() {
-        guard sessionPersistenceIssue != nil else { return }
+        guard let issue = sessionPersistenceIssue else { return }
         sessionPersistenceIssue = nil
-        isSessionPersistenceIssueHidden = true
+        isSessionPersistenceIssueHidden = issue.kind != .changeDownloadFolder
     }
 
     /// Backs Check Again and returns whether session storage accepts writes again.
     @discardableResult
     func recheckSessionPersistence() async -> Bool {
         guard sessionPersistenceIssue != nil else { return true }
+        guard hasSessionWriteIssue else { return false }
         scheduleSessionPersistenceCheck(refreshesIssueOnFailure: true)
         await sessionPersistenceCheckTask?.value
         return sessionPersistenceIssue == nil
@@ -4482,10 +4529,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     #endif
 
     /// A failed user action always surfaces, even after the message was hidden.
-    private func reportSessionPersistenceFailure(_ kind: SessionPersistenceIssue.Kind) {
+    private func reportSessionPersistenceFailure(_ kind: SessionPersistenceIssue.Kind, torrentID: UUID? = nil) {
         sessionPersistenceIssueGeneration += 1
         isSessionPersistenceIssueHidden = false
-        sessionPersistenceIssue = SessionPersistenceIssue(kind: kind)
+        sessionPersistenceIssue = SessionPersistenceIssue(kind: kind, torrentID: torrentID)
     }
 
     private func recordSessionSaveOutcome(_ outcome: SessionSaveOutcome) {
@@ -4503,8 +4550,19 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
+    private var hasSessionWriteIssue: Bool {
+        guard let issue = sessionPersistenceIssue else { return false }
+        return issue.kind != .changeDownloadFolder
+    }
+
+    private func clearDestinationIssue(for torrentID: UUID) {
+        guard let issue = sessionPersistenceIssue, issue.kind == .changeDownloadFolder,
+              issue.torrentID == torrentID else { return }
+        sessionPersistenceIssue = nil
+    }
+
     private func noteSessionSaveSucceeded() {
-        guard sessionPersistenceIssue != nil || isSessionPersistenceIssueHidden else { return }
+        guard hasSessionWriteIssue || isSessionPersistenceIssueHidden else { return }
         scheduleSessionPersistenceCheck(refreshesIssueOnFailure: false)
     }
 
@@ -5629,8 +5687,14 @@ extension AppStore {
         }
     }
 
+    private func releaseUncommittedRedownload(id: UUID) async {
+        if let key = uncommittedRedownloads.removeValue(forKey: id)?.bookmarkID {
+            await sessionStore.discardReservedDestinationBookmark(key)
+        }
+    }
+
     private func detachUncommittedRedownloadIfNeeded(id: UUID) async -> Bool {
-        guard uncommittedRedownloadFiles[id] != nil else { return true }
+        guard uncommittedRedownloads[id] != nil else { return true }
         do {
             try await engine.removeTorrent(id: id)
         } catch {
@@ -5640,7 +5704,7 @@ extension AppStore {
                 return false
             }
         }
-        uncommittedRedownloadFiles[id] = nil
+        await releaseUncommittedRedownload(id: id)
         return true
     }
 
@@ -5654,7 +5718,7 @@ extension AppStore {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 guard let self else { return }
                 let orphanIDs = failedQueueDetaches.union(undetachedRemovedRecords.keys).filter { torrentRecord(for: $0) == nil }
-                let ids = orphanIDs.union(uncommittedRedownloadFiles.keys)
+                let ids = orphanIDs.union(uncommittedRedownloads.keys)
                 guard !ids.isEmpty, !isPreparingForTermination else {
                     orphanQueueDetachTask = nil
                     return
@@ -5667,7 +5731,7 @@ extension AppStore {
                     } catch {
                         guard TorrentEngineError.normalized(from: error).kind == .torrentNotFound else { continue }
                     }
-                    uncommittedRedownloadFiles[id] = nil
+                    await releaseUncommittedRedownload(id: id)
                     failedQueueDetaches.remove(id)
                     if undetachedRemovedRecords.removeValue(forKey: id) != nil {
                         for finishedID in removalOwnership.releasableArtifacts(among: [id]) {
@@ -6124,7 +6188,7 @@ extension AppStore {
     private func observeDownloadTaster(_ snapshots: [EngineTorrentSnapshot], at now: TimeInterval) {
         guard preferences.downloadQueueEnabled, !isPreparingForTermination, !isRestoringSession,
               hasLoadedInitialSession, !didBootstrap || didCompleteRuntimeBootstrap,
-              sessionLoadIssue == nil, sessionPersistenceIssue == nil, now - lastTasterTick >= (usesAdaptiveTaster ? 0.5 : 5) else { return }
+              sessionLoadIssue == nil, !hasSessionWriteIssue, now - lastTasterTick >= (usesAdaptiveTaster ? 0.5 : 5) else { return }
         lastTasterTick = now
         let occupied = torrents.filter(DownloadQueuePolicy.occupiesSlot)
         guard !occupied.isEmpty || tastingDownloadID != nil || !adaptiveInitial.isEmpty else { return }

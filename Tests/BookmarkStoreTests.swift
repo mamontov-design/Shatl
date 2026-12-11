@@ -6,6 +6,70 @@ import XCTest
 
 @MainActor
 final class BookmarkStoreTests: XCTestCase {
+    private func stagingDirectories() -> DataDirectories {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return DataDirectories(applicationSupportURL: root, cachesURL: root.appendingPathComponent("Caches"))
+    }
+
+    func testStagedBookmarkAcceptsAliasOfSelectedFolderAndFollowsItsMove() async throws {
+        let directories = stagingDirectories()
+        let root = directories.applicationSupportURL
+        let folder = root.appendingPathComponent("Movies", isDirectory: true)
+        let alias = root.appendingPathComponent("Alias", isDirectory: true)
+        let moved = root.appendingPathComponent("Moved", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
+        let data = try folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        let id = UUID()
+        let store = BookmarkStore(directories: directories)
+
+        try await store.stageDestination(for: id, url: alias, bookmarkData: data)
+        try FileManager.default.moveItem(at: folder, to: moved)
+        let reopened = await BookmarkStore(directories: directories).resolveURL(for: id, fallbackPath: alias.path)
+        XCTAssertEqual(reopened?.resolvingSymlinksInPath().path, moved.resolvingSymlinksInPath().path)
+    }
+
+    func testStagingRejectsInvalidAndMismatchedBookmarkData() async throws {
+        let directories = stagingDirectories()
+        let selected = directories.applicationSupportURL.appendingPathComponent("Selected", isDirectory: true)
+        let previous = directories.applicationSupportURL.appendingPathComponent("Previous", isDirectory: true)
+        for folder in [selected, previous] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let store = BookmarkStore(directories: directories)
+        let wrongBookmark = try previous.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        for invalid in [wrongBookmark, Data("damaged".utf8)] {
+            let id = UUID()
+            do {
+                try await store.stageDestination(for: id, url: selected, bookmarkData: invalid)
+                XCTFail("An invalid bookmark for the selected directory was accepted")
+            } catch {
+                let file = directories.bookmarksDirectoryURL.appendingPathComponent("\(id.uuidString).bookmark")
+                XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            }
+        }
+    }
+
+    func testStagingReturnsAWriteFailureWithoutCachingAccess() async throws {
+        let directories = stagingDirectories()
+        let folder = directories.applicationSupportURL.appendingPathComponent("Movies", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directories.sessionDirectoryURL, withIntermediateDirectories: false)
+        try Data("occupied".utf8).write(to: directories.bookmarksDirectoryURL)
+        let store = BookmarkStore(directories: directories)
+        let id = UUID()
+        do {
+            try await store.stageDestination(for: id, url: folder, bookmarkData: nil)
+            XCTFail("The bookmark path is blocked")
+        } catch {
+            let missing = directories.applicationSupportURL.appendingPathComponent("Missing")
+            let cached = await store.resolveURL(for: id, fallbackPath: missing.path)
+            XCTAssertNil(cached)
+            XCTAssertEqual(try Data(contentsOf: directories.bookmarksDirectoryURL), Data("occupied".utf8))
+        }
+    }
+
     func testResolveURLUsesFallbackWhenNoBookmarkExists() async throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookmarkStoreTests-\(UUID().uuidString)", isDirectory: true)

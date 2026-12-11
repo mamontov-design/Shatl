@@ -39,6 +39,14 @@ final class SessionCopyTests: XCTestCase {
         }
     }
 
+    func testFailedFolderChangeNamesTheFolderPickerAction() {
+        for language in languages {
+            let button = L10n.string("torrent.action.download_to_another_folder", localeOverride: language)
+            let message = L10n.string("session.persistence.change_folder_failed.message", localeOverride: language)
+            XCTAssertTrue(message.contains(button), "\(language): \(message)")
+        }
+    }
+
     func testSecondCopyNamesTheOKButton() {
         for language in languages {
             let button = L10n.string("common.ok", localeOverride: language)

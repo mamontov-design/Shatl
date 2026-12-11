@@ -73,6 +73,7 @@
 "single_instance.lock_unavailable.access" = "Die Berechtigungen reichen nicht aus, um Daten im Ordner „%@“ zu speichern. Prüfen Sie im Finder die Lese- und Schreibrechte für den Ordner und seine Dateien. Öffnen Sie die App anschließend erneut.";
 "single_instance.lock_unavailable.space" = "Auf dem Datenträger mit dem Ordner „%@“ ist nicht genügend Speicherplatz frei. Geben Sie Speicherplatz frei und öffnen Sie die App erneut.";
 "session.persistence.redownload_failed.message" = "Der Download wurde nicht neu gestartet: Der Datenträger ist voll oder auf den Datenordner kann nicht zugegriffen werden. Geben Sie Speicherplatz frei, klicken Sie auf „Erneut prüfen“ und klicken Sie noch einmal auf „Erneut laden“.";
+"session.persistence.change_folder_failed.message" = "Der Zugriff auf den ausgewählten Ordner konnte nicht gespeichert werden. Für den Download ist weiterhin der bisherige Ordner ausgewählt. Prüfen Sie den freien Speicherplatz und die Schreibrechte und klicken Sie auf „In anderen Ordner laden…“.";
 
 "onboarding.action.next" = "Weiter";
 "onboarding.action.not_now" = "Nicht jetzt";

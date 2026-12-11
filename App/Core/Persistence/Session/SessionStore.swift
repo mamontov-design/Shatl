@@ -60,6 +60,8 @@ actor SessionStore {
     private var addLeaseTokensByTorrentID: [UUID: UUID] = [:]
     private var removalArtifactReservations: Set<UUID> = []
     private var removalBookmarkReservations: [UUID: UUID] = [:]
+    // A new bookmark belongs to its download before the snapshot points to it.
+    private var torrentIDsByReservedBookmarkID: [UUID: UUID] = [:]
     private var isReconcilingArtifacts = false
 
     init(
@@ -187,6 +189,7 @@ actor SessionStore {
         addLeaseTokensByTorrentID.removeAll()
         removalArtifactReservations.removeAll()
         removalBookmarkReservations.removeAll()
+        torrentIDsByReservedBookmarkID.removeAll()
         let outcome = persistCandidate([])
         if outcome != .saved {
             persistenceState = .blocked
@@ -237,8 +240,8 @@ actor SessionStore {
         addLeaseTokensByTorrentID[lease.torrentID] = nil
     }
 
-    /// Updates durable fields for records that already belong to the session.
-    /// Missing records are intentionally preserved; this path cannot change membership.
+    /// Updates only the current attempt at its current destination. A queued progress
+    /// save may still contain the previous bookmark after a saved download has moved.
     @discardableResult
     func updateExisting(from records: [TorrentRecord]) -> SessionSaveOutcome {
         guard persistenceState == .writable else {
@@ -249,7 +252,8 @@ actor SessionStore {
         var nextRecords = canonicalTorrentRecords
         for index in nextRecords.indices {
             guard let record = updatesByID[nextRecords[index].torrentID],
-                  record.attemptID == nextRecords[index].attemptID else {
+                  record.attemptID == nextRecords[index].attemptID,
+                  record.bookmarkID == nextRecords[index].bookmarkID else {
                 continue
             }
             nextRecords[index] = makeSessionRecord(from: record)
@@ -257,8 +261,25 @@ actor SessionStore {
         return persistCandidate(nextRecords)
     }
 
-    /// Replaces one logical download attempt without allowing a stale update from
-    /// the previous attempt to win later.
+    /// Reconciliation must retain a newly written bookmark until its destination is committed.
+    func reserveDestinationBookmark(for record: TorrentRecord) -> UUID? {
+        guard persistenceState == .writable, !isReconcilingArtifacts,
+              let current = canonicalTorrentRecords.first(where: { $0.torrentID == record.id }),
+              current.attemptID == record.attemptID, current.bookmarkID == record.bookmarkID,
+              !torrentIDsByReservedBookmarkID.values.contains(record.id) else { return nil }
+
+        let id = UUID()
+        torrentIDsByReservedBookmarkID[id] = record.id
+        return id
+    }
+
+    func discardReservedDestinationBookmark(_ id: UUID) async {
+        guard torrentIDsByReservedBookmarkID.removeValue(forKey: id) != nil else { return }
+        await bookmarkStore.removeBookmark(for: id)
+    }
+
+    /// Commits the new attempt, or just its destination when a saved download
+    /// cannot start yet. The old artifacts stay usable until the write succeeds.
     @discardableResult
     func commitAttemptTransition(
         _ record: TorrentRecord,
@@ -272,15 +293,22 @@ actor SessionStore {
         }
 
         let previousBookmarkID = canonicalTorrentRecords[index].bookmarkID
+        let changesBookmark = previousBookmarkID != record.bookmarkID
+        if changesBookmark, torrentIDsByReservedBookmarkID[record.bookmarkID] != record.id {
+            return .failed
+        }
+
         var nextRecords = canonicalTorrentRecords
         nextRecords[index] = makeSessionRecord(from: record)
         let outcome = persistCandidate(nextRecords)
-        if outcome == .saved, record.attemptID != expectedAttemptID {
+        guard outcome == .saved else { return outcome }
+        if changesBookmark { torrentIDsByReservedBookmarkID[record.bookmarkID] = nil }
+        if record.attemptID != expectedAttemptID {
             // Fastresume is keyed by record ID. Forget the old attempt only
             // after the replacement is durable and before its lock releases.
             await resumeDataStore?.removeResumeData(for: record.id)
         }
-        if outcome == .saved, previousBookmarkID != record.bookmarkID {
+        if changesBookmark {
             await bookmarkStore.removeBookmark(for: previousBookmarkID)
         }
         return outcome
@@ -351,6 +379,7 @@ actor SessionStore {
             .union(addLeaseTokensByTorrentID.keys)
             .union(removalArtifactReservations)
             .union(removalBookmarkReservations.values)
+            .union(torrentIDsByReservedBookmarkID.keys)
         await bookmarkStore.cleanupOrphanedBookmarks(validTorrentIDs: bookmarkIDs)
         await resumeDataStore?.cleanupOrphanedResumeData(validTorrentIDs: protectedIDs)
         return .saved

@@ -660,34 +660,22 @@ struct MainWindowView: View {
     }
 
     private func sessionPersistenceMessageBar(for issue: SessionPersistenceIssue) -> some View {
-        LineMessageBar(
-            title: sessionPersistenceTitle,
-            message: sessionPersistenceMessage(for: issue.kind),
-            buttons: [
-                LineMessageBarButton(
-                    title: L10n.string(
-                        "session.persistence.line.check_again",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Проверить снова"
-                    ),
-                    busyTitle: L10n.string(
-                        "session.persistence.line.checking",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Проверка…"
-                    ),
-                    isBusy: isCheckingSessionPersistence,
-                    action: checkSessionPersistenceAgain
-                ),
-                LineMessageBarButton(
-                    title: L10n.string(
-                        "session.persistence.line.hide",
-                        localeOverride: store.preferences.localeOverride,
-                        defaultValue: "Скрыть"
-                    ),
-                    action: { store.hideSessionPersistenceIssue() }
-                ),
-            ]
-        )
+        let locale = store.preferences.localeOverride
+        var buttons: [LineMessageBarButton] = []
+        if issue.kind != .changeDownloadFolder {
+            buttons.append(LineMessageBarButton(
+                title: L10n.string("session.persistence.line.check_again", localeOverride: locale),
+                busyTitle: L10n.string("session.persistence.line.checking", localeOverride: locale),
+                isBusy: isCheckingSessionPersistence,
+                action: checkSessionPersistenceAgain
+            ))
+        }
+        buttons.append(LineMessageBarButton(
+            title: L10n.string("session.persistence.line.hide", localeOverride: locale),
+            action: { store.hideSessionPersistenceIssue() }
+        ))
+        return LineMessageBar(title: sessionPersistenceTitle,
+                              message: sessionPersistenceMessage(for: issue.kind), buttons: buttons)
     }
 
     /// Removal failures use the same message layout as the other notices.
@@ -810,6 +798,8 @@ struct MainWindowView: View {
                 localeOverride: localeOverride,
                 defaultValue: "Повторная загрузка не начата: Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем повторите действие."
             )
+        case .changeDownloadFolder:
+            return L10n.string("session.persistence.change_folder_failed.message", localeOverride: localeOverride)
         }
     }
 

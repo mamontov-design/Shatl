@@ -73,6 +73,7 @@
 "single_instance.lock_unavailable.access" = "Les autorisations sont insuffisantes pour écrire dans le dossier « %@ ». Dans le Finder, vérifiez les autorisations de lecture et d’écriture du dossier et de ses fichiers, puis ouvrez à nouveau l’app.";
 "single_instance.lock_unavailable.space" = "L’espace libre sur le disque contenant le dossier « %@ » est insuffisant. Libérez de l’espace, puis ouvrez à nouveau l’app.";
 "session.persistence.redownload_failed.message" = "Le téléchargement n’a pas été relancé : le disque est plein ou le dossier de données est inaccessible. Libérez de l’espace, cliquez sur « Vérifier à nouveau » et cliquez à nouveau sur « Télécharger à nouveau ».";
+"session.persistence.change_folder_failed.message" = "L’accès au dossier choisi n’a pas pu être enregistré. Le dossier précédent reste sélectionné pour le téléchargement. Vérifiez l’espace libre et les droits d’écriture, puis cliquez sur « Choisir un autre dossier… ».";
 
 "onboarding.action.next" = "Suivant";
 "onboarding.action.not_now" = "Pas maintenant";

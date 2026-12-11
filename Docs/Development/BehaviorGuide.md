@@ -810,6 +810,17 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   in [TorrentMultiSelectionStoreTests](../../Tests/TorrentMultiSelectionStoreTests.swift)
   check the surviving bytes, session record and archived torrent.
 
+- When the user chooses another folder for a download, verify that its macOS
+  bookmark reopens the chosen directory. Reserve and save a fresh bookmark
+  before starting the engine or changing the saved path. Commit the path and
+  bookmark ID in the same session write. Immediate starts, queued starts and
+  saved downloads on a full disk follow this order. A full disk keeps the
+  download saved with its current attempt and resume data. A failed write
+  leaves the previous destination available. Only a successful commit retires
+  the previous bookmark. After an interruption, session reconciliation keeps
+  the bookmark referenced by the accepted snapshot. Legacy sessions resolve
+  the bookmark named after the download until the first folder change.
+
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
   SHA-256 before metadata preparation and holds scoped access with the draft.

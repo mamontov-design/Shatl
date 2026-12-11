@@ -71,6 +71,7 @@
 "single_instance.lock_unavailable.access" = "没有将数据写入文件夹“%@”的权限。请在 Finder 中检查该文件夹及其文件的读写权限，然后重新打开应用。";
 "single_instance.lock_unavailable.space" = "文件夹“%@”所在磁盘的可用空间不足。请释放磁盘空间，然后重新打开应用。";
 "session.persistence.redownload_failed.message" = "下载未重新开始：磁盘已满或无法访问数据文件夹。请释放空间，点按“再次检查”，然后再次点按“重新下载”。";
+"session.persistence.change_folder_failed.message" = "无法保存所选文件夹的访问权限。下载仍使用原来的文件夹。请检查磁盘可用空间和写入权限，然后点按“下载到其他文件夹…”。";
 
 "onboarding.action.next" = "下一步";
 "onboarding.action.not_now" = "暂不";
