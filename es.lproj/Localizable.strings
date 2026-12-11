@@ -153,6 +153,7 @@
 "torrent.error.save_path_unavailable.message" = "La carpeta de descarga no está disponible: puede que el disco donde está se haya desconectado o que la carpeta se haya eliminado. Conecta el disco y comprueba de nuevo, o descarga en otra carpeta.";
 "torrent.error.save_path_unavailable.named_message" = "La carpeta «%@» no está disponible: puede que el disco donde está se haya desconectado o que la carpeta se haya eliminado. Conecta el disco y comprueba de nuevo, o descarga en otra carpeta.";
 "torrent.error.save_path_unavailable.notification" = "Puede que el disco donde está se haya desconectado. Puedes comprobar la carpeta de nuevo o elegir otra en la lista de descargas.";
+"torrent.error.archive_identity.message" = "No se ha podido confirmar que los datos guardados del torrent correspondan a esta descarga. Quítala de la lista y vuelve a añadir el archivo .torrent o el enlace magnet original.";
 "torrent.error.not_found.title" = "Descarga no disponible";
 "torrent.error.not_found.message" = "Para que una descarga pueda continuar después de reiniciar, los datos de su torrent se guardan en tu Mac. Ya no están, así que esta descarga no puede continuar. Quítala de la lista y vuelve a añadir el archivo .torrent o el enlace magnet.";
 "torrent.error.runtime.title" = "La descarga se ha detenido";

@@ -810,6 +810,25 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   in [TorrentMultiSelectionStoreTests](../../Tests/TorrentMultiSelectionStoreTests.swift)
   check the surviving bytes, session record and archived torrent.
 
+- The UUID locates an archived `.torrent`. The saved info hashes identify the
+  download it belongs to. New records store the full v1 and/or v2 hashes.
+  Keep the existing short `infoHash` for duplicate detection. A 1.0.6 record
+  uses libtorrent's 20-byte best hash (the v2 prefix for a hybrid). For an
+  older record with neither identity, use the hashes in its own fastresume.
+  If neither source confirms the archive, keep the card and show the action
+  to remove it from the list and add its original file or magnet again.
+
+- Restore, file inspection and the queue's tracker lookup use the metadata
+  object that passed the check. Redownload verifies the archive before
+  replacing its attempt and stores the full identity with the new destination.
+  A confirmed mismatch also blocks payload deletion from the saved manifest.
+  A missing or unreadable archive retains the existing manifest fallback.
+  The local regressions in
+  [LibtorrentEngineResumeDataTests](../../Tests/LibtorrentEngineResumeDataTests.swift)
+  swap two archives and cover v1, v2, hybrid and legacy checkpoints.
+  [TorrentPayloadDeletionServiceTests](../../Tests/TorrentPayloadDeletionServiceTests.swift)
+  checks the surviving files of both downloads.
+
 - When the user chooses another folder for a download, verify that its macOS
   bookmark reopens the chosen directory. Reserve and save a fresh bookmark
   before starting the engine or changing the saved path. Commit the path and

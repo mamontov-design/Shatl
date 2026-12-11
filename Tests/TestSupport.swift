@@ -144,7 +144,20 @@ actor FakeTorrentEngine {
         )
     }
 
-    func inspectTorrentContents(at torrentFilePath: String) async throws -> [TorrentContentFileDescriptor] {
+    private var archiveVerificationError: TorrentEngineError?
+
+    func setArchiveVerificationError(_ error: TorrentEngineError?) {
+        archiveVerificationError = error
+    }
+
+    func verifiedArchiveIdentity(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentArchiveIdentity {
+        if let archiveVerificationError { throw archiveVerificationError }
+        if case .hashes(let hashes) = identity { return hashes }
+        if case .legacy(let hash) = identity, hash.count == 40 { return .init(v1: hash) }
+        return TorrentArchiveIdentity(v1: "0123456789abcdef0123456789abcdef01234567")
+    }
+
+    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
         _ = torrentFilePath
         inspectCallCountValue += 1
         return inspectContentsValue

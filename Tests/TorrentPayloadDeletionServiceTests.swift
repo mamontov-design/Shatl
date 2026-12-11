@@ -8,6 +8,44 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadDeletionServiceTests: XCTestCase {
+    func testRemovingDownloadWithAnotherTorrentsArchiveKeepsBothFiles() async throws {
+        let fixture = try EngineFixture.make(named: "SwappedArchive")
+        defer { fixture.remove() }
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL)
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        let own = folder.appendingPathComponent("payload.bin")
+        let other = folder.appendingPathComponent("another.bin")
+        let bytes = try Data(contentsOf: own)
+        try bytes.write(to: other)
+        let record = makeTestRecord(id: fixture.torrentID, infoHash: fixture.infoHashHex,
+                                    savePath: folder.path, selectedFileRelativePaths: [own.lastPathComponent])
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        var metainfo = try Data(contentsOf: URL(fileURLWithPath: fixture.entry.archivedTorrentPath))
+        // Both single-file torrents have the same piece hashes. Changing only the
+        // name in the info dictionary makes the second archive belong to another torrent.
+        let name = try XCTUnwrap(metainfo.range(of: Data("11:payload.bin".utf8)))
+        metainfo.replaceSubrange(name, with: Data("11:another.bin".utf8))
+        try metainfo.write(to: archive, options: .atomic)
+
+        let result = await bundle.payloadDeletionService.deletePayload(for: record)
+        XCTAssertEqual(try? Data(contentsOf: own), bytes)
+        XCTAssertEqual(try? Data(contentsOf: other), bytes)
+        guard case .unresolved(let failure) = result else {
+            return XCTFail("An archive belonging to another torrent must stop payload deletion")
+        }
+        XCTAssertEqual(failure.reason, .archiveIdentityMismatch)
+
+        // If the damaged card stays, another removal in its folder cannot use
+        // either conflicting list of names to establish exclusive ownership.
+        let neighbor = makeTestRecord(savePath: folder.path, selectedFileRelativePaths: [other.lastPathComponent])
+        let protected = await bundle.payloadDeletionService.deletePayload(for: neighbor, protecting: [record])
+        guard case .deleted(let report) = protected else { return XCTFail("Expected the verified removal report") }
+        XCTAssertEqual(report.unsafeManagedFileCount, 1)
+        XCTAssertEqual(report.deletedManagedFileCount, 0)
+        XCTAssertEqual(try Data(contentsOf: other), bytes)
+    }
+
     func testDeletePayloadRemovesSingleFileAndKeepsSaveDirectory() async throws {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([

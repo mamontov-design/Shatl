@@ -7,11 +7,15 @@ nonisolated struct DiskIssueEvaluation: Sendable {
     var checkedTorrentIDs: [UUID]
     var issuesByTorrentID: [UUID: TorrentPersistentIssue]
     var footprintsByTorrentID: [UUID: MaterializedSelectionFootprint]
+    var rejectedArchiveIDs: Set<UUID> = []
 }
 
 nonisolated struct DiskIssueValidationResult: Sendable {
     var issue: TorrentPersistentIssue?
     var footprint: MaterializedSelectionFootprint?
+    var archiveIdentityRejected = false
+
+    var blocksAction: Bool { archiveIdentityRejected || issue != nil }
 }
 
 /// Uses one disk-issue model for relaunch, sleeping torrents, and active runtime:
@@ -75,7 +79,7 @@ actor DiskIssueDetector {
     }
 
     func captureCurrentFootprint(for record: TorrentRecord, saveURL: URL) async -> MaterializedSelectionFootprint? {
-        guard !record.hasUnstartedQueuePayload, let trackedFiles = await trackedSelectedFiles(for: record) else {
+        guard !record.hasUnstartedQueuePayload, let trackedFiles = try? await trackedSelectedFiles(for: record) else {
             return nil
         }
 
@@ -89,11 +93,13 @@ actor DiskIssueDetector {
         var checkedTorrentIDs: [UUID] = []
         var issuesByTorrentID: [UUID: TorrentPersistentIssue] = [:]
         var footprintsByTorrentID: [UUID: MaterializedSelectionFootprint] = [:]
+        var rejectedArchiveIDs: Set<UUID> = []
 
         for record in records {
             checkedTorrentIDs.append(record.id)
 
             let result = await evaluateRecord(for: record)
+            if result.archiveIdentityRejected { rejectedArchiveIDs.insert(record.id) }
             if let issue = result.issue {
                 issuesByTorrentID[record.id] = issue
             }
@@ -106,7 +112,8 @@ actor DiskIssueDetector {
         return DiskIssueEvaluation(
             checkedTorrentIDs: checkedTorrentIDs,
             issuesByTorrentID: issuesByTorrentID,
-            footprintsByTorrentID: footprintsByTorrentID
+            footprintsByTorrentID: footprintsByTorrentID,
+            rejectedArchiveIDs: rejectedArchiveIDs
         )
     }
 
@@ -134,12 +141,15 @@ actor DiskIssueDetector {
             )
         }
 
-        guard !record.hasUnstartedQueuePayload, let trackedFiles = await trackedSelectedFiles(for: record),
-              !trackedFiles.isEmpty else {
-            return DiskIssueValidationResult(
-                issue: nil,
-                footprint: knownFootprint
-            )
+        let trackedFiles: [TrackedSelectedFile]
+        do {
+            guard !record.hasUnstartedQueuePayload, let files = try await trackedSelectedFiles(for: record), !files.isEmpty else {
+                return DiskIssueValidationResult(issue: nil, footprint: knownFootprint)
+            }
+            trackedFiles = files
+        } catch {
+            return DiskIssueValidationResult(issue: nil, footprint: knownFootprint,
+                                             archiveIdentityRejected: TorrentEngineError.normalized(from: error).kind == .archiveIdentityMismatch)
         }
 
         let previousFootprint = normalizedFootprint(
@@ -178,7 +188,7 @@ actor DiskIssueDetector {
         )
     }
 
-    private func trackedSelectedFiles(for record: TorrentRecord) async -> [TrackedSelectedFile]? {
+    private func trackedSelectedFiles(for record: TorrentRecord) async throws -> [TrackedSelectedFile]? {
         if let cached = trackedFilesCache[record.id] {
             return cached
         }
@@ -190,12 +200,7 @@ actor DiskIssueDetector {
             return nil
         }
 
-        let contentFiles: [TorrentContentFileDescriptor]
-        do {
-            contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path)
-        } catch {
-            return nil
-        }
+        let contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation)
 
         let selectedIndexToOrdinal = Dictionary(
             uniqueKeysWithValues: record.selectedFileIndices.enumerated().map { ($1, $0) }

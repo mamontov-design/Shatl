@@ -58,6 +58,7 @@ typedef NS_ENUM(NSInteger, ShatlLibtorrentErrorCode) {
     ShatlLibtorrentErrorCodeEngineFailure = 7,
     ShatlLibtorrentErrorCodeDraftPreparationLost = 8,
     ShatlLibtorrentErrorCodePreviousInstanceClosing = 9,
+    ShatlLibtorrentErrorCodeArchiveIdentityMismatch = 10,
 };
 
 static lt::status_flags_t LTMinimalStatusQueryFlags();
@@ -73,10 +74,31 @@ static NSString *LTToNSString(std::string const& value) {
                                   encoding:NSUTF8StringEncoding] ?: @"";
 }
 
-static NSString *LTInfoHashString(lt::info_hash_t const& infoHash) {
-    lt::sha1_hash bestHash = infoHash.get_best();
-    auto bytes = bestHash.data();
-    return LTToNSString(lt::aux::to_hex({reinterpret_cast<char const*>(bytes), int(bestHash.size())}));
+template<typename Hash>
+static NSString *LTHexHash(Hash const& hash) {
+    return LTToNSString(lt::aux::to_hex({hash.data(), int(hash.size())}));
+}
+
+static NSString *LTInfoHashString(lt::info_hash_t const& hashes) {
+    return LTHexHash(hashes.get_best());
+}
+
+static LTArchiveIdentity *LTFullArchiveIdentity(lt::info_hash_t const& hashes) {
+    return [[LTArchiveIdentity alloc] initWithV1:hashes.has_v1() ? LTHexHash(hashes.v1) : nil
+                                             v2:hashes.has_v2() ? LTHexHash(hashes.v2) : nil];
+}
+
+static bool LTCheckpointMatchesArchive(lt::info_hash_t const& saved, lt::info_hash_t const& archive) {
+    return (saved.has_v1() || saved.has_v2())
+        && (!saved.has_v1() || saved.v1 == archive.v1)
+        && (!saved.has_v2() || saved.v2 == archive.v2);
+}
+
+static std::optional<lt::add_torrent_params> LTReadCheckpoint(NSURL *url, lt::error_code& ec) {
+    std::ifstream input(LTToStdString(url.path), std::ios::binary);
+    if (!input.good()) { return std::nullopt; }
+    std::vector<char> data((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    return lt::read_resume_data(data, ec);
 }
 
 static NSError *LTMakeError(ShatlLibtorrentErrorCode code, NSString *message) {
@@ -549,6 +571,33 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
     return true;
 }
 
+@interface LTArchiveIdentity ()
+@property (nonatomic, readonly, nullable) NSString *legacyHash;
+@property (nonatomic, readonly, nullable) NSUUID *checkpointID;
+@end
+
+@implementation LTArchiveIdentity
+
+- (instancetype)initWithV1:(NSString *)v1 v2:(NSString *)v2 {
+    if ((self = [super init])) {
+        _v1 = [v1 copy];
+        _v2 = [v2 copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithLegacyHash:(NSString *)legacyHash {
+    if ((self = [super init])) { _legacyHash = [legacyHash copy]; }
+    return self;
+}
+
+- (instancetype)initWithCheckpointID:(NSUUID *)checkpointID {
+    if ((self = [super init])) { _checkpointID = [checkpointID copy]; }
+    return self;
+}
+
+@end
+
 @implementation LTPreparedFile
 
 - (instancetype)initWithName:(NSString *)name
@@ -571,6 +620,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 
 - (instancetype)initWithOriginalName:(NSString *)originalName
                             infoHash:(NSString *)infoHash
+                     archiveIdentity:(LTArchiveIdentity *)archiveIdentity
                    suggestedSavePath:(NSString *)suggestedSavePath
                                files:(NSArray<LTPreparedFile *> *)files
                          reviewState:(LTTorrentDraftState)reviewState
@@ -582,6 +632,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 
     _originalName = [originalName copy];
     _infoHash = [infoHash copy];
+    _archiveIdentity = archiveIdentity;
     _suggestedSavePath = [suggestedSavePath copy];
     _files = [files copy];
     _reviewState = reviewState;
@@ -596,6 +647,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 - (instancetype)initWithRecordIdentifier:(NSString *)recordIdentifier
                        attemptIdentifier:(NSString *)attemptIdentifier
                                 infoHash:(NSString *)infoHash
+                         archiveIdentity:(LTArchiveIdentity *)archiveIdentity
                             originalName:(NSString *)originalName
                               totalBytes:(long long)totalBytes
                            selectedBytes:(long long)selectedBytes
@@ -609,6 +661,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
     _recordIdentifier = [recordIdentifier copy];
     _attemptIdentifier = [attemptIdentifier copy];
     _infoHash = [infoHash copy];
+    _archiveIdentity = archiveIdentity;
     _originalName = [originalName copy];
     _totalBytes = totalBytes;
     _selectedBytes = selectedBytes;
@@ -1826,6 +1879,7 @@ struct LTCompletionCheckpoint {
     if (!status.has_metadata || !torrentInfo) {
         LTPreparedDraft *pending = [[LTPreparedDraft alloc] initWithOriginalName:@""
                                                     infoHash:nil
+                                             archiveIdentity:nil
                                            suggestedSavePath:suggestedSavePath
                                                        files:@[]
                                                  reviewState:LTTorrentDraftStateLoadingMetadata
@@ -1931,20 +1985,61 @@ struct LTCompletionCheckpoint {
     return [self makePreparedDraftFromTorrentInfo:torrentInfo suggestedSavePath:suggestedSavePath];
 }
 
+// All consumers use the same parsed object for the identity check and the operation.
+- (std::shared_ptr<lt::torrent_info>)readArchiveAtPath:(NSString *)path
+                                             expecting:(LTArchiveIdentity *)expected
+                                    verifiedCheckpoint:(lt::add_torrent_params *)verifiedCheckpoint
+                                                 error:(NSError * _Nullable __autoreleasing *)error {
+    lt::error_code ec;
+    auto info = std::make_shared<lt::torrent_info>(LTToStdString(path), ec);
+    if (ec) {
+        if (error) {
+            *error = LTMakeErrorFromCode(ShatlLibtorrentErrorCodeInvalidTorrentFile, ec, @"Не удалось прочитать torrent-файл.");
+        }
+        return nullptr;
+    }
+    if (!expected) { return info; }
+
+    auto const& hashes = info->info_hashes();
+    if (expected.checkpointID) {
+        auto checkpoint = LTReadCheckpoint([self resumeDataFileURLForRecordIdentifier:expected.checkpointID.UUIDString], ec);
+        if (checkpoint && !ec && LTCheckpointMatchesArchive(checkpoint->info_hashes, hashes)) {
+            if (verifiedCheckpoint) { *verifiedCheckpoint = std::move(*checkpoint); }
+            return info;
+        }
+    } else if (expected.legacyHash) {
+        // Shatl 1.0.6 persisted get_best(): v1 SHA-1 or the first 20 bytes of v2.
+        if ([expected.legacyHash.lowercaseString isEqualToString:LTInfoHashString(hashes)]) { return info; }
+    } else {
+        LTArchiveIdentity *actual = LTFullArchiveIdentity(hashes);
+        auto matches = [](NSString *wanted, NSString *found) {
+            return wanted ? [wanted.lowercaseString isEqualToString:found] : found == nil;
+        };
+        if ((expected.v1 || expected.v2) && matches(expected.v1, actual.v1) && matches(expected.v2, actual.v2)) {
+            return info;
+        }
+    }
+
+    if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeArchiveIdentityMismatch, @"archive-identity-mismatch"); }
+    return nullptr;
+}
+
+- (LTArchiveIdentity *)verifiedArchiveIdentityAtPath:(NSString *)path expecting:(LTArchiveIdentity *)identity
+                                                error:(NSError * _Nullable __autoreleasing *)error {
+    auto info = [self readArchiveAtPath:path expecting:identity verifiedCheckpoint:nullptr error:error];
+    return info ? LTFullArchiveIdentity(info->info_hashes()) : nil;
+}
+
 - (NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
                                                       error:(NSError * _Nullable __autoreleasing *)error {
-    lt::error_code ec;
-    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
-    if (ec) {
-        if (error != nullptr) {
-            *error = LTMakeErrorFromCode(
-                ShatlLibtorrentErrorCodeInvalidTorrentFile,
-                ec,
-                @"Не удалось прочитать torrent-файл."
-            );
-        }
-        return nil;
-    }
+    return [self inspectTorrentContentsAtPath:torrentFilePath archiveIdentity:nil error:error];
+}
+
+- (NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
+                                            archiveIdentity:(LTArchiveIdentity *)archiveIdentity
+                                                      error:(NSError * _Nullable __autoreleasing *)error {
+    auto torrentInfo = [self readArchiveAtPath:torrentFilePath expecting:archiveIdentity verifiedCheckpoint:nullptr error:error];
+    if (!torrentInfo) { return nil; }
 
     lt::file_storage const& fileStorage = torrentInfo->files();
     NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
@@ -1979,6 +2074,7 @@ struct LTCompletionCheckpoint {
 
     return [[LTPreparedDraft alloc] initWithOriginalName:LTToNSString(torrentInfo->name())
                                                 infoHash:LTInfoHashString(torrentInfo->info_hashes())
+                                         archiveIdentity:LTFullArchiveIdentity(torrentInfo->info_hashes())
                                        suggestedSavePath:suggestedSavePath
                                                    files:files
                                              reviewState:LTTorrentDraftStateReady
@@ -2130,6 +2226,7 @@ struct LTCompletionCheckpoint {
     return [[LTAddedTorrent alloc] initWithRecordIdentifier:recordIdentifier
                                           attemptIdentifier:attemptIdentifier
                                                    infoHash:LTInfoHashString(torrentInfo->info_hashes())
+                                            archiveIdentity:LTFullArchiveIdentity(torrentInfo->info_hashes())
                                                originalName:LTToNSString(torrentInfo->name())
                                                  totalBytes:torrentInfo->total_size()
                                               selectedBytes:selectedBytes
@@ -2251,6 +2348,25 @@ struct LTCompletionCheckpoint {
                                         probeDownloadLimit:(int)probeDownloadLimit
                                   expectsCompletedSelection:(BOOL)expectsCompletedSelection
                                                      error:(NSError * _Nullable __autoreleasing *)error {
+    return [self restoreTorrentWithTorrentFilePath:torrentFilePath archiveIdentity:nil
+                                suggestedSavePath:suggestedSavePath stopAfterDownload:stopAfterDownload
+                               sequentialDownload:sequentialDownload selectedFileIndices:selectedFileIndices
+                                 recordIdentifier:recordIdentifier shouldStart:shouldStart usesResumeData:usesResumeData
+                               probeDownloadLimit:probeDownloadLimit expectsCompletedSelection:expectsCompletedSelection error:error];
+}
+
+- (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                          archiveIdentity:(LTArchiveIdentity *)archiveIdentity
+                                       suggestedSavePath:(NSString *)suggestedSavePath
+                                        stopAfterDownload:(BOOL)stopAfterDownload
+                                       sequentialDownload:(BOOL)sequentialDownload
+                                       selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                          recordIdentifier:(NSString *)recordIdentifier
+                                               shouldStart:(BOOL)shouldStart
+                                            usesResumeData:(BOOL)usesResumeData
+                                        probeDownloadLimit:(int)probeDownloadLimit
+                                  expectsCompletedSelection:(BOOL)expectsCompletedSelection
+                                                     error:(NSError * _Nullable __autoreleasing *)error {
     auto restoreStartedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(
         @"restore.begin",
@@ -2262,30 +2378,23 @@ struct LTCompletionCheckpoint {
         YES
     );
 
+    if (archiveIdentity.checkpointID && ![archiveIdentity.checkpointID.UUIDString isEqualToString:recordIdentifier]) {
+        if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeArchiveIdentityMismatch, @"checkpoint-record-mismatch"); }
+        return nil;
+    }
+    lt::add_torrent_params verifiedCheckpoint;
+    auto torrentInfo = [self readArchiveAtPath:torrentFilePath expecting:archiveIdentity
+                            verifiedCheckpoint:&verifiedCheckpoint error:error];
+    if (!torrentInfo) {
+        LT_BRIDGE_LOG(@"restore.archive-invalid", recordIdentifier, nil, YES);
+        return nil;
+    }
     if (![self boot:error]) {
         LT_BRIDGE_LOG(@"restore.boot.failed", recordIdentifier, nil, YES);
         return nil;
     }
 
     lt::error_code ec;
-    auto torrentInfo = std::make_shared<lt::torrent_info>(LTToStdString(torrentFilePath), ec);
-    if (ec) {
-        LT_BRIDGE_LOG(
-            @"restore.archive-invalid",
-            recordIdentifier,
-            @{ @"reason": LTToNSString(ec.message()) },
-            YES
-        );
-        if (error != nullptr) {
-            *error = LTMakeErrorFromCode(
-                ShatlLibtorrentErrorCodeInvalidTorrentFile,
-                ec,
-                @"Не удалось прочитать архивный torrent-файл."
-            );
-        }
-        return nil;
-    }
-
     NSString *normalizedSavePath = [suggestedSavePath stringByStandardizingPath];
     lt::add_torrent_params params;
     params.ti = torrentInfo;
@@ -2297,23 +2406,15 @@ struct LTCompletionCheckpoint {
     bool const guardCompletedSelection = expectsCompletedSelection && shouldStart && usesResumeData;
 
     if (usesResumeData) {
-        std::ifstream in(
-            LTToStdString([self resumeDataFileURLForRecordIdentifier:recordIdentifier].path),
-            std::ios::binary
-        );
-        if (in.good()) {
-            std::vector<char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            lt::error_code resumeError;
-            lt::add_torrent_params resumed = lt::read_resume_data(data, resumeError);
-            if (guardCompletedSelection && !resumeError) {
-                auto const& saved = resumed.info_hashes;
-                auto const& archived = torrentInfo->info_hashes();
-                if ((!saved.has_v1() && !saved.has_v2())
-                    || (saved.has_v1() && saved.v1 != archived.v1)
-                    || (saved.has_v2() && saved.v2 != archived.v2)) {
-                    // Discard the entire foreign checkpoint, including paths and v2 trees.
-                    resumeError = lt::errors::mismatching_info_hash;
-                }
+        lt::error_code resumeError;
+        auto checkpoint = archiveIdentity.checkpointID
+            ? std::optional<lt::add_torrent_params>(std::move(verifiedCheckpoint))
+            : LTReadCheckpoint([self resumeDataFileURLForRecordIdentifier:recordIdentifier], resumeError);
+        if (checkpoint) {
+            auto& resumed = *checkpoint;
+            if (!resumeError && !LTCheckpointMatchesArchive(resumed.info_hashes, torrentInfo->info_hashes())) {
+                // A foreign checkpoint can carry file mappings and paths for another torrent.
+                resumeError = lt::errors::mismatching_info_hash;
             }
             if (!resumeError) {
                 resumed.ti = torrentInfo;
@@ -2839,16 +2940,20 @@ struct LTCompletionCheckpoint {
 }
 
 - (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token {
+    return [self beginQueueTrackerHintForArchive:path token:token archiveIdentity:nil];
+}
+
+- (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token archiveIdentity:(LTArchiveIdentity *)archiveIdentity {
     auto const key = LTToStdString(token);
     if (!_session || _queueTrackerHints.size() >= 2 || _queueTrackerHints.contains(key)) { return NO; }
 
     lt::error_code ec;
-    lt::torrent_info const info(LTToStdString(path), ec);
-    if (ec || _session->find_torrent(info.info_hashes().get_best()).is_valid()) { return NO; }
+    auto info = [self readArchiveAtPath:path expecting:archiveIdentity verifiedCheckpoint:nullptr error:nil];
+    if (!info || _session->find_torrent(info->info_hashes().get_best()).is_valid()) { return NO; }
 
     auto const now = std::chrono::steady_clock::now();
     std::erase_if(_queueTrackerCooldowns, [now](auto const& entry) { return entry.second <= now; });
-    for (auto const& tracker : info.trackers()) {
+    for (auto const& tracker : info->trackers()) {
         NSURLComponents *url = [NSURLComponents componentsWithString:LTToNSString(tracker.url)];
         NSString *scheme = url.scheme.lowercaseString;
         if (!([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"udp"])
@@ -2860,7 +2965,7 @@ struct LTCompletionCheckpoint {
         if (busy) { continue; }
 
         lt::add_torrent_params params;
-        params.info_hashes = info.info_hashes();
+        params.info_hashes = info->info_hashes();
         params.trackers = {tracker.url};
         params.save_path = LTToStdString(_resumeDataDirectoryURL.path);
         params.flags &= ~lt::torrent_flags::auto_managed;
@@ -2869,7 +2974,7 @@ struct LTCompletionCheckpoint {
             | lt::torrent_flags::disable_pex | lt::torrent_flags::duplicate_is_error;
         auto const handle = _session->add_torrent(params, ec);
         if (ec || !handle.is_valid()) { return NO; }
-        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, info.info_hashes(), host});
+        _queueTrackerHints.emplace(key, LTQueueTrackerHint{handle, info->info_hashes(), host});
         // Also applies after cancellation/timeout. Do not hammer a shared
         // tracker when a batch contains hundreds of different torrents.
         _queueTrackerCooldowns[host] = now + std::chrono::seconds(60);

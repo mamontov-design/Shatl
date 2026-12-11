@@ -7,6 +7,36 @@ import XCTest
 
 @MainActor
 final class DiskIssueDetectorTests: XCTestCase {
+    func testDiskCheckReportsAnArchiveMismatchWithoutUsingItsFileList() async throws {
+        let own = try EngineFixture.make(named: "DiskCheckOwn")
+        defer { own.remove() }
+        let other = try EngineFixture.make(named: "DiskCheckOther", payloadSize: 64 * 1024)
+        defer { other.remove() }
+        let engine = LibtorrentEngine(directories: own.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: own.rootURL)
+        let footprint = MaterializedSelectionFootprint.empty(selectedFileCount: 1)
+        let record = makeTestRecord(id: own.torrentID, infoHash: own.infoHashHex, savePath: own.entry.suggestedSavePath,
+                                    materializedSelectionFootprint: footprint)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try FileManager.default.copyItem(atPath: other.entry.archivedTorrentPath, toPath: archive.path)
+
+        let action = await bundle.diskIssueDetector.validateAfterUserAction(for: record)
+        XCTAssertTrue(action.archiveIdentityRejected)
+        XCTAssertTrue(action.blocksAction)
+        XCTAssertNil(action.issue)
+        XCTAssertEqual(action.footprint, footprint)
+        let startup = await bundle.diskIssueDetector.startupCheck(for: [record])
+        XCTAssertEqual(startup.rejectedArchiveIDs, [record.id])
+        let cached = await bundle.diskIssueDetector.hasTrackedFiles(for: record.id)
+        XCTAssertFalse(cached)
+
+        try FileManager.default.removeItem(at: archive)
+        let missing = await bundle.diskIssueDetector.validateAfterUserAction(for: record)
+        XCTAssertFalse(missing.archiveIdentityRejected)
+        XCTAssertFalse(missing.blocksAction)
+        XCTAssertEqual(missing.footprint, footprint)
+    }
+
     func testOtherVolumesKeepTheirSystemCapacityWithoutPayloadAllocationCredit() async throws {
         let folder = FileManager.default.temporaryDirectory
         let type = try folder.resourceValues(forKeys: [.volumeTypeNameKey]).volumeTypeName

@@ -517,7 +517,7 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
                                         status: .completed, progress: 1)
             let url = try await archive.destinationURL(for: record.id)
             try (Data("d4:info".utf8) + info + Data("e".utf8)).write(to: url)
-            let files = try await engine.inspectTorrentContents(at: url.path)
+            let files = try await engine.inspectTorrentContents(at: url.path, expecting: record.archiveExpectation)
             XCTAssertEqual(files.map(\.relativePath), ["bundle/shared.bin", "bundle/\(filename)"])
             return record
         }
@@ -537,7 +537,7 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [second.id])
         let remainingArchive = try await archive.destinationURL(for: second.id)
-        let files = try await engine.inspectTorrentContents(at: remainingArchive.path)
+        let files = try await engine.inspectTorrentContents(at: remainingArchive.path, expecting: second.archiveExpectation)
         XCTAssertEqual(files.map(\.relativePath), ["bundle/shared.bin", "bundle/second.bin"])
     }
 

@@ -49,10 +49,11 @@ final class LibtorrentEnginePreparedDraftTests: XCTestCase {
         let draft = try await prepare(fixture, in: engine)
         let record = try await engine.addTorrent(using: draft, recordID: UUID(), attemptID: UUID())
         XCTAssertEqual(record.infoHash, draft.infoHash)
+        XCTAssertEqual(record.archiveIdentity, .init(v1: fixture.infoHashHex, v2: nil))
 
         let archiveURL = fixture.rootURL.appendingPathComponent("archived.torrent", isDirectory: false)
         try await engine.exportPreparedTorrent(draftID: draft.id, to: archiveURL.path)
-        let archivedFiles = try await engine.inspectTorrentContents(at: archiveURL.path)
+        let archivedFiles = try await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation)
         XCTAssertEqual(archivedFiles.map(\.relativePath), ["payload.bin"])
 
         await engine.releasePreparedDraft(id: draft.id)

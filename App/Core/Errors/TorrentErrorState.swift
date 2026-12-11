@@ -17,6 +17,7 @@ nonisolated struct TorrentErrorState: Identifiable, Equatable, Codable, Sendable
         case draftPreparationLost
         case duplicateTorrent
         case torrentNotFound
+        case archiveIdentityMismatch
         case engineFailure
         /// A saved download was asked to start and still does not fit.
         case notEnoughSpace

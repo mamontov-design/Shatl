@@ -33,6 +33,18 @@ final class ShatlErrorCatalogTests: XCTestCase {
         XCTAssertEqual(state.recoveryOptions, [.removeFromList])
     }
 
+    func testUnverifiedArchiveNamesTheRecoveryActionInTheCardLanguage() throws {
+        let state = ErrorCatalog.torrentActionError(for: TorrentEngineError(kind: .archiveIdentityMismatch))
+        XCTAssertEqual(state.kind, .archiveIdentityMismatch)
+        XCTAssertEqual(state.recoveryOptions, [.removeFromList])
+        for language in LocaleOverride.allCases {
+            let row = try XCTUnwrap(TorrentRowErrorState(state, localeOverride: language))
+            XCTAssertEqual(row.title, L10n.string("torrent.error.not_found.title", localeOverride: language))
+            XCTAssertEqual(row.message, L10n.string("torrent.error.archive_identity.message", localeOverride: language))
+            XCTAssertTrue(row.message.contains(".torrent"))
+        }
+    }
+
     func testRuntimeSnapshotErrorOffersRetryAndRemoveFromList() {
         let state = ErrorCatalog.runtimeSnapshotError(debugReason: "snapshot failed")
 

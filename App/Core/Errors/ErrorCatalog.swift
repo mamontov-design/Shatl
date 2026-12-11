@@ -136,7 +136,7 @@ enum ErrorCatalog {
                 titleAmongSeveral: titleAmongSeveral("add_torrent.error.invalid_magnet.title.several")
             )
 
-        case .invalidTorrentFile:
+        case .invalidTorrentFile, .archiveIdentityMismatch:
             return TorrentErrorState(
                 kind: .invalidTorrentFile,
                 title: L10n.string(
@@ -223,7 +223,9 @@ enum ErrorCatalog {
     /// A Start or Stop the engine refused: "Повторить" runs Stop and Start
     /// again, as a relaunch would.
     nonisolated static func torrentActionError(for error: Error) -> TorrentErrorState {
-        _ = error
+        if TorrentEngineError.normalized(from: error).kind == .archiveIdentityMismatch {
+            return archiveIdentityError()
+        }
         return TorrentErrorState(
             kind: .engineFailure,
             title: L10n.string("torrent.error.runtime.title"),
@@ -263,6 +265,15 @@ enum ErrorCatalog {
             kind: .torrentNotFound,
             title: L10n.string("torrent.error.not_found.title"),
             message: L10n.string("torrent.error.not_found.message"),
+            recoveryOptions: [.removeFromList]
+        )
+    }
+
+    nonisolated static func archiveIdentityError() -> TorrentErrorState {
+        TorrentErrorState(
+            kind: .archiveIdentityMismatch,
+            title: L10n.string("torrent.error.not_found.title"),
+            message: L10n.string("torrent.error.archive_identity.message"),
             recoveryOptions: [.removeFromList]
         )
     }

@@ -151,6 +151,7 @@
 "torrent.error.save_path_unavailable.message" = "ダウンロードフォルダを利用できません。フォルダのあるディスクが取り外されたか、フォルダが削除された可能性があります。ディスクを接続して再確認するか、別のフォルダにダウンロードしてください。";
 "torrent.error.save_path_unavailable.named_message" = "「%@」フォルダを利用できません。フォルダのあるディスクが取り外されたか、フォルダが削除された可能性があります。ディスクを接続して再確認するか、別のフォルダにダウンロードしてください。";
 "torrent.error.save_path_unavailable.notification" = "フォルダのあるディスクが取り外された可能性があります。ダウンロードリストで、フォルダを再確認するか別のフォルダを選択できます。";
+"torrent.error.archive_identity.message" = "保存されているTorrentの情報がこのダウンロードのものか確認できません。ダウンロードをリストから削除し、元の.torrentファイルまたはmagnetリンクをもう一度追加してください。";
 "torrent.error.not_found.title" = "ダウンロードを利用できません";
 "torrent.error.not_found.message" = "再起動後もダウンロードを続けられるように、そのTorrentの情報はMacに保存されています。この情報が見つからないため、ダウンロードを続けられません。リストから削除し、.torrentファイルまたはmagnetリンクをもう一度追加してください。";
 "torrent.error.runtime.title" = "ダウンロードが停止しました";

@@ -153,6 +153,7 @@
 "torrent.error.save_path_unavailable.message" = "Der Download-Ordner ist nicht verfügbar – vielleicht ist der Datenträger getrennt, auf dem er liegt, oder der Ordner wurde gelöscht. Schließen Sie den Datenträger an und prüfen Sie erneut, oder laden Sie den Download in einen anderen Ordner.";
 "torrent.error.save_path_unavailable.named_message" = "Der Ordner „%@“ ist nicht verfügbar – vielleicht ist der Datenträger getrennt, auf dem er liegt, oder der Ordner wurde gelöscht. Schließen Sie den Datenträger an und prüfen Sie erneut, oder laden Sie den Download in einen anderen Ordner.";
 "torrent.error.save_path_unavailable.notification" = "Vielleicht ist der Datenträger getrennt, auf dem er liegt. In der Downloadliste können Sie den Ordner erneut prüfen oder einen anderen wählen.";
+"torrent.error.archive_identity.message" = "Die gespeicherten Torrent-Informationen lassen sich diesem Download nicht eindeutig zuordnen. Entfernen Sie den Download aus der Liste und fügen Sie die ursprüngliche .torrent-Datei oder den Magnet-Link erneut hinzu.";
 "torrent.error.not_found.title" = "Download nicht verfügbar";
 "torrent.error.not_found.message" = "Damit ein Download nach einem Neustart fortgesetzt werden kann, werden die Angaben zu seinem Torrent auf Ihrem Mac gespeichert. Sie fehlen, daher kann dieser Download nicht fortgesetzt werden. Entfernen Sie ihn aus der Liste und fügen Sie die .torrent-Datei oder den Magnet-Link erneut hinzu.";
 "torrent.error.runtime.title" = "Download gestoppt";

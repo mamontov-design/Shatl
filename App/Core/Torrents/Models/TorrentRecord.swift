@@ -8,6 +8,7 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var id: UUID
     var attemptID: UUID
     var infoHash: String?
+    var archiveIdentity: TorrentArchiveIdentity?
     var originalName: String
     var alias: String?
     var progress: Double
@@ -55,6 +56,23 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     /// changes attempts. Older sessions use the record ID for their bookmark.
     var destinationBookmarkID: UUID? = nil
     var bookmarkID: UUID { destinationBookmarkID ?? id }
+
+    var archiveExpectation: TorrentArchiveExpectation {
+        if let archiveIdentity { return .hashes(archiveIdentity) }
+        if let infoHash { return .legacy(infoHash) }
+        return .checkpoint(id)
+    }
+
+    mutating func rejectArchiveIdentity() {
+        persistentIssue = nil
+        runtimeErrorState = ErrorCatalog.archiveIdentityError()
+        status = .error
+        metrics.downloadSpeedBytesPerSecond = 0
+        metrics.uploadSpeedBytesPerSecond = 0
+        metrics.etaSeconds = nil
+        metrics.seeds = nil
+        metrics.peers = nil
+    }
 
     var isWaitingInDownloadQueue: Bool { downloadQueueOrder != nil }
 

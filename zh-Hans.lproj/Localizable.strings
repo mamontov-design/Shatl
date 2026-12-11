@@ -151,6 +151,7 @@
 "torrent.error.save_path_unavailable.message" = "下载文件夹不可用：所在磁盘可能已断开连接，或文件夹已被删除。请连接磁盘后再次检查，或下载到其他文件夹。";
 "torrent.error.save_path_unavailable.named_message" = "“%@”文件夹不可用：所在磁盘可能已断开连接，或文件夹已被删除。请连接磁盘后再次检查，或下载到其他文件夹。";
 "torrent.error.save_path_unavailable.notification" = "所在磁盘可能已断开连接。可以在下载列表中再次检查此文件夹，或选择其他文件夹。";
+"torrent.error.archive_identity.message" = "无法确认已保存的 Torrent 信息是否属于此下载。请将此下载从列表中移除，然后重新添加原来的 .torrent 文件或 magnet 链接。";
 "torrent.error.not_found.title" = "下载不可用";
 "torrent.error.not_found.message" = "为了在重新启动后继续下载，其 Torrent 信息保存在你的 Mac 上。这些信息已丢失，因此无法继续此下载。请将它从列表中移除，然后重新添加 .torrent 文件或 magnet 链接。";
 "torrent.error.runtime.title" = "下载已停止";

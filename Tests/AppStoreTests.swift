@@ -3034,6 +3034,7 @@ final class AppStoreTests: XCTestCase {
 
     private func makeDestinationFixture(
         diskFull: Bool = false,
+        queueEnabled: Bool = false,
         write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
     ) async throws -> DestinationFixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -3054,7 +3055,7 @@ final class AppStoreTests: XCTestCase {
             )
         }
         var preferences = Preferences.defaultValue
-        preferences.downloadQueueEnabled = false
+        preferences.downloadQueueEnabled = queueEnabled
         let engine = FakeTorrentEngine()
         let disk = FakeDiskSpaceReader(availableBytes: diskFull ? 0 : 1_000_000)
         let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: [record],
@@ -3134,6 +3135,7 @@ final class AppStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         await bootstrap(first)
         let legacy = try XCTUnwrap(first.store.torrentRecord(for: id))
+        XCTAssertEqual(legacy.archiveExpectation, .legacy(hash))
         XCTAssertEqual(legacy.attemptID, originalAttempt)
         XCTAssertEqual(legacy.canonicalSavePath, original.path)
         XCTAssertEqual(legacy.bookmarkID, id)
@@ -3154,6 +3156,7 @@ final class AppStoreTests: XCTestCase {
         let second = await freshBundle()
         await bootstrap(second)
         let restored = try XCTUnwrap(second.store.torrentRecord(for: id))
+        XCTAssertEqual(restored.archiveIdentity, TorrentArchiveIdentity(v1: hash))
         XCTAssertEqual(second.store.torrents.map(\.id), [id])
         XCTAssertEqual(restored.infoHash, hash)
         XCTAssertEqual(restored.alias, "1.0.6 sample")
@@ -3163,6 +3166,7 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(restored.canonicalSavePath, destination.path)
         XCTAssertNil(restored.errorState)
         let (persisted, folder) = try await readDestination(from: second.directories)
+        XCTAssertEqual(persisted.archiveIdentity, restored.archiveIdentity)
         XCTAssertEqual(persisted.bookmarkID, restored.bookmarkID)
         XCTAssertEqual(folder, destination.resolvingSymlinksInPath())
         XCTAssertEqual(try Data(contentsOf: archiveURL), archive)
@@ -3200,6 +3204,57 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(persisted.canonicalSavePath, fixture.destination.path)
         XCTAssertNotEqual(persisted.attemptID, fixture.record.attemptID)
         XCTAssertEqual(resolved, fixture.destination.resolvingSymlinksInPath())
+    }
+
+    func testParkedRedownloadKeepsItsAttemptAndExplainsForeignArchiveAfterRelaunch() async throws {
+        let fixture = try await makeDestinationFixture(queueEnabled: true)
+        let bundle = fixture.bundle
+        let id = fixture.record.id
+        let archive = try await bundle.archiveStore.destinationURL(for: id)
+        let archiveBytes = try Data(contentsOf: archive)
+        let resume = bundle.directories.resumeDataDirectoryURL.appendingPathComponent("\(id.uuidString).fastresume")
+        let resumeBytes = Data("checkpoint from the original attempt".utf8)
+        try resumeBytes.write(to: resume)
+        await fixture.engine.setArchiveVerificationError(.init(kind: .archiveIdentityMismatch))
+
+        bundle.store.redownloadTorrent(id: id, toSaveLocation: fixture.destination, bookmarkData: nil)
+        let finished = await waitForCondition { bundle.store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(finished)
+        func assertRejected(_ record: TorrentRecord, line: UInt = #line) {
+            XCTAssertEqual(record.errorState?.kind, .archiveIdentityMismatch, line: line)
+            XCTAssertEqual(record.errorState?.recoveryOptions, [.removeFromList], line: line)
+            XCTAssertEqual(record.status, .error, line: line)
+            XCTAssertEqual(record.attemptID, fixture.record.attemptID, line: line)
+            XCTAssertEqual(record.canonicalSavePath, fixture.original.path, line: line)
+            XCTAssertEqual(record.bookmarkID, fixture.record.bookmarkID, line: line)
+            XCTAssertNil(record.downloadQueueOrder, line: line)
+        }
+        assertRejected(try XCTUnwrap(bundle.store.torrentRecord(for: id)))
+        let savesRejection = await waitForCondition {
+            guard let data = try? Data(contentsOf: bundle.directories.sessionSnapshotURL),
+                  let snapshot = try? JSONDecoder().decode(SessionSnapshot.self, from: data) else { return false }
+            return snapshot.torrents.first?.archiveIdentityRejected == true
+        }
+        XCTAssertTrue(savesRejection)
+        let (saved, originalURL) = try await readDestination(from: bundle.directories)
+        XCTAssertEqual(saved.attemptID, fixture.record.attemptID)
+        XCTAssertEqual(originalURL, fixture.original.resolvingSymlinksInPath())
+        let originalCalls = await fixture.engine.restoreSessionCallCount()
+        XCTAssertEqual(originalCalls, 0)
+
+        // Use new stores and read the same session, with no injected failure on this launch.
+        let engine = FakeTorrentEngine()
+        let reopened = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: bundle.rootURL,
+                                           preferences: bundle.store.preferences, sessionStoreStartupMode: .requiresInitialLoad)
+        reopened.store.bootstrapRuntimeState()
+        let loaded = await waitForCondition { reopened.store.hasLoadedInitialSession && !reopened.store.isRestoringSession }
+        XCTAssertTrue(loaded)
+        assertRejected(try XCTUnwrap(reopened.store.torrentRecord(for: id)))
+        let restoreCalls = await engine.restoreSessionCallCount()
+        XCTAssertEqual(restoreCalls, 0)
+        XCTAssertEqual(try Data(contentsOf: archive), archiveBytes)
+        XCTAssertEqual(try Data(contentsOf: resume), resumeBytes)
+        await reopened.store.finishTermination()
     }
 
     func testFailedBookmarkWriteKeepsDurableDestinationAndSkipsTheEngine() async throws {

@@ -2063,7 +2063,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return [.init(relativePath: record.selectedFileRelativePaths[0], sizeBytes: record.metrics.selectedBytes, fileIndex: indices[0])]
         }
         guard let url = await archivedRestoreURL(for: record),
-              let files = try? await engine.inspectTorrentContents(at: url.path) else { return nil }
+              let files = try? await engine.inspectTorrentContents(at: url.path, expecting: record.archiveExpectation) else { return nil }
         var wanted = Set(indices)
         guard wanted.count == indices.count else { return nil }
         var remaining = record.metrics.selectedBytes
@@ -2272,11 +2272,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 self.traceTransition(
                     torrentID: record.id,
                     phase: "validation.result",
-                    level: validation.issue == nil ? .debug : .notice,
+                    level: validation.blocksAction ? .notice : .debug,
                     extra: self.validationFields(for: validation)
                 )
 
-                if validation.issue != nil {
+                if validation.blocksAction {
                     Self.logger.notice("Start blocked by persistent issue for torrent id=\(record.id.uuidString) issue=\(validation.issue?.kind.rawValue ?? "unknown")")
                     #if DEBUG
                     transitionOutcome = "blocked.persistent-issue"
@@ -2508,7 +2508,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             self.traceTransition(
                 torrentID: id,
                 phase: "validation.result",
-                level: validation.issue == nil ? .debug : .notice,
+                level: validation.blocksAction ? .notice : .debug,
                 extra: self.validationFields(for: validation)
             )
 
@@ -2520,7 +2520,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 candidateRecord.materializedSelectionFootprint = footprint
             }
 
-            if let issue = validation.issue {
+            if validation.archiveIdentityRejected {
+                candidateRecord.rejectArchiveIdentity()
+            } else if let issue = validation.issue {
                 candidateRecord.persistentIssue = self.normalizedPersistentIssue(
                     issue,
                     for: candidateRecord
@@ -2578,7 +2580,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 flush: true
             )
 
-            if validation.issue != nil {
+            if validation.blocksAction {
                 self.applyValidationResult(validation, to: id)
                 Self.logger.notice("Stop converted into persistent issue for torrent id=\(id.uuidString) issue=\(validation.issue?.kind.rawValue ?? "unknown")")
                 self.detachedTorrentIDs.insert(id)
@@ -3030,7 +3032,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         stopped.status = inferredHealthyStatus(for: stopped)
         let validation = await diskIssueDetector.validateAfterUserAction(for: stopped)
         applyValidationResult(validation, to: record.id)
-        if validation.issue != nil {
+        if validation.blocksAction {
             await persistCriticalState()
             return
         }
@@ -3064,15 +3066,19 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         // A folder renamed or moved in Finder: the bookmark followed it.
         var candidate = record
         let resolvedPath = NSString(string: saveURL.path).standardizingPath
-        if resolvedPath != NSString(string: record.canonicalSavePath).standardizingPath,
-           let index = torrents.firstIndex(where: { $0.id == record.id }) {
-            torrents[index].canonicalSavePath = resolvedPath
-            candidate.canonicalSavePath = resolvedPath
-        }
+        candidate.canonicalSavePath = resolvedPath
 
         // The same check Start makes: the folder may be back without the files.
         let validation = await diskIssueDetector.validateAfterUserAction(for: candidate)
         applyValidationResult(validation, to: record.id)
+        if validation.archiveIdentityRejected {
+            await persistCriticalState()
+            return
+        }
+        if resolvedPath != NSString(string: record.canonicalSavePath).standardizingPath,
+           let index = torrentIndex(for: record.id) {
+            torrents[index].canonicalSavePath = resolvedPath
+        }
         if let issue = validation.issue {
             if issue.kind != .savePathUnavailable {
                 await persistCriticalState()
@@ -3267,6 +3273,25 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         candidateRecord.canonicalSavePath = normalizedSavePath
         candidateRecord.destinationBookmarkID = stagedBookmarkID ?? record.destinationBookmarkID
 
+        guard let archiveURL = await archivedRestoreURL(for: record) else {
+            applyMissingArchivedTorrentError(
+                to: record.id,
+                debugReason: "Не найден архивный torrent-файл для повторной загрузки."
+            )
+            return
+        }
+
+        // A parked attempt can commit without opening a handle. Bind the confirmed
+        // hashes before that write also for old cards about to lose their checkpoint.
+        do {
+            candidateRecord.archiveIdentity = try await engine.verifiedArchiveIdentity(
+                at: archiveURL.path, expecting: record.archiveExpectation
+            )
+        } catch {
+            applyEngineError(error, to: record.id)
+            return
+        }
+
         if record.isSavedForLater {
             switch await roomForSavedDownload(record, savePath: normalizedSavePath) {
             case .ready:
@@ -3295,18 +3320,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             for: record,
             saveURL: URL(fileURLWithPath: normalizedSavePath, isDirectory: true)
         )
-        guard let archiveURL = await archivedRestoreURL(for: record) else {
-            applyMissingArchivedTorrentError(
-                to: record.id,
-                debugReason: "Не найден архивный torrent-файл для повторной загрузки."
-            )
-            return
-        }
-
         let restoreEntry = SessionRestoreEntry(
             torrentID: record.id,
             attemptID: UUID(),
             archivedTorrentPath: archiveURL.path,
+            archiveExpectation: candidateRecord.archiveExpectation,
             suggestedSavePath: normalizedSavePath,
             selectedFileIndices: record.selectedFileIndices,
             stopAfterDownload: record.stopAfterDownload,
@@ -3357,7 +3375,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 uncommittedRedownloads[record.id] = UncommittedRedownload(files: [folder], bookmarkID: stagedBookmarkID)
                 if !(await detachUncommittedRedownloadIfNeeded(id: record.id)) {
                     let indices = Set(restoreEntry.selectedFileIndices)
-                    if let files = try? await engine.inspectTorrentContents(at: archiveURL.path) {
+                    if let files = try? await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation) {
                         let selected = files.filter { indices.contains($0.fileIndex) }
                         let paths = selected.compactMap { TorrentPathSafety.normalizedRelativePathComponents($0.relativePath) }
                         if !indices.isEmpty, Set(selected.map(\.fileIndex)) == indices, paths.count == selected.count {
@@ -3679,6 +3697,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             id: addition.id,
             attemptID: addition.attemptID,
             infoHash: draft.infoHash,
+            archiveIdentity: draft.archiveIdentity,
             originalName: draft.originalName,
             alias: draft.alias.isEmpty ? nil : draft.alias,
             progress: 0,
@@ -3869,7 +3888,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
 
         let startupCheckCandidates = torrents.filter {
-            $0.persistentIssue == nil && (!$0.hasUnstartedQueuePayload || ($0.status.isActive && $0.downloadTasterOrder == nil))
+            $0.persistentIssue == nil && $0.runtimeErrorState?.kind != .archiveIdentityMismatch
+                && (!$0.hasUnstartedQueuePayload || ($0.status.isActive && $0.downloadTasterOrder == nil))
         }
         let startupEvaluation = await diskIssueDetector.startupCheck(for: startupCheckCandidates)
         _ = applyDiskIssueEvaluation(startupEvaluation)
@@ -3901,13 +3921,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
             let restoreResult = await sessionRestoreCoordinator.restore(records: restoreCandidates)
             applyRestoredPersistentIssues(restoreResult.persistentIssues)
+            for id in restoreResult.rejectedArchiveIDs {
+                rejectArchivedTorrent(for: id)
+            }
             applyRestoredSnapshots(restoreResult.snapshots)
             if preferences.downloadQueueEnabled { logQueueDecision(.restored) }
             let didApplyFallbackStatuses = applyRestoreFallbackStatuses(
                 restoreResult.fallbackStatusesByID,
                 restoredSnapshotIDs: Set(restoreResult.snapshots.map(\.id))
             )
-            if didApplyFallbackStatuses || restoreCandidates.contains(where: \.hasUnstartedQueuePayload) {
+            if didApplyFallbackStatuses || !restoreResult.rejectedArchiveIDs.isEmpty || restoreCandidates.contains(where: \.hasUnstartedQueuePayload) {
                 await persistCriticalState()
             }
         }
@@ -4417,10 +4440,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 id: $0.torrentID,
                 attemptID: $0.attemptID,
                 infoHash: $0.infoHash,
+                archiveIdentity: $0.archiveIdentity,
                 originalName: $0.originalName,
                 alias: $0.alias,
                 progress: $0.progress,
-                status: restoredStatus,
+                status: $0.archiveIdentityRejected == true ? .error : restoredStatus,
                 // The saved size until the engine reports its own.
                 metrics: TorrentMetrics(totalBytes: $0.totalBytes ?? 0, selectedBytes: $0.selectedBytes ?? 0),
                 canonicalSavePath: $0.canonicalSavePath,
@@ -4430,7 +4454,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 totalFileCount: $0.totalFileCount,
                 materializedSelectionFootprint: $0.materializedSelectionFootprint,
                 persistentIssue: $0.persistentIssue,
-                runtimeErrorState: nil,
+                runtimeErrorState: $0.archiveIdentityRejected == true ? ErrorCatalog.archiveIdentityError() : nil,
                 // Seeding confirms that all selected pieces were present before relaunch.
                 lastKnownProgress: restoredStatus == .seeding ? 1 : $0.progress,
                 resumeCheckpointedAt: $0.resumeCheckpointedAt,
@@ -4829,7 +4853,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private func validationFields(for result: DiskIssueValidationResult) -> [String: String] {
         var fields: [String: String] = [
-            "issue": result.issue?.kind.rawValue ?? "none"
+            "issue": result.archiveIdentityRejected ? "archiveIdentityMismatch" : result.issue?.kind.rawValue ?? "none"
         ]
 
         if let footprint = result.footprint {
@@ -4952,8 +4976,20 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             extra: engineErrorFields(error)
         )
 
+        if engineError.kind == .archiveIdentityMismatch {
+            rejectArchivedTorrent(for: torrentID)
+            saveCriticalState()
+            return
+        }
         torrents[index].status = .error
         torrents[index].runtimeErrorState = ErrorCatalog.torrentActionError(for: error)
+    }
+
+    private func rejectArchivedTorrent(for id: UUID) {
+        guard let index = torrentIndex(for: id) else { return }
+        clearRestoreVerification(id)
+        detachedTorrentIDs.insert(id)
+        torrents[index].rejectArchiveIdentity()
     }
 
     private func applyRestoredPersistentIssues(_ issues: [UUID: TorrentPersistentIssue]) {
@@ -5005,6 +5041,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         for torrentID in evaluation.checkedTorrentIDs {
             guard let index = torrents.firstIndex(where: { $0.id == torrentID }) else { continue }
 
+            if evaluation.rejectedArchiveIDs.contains(torrentID) {
+                rejectArchivedTorrent(for: torrentID)
+                didChangeState = true
+                continue
+            }
             if let footprint = evaluation.footprintsByTorrentID[torrentID] {
                 if torrents[index].materializedSelectionFootprint != footprint {
                     torrents[index].materializedSelectionFootprint = footprint
@@ -5036,6 +5077,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private func applyValidationResult(_ result: DiskIssueValidationResult, to torrentID: UUID, forProbe: Bool = false) {
         guard let index = torrents.firstIndex(where: { $0.id == torrentID }) else { return }
 
+        if result.archiveIdentityRejected {
+            rejectArchivedTorrent(for: torrentID)
+            return
+        }
         if let footprint = result.footprint, footprint != torrents[index].materializedSelectionFootprint {
             var record = torrents[index]
             record.materializedSelectionFootprint = footprint
@@ -5160,6 +5205,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             torrentID: record.id,
             attemptID: record.attemptID,
             archivedTorrentPath: archiveURL.path,
+            archiveExpectation: record.archiveExpectation,
             suggestedSavePath: saveURL.path,
             selectedFileIndices: record.selectedFileIndices,
             stopAfterDownload: record.stopAfterDownload,
@@ -6003,7 +6049,7 @@ extension AppStore {
         let generation = tasterGeneration
         let validation = await diskIssueDetector.validateAfterUserAction(for: record)
         applyValidationResult(validation, to: id, forProbe: isProbe)
-        guard validation.issue == nil, await confirmsRoomForSavedDownload(record) else {
+        guard !validation.blocksAction, await confirmsRoomForSavedDownload(record) else {
             if adaptive != nil { interrupted = "diskValidationFailed" }
             // A superseded measurement leaves the current attempt's queue intent intact.
             guard let index = torrentIndex(for: id), torrents[index].attemptID == record.attemptID,
@@ -6165,12 +6211,12 @@ extension AppStore {
         let generation = tasterGeneration
         for id in taster.hintShortlist(from: candidates, now: now) {
             guard pendingTrackerHints.count < 2 else { break }
-            guard pendingTrackerHints[id] == nil,
+            guard pendingTrackerHints[id] == nil, let expectation = torrentRecord(for: id)?.archiveExpectation,
                   now - (tasterHints[id]?.at ?? -.infinity) >= 600 else { continue }
             pendingTrackerHints[id] = Task { [weak self, engine, torrentArchiveStore] in
                 let archive = await torrentArchiveStore.resolveArchiveURL(relativePath: torrentArchiveStore.relativeArchivePath(for: id))
                 guard !Task.isCancelled else { return }
-                let hint = await engine.trackerHint(forArchivedTorrentAt: archive.path)
+                let hint = await engine.trackerHint(forArchivedTorrentAt: archive.path, expecting: expectation)
                 guard !Task.isCancelled, let self, generation == self.tasterGeneration else { return }
                 self.pendingTrackerHints[id] = nil
                 guard self.torrentRecord(for: id)?.isWaitingInDownloadQueue == true else { return }

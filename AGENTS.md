@@ -54,8 +54,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -configuration Release -destination 'platform=macOS'
 ```
 
-Run the focused test first, then the full suite when the change affects core,
-persistence, deletion, restore, or shared UI state.
+Run focused regression tests for each audit fix. Run the full suite after a
+related block of audit fixes is complete and before release. For standalone
+changes to core, persistence, deletion, restore, or shared UI state, run the
+focused test first, then the full suite.
 
 ## Interface copy
 

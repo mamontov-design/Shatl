@@ -73,6 +73,7 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
 
     var originalName: String
     var infoHash: String?
+    var archiveIdentity: TorrentArchiveIdentity?
     var suggestedSavePath: String
     var savePathBookmarkData: Data? = nil
     var alias: String

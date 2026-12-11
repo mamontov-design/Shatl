@@ -7,6 +7,7 @@ nonisolated enum ManagedTorrentPayloadUnresolvedReason: String, Sendable, Equata
     case savePathUnresolved = "save-path-unresolved"
     case archiveMissing = "archive-missing"
     case archiveInspectFailed = "archive-inspect-failed"
+    case archiveIdentityMismatch = "archive-identity-mismatch"
     case selectedFilesUnresolved = "selected-files-unresolved"
     case unsafeManifest = "unsafe-manifest"
 }
@@ -125,11 +126,17 @@ actor TorrentPayloadLocator {
 
         let contentFiles: [TorrentContentFileDescriptor]
         do {
-            contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path)
+            contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation)
         } catch {
             Self.logger.notice(
                 "Managed payload inspect failed for torrent id=\(record.id.uuidString) archivePath=\(archiveURL.path) reason=\((error as NSError).localizedDescription)"
             )
+            // Conflicting identities leave ownership uncertain even when the card
+            // has a stored selection. Keep both sets of files (and protect this root).
+            if TorrentEngineError.normalized(from: error).kind == .archiveIdentityMismatch {
+                return .unresolved(resolutionFailure(reason: .archiveIdentityMismatch, record: record, saveURL: saveURL,
+                                                     archivePath: archiveURL.path, inspectedFileCount: nil))
+            }
             if !record.selectedFileRelativePaths.isEmpty,
                let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL) {
                 Self.logger.notice(

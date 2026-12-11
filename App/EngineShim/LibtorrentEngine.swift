@@ -39,6 +39,7 @@ actor LibtorrentEngine: TorrentEngine {
         case engineFailure = 7
         case draftPreparationLost = 8
         case previousInstanceClosing = 9
+        case archiveIdentityMismatch = 10
     }
 
     func boot() async throws {
@@ -88,9 +89,10 @@ actor LibtorrentEngine: TorrentEngine {
         }
     }
 
-    func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? {
+    func trackerHint(forArchivedTorrentAt path: String, expecting expectation: TorrentArchiveExpectation) async -> EngineTrackerHint? {
         let token = UUID().uuidString
-        guard !Task.isCancelled, bridge.beginQueueTrackerHint(forArchive: path, token: token) else { return nil }
+        guard !Task.isCancelled,
+              bridge.beginQueueTrackerHint(forArchive: path, token: token, archiveIdentity: bridgeIdentity(expectation)) else { return nil }
         defer { bridge.finishQueueTrackerHint(forToken: token) }
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(4)
@@ -195,6 +197,7 @@ actor LibtorrentEngine: TorrentEngine {
             source: source,
             originalName: preparedDraft.originalName,
             infoHash: preparedDraft.infoHash,
+            archiveIdentity: preparedDraft.archiveIdentity.map { TorrentArchiveIdentity(v1: $0.v1, v2: $0.v2) },
             suggestedSavePath: preparedDraft.suggestedSavePath,
             alias: "",
             stopAfterDownload: stopAfterDownload,
@@ -286,9 +289,37 @@ actor LibtorrentEngine: TorrentEngine {
         bridge.temporaryTorrentCount()
     }
 
-    func inspectTorrentContents(at torrentFilePath: String) async throws -> [TorrentContentFileDescriptor] {
+    private func bridgeIdentity(_ expectation: TorrentArchiveExpectation) -> LTArchiveIdentity {
+        switch expectation {
+        case .hashes(let hashes): LTArchiveIdentity(v1: hashes.v1, v2: hashes.v2)
+        case .legacy(let hash): LTArchiveIdentity(legacyHash: hash)
+        case .checkpoint(let id): LTArchiveIdentity(checkpointID: id)
+        }
+    }
+
+    func verifiedArchiveIdentity(at path: String, expecting expectation: TorrentArchiveExpectation) async throws -> TorrentArchiveIdentity {
         do {
-            return try bridge.inspectTorrentContents(atPath: torrentFilePath).map {
+            let hashes = try bridge.verifiedArchiveIdentity(atPath: path, expecting: bridgeIdentity(expectation))
+            return TorrentArchiveIdentity(v1: hashes.v1, v2: hashes.v2)
+        } catch {
+            throw mapBridgeError(error)
+        }
+    }
+
+    func inspectTorrentContents(at path: String, expecting expectation: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
+        try inspectedContents(at: path, identity: bridgeIdentity(expectation))
+    }
+
+    #if DEBUG
+    /// Tests can read raw fixture metadata before a download card exists.
+    func inspectTorrentContents(at path: String) async throws -> [TorrentContentFileDescriptor] {
+        try inspectedContents(at: path, identity: nil)
+    }
+    #endif
+
+    private func inspectedContents(at path: String, identity: LTArchiveIdentity?) throws -> [TorrentContentFileDescriptor] {
+        do {
+            return try bridge.inspectTorrentContents(atPath: path, archiveIdentity: identity).map {
                 TorrentContentFileDescriptor(
                     relativePath: $0.name,
                     sizeBytes: $0.sizeBytes,
@@ -353,6 +384,7 @@ actor LibtorrentEngine: TorrentEngine {
             id: recordID,
             attemptID: attemptID,
             infoHash: addedTorrent.infoHash,
+            archiveIdentity: addedTorrent.archiveIdentity.map { TorrentArchiveIdentity(v1: $0.v1, v2: $0.v2) },
             originalName: addedTorrent.originalName,
             alias: draft.alias.isEmpty ? nil : draft.alias,
             progress: 0,
@@ -402,6 +434,7 @@ actor LibtorrentEngine: TorrentEngine {
             do {
                 let bridgeSnapshot = try bridge.restoreTorrent(
                     withTorrentFilePath: entry.archivedTorrentPath,
+                    archiveIdentity: bridgeIdentity(entry.archiveExpectation),
                     suggestedSavePath: entry.suggestedSavePath,
                     stopAfterDownload: entry.stopAfterDownload,
                     sequentialDownload: entry.sequentialDownload,
@@ -770,6 +803,8 @@ actor LibtorrentEngine: TorrentEngine {
             return TorrentEngineError(kind: .engineFailure, debugReason: nsError.localizedDescription)
         case .invalidMagnet:
             return TorrentEngineError(kind: .invalidMagnet, debugReason: nsError.localizedDescription)
+        case .archiveIdentityMismatch:
+            return TorrentEngineError(kind: .archiveIdentityMismatch, debugReason: nsError.localizedDescription)
         case .invalidTorrentFile:
             return TorrentEngineError(kind: .invalidTorrentFile, debugReason: nsError.localizedDescription)
         case .duplicateTorrent:

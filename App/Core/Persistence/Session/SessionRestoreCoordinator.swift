@@ -7,6 +7,7 @@ nonisolated struct SessionRestoreResult: Sendable {
     var snapshots: [EngineTorrentSnapshot]
     var persistentIssues: [UUID: TorrentPersistentIssue]
     var fallbackStatusesByID: [UUID: TorrentStatus]
+    var rejectedArchiveIDs: Set<UUID>
 }
 
 /// Restores the engine in the background and returns a normalized
@@ -31,6 +32,7 @@ actor SessionRestoreCoordinator {
 
     func restore(records: [TorrentRecord]) async -> SessionRestoreResult {
         var snapshots: [EngineTorrentSnapshot] = []
+        var rejectedArchiveIDs: Set<UUID> = []
         var persistentIssues: [UUID: TorrentPersistentIssue] = [:]
         var fallbackStatusesByID: [UUID: TorrentStatus] = [:]
 
@@ -87,6 +89,7 @@ actor SessionRestoreCoordinator {
                 torrentID: record.id,
                 attemptID: record.attemptID,
                 archivedTorrentPath: archiveURL.path,
+                archiveExpectation: record.archiveExpectation,
                 suggestedSavePath: saveURL.path,
                 selectedFileIndices: record.selectedFileIndices,
                 stopAfterDownload: record.stopAfterDownload,
@@ -103,6 +106,8 @@ actor SessionRestoreCoordinator {
             do {
                 let restoredSnapshots = try await engine.restoreSession([restoreEntry])
                 snapshots.append(contentsOf: restoredSnapshots)
+            } catch let error as TorrentEngineError where error.kind == .archiveIdentityMismatch {
+                rejectedArchiveIDs.insert(record.id)
             } catch {
                 fallbackStatusesByID[record.id] = record.progress >= 1.0 ? .completed : .stopped
             }
@@ -111,7 +116,8 @@ actor SessionRestoreCoordinator {
         return SessionRestoreResult(
             snapshots: snapshots,
             persistentIssues: persistentIssues,
-            fallbackStatusesByID: fallbackStatusesByID
+            fallbackStatusesByID: fallbackStatusesByID,
+            rejectedArchiveIDs: rejectedArchiveIDs
         )
     }
 }

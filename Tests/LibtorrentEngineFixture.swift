@@ -69,15 +69,17 @@ struct EngineFixture {
         try (Data("d".utf8) + announce + Data("4:info".utf8) + info + webSeed + Data("e".utf8)).write(to: torrentURL)
 
         let torrentID = UUID()
+        let infoHash = Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined()
         return EngineFixture(
             rootURL: rootURL,
             directories: directories,
             torrentID: torrentID,
-            infoHashHex: Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined(),
+            infoHashHex: infoHash,
             entry: SessionRestoreEntry(
                 torrentID: torrentID,
                 attemptID: UUID(),
                 archivedTorrentPath: torrentURL.path,
+                archiveExpectation: .hashes(.init(v1: infoHash, v2: nil)),
                 suggestedSavePath: saveURL.path,
                 selectedFileIndices: [0],
                 stopAfterDownload: false,

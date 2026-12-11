@@ -51,11 +51,22 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 @end
 
+/// Full protocol hashes from metainfo, or the identity source available in an older session.
+@interface LTArchiveIdentity : NSObject
+@property (nonatomic, readonly, nullable) NSString *v1;
+@property (nonatomic, readonly, nullable) NSString *v2;
+- (instancetype)initWithV1:(nullable NSString *)v1 v2:(nullable NSString *)v2;
+- (instancetype)initWithLegacyHash:(NSString *)legacyHash;
+- (instancetype)initWithCheckpointID:(NSUUID *)checkpointID;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 /// The result of preparing the add-flow review window.
 @interface LTPreparedDraft : NSObject
 
 @property (nonatomic, readonly) NSString *originalName;
 @property (nonatomic, readonly, nullable) NSString *infoHash;
+@property (nonatomic, readonly, nullable) LTArchiveIdentity *archiveIdentity;
 @property (nonatomic, readonly) NSString *suggestedSavePath;
 @property (nonatomic, readonly) NSArray<LTPreparedFile *> *files;
 @property (nonatomic, readonly) LTTorrentDraftState reviewState;
@@ -67,6 +78,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 - (instancetype)initWithOriginalName:(NSString *)originalName
                             infoHash:(nullable NSString *)infoHash
+                     archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
                    suggestedSavePath:(NSString *)suggestedSavePath
                                files:(NSArray<LTPreparedFile *> *)files
                          reviewState:(LTTorrentDraftState)reviewState
@@ -82,6 +94,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) NSString *recordIdentifier;
 @property (nonatomic, readonly) NSString *attemptIdentifier;
 @property (nonatomic, readonly, nullable) NSString *infoHash;
+@property (nonatomic, readonly, nullable) LTArchiveIdentity *archiveIdentity;
 @property (nonatomic, readonly) NSString *originalName;
 @property (nonatomic, readonly) long long totalBytes;
 @property (nonatomic, readonly) long long selectedBytes;
@@ -91,6 +104,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (instancetype)initWithRecordIdentifier:(NSString *)recordIdentifier
                        attemptIdentifier:(NSString *)attemptIdentifier
                                 infoHash:(nullable NSString *)infoHash
+                         archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
                             originalName:(NSString *)originalName
                               totalBytes:(long long)totalBytes
                            selectedBytes:(long long)selectedBytes
@@ -326,6 +340,8 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// Scrapes one original tracker for an archived torrent with a transient,
 /// paused hash-only handle. Returns NO when no tracker, capacity or cooldown permits.
 - (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token;
+- (BOOL)beginQueueTrackerHintForArchive:(NSString *)path token:(NSString *)token
+                        archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity;
 /// nil while pending, empty when unavailable, otherwise seeds/leechers (-1 means unknown).
 - (nullable NSArray<NSNumber *> *)queueTrackerHintForToken:(NSString *)token;
 - (void)finishQueueTrackerHintForToken:(NSString *)token;
@@ -403,7 +419,14 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// fetches. Tests use it to prove that a fetch leaves nothing behind.
 - (NSInteger)temporaryTorrentCount;
 
+- (nullable LTArchiveIdentity *)verifiedArchiveIdentityAtPath:(NSString *)path
+                                                    expecting:(LTArchiveIdentity *)identity
+                                                        error:(NSError * _Nullable * _Nullable)error;
+
 - (nullable NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
+                                                               error:(NSError * _Nullable * _Nullable)error;
+- (nullable NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
+                                                     archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
                                                                error:(NSError * _Nullable * _Nullable)error;
 
 - (nullable LTAddedTorrent *)addTorrentWithSourceKind:(NSString *)sourceKind
@@ -450,6 +473,19 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 /// Holds a previously complete selection at the end of libtorrent's file check.
 - (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                                suggestedSavePath:(NSString *)suggestedSavePath
+                                                 stopAfterDownload:(BOOL)stopAfterDownload
+                                                sequentialDownload:(BOOL)sequentialDownload
+                                                selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                                   recordIdentifier:(NSString *)recordIdentifier
+                                                        shouldStart:(BOOL)shouldStart
+                                                     usesResumeData:(BOOL)usesResumeData
+                                                 probeDownloadLimit:(int)probeDownloadLimit
+                                           expectsCompletedSelection:(BOOL)expectsCompletedSelection
+                                                              error:(NSError * _Nullable * _Nullable)error;
+
+- (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                                  archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
                                                 suggestedSavePath:(NSString *)suggestedSavePath
                                                  stopAfterDownload:(BOOL)stopAfterDownload
                                                 sequentialDownload:(BOOL)sequentialDownload

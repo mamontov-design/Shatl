@@ -153,6 +153,7 @@
 "torrent.error.save_path_unavailable.message" = "Le dossier de téléchargement est indisponible : le disque qui le contient est peut-être déconnecté, ou le dossier a été supprimé. Connectez le disque et vérifiez à nouveau, ou choisissez un autre dossier.";
 "torrent.error.save_path_unavailable.named_message" = "Le dossier « %@ » est indisponible : le disque qui le contient est peut-être déconnecté, ou le dossier a été supprimé. Connectez le disque et vérifiez à nouveau, ou choisissez un autre dossier.";
 "torrent.error.save_path_unavailable.notification" = "Le disque qui le contient est peut-être déconnecté. Vous pouvez vérifier le dossier à nouveau ou en choisir un autre dans la liste des téléchargements.";
+"torrent.error.archive_identity.message" = "Impossible de vérifier que les informations enregistrées sur le torrent correspondent à ce téléchargement. Retirez le téléchargement de la liste et ajoutez à nouveau le fichier .torrent ou le lien magnet d’origine.";
 "torrent.error.not_found.title" = "Téléchargement indisponible";
 "torrent.error.not_found.message" = "Pour qu’un téléchargement puisse reprendre après un redémarrage, les informations sur son torrent sont conservées sur votre Mac. Elles ont disparu, ce téléchargement ne peut donc pas reprendre. Retirez-le de la liste et ajoutez à nouveau le fichier .torrent ou le lien magnet.";
 "torrent.error.runtime.title" = "Téléchargement arrêté";

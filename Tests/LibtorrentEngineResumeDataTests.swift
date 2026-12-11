@@ -9,6 +9,119 @@ import XCTest
 /// Runs the real libtorrent bridge against a generated torrent in a temporary folder.
 @MainActor
 final class LibtorrentEngineResumeDataTests: XCTestCase {
+    func testColdRestoreWithAnotherCardsArchiveOnlyAttachesItsRightfulOwner() async throws {
+        let first = try EngineFixture.make(named: "ForeignArchive")
+        let second = try EngineFixture.make(named: "IntactArchive", payloadSize: 48 * 1024)
+        let engine = LibtorrentEngine(directories: first.directories)
+        addTeardownBlock { await engine.shutdown(); first.remove(); second.remove() }
+        let archiveStore = TorrentArchiveStore(directories: first.directories)
+        let coordinator = SessionRestoreCoordinator(engine: engine, archiveStore: archiveStore,
+                                                    bookmarkStore: BookmarkStore(directories: first.directories))
+        let secondArchive = try Data(contentsOf: URL(fileURLWithPath: second.entry.archivedTorrentPath))
+        let firstArchiveURL = try await archiveStore.destinationURL(for: first.torrentID)
+        try secondArchive.write(to: firstArchiveURL)
+        try await secondArchive.write(to: archiveStore.destinationURL(for: second.torrentID))
+        XCTAssertNotEqual(first.infoHashHex, second.infoHashHex)
+
+        let records = [first, second].map { fixture in
+            makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID, infoHash: fixture.infoHashHex,
+                           savePath: fixture.entry.suggestedSavePath, selectedFileRelativePaths: ["payload.bin"])
+        }
+        let restored = await coordinator.restore(records: records)
+        XCTAssertEqual(restored.rejectedArchiveIDs, [first.torrentID])
+        XCTAssertEqual(restored.snapshots.map(\.id), [second.torrentID])
+        let live = try await engine.fetchActiveSnapshots()
+        XCTAssertEqual(live.map(\.id), [second.torrentID])
+        XCTAssertEqual(try Data(contentsOf: firstArchiveURL), secondArchive)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.resumeDataURL.path))
+    }
+
+    func testRestoreMatchesFullV2AndHybridHashesAndLegacyGetBest() async throws {
+        for hybrid in [false, true] {
+            let fixture = try EngineFixture.make(named: hybrid ? "HybridArchive" : "V2Archive", payloadSize: 4)
+            let engine = LibtorrentEngine(directories: fixture.directories)
+            addTeardownBlock { await engine.shutdown(); fixture.remove() }
+            let payload = try Data(contentsOf: URL(fileURLWithPath: fixture.entry.suggestedSavePath)
+                .appendingPathComponent("payload.bin"))
+            // One file smaller than a block needs only its SHA-256 root, with no piece layers.
+            var info = Data("d9:file treed11:payload.bind0:d6:lengthi4e11:pieces root32:".utf8)
+            info.append(contentsOf: SHA256.hash(data: payload))
+            info.append(contentsOf: "eee".utf8)
+            if hybrid { info.append(contentsOf: "6:lengthi4e".utf8) }
+            info.append(contentsOf: "12:meta versioni2e4:name11:payload.bin12:piece lengthi16384e".utf8)
+            if hybrid {
+                info.append(contentsOf: "6:pieces20:".utf8)
+                info.append(contentsOf: Insecure.SHA1.hash(data: payload))
+            }
+            info.append(contentsOf: "e".utf8)
+            try (Data("d4:info".utf8) + info + Data("e".utf8))
+                .write(to: URL(fileURLWithPath: fixture.entry.archivedTorrentPath))
+            let v1 = hybrid ? Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined() : nil
+            let v2 = SHA256.hash(data: info).map { String(format: "%02x", $0) }.joined()
+            let draft = try await engine.prepareDraft(
+                from: .init(kind: .torrentFile, rawValue: fixture.entry.archivedTorrentPath),
+                suggestedSavePath: fixture.entry.suggestedSavePath, stopAfterDownload: false)
+            XCTAssertEqual(draft.archiveIdentity, .init(v1: v1, v2: v2))
+            await engine.releasePreparedDraft(id: draft.id)
+
+            var entry = fixture.entry
+            entry.usesResumeData = false
+            let wrongTail = String(v2.dropLast()) + (v2.last == "0" ? "1" : "0")
+            entry.archiveExpectation = .hashes(.init(v1: v1, v2: wrongTail))
+            try await assertArchiveMismatch(entry, in: engine)
+            if hybrid {
+                entry.archiveExpectation = .hashes(.init(v1: String(repeating: "a", count: 40), v2: v2))
+                try await assertArchiveMismatch(entry, in: engine)
+                entry.archiveExpectation = .hashes(.init(v1: nil, v2: v2))
+                try await assertArchiveMismatch(entry, in: engine)
+            }
+
+            entry.archiveExpectation = .hashes(.init(v1: v1, v2: v2))
+            let full = try await engine.restoreSession([entry])
+            XCTAssertEqual(full.map(\.id), [entry.torrentID])
+            try await fixture.detachAndWaitForRelease(from: engine)
+            // get_best() in Shatl 1.0.6 stored the first 20 bytes of SHA-256 for both formats.
+            entry.archiveExpectation = .legacy(String(v2.prefix(40)))
+            let legacy = try await engine.restoreSession([entry])
+            XCTAssertEqual(legacy.map(\.id), [entry.torrentID])
+        }
+    }
+
+    func testLegacyCardWithoutHashRequiresItsArchiveToMatchItsCheckpoint() async throws {
+        let fixture = try EngineFixture.make(named: "LegacyCheckpoint")
+        let other = try EngineFixture.make(named: "OtherCheckpoint", payloadSize: 48 * 1024)
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove(); other.remove() }
+        try await engine.boot()
+        var entry = fixture.entry
+        entry.archiveExpectation = .checkpoint(fixture.torrentID)
+        try await assertArchiveMismatch(entry, in: engine)
+
+        try fixture.writePartialResumeMap([1, 1])
+        let checkpoint = try Data(contentsOf: fixture.resumeDataURL)
+        entry.archivedTorrentPath = other.entry.archivedTorrentPath
+        try await assertArchiveMismatch(entry, in: engine)
+        XCTAssertEqual(try Data(contentsOf: fixture.resumeDataURL), checkpoint)
+
+        entry.archivedTorrentPath = fixture.entry.archivedTorrentPath
+        let restored = try await engine.restoreSession([entry])
+        XCTAssertEqual(restored.map(\.id), [entry.torrentID])
+        XCTAssertEqual(restored.first?.resumeDataStatus, .loaded)
+    }
+
+    private func assertArchiveMismatch(_ entry: SessionRestoreEntry, in engine: LibtorrentEngine,
+                                       file: StaticString = #filePath, line: UInt = #line) async throws {
+        do {
+            _ = try await engine.restoreSession([entry])
+            XCTFail("Expected an archive identity error", file: file, line: line)
+        } catch {
+            XCTAssertEqual(TorrentEngineError.normalized(from: error).kind, .archiveIdentityMismatch,
+                           file: file, line: line)
+        }
+        let live = try await engine.fetchActiveSnapshots()
+        XCTAssertFalse(live.contains(where: { $0.id == entry.torrentID }), file: file, line: line)
+    }
+
     func testLiveCompletionSavesSelectedPiecesBeforeStopAndDoesNotRewriteOnEveryPoll() async throws {
         let seed = try LocalWebSeed()
         defer { seed.stop() }
@@ -92,12 +205,14 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try selected.write(to: dir.appendingPathComponent("selected.bin"))
         func file(_ name: String) -> String { "d6:lengthi\(pieceLength)e4:pathl\(name.utf8.count):\(name)ee" }
-        var torrent = Data("d4:infod5:filesl\(file("ignored.bin"))\(file("selected.bin"))e4:name6:bundle12:piece lengthi\(pieceLength)e6:pieces40:".utf8)
-        torrent.append(contentsOf: Insecure.SHA1.hash(data: ignored))
-        torrent.append(contentsOf: Insecure.SHA1.hash(data: selected))
-        torrent.append(contentsOf: "ee".utf8)
-        try torrent.write(to: URL(fileURLWithPath: fixture.entry.archivedTorrentPath))
+        var info = Data("d5:filesl\(file("ignored.bin"))\(file("selected.bin"))e4:name6:bundle12:piece lengthi\(pieceLength)e6:pieces40:".utf8)
+        info.append(contentsOf: Insecure.SHA1.hash(data: ignored))
+        info.append(contentsOf: Insecure.SHA1.hash(data: selected))
+        info.append(contentsOf: "e".utf8)
+        try (Data("d4:info".utf8) + info + Data("e".utf8)).write(to: URL(fileURLWithPath: fixture.entry.archivedTorrentPath))
         var entry = fixture.entry
+        let hash = Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined()
+        entry.archiveExpectation = .hashes(.init(v1: hash, v2: nil))
         entry.selectedFileIndices = [1]
         entry.shouldStart = true
         _ = try await engine.restoreSession([entry])
@@ -219,6 +334,19 @@ extension LibtorrentEngineResumeDataTests {
 
     func testIncompleteRestoreHoldsBeforeWebSeedUntilSameAttachmentIsAdmitted() async throws {
         try await checkRestoreWithStaleMap(corruptFirstPiece: true)
+    }
+
+    func testOrdinaryRestoreDiscardsAnotherCardsCheckpoint() async throws {
+        let fixture = try EngineFixture.make(named: "OrdinaryRestore")
+        let other = try EngineFixture.make(named: "OtherCheckpoint", payloadSize: 3 * 16 * 1024)
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove(); other.remove() }
+        try other.writePartialResumeMap([1, 1, 1])
+        try FileManager.default.copyItem(at: other.resumeDataURL, to: fixture.resumeDataURL)
+
+        let snapshots = try await engine.restoreSession([fixture.entry])
+        XCTAssertEqual(snapshots.map(\.id), [fixture.torrentID])
+        XCTAssertEqual(snapshots.first?.resumeDataStatus, .invalid)
     }
 
     func testPreviouslyCompletedSelectionRechecksFilesWhenResumeBelongsToAnotherTorrent() async throws {

@@ -50,7 +50,7 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
             )
         case .savePathUnavailable:
             L10n.string("torrent.error.save_path_unavailable.title", localeOverride: localeOverride, defaultValue: errorState.title)
-        case .torrentNotFound:
+        case .torrentNotFound, .archiveIdentityMismatch:
             L10n.string("torrent.error.not_found.title", localeOverride: localeOverride, defaultValue: errorState.title)
         case .engineFailure:
             L10n.string("torrent.error.runtime.title", localeOverride: localeOverride, defaultValue: errorState.title)
@@ -98,6 +98,8 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
             )
         case .torrentNotFound:
             L10n.string("torrent.error.not_found.message", localeOverride: localeOverride, defaultValue: errorState.message)
+        case .archiveIdentityMismatch:
+            L10n.string("torrent.error.archive_identity.message", localeOverride: localeOverride, defaultValue: errorState.message)
         case .engineFailure:
             // A file error names its folder; any other cause has none to name.
             if let cause = errorState.cause {

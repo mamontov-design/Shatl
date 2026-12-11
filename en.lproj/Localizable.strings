@@ -153,6 +153,7 @@
 "torrent.error.save_path_unavailable.message" = "The download folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
 "torrent.error.save_path_unavailable.named_message" = "The “%@” folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
 "torrent.error.save_path_unavailable.notification" = "The disk it’s on may be disconnected. You can check the folder again or choose another one in the download list.";
+"torrent.error.archive_identity.message" = "The saved torrent details could not be matched to this download. Remove the download from the list and add the original .torrent file or magnet link again.";
 "torrent.error.not_found.title" = "Download unavailable";
 "torrent.error.not_found.message" = "So that a download can continue after a restart, details of its torrent are kept on your Mac. They’re gone, so this download can’t continue. Remove it from the list and add the .torrent file or magnet link again.";
 "torrent.error.runtime.title" = "Download stopped";

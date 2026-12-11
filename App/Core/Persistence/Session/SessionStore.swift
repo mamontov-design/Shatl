@@ -451,6 +451,8 @@ actor SessionStore {
             torrentID: record.id,
             attemptID: record.attemptID,
             infoHash: record.infoHash,
+            archiveIdentity: record.archiveIdentity,
+            archiveIdentityRejected: record.runtimeErrorState?.kind == .archiveIdentityMismatch ? true : nil,
             originalName: record.originalName,
             alias: record.alias,
             status: normalizedPersistedStatus(for: record),

@@ -17,7 +17,11 @@ final class DownloadTasterEngineTests: XCTestCase {
         let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
         try FileManager.default.removeItem(at: payload)
         try await engine.boot()
-        let hint = await engine.trackerHint(forArchivedTorrentAt: fixture.entry.archivedTorrentPath)
+        let rejected = await engine.trackerHint(forArchivedTorrentAt: fixture.entry.archivedTorrentPath,
+                                                expecting: .legacy(String(repeating: "0", count: 40)))
+        XCTAssertNil(rejected)
+        XCTAssertTrue(tracker.receivedActions.isEmpty, "A foreign archive must not contact its tracker")
+        let hint = await engine.trackerHint(forArchivedTorrentAt: fixture.entry.archivedTorrentPath, expecting: fixture.entry.archiveExpectation)
         XCTAssertEqual(hint, .init(seeds: 0, leechers: 17))
         XCTAssertTrue(tracker.receivedActions.contains(2), "The tracker received a scrape")
         XCTAssertFalse(tracker.receivedActions.contains(1), "No announce on a parked torrent")
@@ -25,7 +29,7 @@ final class DownloadTasterEngineTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
         let active = try await engine.fetchActiveSnapshots()
         XCTAssertTrue(active.isEmpty)
-        let repeated = await engine.trackerHint(forArchivedTorrentAt: fixture.entry.archivedTorrentPath)
+        let repeated = await engine.trackerHint(forArchivedTorrentAt: fixture.entry.archivedTorrentPath, expecting: fixture.entry.archiveExpectation)
         XCTAssertNil(repeated, "A batch must respect the same tracker's cooldown")
     }
 

@@ -106,6 +106,7 @@ nonisolated struct TorrentEngineError: Error, Equatable, Sendable {
         case notImplemented
         case invalidMagnet
         case invalidTorrentFile
+        case archiveIdentityMismatch
         case duplicateTorrent
         case metadataTimeout
         case draftPreparationLost
@@ -156,7 +157,8 @@ nonisolated protocol TorrentEngine: Sendable {
         stopAfterDownload: Bool,
         onMetadataProgress: @escaping @Sendable (Double) async -> Void
     ) async throws -> AddTorrentDraft
-    func inspectTorrentContents(at torrentFilePath: String) async throws -> [TorrentContentFileDescriptor]
+    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor]
+    func verifiedArchiveIdentity(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentArchiveIdentity
     /// `prepareDraft` keeps the metadata of each draft under the draft `id`;
     /// `addTorrent` and this export read it until `releasePreparedDraft` drops it.
     func exportPreparedTorrent(draftID: UUID, to destinationPath: String) async throws
@@ -195,7 +197,7 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Stops the engine before the app exits; it accepts no commands afterwards.
     func shutdown() async
     /// A bounded scrape of one tracker, without scheduling the payload.
-    func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint?
+    func trackerHint(forArchivedTorrentAt path: String, expecting identity: TorrentArchiveExpectation) async -> EngineTrackerHint?
     #if DEBUG
     /// Asks every tracker of the download for its seeds and leechers; false
     /// for a download the engine does not hold. See `EngineTrackerScrape`.
@@ -207,7 +209,7 @@ nonisolated protocol TorrentEngine: Sendable {
 
 extension TorrentEngine {
     nonisolated func closingTorrentIDs() async -> Set<UUID> { [] }
-    nonisolated func trackerHint(forArchivedTorrentAt path: String) async -> EngineTrackerHint? { nil }
+    nonisolated func trackerHint(forArchivedTorrentAt path: String, expecting identity: TorrentArchiveExpectation) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }
     nonisolated func portMappingStatus() async -> EnginePortMappingStatus? { nil }
     nonisolated func restartPortMappingCheck() async {}

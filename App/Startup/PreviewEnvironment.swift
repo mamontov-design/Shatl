@@ -106,7 +106,11 @@ private actor PreviewTorrentEngine: TorrentEngine {
         )
     }
 
-    func inspectTorrentContents(at torrentFilePath: String) async throws -> [TorrentContentFileDescriptor] {
+    func verifiedArchiveIdentity(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentArchiveIdentity {
+        throw TorrentEngineError(kind: .notImplemented)
+    }
+
+    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
         []
     }
 

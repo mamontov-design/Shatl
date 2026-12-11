@@ -7,6 +7,8 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var torrentID: UUID
     var attemptID: UUID
     var infoHash: String?
+    var archiveIdentity: TorrentArchiveIdentity?
+    var archiveIdentityRejected: Bool?
     var originalName: String
     var alias: String?
     var status: TorrentStatus
