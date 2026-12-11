@@ -705,6 +705,7 @@ struct AddTorrentReviewContent: View {
         var isMagnet = false
         var showsProgress = false
         var canRetry = false
+        var retryArchiveDraftID: UUID?
         var itemID: UUID?
         var isConfirmation = false
         var actions: AddTorrentReviewMessageActions
@@ -724,6 +725,12 @@ struct AddTorrentReviewContent: View {
             isKnownDuplicate: isKnownDuplicate,
             othersWait: review.count > 1
         )
+
+        if let draft, draft.archiveRetry != nil, let error = draft.errorState {
+            return ReviewMessage(systemImage: "exclamationmark.circle", title: error.title, message: error.message,
+                                 isMagnet: true, canRetry: true, retryArchiveDraftID: draft.id,
+                                 actions: actions, leadsForward: review.hasNext)
+        }
 
         if draft?.source.kind == .magnet {
             if reviewState == .loadingMetadata {
@@ -830,6 +837,11 @@ struct AddTorrentReviewContent: View {
     private func magnetPrimaryButton(_ message: ReviewMessage) -> MessageBlockPrimaryButton? {
         if message.isConfirmation { return nil }
         let locale = store.preferences.localeOverride
+        if let id = message.retryArchiveDraftID {
+            return MessageBlockPrimaryButton(title: L10n.string("session.persistence.quit_dialog.retry", localeOverride: locale)) {
+                Task { await store.retryArchiveConfirmation(draftID: id) }
+            }
+        }
         if message.canRetry {
             return MessageBlockPrimaryButton(
                 title: L10n.string("torrent.action.retry", localeOverride: locale),

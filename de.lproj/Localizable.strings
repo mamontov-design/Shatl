@@ -310,6 +310,7 @@
 "add_torrent.error.duplicate.named_message" = "Der Download „%@“ ist bereits in der Liste. Vielleicht wurde dieselbe Datei oder derselbe Link schon einmal geöffnet. Sie müssen ihn nicht erneut hinzufügen – schließen Sie das Fenster und suchen Sie den Download in der Liste.";
 "add_torrent.error.duplicate.in_list.message" = "Dieser Download ist bereits in der Liste. Vielleicht wurde dieselbe Datei oder derselbe Link schon einmal geöffnet. Sie müssen ihn nicht erneut hinzufügen – klicken Sie auf „In Liste zeigen“, um zu ihm zu wechseln.";
 "add_torrent.error.duplicate.in_list.named_message" = "Der Download „%@“ ist bereits in der Liste. Vielleicht wurde dieselbe Datei oder derselbe Link schon einmal geöffnet. Sie müssen ihn nicht erneut hinzufügen – klicken Sie auf „In Liste zeigen“, um zu ihm zu wechseln.";
+"add_torrent.error.archive.message" = "Die .torrent-Datei für diesen Download konnte nicht gesichert werden. Prüfe den freien Speicherplatz und die Schreibrechte für den Datenordner und sichere die Datei erneut.";
 "add_torrent.error.generic.title" = "Download konnte nicht vorbereitet werden.";
 "add_torrent.error.generic.title.several" = "„%@“ konnte nicht vorbereitet werden.";
 "add_torrent.error.not_found.title" = "Download nicht verfügbar.";

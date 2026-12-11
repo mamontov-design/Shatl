@@ -302,6 +302,7 @@
 "add_torrent.error.duplicate.named_message" = "ダウンロード「%@」はすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。このウインドウを閉じ、リストでダウンロードを探してください。";
 "add_torrent.error.duplicate.in_list.message" = "このダウンロードはすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。「リストで表示」をクリックすると、そのダウンロードに移動します。";
 "add_torrent.error.duplicate.in_list.named_message" = "ダウンロード「%@」はすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。「リストで表示」をクリックすると、そのダウンロードに移動します。";
+"add_torrent.error.archive.message" = "このダウンロードの .torrent ファイルを保存できませんでした。ディスクの空き容量とデータフォルダへの書き込み権限を確認してから、もう一度保存してください。";
 "add_torrent.error.generic.title" = "ダウンロードを準備できませんでした。";
 "add_torrent.error.generic.title.several" = "「%@」を準備できませんでした。";
 "add_torrent.error.not_found.title" = "ダウンロードを利用できません。";

@@ -310,6 +310,7 @@
 "add_torrent.error.duplicate.named_message" = "The download “%@” is already in the list. The same file or link may have been opened before. There’s no need to add it again—close this window and find the download in the list.";
 "add_torrent.error.duplicate.in_list.message" = "This download is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
 "add_torrent.error.duplicate.in_list.named_message" = "The download “%@” is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
+"add_torrent.error.archive.message" = "The .torrent file for this download could not be saved. Check that the disk has free space and that you can write to the data folder, then save again.";
 "add_torrent.error.generic.title" = "Couldn’t prepare the download.";
 "add_torrent.error.generic.title.several" = "Couldn’t prepare “%@”.";
 "add_torrent.error.not_found.title" = "Download unavailable.";

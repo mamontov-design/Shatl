@@ -433,6 +433,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var pendingTorrentAdditionTasks: [UUID: Task<Void, Never>] = [:]
     private var cancelledPendingTorrentAdditionIDs: Set<UUID> = []
     private var deferredAddTorrentFailures: [DeferredAddTorrentFailure] = []
+    private var checkingArchiveRetryIDs: Set<UUID> = []
     private var pendingIncomingURLs: [URL] = []
     /// Torrents that must intentionally ignore engine snapshots.
     /// Prevents delayed polling from resurrecting an already stopped torrent.
@@ -1571,11 +1572,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         runtimeTask?.cancel()
         runtimeTask = nil
         physicalNetworkMonitor?.stop()
+        // A failed magnet may still be waiting for the previous window to close.
+        let deferredDrafts = deferredAddTorrentFailures.compactMap { $0.draft.archiveRetry == nil ? nil : $0.draft.id }
+        deferredAddTorrentFailures.removeAll()
+        addTorrentReview.dismiss()
         let engine = engine
         let gate = ResumeOnce()
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             gate.continuation = continuation
             Task {
+                for draftID in deferredDrafts { await engine.releasePreparedDraft(id: draftID) }
                 await engine.shutdown()
                 gate.resume()
             }
@@ -1813,6 +1819,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
         if !deferredAddTorrentFailures.isEmpty {
             let deferredAddTorrentFailure = deferredAddTorrentFailures.removeFirst()
+            if deferredAddTorrentFailure.draft.archiveRetry != nil {
+                currentAddTorrentDraft = deferredAddTorrentFailure.draft
+                presentAddTorrentReviewWindow()
+                return
+            }
             var errorState = deferredAddTorrentFailure.errorState
             var duplicateID: UUID?
             // The download a duplicate repeats may have come or gone meanwhile.
@@ -3503,6 +3514,37 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
+    func retryArchiveConfirmation(draftID: UUID) async {
+        guard canAddTorrent, let original = currentAddTorrentDraft, original.id == draftID,
+              let itemID = addTorrentReview.currentItemID, let action = original.archiveRetry,
+              checkingArchiveRetryIDs.insert(draftID).inserted else { return }
+        defer { checkingArchiveRetryIDs.remove(draftID) }
+
+        var fits = false
+        if action == .download {
+            let path = original.suggestedSavePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !path.isEmpty, let disk = await diskSpace(atPath: path) {
+                let check = await refinedDiskSpaceCheck(neededBytes: original.selectedBytes, savePath: path,
+                                                        initialDisk: disk, scope: .additionReview)
+                fits = check?.fits == true
+            }
+        }
+        guard !Task.isCancelled, canAddTorrent, addTorrentReview.currentItemID == itemID,
+              currentAddTorrentDraft == original else { return }
+        var draft = original
+        draft.archiveRetry = nil
+        draft.reviewState = .ready
+        draft.errorState = nil
+        currentAddTorrentDraft = draft
+        switch action {
+        case .download:
+            // The folder or available space may have changed since the failed write.
+            // The ordinary review lets the user choose another folder or save to the list.
+            if fits { confirmDraft() }
+        case .saveToList(let byChoice): saveDraftToList(byChoice: byChoice)
+        }
+    }
+
     private func addCurrentDraft(savesToList: Bool, byChoice: Bool = false) {
         guard canAddTorrent else { return }
         guard let draft = currentAddTorrentDraft else { return }
@@ -3557,8 +3599,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard let self else { return }
             let folder = URL(fileURLWithPath: addition.draft.suggestedSavePath, isDirectory: true)
             if let token = await self.payloadAccess.acquireForAddition(in: folder) {
-                await self.performPendingTorrentAddition(addition)
+                let returnedToReview = await self.performPendingTorrentAddition(addition)
                 await self.payloadAccess.release(token)
+                if returnedToReview { return }
             } else {
                 self.finishPendingTorrentAddition(id: addition.id)
             }
@@ -3568,7 +3611,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         pendingTorrentAdditionTasks[addition.id] = task
     }
 
-    private func performPendingTorrentAddition(_ addition: PendingTorrentAddition) async {
+    /// True when the add window takes the prepared magnet back for a local archive retry.
+    private func performPendingTorrentAddition(_ addition: PendingTorrentAddition) async -> Bool {
         guard let addLease = await sessionStore.beginAdd(torrentID: addition.id) else {
             handlePendingAdditionFailure(
                 TorrentEngineError(
@@ -3578,13 +3622,38 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 addition: addition
             )
             finishPendingTorrentAddition(id: addition.id)
-            return
+            return false
         }
 
         guard !isPendingAdditionCancelled(id: addition.id) else {
             await sessionStore.abortAdd(addLease)
             finishPendingTorrentAddition(id: addition.id)
-            return
+            return false
+        }
+
+        // Both an immediate start and a saved download must have a readable archive.
+        // No handle may start transferring while its archive is still unwritten.
+        do {
+            try await persistRestoreArtifacts(for: addition.id, draft: addition.draft)
+            addition.draft.originalTorrentSource?.trace.log("archive.saved")
+        } catch {
+            await sessionStore.abortAdd(addLease)
+            let returnsDraft = !isPendingAdditionCancelled(id: addition.id)
+                && addition.draft.source.kind == .magnet
+                && TorrentEngineError.normalized(from: error).kind != .draftPreparationLost
+            if returnsDraft {
+                returnMagnetForArchiveRetry(addition)
+            } else if !isPendingAdditionCancelled(id: addition.id) {
+                handlePendingAdditionFailure(error, addition: addition)
+            }
+            finishPendingTorrentAddition(id: addition.id)
+            return returnsDraft
+        }
+
+        guard !isPendingAdditionCancelled(id: addition.id) else {
+            await sessionStore.abortAdd(addLease)
+            finishPendingTorrentAddition(id: addition.id)
+            return false
         }
 
         var addedRecord: TorrentRecord?
@@ -3618,16 +3687,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard !isPendingAdditionCancelled(id: addition.id) else {
                 await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: false)
                 finishPendingTorrentAddition(id: addition.id)
-                return
-            }
-
-            try await persistRestoreArtifacts(for: record, draft: addition.draft)
-            addition.draft.originalTorrentSource?.trace.log("archive.saved")
-
-            guard !isPendingAdditionCancelled(id: addition.id) else {
-                await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: false)
-                finishPendingTorrentAddition(id: addition.id)
-                return
+                return false
             }
 
             // Session records are newest first. An earlier confirmation may reach disk last.
@@ -3645,7 +3705,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard !isPendingAdditionCancelled(id: addition.id) else {
                 await rollbackCancelledPendingAddition(record: record, lease: addLease, isCommitted: true, olderIDs: olderIDs)
                 finishPendingTorrentAddition(id: addition.id)
-                return
+                return false
             }
 
             completePendingTorrentAddition(with: record, olderIDs: olderIDs)
@@ -3670,6 +3730,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
             finishPendingTorrentAddition(id: addition.id)
         }
+        return false
     }
 
     func dismissOriginalTorrentRemovalNotice(id: UUID) {
@@ -3802,6 +3863,27 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private func isPendingAdditionCancelled(id: UUID) -> Bool {
         Task.isCancelled || cancelledPendingTorrentAdditionIDs.contains(id)
+    }
+
+    private func returnMagnetForArchiveRetry(_ addition: PendingTorrentAddition) {
+        removePendingTorrentAdditionFromPresentation(id: addition.id)
+        var draft = addition.draft
+        let locale = preferences.localeOverride
+        let error = TorrentErrorState(
+            kind: .engineFailure,
+            title: L10n.string("session.persistence.save_failed.title", localeOverride: locale),
+            message: L10n.string("add_torrent.error.archive.message", localeOverride: locale),
+            recoveryOptions: [.retry, .dismiss]
+        )
+        draft.errorState = error
+        draft.reviewState = .invalid(message: error.message)
+        draft.archiveRetry = addition.savesToList ? .saveToList(byChoice: addition.savesByChoice) : .download
+        if isAddTorrentReviewWindowActive {
+            deferredAddTorrentFailures.append(.init(draft: draft, errorState: error))
+        } else {
+            currentAddTorrentDraft = draft
+            presentAddTorrentReviewWindow()
+        }
     }
 
     private func handlePendingAdditionFailure(_ error: Error, addition: PendingTorrentAddition) {
@@ -4746,13 +4828,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    private func persistRestoreArtifacts(for record: TorrentRecord, draft: AddTorrentDraft) async throws {
-        let archiveURL = try await torrentArchiveStore.destinationURL(for: record.id)
+    private func persistRestoreArtifacts(for id: UUID, draft: AddTorrentDraft) async throws {
+        let archiveURL = try await torrentArchiveStore.destinationURL(for: id)
         try await engine.exportPreparedTorrent(draftID: draft.id, to: archiveURL.path)
         if let bookmarkData = draft.savePathBookmarkData {
-            await bookmarkStore.saveBookmarkData(for: record.id, data: bookmarkData)
+            await bookmarkStore.saveBookmarkData(for: id, data: bookmarkData)
         } else {
-            await bookmarkStore.removeBookmark(for: record.id)
+            await bookmarkStore.removeBookmark(for: id)
         }
     }
 

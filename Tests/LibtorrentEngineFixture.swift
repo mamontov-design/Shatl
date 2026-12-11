@@ -3,6 +3,7 @@
 
 import CryptoKit
 import Foundation
+import Network
 import XCTest
 @testable import Shatl
 
@@ -121,6 +122,47 @@ struct EngineFixture {
                                           selectedFileIndices: [0, 2], stopAfterDownload: false, shouldStart: true))
     }
 
+    /// A BEP 52 file spans two pieces, so its hashes live outside the info dictionary.
+    static func makeV2MagnetSeed(hybrid: Bool, announceURL: String) throws -> EngineFixture {
+        let base = try make(named: hybrid ? "HybridMagnetArchive" : "V2MagnetArchive")
+        let pieceLength = 16 * 1024
+        var first = Data(repeating: 23, count: pieceLength)
+        first.replaceSubrange(0..<36, with: UUID().uuidString.utf8)
+        let last = Data(repeating: 79, count: pieceLength)
+        let payload = first + last
+        let layer = Data(SHA256.hash(data: first)) + Data(SHA256.hash(data: last))
+        let root = Data(SHA256.hash(data: layer))
+
+        var info = Data("d9:file treed11:payload.bind0:d6:lengthi\(payload.count)e11:pieces root32:".utf8)
+        info.append(root)
+        info.append(contentsOf: "eee".utf8)
+        if hybrid { info.append(contentsOf: "6:lengthi\(payload.count)e".utf8) }
+        info.append(contentsOf: "12:meta versioni2e4:name11:payload.bin12:piece lengthi\(pieceLength)e".utf8)
+        if hybrid {
+            info.append(contentsOf: "6:pieces40:".utf8)
+            info.append(contentsOf: Insecure.SHA1.hash(data: first))
+            info.append(contentsOf: Insecure.SHA1.hash(data: last))
+        }
+        info.append(contentsOf: "e".utf8)
+        var torrent = Data("d8:announce\(announceURL.utf8.count):\(announceURL)4:info".utf8) + info
+        torrent.append(contentsOf: "12:piece layersd32:".utf8)
+        torrent.append(root)
+        torrent.append(contentsOf: "64:".utf8)
+        torrent.append(layer)
+        torrent.append(contentsOf: "ee".utf8)
+
+        let folder = URL(fileURLWithPath: base.entry.suggestedSavePath)
+        try payload.write(to: folder.appendingPathComponent("payload.bin"))
+        try torrent.write(to: URL(fileURLWithPath: base.entry.archivedTorrentPath))
+        let v1 = hybrid ? Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined() : nil
+        let v2 = SHA256.hash(data: info).map { String(format: "%02x", $0) }.joined()
+        var entry = base.entry
+        entry.archiveExpectation = .hashes(.init(v1: v1, v2: v2))
+        entry.shouldStart = true
+        return EngineFixture(rootURL: base.rootURL, directories: base.directories, torrentID: base.torrentID,
+                             infoHashHex: String(v2.prefix(40)), entry: entry)
+    }
+
     /// The native v1 resume format stores one availability byte per piece.
     func writePartialResumeMap(_ pieces: [UInt8]) throws {
         var resume = Data("d11:file-format22:libtorrent resume file9:info-hash20:".utf8)
@@ -167,5 +209,91 @@ struct EngineFixture {
             + string("piece length") + integer(pieceLength)
             + string("pieces") + bytes(pieces)
             + Data("e".utf8)
+    }
+}
+
+/// A BEP 15 loopback tracker for one fixture. A scrape returns fixed counts.
+/// An announce returns a compact IPv4 endpoint when a seed has registered.
+nonisolated final class LocalUDPTracker: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "ShatlTests.LocalUDPTracker")
+    private let lock = NSLock()
+    private var actions = [UInt8]()
+    private var seedPort: UInt16?
+    private var didReturnSeed = false
+    // Accessed only on the listener's queue, including stop().
+    private var connections = [NWConnection]()
+    var receivedActions: [UInt8] { lock.withLock { actions } }
+    var announcedSeedPort: UInt16? { lock.withLock { seedPort } }
+    var introducedSeed: Bool { lock.withLock { didReturnSeed } }
+    var port: UInt16 { listener.port?.rawValue ?? 0 }
+    var announceURL: String { "udp://127.0.0.1:\(port)/announce" }
+
+    init() throws {
+        let parameters = NWParameters.udp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready, .failed: ready.signal()
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            self.connections.append(connection)
+            connection.start(queue: self.queue)
+            self.receive(connection)
+        }
+        listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 5) == .success, listener.port != nil else {
+            listener.cancel()
+            throw NWError.posix(.EADDRNOTAVAIL)
+        }
+    }
+
+    func stop() {
+        queue.sync {
+            listener.cancel()
+            connections.forEach { $0.cancel() }
+            connections.removeAll()
+        }
+    }
+
+    private func receive(_ connection: NWConnection) {
+        connection.receiveMessage { [weak self] request, _, _, error in
+            guard let self, error == nil, let request, request.count >= 16 else { connection.cancel(); return }
+            let action = request[11]
+            self.lock.withLock { self.actions.append(action) }
+            var reply = Data([0, 0, 0, action])
+            reply.append(request[12..<16])
+            switch action {
+            case 0: reply.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 7])
+            case 1 where request.count >= 98:
+                reply.append(self.announceReply(for: request))
+            case 2: reply.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 17])
+            default: connection.cancel(); return
+            }
+            connection.send(content: reply, completion: .contentProcessed { error in
+                if error == nil { self.receive(connection) } else { connection.cancel() }
+            })
+        }
+    }
+
+    private func announceReply(for request: Data) -> Data {
+        let peerPort = UInt16(request[96]) << 8 | UInt16(request[97])
+        let hasAllBytes = request[64..<72].allSatisfy { $0 == 0 }
+        let stopped = request[83] == 3
+        return lock.withLock {
+            if hasAllBytes && !stopped && peerPort != 0 && seedPort == nil { seedPort = peerPort }
+            // interval (seconds), leecher count, seeder count.
+            var reply = Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, seedPort == nil ? 0 : 1])
+            if !stopped, let seedPort, seedPort != peerPort {
+                reply.append(contentsOf: [127, 0, 0, 1, UInt8(seedPort >> 8), UInt8(truncatingIfNeeded: seedPort)])
+                didReturnSeed = true
+            }
+            return reply
+        }
     }
 }

@@ -1134,6 +1134,132 @@ final class AppStoreTests: XCTestCase {
         XCTAssertTrue(bundle.store.torrents.isEmpty)
     }
 
+    func testFailedMagnetArchiveRetriesThePreparedSelectionAndReleasesItOnCancel() async throws {
+        let actions: [AddTorrentDraft.ArchiveRetry?] = [.download, .saveToList(byChoice: true), nil]
+        for action in actions {
+            let engine = FakeTorrentEngine()
+            await engine.setRequiresPreparedDrafts(true)
+            var preferences = Preferences.defaultValue
+            preferences.downloadQueueEnabled = false
+            let bundle = makeTestStoreBundle(engine: engine, preferences: preferences)
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            let archive = bundle.directories.archivedTorrentsDirectoryURL
+            try FileManager.default.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("cannot create files here".utf8).write(to: archive)
+
+            store.continueFromEntry(with: "magnet:?xt=urn:btmh:1220" + String(repeating: "a", count: 64))
+            let prepared = await waitForCondition { store.currentAddTorrentDraft?.canConfirmDownload == true }
+            XCTAssertTrue(prepared)
+            var draft = try XCTUnwrap(store.currentAddTorrentDraft)
+            draft.suggestedSavePath = bundle.rootURL.path
+            draft.alias = "Keep this alias"
+            draft.files = [
+                .init(name: "one", sizeBytes: 1, fileIndex: 0, isSelected: false),
+                .init(name: "two", sizeBytes: 2, fileIndex: 1, isSelected: true)
+            ]
+            store.currentAddTorrentDraft = draft
+            if action == .download { store.confirmDraft() } else { store.saveDraftToList(byChoice: true) }
+            XCTAssertNotNil(store.torrentID(forInfoHash: draft.infoHash))
+            let rolledBack = await waitForCondition { store.torrentID(forInfoHash: draft.infoHash) == nil }
+            XCTAssertTrue(rolledBack)
+            let addCalls = await engine.addCallCount()
+            XCTAssertEqual(addCalls, 0)
+            store.addTorrentReviewWindowDidClose()
+            let failed = try XCTUnwrap(store.currentAddTorrentDraft)
+            XCTAssertEqual(failed.id, draft.id)
+            XCTAssertEqual(failed.selectedFileIndices, [1])
+            XCTAssertEqual(failed.alias, draft.alias)
+            XCTAssertEqual(failed.suggestedSavePath, draft.suggestedSavePath)
+            XCTAssertEqual(failed.archiveRetry, action ?? .saveToList(byChoice: true))
+            XCTAssertFalse(failed.canConfirmDownload)
+            let held = await engine.heldPreparedDraftIDs()
+            XCTAssertEqual(held, [draft.id])
+            if FileManager.default.fileExists(atPath: bundle.directories.sessionSnapshotURL.path) {
+                let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+                XCTAssertTrue(snapshot.torrents.isEmpty)
+            }
+            try FileManager.default.removeItem(at: archive)
+            if let action {
+                await store.retryArchiveConfirmation(draftID: draft.id)
+                let committed = await waitForCondition { store.torrents.count == 1 }
+                XCTAssertTrue(committed)
+                let record = try XCTUnwrap(store.torrents.first)
+                XCTAssertEqual(record.selectedFileIndices, [1])
+                XCTAssertEqual(record.isSavedByChoice, action == .saveToList(byChoice: true))
+                XCTAssertEqual(record.isSavedForLater, action != .download)
+                let preparedIDs = await engine.createdPreparedDraftIDs()
+                XCTAssertEqual(preparedIDs, [draft.id])
+                let savedArchive = try await bundle.archiveStore.destinationURL(for: record.id)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: savedArchive.path))
+            } else {
+                store.addTorrentReviewWindowDidClose()
+                XCTAssertTrue(store.torrents.isEmpty)
+            }
+            let released = await waitForAsyncCondition { await engine.heldPreparedDraftIDs().isEmpty }
+            XCTAssertTrue(released)
+        }
+    }
+
+    func testArchiveRetryReturnsToReviewWhenTheDownloadNoLongerFitsOrItsFolderIsUnavailable() async throws {
+        for remaining in [Int64(0), nil] {
+            let disk = FakeDiskSpaceReader(availableBytes: 4_096)
+            let engine = FakeTorrentEngine()
+            let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            let archive = bundle.directories.archivedTorrentsDirectoryURL
+            try FileManager.default.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: archive)
+            store.continueFromEntry(with: "magnet:?xt=urn:btmh:1220" + String(repeating: "e", count: 64))
+            let ready = await waitForCondition { store.currentAddTorrentDraft?.canConfirmDownload == true }
+            XCTAssertTrue(ready)
+            let draft = try XCTUnwrap(store.currentAddTorrentDraft)
+            store.confirmDraft()
+            let failed = await waitForCondition { store.torrentID(forInfoHash: draft.infoHash) == nil }
+            XCTAssertTrue(failed)
+            store.addTorrentReviewWindowDidClose()
+            XCTAssertEqual(store.currentAddTorrentDraft?.archiveRetry, .download)
+            try FileManager.default.removeItem(at: archive)
+            disk.setAvailableBytes(remaining)
+            await store.retryArchiveConfirmation(draftID: draft.id)
+            XCTAssertEqual(store.currentAddTorrentDraft, draft)
+            XCTAssertTrue(store.torrents.isEmpty)
+            let addCalls = await engine.addCallCount()
+            XCTAssertEqual(addCalls, 0)
+            store.saveDraftToList()
+            let parked = await waitForCondition { store.torrents.first?.isSavedForLater == true }
+            XCTAssertTrue(parked)
+            let additions = await engine.addCallCount()
+            XCTAssertEqual(additions, 0)
+        }
+    }
+
+    func testQuitReleasesAMagnetAwaitingArchiveRetryBeforeItsWindowReopens() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let archive = bundle.directories.archivedTorrentsDirectoryURL
+        try FileManager.default.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: archive)
+        let store = bundle.store
+        store.continueFromEntry(with: "magnet:?xt=urn:btmh:1220" + String(repeating: "b", count: 64))
+        let ready = await waitForCondition { store.currentAddTorrentDraft?.canConfirmDownload == true }
+        XCTAssertTrue(ready)
+        let draft = try XCTUnwrap(store.currentAddTorrentDraft)
+        store.saveDraftToList(byChoice: true)
+        XCTAssertNotNil(store.torrentID(forInfoHash: draft.infoHash))
+        let failed = await waitForCondition { store.torrentID(forInfoHash: draft.infoHash) == nil }
+        XCTAssertTrue(failed)
+        let held = await engine.heldPreparedDraftIDs()
+        XCTAssertEqual(held, [draft.id])
+        await store.finishTermination()
+        let afterQuit = await engine.heldPreparedDraftIDs()
+        XCTAssertTrue(afterQuit.isEmpty)
+        store.addTorrentReviewWindowDidClose()
+        XCTAssertNil(store.currentAddTorrentDraft)
+    }
+
     func testFastAddFailureReopensReviewOnlyAfterOriginalWindowCloses() async {
         let engine = FakeTorrentEngine()
         await engine.setAddError(

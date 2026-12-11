@@ -310,6 +310,7 @@
 "add_torrent.error.duplicate.named_message" = "Le téléchargement « %@ » est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : fermez cette fenêtre et retrouvez le téléchargement dans la liste.";
 "add_torrent.error.duplicate.in_list.message" = "Ce téléchargement est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : cliquez sur « Afficher dans la liste » pour y accéder.";
 "add_torrent.error.duplicate.in_list.named_message" = "Le téléchargement « %@ » est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : cliquez sur « Afficher dans la liste » pour y accéder.";
+"add_torrent.error.archive.message" = "Le fichier .torrent de ce téléchargement n’a pas pu être enregistré. Vérifiez l’espace disponible sur le disque et les droits d’écriture du dossier de données, puis réessayez.";
 "add_torrent.error.generic.title" = "Impossible de préparer le téléchargement.";
 "add_torrent.error.generic.title.several" = "Impossible de préparer « %@ ».";
 "add_torrent.error.not_found.title" = "Téléchargement indisponible.";

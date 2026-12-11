@@ -825,6 +825,22 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   If neither source confirms the archive, keep the card and show the action
   to remove it from the list and add its original file or magnet again.
 
+- File-based drafts archive the exact bytes read when Review opened, including
+  v2 piece layers and top-level extensions. A magnet draft retains the info
+  dictionary received from its peer, the link’s tracker tiers and its web seeds.
+  Its internal archive can be saved before all v2 piece hashes are available.
+  libtorrent can reopen it offline and obtain the hashes from peers when the
+  download starts. The prepared magnet draft remains available after an archive error
+  so the user can retry confirmation with the same selection and destination.
+  A download retry rechecks the destination and available space. If the disk filled
+  up or the folder went away, Review offers its usual folder and save options.
+  Before starting a transfer or committing the card, reopen the staged file through
+  the restore reader, check its full v1 and/or v2 identity, and atomically install it. The real-engine
+  tests cover two-piece pure v2 and hybrid magnets, cold downloads from a local
+  seed and reopening a saved v2 download after the seed has gone offline.
+  [Magnet metadata tests](../../Tests/LibtorrentEngineMagnetMetadataTests.swift)
+  and [prepared draft tests](../../Tests/LibtorrentEnginePreparedDraftTests.swift).
+
 - Restore, file inspection and the queue's tracker lookup use the metadata
   object that passed the check. Redownload verifies the archive before
   replacing its attempt and stores the full identity with the new destination.

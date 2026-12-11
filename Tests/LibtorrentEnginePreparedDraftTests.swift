@@ -110,6 +110,56 @@ final class LibtorrentEnginePreparedDraftTests: XCTestCase {
         XCTAssertEqual(record.metrics.totalBytes, 2)
     }
 
+    func testExportsExactReviewedFileBytesAfterSourceChangesAndDestinationRecovers() async throws {
+        let fixture = try EngineFixture.make(named: "ArchiveSnapshot")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let source = URL(fileURLWithPath: fixture.entry.archivedTorrentPath)
+        // A top-level extension is outside the info hash and cannot be regenerated from it.
+        var original = try Data(contentsOf: source)
+        original.removeLast()
+        original.append(Data("6:vendor7:kept-ase".utf8))
+        try original.write(to: source)
+        let draft = try await prepare(fixture, in: engine)
+        try Data("different bytes".utf8).write(to: source)
+        _ = try await engine.addTorrent(using: draft, recordID: fixture.torrentID, attemptID: fixture.entry.attemptID)
+
+        let blocked = fixture.rootURL.appendingPathComponent("blocked")
+        try original.write(to: blocked)
+        do {
+            try await engine.exportPreparedTorrent(draftID: draft.id, to: blocked.appendingPathComponent("archive.torrent").path)
+            XCTFail("Writing below a regular file must fail")
+        } catch {
+            XCTAssertTrue(error is TorrentEngineError)
+        }
+        XCTAssertEqual(try Data(contentsOf: blocked), original)
+
+        let archived = fixture.rootURL.appendingPathComponent("archived.torrent")
+        try await engine.exportPreparedTorrent(draftID: draft.id, to: archived.path)
+        XCTAssertEqual(try Data(contentsOf: archived), original)
+        let identity = try await engine.verifiedArchiveIdentity(at: archived.path, expecting: fixture.entry.archiveExpectation)
+        XCTAssertEqual(identity, draft.archiveIdentity)
+        await engine.releasePreparedDraft(id: draft.id)
+    }
+
+    func testPreparedV2FileRetainsItsOriginalPieceLayersAfterAdding() async throws {
+        let fixture = try EngineFixture.makeV2MagnetSeed(hybrid: false, announceURL: "http://127.0.0.1:1/announce")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+
+        let source = URL(fileURLWithPath: fixture.entry.archivedTorrentPath)
+        let original = try Data(contentsOf: source)
+        XCTAssertNotNil(original.range(of: Data("12:piece layers".utf8)))
+        let draft = try await prepare(fixture, in: engine)
+        try FileManager.default.removeItem(at: source)
+        _ = try await engine.addTorrent(using: draft, recordID: fixture.torrentID, attemptID: fixture.entry.attemptID)
+        let archive = fixture.rootURL.appendingPathComponent("retained.torrent")
+        try await engine.exportPreparedTorrent(draftID: draft.id, to: archive.path)
+        XCTAssertEqual(try Data(contentsOf: archive), original)
+        let identity = try await engine.verifiedArchiveIdentity(at: archive.path, expecting: fixture.entry.archiveExpectation)
+        XCTAssertEqual(identity, draft.archiveIdentity)
+    }
+
     private func prepare(_ fixture: EngineFixture, in engine: LibtorrentEngine) async throws -> AddTorrentDraft {
         try await engine.prepareDraft(
             from: AddTorrentSource(kind: .torrentFile, rawValue: fixture.entry.archivedTorrentPath),

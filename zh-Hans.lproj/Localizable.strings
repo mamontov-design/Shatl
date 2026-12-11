@@ -302,6 +302,7 @@
 "add_torrent.error.duplicate.named_message" = "下载“%@”已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，请关闭此窗口并在列表中找到该下载。";
 "add_torrent.error.duplicate.in_list.message" = "此下载已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，点按“在列表中显示”即可前往该下载。";
 "add_torrent.error.duplicate.in_list.named_message" = "下载“%@”已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，点按“在列表中显示”即可前往该下载。";
+"add_torrent.error.archive.message" = "无法保存此下载的 .torrent 文件。请确认磁盘有足够的可用空间，并且你有数据文件夹的写入权限，然后重新保存。";
 "add_torrent.error.generic.title" = "无法准备下载。";
 "add_torrent.error.generic.title.several" = "无法准备“%@”。";
 "add_torrent.error.not_found.title" = "下载不可用。";

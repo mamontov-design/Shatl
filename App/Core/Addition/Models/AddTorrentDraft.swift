@@ -98,6 +98,14 @@ nonisolated struct AddTorrentDraft: Identifiable, Equatable, Sendable {
     var errorState: TorrentErrorState?
     var trackerObservation: TrackerObservation? = nil
 
+    enum ArchiveRetry: Equatable, Sendable {
+        case download
+        case saveToList(byChoice: Bool)
+    }
+
+    /// The metadata and selection belong to this draft while its archive write is retried.
+    var archiveRetry: ArchiveRetry? = nil
+
     struct BehaviorAttention: Equatable, Sendable {
         var originalRemoval = false
         var completedRemoval = false
