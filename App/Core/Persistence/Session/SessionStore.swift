@@ -253,7 +253,8 @@ actor SessionStore {
         for index in nextRecords.indices {
             guard let record = updatesByID[nextRecords[index].torrentID],
                   record.attemptID == nextRecords[index].attemptID,
-                  record.bookmarkID == nextRecords[index].bookmarkID else {
+                  record.bookmarkID == nextRecords[index].bookmarkID,
+                  nextRecords[index].hasVerifiedPayloadSelection != true || record.hasVerifiedPayloadSelection else {
                 continue
             }
             nextRecords[index] = makeSessionRecord(from: record)
@@ -485,7 +486,8 @@ actor SessionStore {
             downloadTasterOrder: record.downloadTasterOrder,
             downloadQueueOverride: record.isDownloadQueueOverride ? true : nil,
             hasUnstartedQueuePayload: record.hasUnstartedQueuePayload ? true : nil,
-            destinationBookmarkID: record.destinationBookmarkID
+            destinationBookmarkID: record.destinationBookmarkID,
+            hasVerifiedPayloadSelection: record.hasVerifiedPayloadSelection ? true : nil
         )
     }
 

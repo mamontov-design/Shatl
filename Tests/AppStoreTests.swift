@@ -3080,6 +3080,191 @@ final class AppStoreTests: XCTestCase {
         return (persisted, try XCTUnwrap(resolved).resolvingSymlinksInPath())
     }
 
+    func testFailedPaddingMigrationKeepsTheLegacySelectionUntilStorageRecovers() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        let id = fixture.torrentID
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let save = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        let mask = MaterializedSelectionFootprint(selectedFileCount: 3, materializedOrdinals: [0, 2])
+        var legacy = makeTestRecord(id: id, attemptID: fixture.entry.attemptID, infoHash: fixture.infoHashHex,
+                                    savePath: save.path, selectedFileIndices: [0, 1, 2],
+                                    selectedFileRelativePaths: ["bundle/first.bin", "bundle/.pad/16383", "bundle/.pad/keep.bin"],
+                                    selectedFileCount: 3, totalFileCount: 3, status: .seeding, progress: 1,
+                                    materializedSelectionFootprint: mask)
+        legacy.hasVerifiedPayloadSelection = false
+        legacy.metrics.selectedBytes = 16_385
+        legacy.metrics.totalBytes = 16_385
+        let setup = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL)
+        let archive = try await setup.archiveStore.destinationURL(for: id)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath), to: archive)
+        await setup.bookmarkStore.saveBookmark(for: id, url: save)
+        let saved = await setup.sessionStore.replaceAllRecordsForTesting(from: [legacy])
+        XCTAssertEqual(saved, .saved)
+        let url = fixture.directories.sessionSnapshotURL
+        let before = try Data(contentsOf: url)
+
+        let writer = ControllableSessionDataWriter()
+        writer.setFailsAllWrites(true)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL,
+                                         sessionStoreStartupMode: .requiresInitialLoad, sessionWriteData: writer.write)
+        bundle.store.bootstrapRuntimeState()
+        let blocked = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+            bundle.store.sessionPersistenceIssue != nil && !bundle.store.isRestoringSession
+        }
+        XCTAssertTrue(blocked)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        let unchanged = try XCTUnwrap(bundle.store.torrentRecord(for: id))
+        XCTAssertEqual(unchanged.selectedFileIndices, [0, 1, 2])
+        XCTAssertEqual(unchanged.materializedSelectionFootprint, mask)
+        XCTAssertFalse(unchanged.hasVerifiedPayloadSelection)
+        let waiting = try await engine.fetchActiveSnapshots()
+        XCTAssertTrue(waiting.isEmpty)
+
+        writer.setFailsAllWrites(false)
+        let writable = await bundle.store.recheckSessionPersistence()
+        XCTAssertTrue(writable)
+        let attached = await waitForAsyncCondition(timeoutNanoseconds: 8_000_000_000) {
+            guard let live = try? await engine.fetchActiveSnapshots().first else { return false }
+            return live.id == id && live.status == .seeding && live.verificationID == nil
+        }
+        XCTAssertTrue(attached)
+        let normalized = try XCTUnwrap(bundle.store.torrentRecord(for: id))
+        let savedSnapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: url))
+        let persisted = try XCTUnwrap(savedSnapshot.torrents.first)
+        XCTAssertTrue(normalized.hasVerifiedPayloadSelection)
+        XCTAssertEqual(normalized.selectedFileIndices, [0, 2])
+        XCTAssertEqual(persisted.attemptID, fixture.entry.attemptID)
+        XCTAssertEqual(persisted.selectedFileIndices, normalized.selectedFileIndices)
+        XCTAssertEqual(persisted.hasVerifiedPayloadSelection, true)
+        XCTAssertEqual(persisted.materializedSelectionFootprint,
+                       MaterializedSelectionFootprint(selectedFileCount: 2, materializedOrdinals: [0, 1]))
+        await bundle.store.finishTermination()
+    }
+
+    func testLegacyPaddingErrorClearsOnlyWhenTheRealFilesExistAcrossRelaunch() async throws {
+        for missingUserFile in [false, true] {
+            let fixture = try EngineFixture.makeWithPadding()
+            defer { fixture.remove() }
+            let id = fixture.torrentID
+            let archiveName = "\(id.uuidString).torrent"
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath),
+                                             to: fixture.directories.archivedTorrentsDirectoryURL.appendingPathComponent(archiveName))
+            let save = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+            if missingUserFile { try FileManager.default.removeItem(at: save.appendingPathComponent("bundle/.pad/keep.bin")) }
+            let names = ["bundle/first.bin", "bundle/.pad/16383", "bundle/.pad/keep.bin"]
+            // Old releases counted the padding file. Only the two physical
+            // files were materialized at ordinals 0 and 2 (bit mask 0b101).
+            let legacy: [String: Any] = [
+                "torrentID": id.uuidString, "attemptID": fixture.entry.attemptID.uuidString,
+                "infoHash": fixture.infoHashHex, "originalName": "bundle", "alias": "Padded sample",
+                "archivedTorrentRelativePath": archiveName, "canonicalSavePath": save.path,
+                "status": "error", "progress": 1.0, "stopAfterDownload": false,
+                "persistentIssue": ["kind": "missingContent", "detectedAt": 1.0, "statusBeforeIssue": "seeding"],
+                "selectedFileIndices": [0, 1, 2], "selectedFileRelativePaths": names,
+                "selectedFileCount": 3, "totalFileCount": 3, "selectedBytes": 16385, "totalBytes": 16385,
+                "materializedSelectionFootprint": ["selectedFileCount": 3, "bitsetData": "BQ=="],
+            ]
+            let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": 5, "savedAt": 2.0, "torrents": [legacy]])
+            try data.write(to: fixture.directories.sessionSnapshotURL)
+            let bookmarks = BookmarkStore(directories: fixture.directories)
+            await bookmarks.saveBookmark(for: id, url: save)
+
+            for _ in 0..<2 {
+                let engine = LibtorrentEngine(directories: fixture.directories)
+                var settings = Preferences.defaultValue
+                settings.downloadQueueEnabled = false
+                let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL,
+                                                 preferences: settings, sessionStoreStartupMode: .requiresInitialLoad)
+                bundle.store.bootstrapRuntimeState()
+                let loaded = await waitForCondition(timeoutNanoseconds: 8_000_000_000) {
+                    bundle.store.hasLoadedInitialSession && !bundle.store.isRestoringSession
+                }
+                XCTAssertTrue(loaded)
+                XCTAssertNil(bundle.store.sessionLoadIssue)
+                if !missingUserFile {
+                    let healthy = await waitForCondition(timeoutNanoseconds: 8_000_000_000) {
+                        bundle.store.torrentRecord(for: id)?.status == .seeding
+                    }
+                    XCTAssertTrue(healthy, "A completed physical selection must be able to seed")
+                }
+                let live = try XCTUnwrap(bundle.store.torrentRecord(for: id))
+                XCTAssertEqual(live.persistentIssue?.kind, missingUserFile ? .missingContent : nil)
+                XCTAssertEqual(live.status, missingUserFile ? .error : .seeding)
+                XCTAssertEqual(live.progress, 1)
+                XCTAssertEqual(live.attemptID, fixture.entry.attemptID)
+                XCTAssertEqual(live.alias, "Padded sample")
+                XCTAssertEqual(live.selectedFileIndices, [0, 2])
+                XCTAssertEqual(live.selectedFileRelativePaths, [names[0], names[2]])
+                XCTAssertEqual(live.selectedFileCount, 2)
+                XCTAssertEqual(live.totalFileCount, 2)
+                XCTAssertEqual(live.metrics.selectedBytes, 2)
+                XCTAssertEqual(live.metrics.totalBytes, 2)
+                if missingUserFile {
+                    let attached = try await engine.fetchActiveSnapshots()
+                    XCTAssertTrue(attached.isEmpty)
+                }
+                let committed = await bundle.store.prepareForTermination()
+                XCTAssertTrue(committed)
+                await bundle.store.finishTermination()
+                let written = try Data(contentsOf: fixture.directories.sessionSnapshotURL)
+                let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: written)
+                let saved = try XCTUnwrap(snapshot.torrents.first)
+                XCTAssertEqual(saved.selectedFileIndices, [0, 2])
+                XCTAssertEqual(saved.materializedSelectionFootprint?.selectedFileCount, 2)
+                XCTAssertEqual(saved.persistentIssue?.kind, missingUserFile ? .missingContent : nil)
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: written) as? [String: Any])
+                let records = try XCTUnwrap(json["torrents"] as? [[String: Any]])
+                XCTAssertEqual(records.first?["hasVerifiedPayloadSelection"] as? Bool, true)
+            }
+        }
+    }
+
+    func testRedownloadAfterArchiveReturnsKeepsCompletedLegacyAttempt() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        defer { fixture.remove() }
+        let id = fixture.torrentID
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        var legacy = makeTestRecord(id: id, attemptID: fixture.entry.attemptID, infoHash: fixture.infoHashHex,
+                                    savePath: folder.path, selectedFileIndices: [0, 1, 2], selectedFileCount: 3,
+                                    totalFileCount: 3, status: .error, progress: 1, stopAfterDownload: true,
+                                    materializedSelectionFootprint: .init(selectedFileCount: 3, materializedOrdinals: [0, 2]),
+                                    persistentIssue: .init(kind: .missingContent, detectedAt: Date(), statusBeforeIssue: .completed))
+        legacy.hasVerifiedPayloadSelection = false
+        let writer = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL, torrents: [legacy])
+        let write = await writer.sessionStore.updateExisting(from: [legacy])
+        XCTAssertEqual(write, .saved)
+        await writer.bookmarkStore.saveBookmark(for: id, url: folder)
+        try fixture.writePartialResumeMap([1, 1])
+        let checkpoint = try Data(contentsOf: fixture.resumeDataURL)
+
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL,
+                                         sessionStoreStartupMode: .requiresInitialLoad)
+        bundle.store.bootstrapRuntimeState()
+        let loaded = await waitForCondition { bundle.store.hasLoadedInitialSession && !bundle.store.isRestoringSession }
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(bundle.store.torrentRecord(for: id)?.hasVerifiedPayloadSelection, false)
+        let archive = try await bundle.archiveStore.destinationURL(for: id)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath), to: archive)
+        bundle.store.redownloadTorrent(id: id)
+        let done = await waitForCondition { !bundle.store.transitioningTorrentIDs.contains(id) }
+        XCTAssertTrue(done)
+        let live = try XCTUnwrap(bundle.store.torrentRecord(for: id))
+        XCTAssertEqual(live.attemptID, legacy.attemptID)
+        XCTAssertEqual(live.status, .completed)
+        XCTAssertNil(live.persistentIssue)
+        XCTAssertEqual(live.selectedFileIndices, [0, 2])
+        XCTAssertEqual(live.progress, 1)
+        let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: fixture.directories.sessionSnapshotURL))
+        XCTAssertEqual(snapshot.torrents.first?.hasVerifiedPayloadSelection, true)
+        XCTAssertEqual(snapshot.torrents.first?.attemptID, legacy.attemptID)
+        XCTAssertEqual(try Data(contentsOf: fixture.resumeDataURL), checkpoint)
+        let committed = await bundle.store.prepareForTermination()
+        XCTAssertTrue(committed)
+        await bundle.store.finishTermination()
+    }
+
     func testMovingFolderFrom106SessionSurvivesAColdRelaunch() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -3863,35 +4048,38 @@ final class AppStoreTests: XCTestCase {
             .appendingPathComponent("MissingArchiveRedownload-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
 
-        let record = makeTestRecord(
-            infoHash: "missing-archive-redownload",
-            savePath: saveRoot.path,
-            status: .error,
-            progress: 0.52,
-            persistentIssue: TorrentPersistentIssue(
-                kind: .missingContent,
-                detectedAt: Date(),
-                statusBeforeIssue: .downloading,
-                debugReason: "missing file"
+        defer { try? FileManager.default.removeItem(at: saveRoot) }
+        for verified in [false, true] {
+            var record = makeTestRecord(
+                infoHash: "missing-archive-redownload",
+                savePath: saveRoot.path,
+                status: .error,
+                progress: 0.52,
+                persistentIssue: TorrentPersistentIssue(
+                    kind: .missingContent,
+                    detectedAt: Date(),
+                    statusBeforeIssue: .downloading,
+                    debugReason: "missing file"
+                )
             )
-        )
 
-        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: saveRoot)
-            try? FileManager.default.removeItem(at: bundle.rootURL)
+            record.hasVerifiedPayloadSelection = verified
+            let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+            addTeardownBlock {
+                try? FileManager.default.removeItem(at: bundle.rootURL)
+            }
+
+            bundle.store.redownloadTorrent(id: record.id)
+
+            let didApplyError = await waitForCondition {
+                bundle.store.torrents.first?.runtimeErrorState?.kind == .torrentNotFound
+                    && bundle.store.torrents.first?.persistentIssue == nil
+            }
+
+            XCTAssertTrue(didApplyError)
+            let restoreCallCount = await engine.restoreSessionCallCount()
+            XCTAssertEqual(restoreCallCount, 0)
         }
-
-        bundle.store.redownloadTorrent(id: record.id)
-
-        let didApplyError = await waitForCondition {
-            bundle.store.torrents.first?.runtimeErrorState?.kind == .torrentNotFound
-                && bundle.store.torrents.first?.persistentIssue == nil
-        }
-
-        XCTAssertTrue(didApplyError)
-        let restoreCallCount = await engine.restoreSessionCallCount()
-        XCTAssertEqual(restoreCallCount, 0)
     }
 
     /// Loading a repeated ID used to trap in `restoreSnapshot` on every launch,

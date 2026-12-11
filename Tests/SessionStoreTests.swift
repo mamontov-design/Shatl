@@ -242,6 +242,42 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(reopened.snapshot?.torrents.first?.bookmarkID, moved.bookmarkID)
     }
 
+    func testDelayedSaveCannotRestorePaddingIndicesOrTheOldFootprint() async throws {
+        let fixture = try makeFixture()
+        var queued = makeTestRecord(
+            selectedFileIndices: [0, 1, 2],
+            selectedFileRelativePaths: ["Bundle/first", "Bundle/padding", "Bundle/last"],
+            selectedFileCount: 3,
+            totalFileCount: 3,
+            materializedSelectionFootprint: .init(selectedFileCount: 3, materializedOrdinals: [2])
+        )
+        queued.hasVerifiedPayloadSelection = false
+
+        let session = fixture.sessionStore
+        _ = await session.load()
+        await session.acceptInitialLoad()
+        let initial = await session.replaceAllRecordsForTesting(from: [queued])
+        XCTAssertEqual(initial, .saved)
+
+        var normalized = queued
+        let layout = TorrentFileLayout(files: [
+            .init(relativePath: "Bundle/first", sizeBytes: 1, fileIndex: 0),
+            .init(relativePath: "Bundle/last", sizeBytes: 1, fileIndex: 2)
+        ], paddingIndices: [1])
+        XCTAssertEqual(normalized.normalizePaddingFiles(using: layout), .normalized)
+        let migrated = await session.updateExisting(from: [normalized])
+        XCTAssertEqual(migrated, .saved)
+        let delayed = await session.updateExisting(from: [queued])
+        XCTAssertEqual(delayed, .saved)
+
+        let reopened = await makeSessionStore(directories: fixture.directories).load()
+        let saved = try XCTUnwrap(reopened.snapshot?.torrents.first)
+        XCTAssertEqual(saved.hasVerifiedPayloadSelection, true)
+        XCTAssertEqual(saved.selectedFileIndices, [0, 2])
+        XCTAssertEqual(saved.selectedFileRelativePaths, ["Bundle/first", "Bundle/last"])
+        XCTAssertEqual(saved.materializedSelectionFootprint, .init(selectedFileCount: 2, materializedOrdinals: [1]))
+    }
+
     func testRelaunchBeforeDestinationCommitRemovesOnlyTheStagedBookmark() async throws {
         let fixture = try makeFixture()
         let oldFolder = fixture.rootURL.appendingPathComponent("Original", isDirectory: true)

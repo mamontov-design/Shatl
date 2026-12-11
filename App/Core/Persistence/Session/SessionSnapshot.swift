@@ -53,6 +53,7 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var downloadQueueOverride: Bool? = nil
     var hasUnstartedQueuePayload: Bool? = nil
     var destinationBookmarkID: UUID? = nil
+    var hasVerifiedPayloadSelection: Bool? = nil
     var bookmarkID: UUID { destinationBookmarkID ?? torrentID }
 }
 

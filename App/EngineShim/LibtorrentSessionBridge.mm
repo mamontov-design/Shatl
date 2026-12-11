@@ -550,6 +550,54 @@ static LTTorrentRuntimeStatus LTRuntimeStatusFromTorrentStatus(lt::torrent_statu
     return LTTorrentRuntimeStatusDownloading;
 }
 
+// libtorrent keeps padding in its file index space, including in fastresume.
+static NSArray<LTPreparedFile *> *LTFileEntries(lt::file_storage const& storage, bool includePadding) {
+    NSMutableArray<LTPreparedFile *> *entries = [[NSMutableArray alloc] init];
+    for (auto const file : storage.file_range()) {
+        bool const padding = storage.pad_file_at(file);
+        if (padding && !includePadding) { continue; }
+        [entries addObject:[[LTPreparedFile alloc] initWithName:LTToNSString(storage.file_path(file))
+                                                      sizeBytes:storage.file_size(file)
+                                                      fileIndex:static_cast<int>(file)
+                                                      isPadding:padding]];
+    }
+    return entries;
+}
+
+struct LTSelectionSizes {
+    int totalFiles = 0;
+    int selectedFiles = 0;
+    std::int64_t totalBytes = 0;
+    std::int64_t selectedBytes = 0;
+};
+
+static LTSelectionSizes LTApplyFileSelection(lt::add_torrent_params& params, lt::file_storage const& storage,
+                                              NSArray<NSNumber *> *selectedIndices) {
+    params.file_priorities.assign(storage.num_files(), lt::dont_download);
+    for (NSNumber *number in selectedIndices) {
+        NSInteger const index = number.integerValue;
+        if (index >= 0 && index < storage.num_files()) { params.file_priorities[index] = lt::default_priority; }
+    }
+
+    LTSelectionSizes sizes;
+    for (auto const file : storage.file_range()) {
+        auto& priority = params.file_priorities[static_cast<int>(file)];
+        if (storage.pad_file_at(file)) {
+            // Older cards may list a padding index among their selected files.
+            priority = lt::dont_download;
+            continue;
+        }
+        auto const size = storage.file_size(file);
+        ++sizes.totalFiles;
+        sizes.totalBytes += size;
+        if (priority != lt::dont_download) {
+            ++sizes.selectedFiles;
+            sizes.selectedBytes += size;
+        }
+    }
+    return sizes;
+}
+
 static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::file_storage const& files) {
     for (auto const file : files.file_range()) {
         auto const size = files.file_size(file);
@@ -602,7 +650,8 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 
 - (instancetype)initWithName:(NSString *)name
                    sizeBytes:(long long)sizeBytes
-                   fileIndex:(NSInteger)fileIndex {
+                   fileIndex:(NSInteger)fileIndex
+                   isPadding:(BOOL)isPadding {
     self = [super init];
     if (self == nil) {
         return nil;
@@ -611,6 +660,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
     _name = [name copy];
     _sizeBytes = sizeBytes;
     _fileIndex = fileIndex;
+    _isPadding = isPadding;
     return self;
 }
 
@@ -2041,42 +2091,16 @@ struct LTCompletionCheckpoint {
     auto torrentInfo = [self readArchiveAtPath:torrentFilePath expecting:archiveIdentity verifiedCheckpoint:nullptr error:error];
     if (!torrentInfo) { return nil; }
 
-    lt::file_storage const& fileStorage = torrentInfo->files();
-    NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
-
-    for (int index = 0; index < fileStorage.num_files(); ++index) {
-        lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
-        long long fileSize = fileStorage.file_size(fileIndex);
-
-        [files addObject:[[LTPreparedFile alloc] initWithName:filePath
-                                                    sizeBytes:fileSize
-                                                    fileIndex:index]];
-    }
-
-    return files;
+    return LTFileEntries(torrentInfo->files(), true);
 }
 
 - (LTPreparedDraft *)makePreparedDraftFromTorrentInfo:(std::shared_ptr<const lt::torrent_info>)torrentInfo
                                     suggestedSavePath:(NSString *)suggestedSavePath {
-    NSMutableArray<LTPreparedFile *> *files = [[NSMutableArray alloc] init];
-    lt::file_storage const& fileStorage = torrentInfo->files();
-
-    for (int index = 0; index < fileStorage.num_files(); ++index) {
-        lt::file_index_t fileIndex{index};
-        NSString *filePath = LTToNSString(fileStorage.file_path(fileIndex));
-        long long fileSize = fileStorage.file_size(fileIndex);
-
-        [files addObject:[[LTPreparedFile alloc] initWithName:filePath
-                                                    sizeBytes:fileSize
-                                                    fileIndex:index]];
-    }
-
     return [[LTPreparedDraft alloc] initWithOriginalName:LTToNSString(torrentInfo->name())
                                                 infoHash:LTInfoHashString(torrentInfo->info_hashes())
                                          archiveIdentity:LTFullArchiveIdentity(torrentInfo->info_hashes())
                                        suggestedSavePath:suggestedSavePath
-                                                   files:files
+                                                   files:LTFileEntries(torrentInfo->files(), false)
                                              reviewState:LTTorrentDraftStateReady
                                           invalidMessage:nil];
 }
@@ -2149,10 +2173,8 @@ struct LTCompletionCheckpoint {
         params.flags &= ~lt::torrent_flags::sequential_download;
     }
 
-    lt::file_storage const& fileStorage = torrentInfo->files();
-    params.file_priorities.reserve(fileStorage.num_files());
-
-    if (selectedFileIndices.count == 0) {
+    auto const sizes = LTApplyFileSelection(params, torrentInfo->files(), selectedFileIndices);
+    if (sizes.selectedFiles == 0) {
         LT_BRIDGE_LOG(@"add.invalid-selection", recordIdentifier, nil, YES);
         if (error != nullptr) {
             *error = LTMakeError(
@@ -2161,23 +2183,6 @@ struct LTCompletionCheckpoint {
             );
         }
         return nil;
-    }
-
-    std::unordered_map<int, bool> selectedIndices;
-    for (NSNumber *index in selectedFileIndices) {
-        selectedIndices[index.intValue] = true;
-    }
-
-    long long selectedBytes = 0;
-    NSInteger selectedFileCount = 0;
-
-    for (int index = 0; index < fileStorage.num_files(); ++index) {
-        bool isSelected = selectedIndices.count(index) > 0;
-        params.file_priorities.push_back(isSelected ? lt::default_priority : lt::dont_download);
-        if (isSelected) {
-            selectedBytes += fileStorage.file_size(lt::file_index_t{index});
-            selectedFileCount += 1;
-        }
     }
 
     params.max_connections = LTConnectionsPerTorrent(self->_performanceProfile);
@@ -2228,10 +2233,10 @@ struct LTCompletionCheckpoint {
                                                    infoHash:LTInfoHashString(torrentInfo->info_hashes())
                                             archiveIdentity:LTFullArchiveIdentity(torrentInfo->info_hashes())
                                                originalName:LTToNSString(torrentInfo->name())
-                                                 totalBytes:torrentInfo->total_size()
-                                              selectedBytes:selectedBytes
-                                          selectedFileCount:selectedFileCount
-                                             totalFileCount:fileStorage.num_files()];
+                                                 totalBytes:sizes.totalBytes
+                                              selectedBytes:sizes.selectedBytes
+                                          selectedFileCount:sizes.selectedFiles
+                                             totalFileCount:sizes.totalFiles];
 }
 
 - (BOOL)exportPreparedTorrentWithDraftIdentifier:(NSString *)draftIdentifier
@@ -2462,7 +2467,7 @@ struct LTCompletionCheckpoint {
 
     lt::file_storage const& fileStorage = torrentInfo->files();
 
-    if (selectedFileIndices.count == 0) {
+    if (LTApplyFileSelection(params, fileStorage, selectedFileIndices).selectedFiles == 0) {
         LT_BRIDGE_LOG(@"restore.invalid-selection", recordIdentifier, nil, YES);
         if (error != nullptr) {
             *error = LTMakeError(
@@ -2471,21 +2476,6 @@ struct LTCompletionCheckpoint {
             );
         }
         return nil;
-    }
-
-    std::unordered_map<int, bool> selectedIndices;
-    for (NSNumber *index in selectedFileIndices) {
-        selectedIndices[index.intValue] = true;
-    }
-
-    params.file_priorities.assign(
-        static_cast<std::size_t>(fileStorage.num_files()),
-        lt::dont_download
-    );
-    for (int index = 0; index < fileStorage.num_files(); ++index) {
-        bool isSelected = selectedIndices.count(index) > 0;
-        params.file_priorities[static_cast<std::size_t>(index)] =
-            isSelected ? lt::default_priority : lt::dont_download;
     }
 
     // libtorrent persists stop_when_ready, but this hold belongs to one attachment.

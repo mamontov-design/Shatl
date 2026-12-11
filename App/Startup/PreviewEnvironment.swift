@@ -110,8 +110,8 @@ private actor PreviewTorrentEngine: TorrentEngine {
         throw TorrentEngineError(kind: .notImplemented)
     }
 
-    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
-        []
+    func inspectTorrentLayout(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentFileLayout {
+        .init(files: [], paddingIndices: [])
     }
 
     func exportPreparedTorrent(draftID: UUID, to destinationPath: String) async throws {}

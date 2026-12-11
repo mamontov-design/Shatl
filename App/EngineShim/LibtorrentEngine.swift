@@ -306,26 +306,30 @@ actor LibtorrentEngine: TorrentEngine {
         }
     }
 
-    func inspectTorrentContents(at path: String, expecting expectation: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
-        try inspectedContents(at: path, identity: bridgeIdentity(expectation))
+    func inspectTorrentLayout(at path: String, expecting expectation: TorrentArchiveExpectation) async throws -> TorrentFileLayout {
+        try inspectedLayout(at: path, identity: bridgeIdentity(expectation))
     }
 
     #if DEBUG
     /// Tests can read raw fixture metadata before a download card exists.
     func inspectTorrentContents(at path: String) async throws -> [TorrentContentFileDescriptor] {
-        try inspectedContents(at: path, identity: nil)
+        try inspectedLayout(at: path, identity: nil).files
     }
     #endif
 
-    private func inspectedContents(at path: String, identity: LTArchiveIdentity?) throws -> [TorrentContentFileDescriptor] {
+    private func inspectedLayout(at path: String, identity: LTArchiveIdentity?) throws -> TorrentFileLayout {
         do {
-            return try bridge.inspectTorrentContents(atPath: path, archiveIdentity: identity).map {
-                TorrentContentFileDescriptor(
-                    relativePath: $0.name,
-                    sizeBytes: $0.sizeBytes,
-                    fileIndex: $0.fileIndex
-                )
+            let entries = try bridge.inspectTorrentContents(atPath: path, archiveIdentity: identity)
+            var files: [TorrentContentFileDescriptor] = []
+            var paddingIndices: Set<Int> = []
+            for entry in entries {
+                if entry.isPadding {
+                    paddingIndices.insert(entry.fileIndex)
+                } else {
+                    files.append(.init(relativePath: entry.name, sizeBytes: entry.sizeBytes, fileIndex: entry.fileIndex))
+                }
             }
+            return TorrentFileLayout(files: files, paddingIndices: paddingIndices)
         } catch {
             throw mapBridgeError(error)
         }

@@ -93,7 +93,7 @@ actor TorrentPayloadLocator {
             relativePath: archiveStore.relativeArchivePath(for: record.id)
         )
         guard fileManager.fileExists(atPath: archiveURL.path) else {
-            if !record.selectedFileRelativePaths.isEmpty {
+            if record.hasVerifiedPayloadSelection, !record.selectedFileRelativePaths.isEmpty {
                 guard let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL) else {
                     return .unresolved(
                         resolutionFailure(
@@ -124,9 +124,9 @@ actor TorrentPayloadLocator {
             )
         }
 
-        let contentFiles: [TorrentContentFileDescriptor]
+        let layout: TorrentFileLayout
         do {
-            contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation)
+            layout = try await engine.inspectTorrentLayout(at: archiveURL.path, expecting: record.archiveExpectation)
         } catch {
             Self.logger.notice(
                 "Managed payload inspect failed for torrent id=\(record.id.uuidString) archivePath=\(archiveURL.path) reason=\((error as NSError).localizedDescription)"
@@ -145,7 +145,7 @@ actor TorrentPayloadLocator {
                 return .resolved(payload)
             }
 
-            if !record.selectedFileRelativePaths.isEmpty {
+            if record.hasVerifiedPayloadSelection, !record.selectedFileRelativePaths.isEmpty {
                 return .unresolved(
                     resolutionFailure(
                         reason: .unsafeManifest,
@@ -169,41 +169,20 @@ actor TorrentPayloadLocator {
             )
         }
 
-        let selectedIndices = Set(record.selectedFileIndices)
-        let selectedContentFiles = contentFiles.filter { selectedIndices.contains($0.fileIndex) }
-
-        guard selectedIndices.count == record.selectedFileIndices.count,
-              selectedIndices.count == record.selectedFileCount,
+        // Removal can race the first launch after an upgrade. An old manifest
+        // may still list a padding path where an unrelated file exists on disk.
+        var selection = record
+        guard selection.normalizePaddingFiles(using: layout) != .invalidSelection else {
+            return .unresolved(resolutionFailure(reason: .selectedFilesUnresolved, record: record, saveURL: saveURL,
+                                                 archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
+        }
+        let selectedIndices = Set(selection.selectedFileIndices)
+        let selectedContentFiles = layout.files.filter { selectedIndices.contains($0.fileIndex) }
+        guard selectedIndices.count == selection.selectedFileIndices.count,
+              selectedIndices.count == selection.selectedFileCount,
               selectedContentFiles.count == selectedIndices.count else {
-            if !record.selectedFileRelativePaths.isEmpty,
-               let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL) {
-                Self.logger.notice(
-                    "Managed payload resolved from stored manifest for torrent id=\(record.id.uuidString) reason=selected-files-unresolved fileCount=\(payload.managedFiles.count)"
-                )
-                return .resolved(payload)
-            }
-
-            if !record.selectedFileRelativePaths.isEmpty {
-                return .unresolved(
-                    resolutionFailure(
-                        reason: .unsafeManifest,
-                        record: record,
-                        saveURL: saveURL,
-                        archivePath: archiveURL.path,
-                        inspectedFileCount: contentFiles.count
-                    )
-                )
-            }
-
-            return .unresolved(
-                resolutionFailure(
-                    reason: .selectedFilesUnresolved,
-                    record: record,
-                    saveURL: saveURL,
-                    archivePath: archiveURL.path,
-                    inspectedFileCount: contentFiles.count
-                )
-            )
+            return .unresolved(resolutionFailure(reason: .selectedFilesUnresolved, record: record, saveURL: saveURL,
+                                                 archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
         }
 
         guard let managedFiles = makeManagedFiles(
@@ -216,7 +195,7 @@ actor TorrentPayloadLocator {
                     record: record,
                     saveURL: saveURL,
                     archivePath: archiveURL.path,
-                    inspectedFileCount: contentFiles.count
+                    inspectedFileCount: layout.files.count
                 )
             )
         }
@@ -366,7 +345,8 @@ actor TorrentPayloadLocator {
         for record: TorrentRecord,
         saveURL: URL
     ) -> ManagedTorrentPayload? {
-        guard record.selectedFileRelativePaths.count == record.selectedFileCount,
+        guard record.hasVerifiedPayloadSelection,
+              record.selectedFileRelativePaths.count == record.selectedFileCount,
               let managedFiles = makeManagedFiles(
                 relativePaths: record.selectedFileRelativePaths,
                 saveURL: saveURL

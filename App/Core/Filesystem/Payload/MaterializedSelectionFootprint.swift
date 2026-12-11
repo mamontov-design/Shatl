@@ -70,6 +70,13 @@ nonisolated struct MaterializedSelectionFootprint: Equatable, Codable, Sendable 
         return (byte & (1 << bitOffset)) != 0
     }
 
+    /// Preserve evidence by native file index when an old selection loses its padding entries.
+    func remapped(from oldIndices: [Int], to newIndices: [Int]) -> MaterializedSelectionFootprint {
+        let known = Set(oldIndices.enumerated().compactMap { containsOrdinal($0.offset) ? $0.element : nil })
+        let ordinals = newIndices.indices.filter { known.contains(newIndices[$0]) }
+        return .init(selectedFileCount: newIndices.count, materializedOrdinals: Set(ordinals))
+    }
+
     func union(_ other: MaterializedSelectionFootprint) -> MaterializedSelectionFootprint {
         let maxSelectedFileCount = max(selectedFileCount, other.selectedFileCount)
         let expectedByteCount = Self.byteCount(for: maxSelectedFileCount)

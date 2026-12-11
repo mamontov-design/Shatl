@@ -157,10 +157,10 @@ actor FakeTorrentEngine {
         return TorrentArchiveIdentity(v1: "0123456789abcdef0123456789abcdef01234567")
     }
 
-    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
+    func inspectTorrentLayout(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentFileLayout {
         _ = torrentFilePath
         inspectCallCountValue += 1
-        return inspectContentsValue
+        return .init(files: inspectContentsValue, paddingIndices: [])
     }
 
     func inspectCallCount() -> Int {

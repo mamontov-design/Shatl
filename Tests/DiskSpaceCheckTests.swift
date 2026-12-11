@@ -92,6 +92,24 @@ final class HFSPlusDiskSpaceTests: XCTestCase {
         XCTAssertEqual(check.promisedBytes ?? 0, 0)
     }
 
+    func testAdmissionCreditsAllocatedPayloadAfterAPaddingIndex() async throws {
+        let disk = AllocationTestDisk(available: 512, allocated: 1_024)
+        let (bundle, original) = try await fixture(disk: disk)
+        var active = original
+        // Two real files at native indices 0 and 2. Only the last is selected.
+        active.selectedFileIndices = [2]
+        active.totalFileCount = 2
+        active.metrics.totalBytes = 2_048
+        bundle.store.torrents = [active]
+
+        let check = try await admitNextDownload(in: bundle, beside: active)
+        let measured = await disk.observedFiles.flatMap { $0 }
+        XCTAssertEqual(measured.map(\.fileIndex), [2])
+        XCTAssertEqual(measured.map(\.relativePath), active.selectedFileRelativePaths)
+        XCTAssertEqual(check.promisedBytes ?? 0, 0)
+        XCTAssertTrue(check.fits)
+    }
+
     func testLastCapacityReadPreservesARealShortfallDuringAllocation() async throws {
         let disk = AllocationTestDisk(available: 512, allocated: 1_024, availableAfterReadingFiles: 511)
         let (bundle, active) = try await fixture(disk: disk)

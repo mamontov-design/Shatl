@@ -693,6 +693,13 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   uses SelectionChoiceAvailability, cancels on disappearance, and resets with
   the stable review item ID on batch navigation; delayed state never edits drafts.
 
+- The file tree, counts and sizes for a torrent or magnet include only payload.
+  Use libtorrent's padding flag to identify virtual alignment entries. An ordinary
+  file under `.pad` remains selectable. Each payload file keeps its libtorrent
+  index for file priorities, partial selections, disk estimates and restore.
+  The prepared-draft and resume tests use two one-byte files at indices 0 and 2,
+  with a virtual entry between them.
+
 - “Make default” in the add window applies the current folder and its bookmark
   to every draft still in that window, including manual choices and pending
   metadata reads or retries. Changing the default in Settings applies to future
@@ -822,12 +829,27 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   object that passed the check. Redownload verifies the archive before
   replacing its attempt and stores the full identity with the new destination.
   A confirmed mismatch also blocks payload deletion from the saved manifest.
-  A missing or unreadable archive retains the existing manifest fallback.
+  If the archive is missing or unreadable, deletion can use a saved selection
+  previously verified to contain only payload. For an older, unverified list,
+  keep the files on disk until the archive can establish ownership. Show in Finder
+  can still reveal the download folder.
   The local regressions in
   [LibtorrentEngineResumeDataTests](../../Tests/LibtorrentEngineResumeDataTests.swift)
   swap two archives and cover v1, v2, hybrid and legacy checkpoints.
   [TorrentPayloadDeletionServiceTests](../../Tests/TorrentPayloadDeletionServiceTests.swift)
   checks the surviving files of both downloads.
+
+- On first restore of a legacy selection, use the matching archive to remove
+  padding entries and update counts, paths and bytes together. Each bit that
+  records a materialized file follows its original file index into the new
+  selection. Recheck a saved missing-file error if the selection included padding.
+  A complete selection resumes its previous activity. A missing real file
+  retains its error. Save the corrected record before reattaching it. If the
+  archive returns after startup, repeat the check on the next recovery action.
+  When only padding was missing, keep the current attempt and fastresume.
+  [AppStoreTests](../../Tests/AppStoreTests.swift) covers both outcomes across two launches.
+  [DiskIssueDetectorTests](../../Tests/DiskIssueDetectorTests.swift) covers an archive
+  that becomes available after startup.
 
 - When the user chooses another folder for a download, verify that its macOS
   bookmark reopens the chosen directory. Reserve and save a fresh bookmark

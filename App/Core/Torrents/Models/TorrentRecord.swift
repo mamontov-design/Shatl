@@ -3,6 +3,10 @@
 
 import Foundation
 
+nonisolated enum PaddingSelectionResult: Equatable, Sendable {
+    case unchanged, normalized, invalidSelection
+}
+
 /// The primary torrent domain record stored by AppStore.
 nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var id: UUID
@@ -55,12 +59,59 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     /// On a move, the new bookmark is staged under this key before session.json
     /// changes attempts. Older sessions use the record ID for their bookmark.
     var destinationBookmarkID: UUID? = nil
+    /// A verified selection contains only payload paths from this torrent's metadata.
+    var hasVerifiedPayloadSelection = true
     var bookmarkID: UUID { destinationBookmarkID ?? id }
 
     var archiveExpectation: TorrentArchiveExpectation {
         if let archiveIdentity { return .hashes(archiveIdentity) }
         if let infoHash { return .legacy(infoHash) }
         return .checkpoint(id)
+    }
+
+    /// Older Shatl releases included alignment entries among the user's selected files.
+    /// Rebuild from verified archive metadata while the old indices and footprint still agree.
+    mutating func normalizePaddingFiles(using layout: TorrentFileLayout) -> PaddingSelectionResult {
+        guard !hasVerifiedPayloadSelection else { return .unchanged }
+        guard Set(selectedFileIndices).count == selectedFileIndices.count else { return .invalidSelection }
+
+        var filesByIndex: [Int: TorrentContentFileDescriptor] = [:]
+        var payloadBytes: Int64 = 0
+        for file in layout.files {
+            guard file.fileIndex >= 0, !layout.paddingIndices.contains(file.fileIndex),
+                  file.sizeBytes >= 0, file.sizeBytes <= Int64.max - payloadBytes,
+                  filesByIndex.updateValue(file, forKey: file.fileIndex) == nil else { return .invalidSelection }
+            payloadBytes += file.sizeBytes
+        }
+
+        var indices: [Int] = []
+        var paths: [String] = []
+        var selectedBytes: Int64 = 0
+        for index in selectedFileIndices {
+            if layout.paddingIndices.contains(index) { continue }
+            guard let file = filesByIndex[index],
+                  let components = TorrentPathSafety.normalizedRelativePathComponents(file.relativePath) else {
+                return .invalidSelection
+            }
+            indices.append(index)
+            paths.append(components.joined(separator: "/"))
+            selectedBytes += file.sizeBytes
+        }
+        guard !indices.isEmpty, Set(paths).count == paths.count else { return .invalidSelection }
+
+        if !layout.paddingIndices.isEmpty {
+            if indices != selectedFileIndices {
+                materializedSelectionFootprint = materializedSelectionFootprint?.remapped(from: selectedFileIndices, to: indices)
+            }
+            totalFileCount = layout.files.count
+            metrics.totalBytes = payloadBytes
+            metrics.selectedBytes = selectedBytes
+        }
+        selectedFileIndices = indices
+        selectedFileCount = indices.count
+        selectedFileRelativePaths = paths
+        hasVerifiedPayloadSelection = true
+        return .normalized
     }
 
     mutating func rejectArchiveIdentity() {

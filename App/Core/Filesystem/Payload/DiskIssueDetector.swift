@@ -26,7 +26,6 @@ nonisolated struct DiskIssueValidationResult: Sendable {
 actor DiskIssueDetector {
     private struct TrackedSelectedFile: Sendable {
         var selectedOrdinal: Int
-        var fileIndex: Int
         var relativePath: String
     }
 
@@ -34,7 +33,13 @@ actor DiskIssueDetector {
     private let archiveStore: TorrentArchiveStore
     private let bookmarkStore: BookmarkStore
     private let fileManager: FileManager
-    private var trackedFilesCache: [UUID: [TrackedSelectedFile]] = [:]
+    /// The same card may still be read in its old selection while migration finishes.
+    private struct TrackedSelection {
+        var indices: [Int]
+        var expectation: TorrentArchiveExpectation
+        var files: [TrackedSelectedFile]
+    }
+    private var trackedFilesCache: [UUID: TrackedSelection] = [:]
 
     init(
         engine: any TorrentEngine,
@@ -54,6 +59,34 @@ actor DiskIssueDetector {
 
     func validateAfterUserAction(for record: TorrentRecord) async -> DiskIssueValidationResult {
         await evaluateRecord(for: record)
+    }
+
+    /// Migrate the list and its footprint together while the original ordinals
+    /// are still available. A verified file list also serves the startup check.
+    func verifiedPayloadSelection(for record: TorrentRecord) async throws -> TorrentRecord {
+        guard !record.hasVerifiedPayloadSelection else { return record }
+        let archive = await archiveStore.resolveArchiveURL(relativePath: archiveStore.relativeArchivePath(for: record.id))
+        guard fileManager.fileExists(atPath: archive.path) else { throw TorrentEngineError(kind: .torrentNotFound) }
+        let layout = try await engine.inspectTorrentLayout(at: archive.path, expecting: record.archiveExpectation)
+        var updated = record
+        guard updated.normalizePaddingFiles(using: layout) != .invalidSelection else {
+            throw TorrentEngineError(kind: .archiveIdentityMismatch)
+        }
+        if !updated.hasUnstartedQueuePayload {
+            cacheTrackedSelection(layout.files, for: updated)
+        }
+        if let previous = record.persistentIssue, previous.kind == .missingContent,
+           !layout.paddingIndices.isDisjoint(with: record.selectedFileIndices) {
+            let result = await evaluateRecord(for: updated)
+            updated.materializedSelectionFootprint = result.footprint
+            updated.persistentIssue = result.issue
+            if result.issue == nil {
+                let previousStatus = previous.statusBeforeIssue
+                updated.status = previousStatus.flatMap { $0 == .error ? nil : $0 }
+                    ?? (record.progress >= 1 ? .completed : .stopped)
+            }
+        }
+        return updated
     }
 
     /// Drops the cached file list of a torrent that left the list, so removed
@@ -85,6 +118,7 @@ actor DiskIssueDetector {
 
         return diskFootprint(
             for: trackedFiles,
+            selectionCount: record.selectedFileIndices.count,
             saveURL: saveURL
         )
     }
@@ -152,15 +186,17 @@ actor DiskIssueDetector {
                                              archiveIdentityRejected: TorrentEngineError.normalized(from: error).kind == .archiveIdentityMismatch)
         }
 
-        let previousFootprint = normalizedFootprint(
-            record.materializedSelectionFootprint,
-            selectedFileCount: trackedFiles.count
+        // The footprint always uses ordinals of the caller's selection. An old
+        // record can have gaps between payload ordinals, including at either end.
+        let selectionCount = record.selectedFileIndices.count
+        let previousFootprint = MaterializedSelectionFootprint(
+            selectedFileCount: selectionCount,
+            materializedOrdinals: Set(trackedFiles.compactMap { file in
+                record.materializedSelectionFootprint?.containsOrdinal(file.selectedOrdinal) == true ? file.selectedOrdinal : nil
+            })
         )
-        let expectedFootprint: MaterializedSelectionFootprint
-        let currentFootprint: MaterializedSelectionFootprint
-
-        currentFootprint = diskFootprint(for: trackedFiles, saveURL: saveURL)
-        expectedFootprint = expectedMaterializedFootprint(
+        let currentFootprint = diskFootprint(for: trackedFiles, selectionCount: selectionCount, saveURL: saveURL)
+        let expectedFootprint = expectedMaterializedFootprint(
             for: record,
             trackedFiles: trackedFiles,
             previousFootprint: previousFootprint,
@@ -189,8 +225,9 @@ actor DiskIssueDetector {
     }
 
     private func trackedSelectedFiles(for record: TorrentRecord) async throws -> [TrackedSelectedFile]? {
-        if let cached = trackedFilesCache[record.id] {
-            return cached
+        if let cached = trackedFilesCache[record.id], cached.indices == record.selectedFileIndices,
+           cached.expectation == record.archiveExpectation {
+            return cached.files
         }
 
         let archiveURL = await archiveStore.resolveArchiveURL(
@@ -200,39 +237,44 @@ actor DiskIssueDetector {
             return nil
         }
 
-        let contentFiles = try await engine.inspectTorrentContents(at: archiveURL.path, expecting: record.archiveExpectation)
+        let layout = try await engine.inspectTorrentLayout(at: archiveURL.path, expecting: record.archiveExpectation)
+        if !record.hasVerifiedPayloadSelection {
+            var checked = record
+            guard checked.normalizePaddingFiles(using: layout) != .invalidSelection else {
+                throw TorrentEngineError(kind: .archiveIdentityMismatch)
+            }
+        }
+        return cacheTrackedSelection(layout.files, for: record)
+    }
 
+    @discardableResult
+    private func cacheTrackedSelection(_ contentFiles: [TorrentContentFileDescriptor], for record: TorrentRecord) -> [TrackedSelectedFile] {
         let selectedIndexToOrdinal = Dictionary(
             uniqueKeysWithValues: record.selectedFileIndices.enumerated().map { ($1, $0) }
         )
 
-        let trackedFiles = contentFiles
+        let files = contentFiles
             .compactMap { file -> TrackedSelectedFile? in
                 guard let selectedOrdinal = selectedIndexToOrdinal[file.fileIndex] else { return nil }
                 return TrackedSelectedFile(
                     selectedOrdinal: selectedOrdinal,
-                    fileIndex: file.fileIndex,
-                    relativePath: normalizeRelativePath(file.relativePath)
+                    relativePath: Self.normalizeRelativePath(file.relativePath)
                 )
             }
             .sorted { $0.selectedOrdinal < $1.selectedOrdinal }
-
-        trackedFilesCache[record.id] = trackedFiles
-        return trackedFiles
+        trackedFilesCache[record.id] = TrackedSelection(indices: record.selectedFileIndices,
+                                                       expectation: record.archiveExpectation, files: files)
+        return files
     }
 
     private func diskFootprint(
         for trackedFiles: [TrackedSelectedFile],
-        saveURL: URL,
-        limitedTo ordinalsFilter: Set<Int>? = nil
+        selectionCount: Int,
+        saveURL: URL
     ) -> MaterializedSelectionFootprint {
         var materializedOrdinals: Set<Int> = []
 
         for trackedFile in trackedFiles {
-            if let ordinalsFilter, !ordinalsFilter.contains(trackedFile.selectedOrdinal) {
-                continue
-            }
-
             let fileURL = saveURL.appendingPathComponent(trackedFile.relativePath, isDirectory: false)
             if fileManager.fileExists(atPath: fileURL.path) {
                 materializedOrdinals.insert(trackedFile.selectedOrdinal)
@@ -240,7 +282,7 @@ actor DiskIssueDetector {
         }
 
         return MaterializedSelectionFootprint(
-            selectedFileCount: trackedFiles.count,
+            selectedFileCount: selectionCount,
             materializedOrdinals: materializedOrdinals
         )
     }
@@ -255,8 +297,8 @@ actor DiskIssueDetector {
 
         if baseStatus == .completed || baseStatus == .seeding || record.progress >= 1.0 {
             return MaterializedSelectionFootprint(
-                selectedFileCount: trackedFiles.count,
-                materializedOrdinals: Set(0..<trackedFiles.count)
+                selectedFileCount: record.selectedFileIndices.count,
+                materializedOrdinals: Set(trackedFiles.map(\.selectedOrdinal))
             )
         }
 
@@ -268,37 +310,17 @@ actor DiskIssueDetector {
             return previousFootprint
         }
 
-        if trackedFiles.count == 1 && record.progress > 0 {
+        if trackedFiles.count == 1, let only = trackedFiles.first, record.progress > 0 {
             return MaterializedSelectionFootprint(
-                selectedFileCount: 1,
-                materializedOrdinals: Set([0])
+                selectedFileCount: record.selectedFileIndices.count,
+                materializedOrdinals: [only.selectedOrdinal]
             )
         }
 
-        return MaterializedSelectionFootprint.empty(selectedFileCount: trackedFiles.count)
+        return .empty(selectedFileCount: record.selectedFileIndices.count)
     }
 
-    private func normalizedFootprint(
-        _ footprint: MaterializedSelectionFootprint?,
-        selectedFileCount: Int
-    ) -> MaterializedSelectionFootprint {
-        guard let footprint else {
-            return .empty(selectedFileCount: selectedFileCount)
-        }
-
-        if footprint.selectedFileCount == selectedFileCount {
-            return footprint
-        }
-
-        return MaterializedSelectionFootprint(
-            selectedFileCount: selectedFileCount,
-            materializedOrdinals: Set(
-                footprint.materializedOrdinals.filter { $0 < selectedFileCount }
-            )
-        )
-    }
-
-    private func normalizeRelativePath(_ path: String) -> String {
+    private static func normalizeRelativePath(_ path: String) -> String {
         path
             .replacingOccurrences(of: "\\", with: "/")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))

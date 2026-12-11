@@ -88,6 +88,39 @@ struct EngineFixture {
         )
     }
 
+    /// A BEP 47 alignment file fills the rest of the first piece. A regular
+    /// file in the very same ".pad" directory starts at native index 2.
+    static func makeWithPadding() throws -> EngineFixture {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directories = DataDirectories(applicationSupportURL: root.appendingPathComponent("ApplicationSupport"),
+                                          cachesURL: root.appendingPathComponent("Caches"))
+        try directories.ensureSessionDirectories()
+        let save = root.appendingPathComponent("Downloads", isDirectory: true)
+        let bundle = save.appendingPathComponent("bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle.appendingPathComponent(".pad"), withIntermediateDirectories: true)
+        let first = Data("a".utf8)
+        let last = Data("z".utf8)
+        try first.write(to: bundle.appendingPathComponent("first.bin"))
+        try last.write(to: bundle.appendingPathComponent(".pad/keep.bin"))
+        let pieceLength = 16 * 1024
+        let padBytes = pieceLength - first.count
+        let firstFile = "d6:lengthi1e4:pathl9:first.binee"
+        let alignment = "d4:attr1:p6:lengthi\(padBytes)e4:pathl4:.pad5:\(padBytes)ee"
+        let lastFile = "d6:lengthi1e4:pathl4:.pad8:keep.binee"
+        var info = Data("d5:filesl\(firstFile)\(alignment)\(lastFile)e4:name6:bundle12:piece lengthi\(pieceLength)e6:pieces40:".utf8)
+        info.append(contentsOf: Insecure.SHA1.hash(data: first + Data(repeating: 0, count: padBytes)))
+        info.append(contentsOf: Insecure.SHA1.hash(data: last))
+        info.append(contentsOf: "e".utf8)
+        let hash = Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined()
+        let archive = root.appendingPathComponent("padded.torrent")
+        try (Data("d4:info".utf8) + info + Data("e".utf8)).write(to: archive)
+        let id = UUID()
+        return EngineFixture(rootURL: root, directories: directories, torrentID: id, infoHashHex: hash,
+                             entry: .init(torrentID: id, attemptID: UUID(), archivedTorrentPath: archive.path,
+                                          archiveExpectation: .hashes(.init(v1: hash)), suggestedSavePath: save.path,
+                                          selectedFileIndices: [0, 2], stopAfterDownload: false, shouldStart: true))
+    }
+
     /// The native v1 resume format stores one availability byte per piece.
     func writePartialResumeMap(_ pieces: [UInt8]) throws {
         var resume = Data("d11:file-format22:libtorrent resume file9:info-hash20:".utf8)

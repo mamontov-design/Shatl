@@ -93,6 +93,12 @@ nonisolated struct EnginePortMappingError: Equatable, Sendable {
     var reason: String
 }
 
+/// Real files keep their native indexes. Older saved selections may also reference padding.
+nonisolated struct TorrentFileLayout: Equatable, Sendable {
+    var files: [TorrentContentFileDescriptor]
+    var paddingIndices: Set<Int>
+}
+
 nonisolated struct TorrentContentFileDescriptor: Equatable, Sendable {
     var relativePath: String
     var sizeBytes: Int64
@@ -157,7 +163,7 @@ nonisolated protocol TorrentEngine: Sendable {
         stopAfterDownload: Bool,
         onMetadataProgress: @escaping @Sendable (Double) async -> Void
     ) async throws -> AddTorrentDraft
-    func inspectTorrentContents(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor]
+    func inspectTorrentLayout(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentFileLayout
     func verifiedArchiveIdentity(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentArchiveIdentity
     /// `prepareDraft` keeps the metadata of each draft under the draft `id`;
     /// `addTorrent` and this export read it until `releasePreparedDraft` drops it.
@@ -208,6 +214,10 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    nonisolated func inspectTorrentContents(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
+        try await inspectTorrentLayout(at: path, expecting: identity).files
+    }
+
     nonisolated func closingTorrentIDs() async -> Set<UUID> { [] }
     nonisolated func trackerHint(forArchivedTorrentAt path: String, expecting identity: TorrentArchiveExpectation) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }

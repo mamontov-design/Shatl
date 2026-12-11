@@ -2058,8 +2058,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private nonisolated func selectedDiskSpaceFiles(for record: TorrentRecord) async -> [TorrentContentFileDescriptor]? {
         let indices = record.selectedFileIndices
         guard record.metrics.selectedBytes >= 0, !indices.isEmpty, indices.count == record.selectedFileCount else { return nil }
-        if indices.count == 1, record.selectedFileRelativePaths.count == 1 {
-            guard indices[0] >= 0 && indices[0] < record.totalFileCount else { return nil }
+        if record.hasVerifiedPayloadSelection, indices.count == 1, record.selectedFileRelativePaths.count == 1 {
+            guard indices[0] >= 0 else { return nil }
             return [.init(relativePath: record.selectedFileRelativePaths[0], sizeBytes: record.metrics.selectedBytes, fileIndex: indices[0])]
         }
         guard let url = await archivedRestoreURL(for: record),
@@ -2236,6 +2236,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             transitioningTorrentIDs.insert(id)
             Task {
                 defer { transitioningTorrentIDs.remove(id) }
+                guard let record = await verifiedSelectionForAction(record), record.errorState == nil else { return }
                 if await enqueueExistingDownload(record, order: order) {
                     torrentListStatus.receive(.downloadStarted)
                 }
@@ -2265,6 +2266,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 #endif
             }
 
+            guard let record = await self.verifiedSelectionForAction(record), record.errorState == nil else { return }
             if record.status.isSleeping {
                 self.traceTransition(torrentID: record.id, phase: "validation.begin", extra: [:])
                 let validation = await self.diskIssueDetector.validateAfterUserAction(for: record)
@@ -3008,6 +3010,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func retryAfterRuntimeError(record: TorrentRecord) async {
+        guard let record = await verifiedSelectionForAction(record) else { return }
         // Stop: the engine saves resume data as it lets the download go.
         detachedTorrentIDs.insert(record.id)
         do {
@@ -3063,6 +3066,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func recoverFolder(for record: TorrentRecord, at saveURL: URL) async {
+        guard let record = await verifiedSelectionForAction(record) else { return }
         // A folder renamed or moved in Finder: the bookmark followed it.
         var candidate = record
         let resolvedPath = NSString(string: saveURL.path).standardizingPath
@@ -3213,11 +3217,62 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
     }
 
+    /// The archive of an old session can return after bootstrap. Commit its actual
+    /// selection and remapped footprint before a command uses either one.
+    private func verifiedSelectionForAction(_ original: TorrentRecord) async -> TorrentRecord? {
+        guard !original.hasVerifiedPayloadSelection else { return original }
+        guard !isPreparingForTermination, torrentRecord(for: original.id) == original else { return nil }
+        let verified: TorrentRecord
+        do {
+            verified = try await diskIssueDetector.verifiedPayloadSelection(for: original)
+        } catch {
+            guard !isPreparingForTermination, torrentRecord(for: original.id) == original else { return nil }
+            let failure = TorrentEngineError.normalized(from: error)
+            guard let index = torrentIndex(for: original.id) else { return nil }
+            torrents[index].downloadQueueOrder = nil
+            if failure.kind == .archiveIdentityMismatch {
+                rejectArchivedTorrent(for: original.id)
+            } else if failure.kind == .torrentNotFound {
+                applyMissingArchivedTorrentError(to: original.id, debugReason: "Не найден архивный torrent-файл.")
+            } else {
+                applyEngineError(failure, to: original.id)
+            }
+            await persistCriticalState()
+            return nil
+        }
+        guard !isPreparingForTermination, torrentRecord(for: original.id) == original else { return nil }
+        guard await commitCriticalState([verified]) == .saved else {
+            reportSessionPersistenceFailure(.background)
+            return nil
+        }
+        applyVerifiedPayloadSelections([(original, verified)])
+        guard !isPreparingForTermination, let current = torrentRecord(for: original.id),
+              current.attemptID == original.attemptID, current.bookmarkID == original.bookmarkID,
+              current.hasVerifiedPayloadSelection, current.selectedFileIndices == verified.selectedFileIndices else { return nil }
+        return current
+    }
+
     private func redownloadTorrent(
-        record: TorrentRecord,
+        record original: TorrentRecord,
         chosenFolder: URL? = nil,
         bookmarkData: Data? = nil
     ) async {
+        guard let record = await verifiedSelectionForAction(original) else { return }
+        if original.persistentIssue?.kind == .missingContent, record.persistentIssue?.kind != .missingContent {
+            // Only alignment was missing. Resume the same attempt when it used to run.
+            guard record.errorState == nil else { return }
+            userEvents.clearPersistentIssue(for: record.id)
+            if record.status.isActive {
+                if preferences.downloadQueueEnabled, !record.expectsCompletedSelection {
+                    if !(await enqueueExistingDownload(record, order: nextDownloadQueueOrder())) {
+                        reportSessionPersistenceFailure(.background)
+                    }
+                } else {
+                    await restoreAndStart(record: record)
+                }
+            }
+            return
+        }
         let previous = await bookmarkStore.resolveURL(for: record.bookmarkID, fallbackPath: record.canonicalSavePath)
         guard let folder = chosenFolder ?? previous else {
             let issue = TorrentPersistentIssue(
@@ -3887,6 +3942,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
         }
 
+        guard await verifyRestoredPayloadSelections(), !isPreparingForTermination else { return }
         let startupCheckCandidates = torrents.filter {
             $0.persistentIssue == nil && $0.runtimeErrorState?.kind != .archiveIdentityMismatch
                 && (!$0.hasUnstartedQueuePayload || ($0.status.isActive && $0.downloadTasterOrder == nil))
@@ -3951,6 +4007,76 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 self.physicalNetworkDidChange()
             }
         }
+    }
+
+    /// An old checkpoint indexes its footprint by position in the saved selection.
+    /// Publish the corrected selection and any rechecked error in the same snapshot.
+    private func verifyRestoredPayloadSelections() async -> Bool {
+        var updates: [(original: TorrentRecord, verified: TorrentRecord)] = []
+        for record in torrents where !record.hasVerifiedPayloadSelection && record.runtimeErrorState?.kind != .archiveIdentityMismatch {
+            guard !isPreparingForTermination else { return false }
+            do {
+                let verified = try await diskIssueDetector.verifiedPayloadSelection(for: record)
+                updates.append((record, verified))
+            } catch let error as TorrentEngineError where error.kind == .archiveIdentityMismatch {
+                var rejected = record
+                rejected.rejectArchiveIdentity()
+                updates.append((record, rejected))
+            } catch {
+                // Keep the old selection and its footprint until the archive is available.
+            }
+        }
+        updates.removeAll { torrentRecord(for: $0.original.id) != $0.original }
+        guard !updates.isEmpty else { return true }
+        guard !isPreparingForTermination else { return false }
+        guard await commitCriticalState(updates.map(\.verified)) == .saved else {
+            awaitingQueueRestoreWrite = true
+            isRestoringSession = false
+            return false
+        }
+        applyVerifiedPayloadSelections(updates)
+        return true
+    }
+
+    private func applyVerifiedPayloadSelections(_ updates: [(original: TorrentRecord, verified: TorrentRecord)]) {
+        var records = torrents
+        var changed = false
+        var needsSave = false
+        for (original, verified) in updates {
+            guard let index = torrentIndex(for: original.id) else { continue }
+            var live = records[index]
+            guard live.attemptID == original.attemptID, live.bookmarkID == original.bookmarkID,
+                  !live.hasVerifiedPayloadSelection, live.selectedFileIndices == original.selectedFileIndices else { continue }
+            // An alias or a behavior choice can change while the snapshot is written.
+            needsSave = needsSave || live != original
+            if verified.hasVerifiedPayloadSelection {
+                live.selectedFileIndices = verified.selectedFileIndices
+                live.selectedFileRelativePaths = verified.selectedFileRelativePaths
+                live.selectedFileCount = verified.selectedFileCount
+                live.totalFileCount = verified.totalFileCount
+                live.metrics.selectedBytes = verified.metrics.selectedBytes
+                live.metrics.totalBytes = verified.metrics.totalBytes
+                var footprint = verified.materializedSelectionFootprint
+                if live.materializedSelectionFootprint != original.materializedSelectionFootprint,
+                   let observed = live.materializedSelectionFootprint?.remapped(from: original.selectedFileIndices, to: verified.selectedFileIndices) {
+                    footprint = footprint?.union(observed) ?? observed
+                }
+                live.materializedSelectionFootprint = footprint
+                live.hasVerifiedPayloadSelection = true
+            }
+            if verified.runtimeErrorState?.kind == .archiveIdentityMismatch {
+                live.rejectArchiveIdentity()
+            } else if live.status == original.status && live.persistentIssue == original.persistentIssue {
+                live.status = verified.status
+                live.persistentIssue = verified.persistentIssue
+            }
+            if live.errorState != nil { detachedTorrentIDs.insert(live.id) }
+            else if live.status.isActive { detachedTorrentIDs.remove(live.id) }
+            records[index] = live
+            changed = true
+        }
+        if changed { torrents = records }
+        if needsSave { saveCriticalState() }
     }
 
     private func resolveInitialSessionLoad(_ result: SessionLoadResult) async -> Bool {
@@ -4472,7 +4598,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 downloadTasterOrder: $0.downloadTasterOrder,
                 isDownloadQueueOverride: $0.downloadQueueOverride ?? false,
                 hasUnstartedQueuePayload: $0.hasUnstartedQueuePayload ?? false,
-                destinationBookmarkID: $0.destinationBookmarkID
+                destinationBookmarkID: $0.destinationBookmarkID,
+                hasVerifiedPayloadSelection: $0.hasVerifiedPayloadSelection == true
             )
         }
         lastPersistedProgressBucketByID = Dictionary(
@@ -6047,6 +6174,10 @@ extension AppStore {
             transitioningTorrentIDs.remove(id)
         }
         let generation = tasterGeneration
+        guard let record = await verifiedSelectionForAction(record) else {
+            guard let current = torrentRecord(for: id) else { return false }
+            return current.errorState != nil && !current.isWaitingInDownloadQueue
+        }
         let validation = await diskIssueDetector.validateAfterUserAction(for: record)
         applyValidationResult(validation, to: id, forProbe: isProbe)
         guard !validation.blocksAction, await confirmsRoomForSavedDownload(record) else {

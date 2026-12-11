@@ -42,10 +42,12 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) NSString *name;
 @property (nonatomic, readonly) long long sizeBytes;
 @property (nonatomic, readonly) NSInteger fileIndex;
+@property (nonatomic, readonly) BOOL isPadding;
 
 - (instancetype)initWithName:(NSString *)name
                    sizeBytes:(long long)sizeBytes
-                   fileIndex:(NSInteger)fileIndex NS_DESIGNATED_INITIALIZER;
+                   fileIndex:(NSInteger)fileIndex
+                   isPadding:(BOOL)isPadding NS_DESIGNATED_INITIALIZER;
 
 - (instancetype)init NS_UNAVAILABLE;
 

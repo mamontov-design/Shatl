@@ -9,6 +9,56 @@ import XCTest
 /// Runs the real libtorrent bridge against a generated torrent in a temporary folder.
 @MainActor
 final class LibtorrentEngineResumeDataTests: XCTestCase {
+    func testLegacyPaddedSelectionSeedsTwoRealBytesWithoutAnAlignmentFile() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        var entry = fixture.entry
+        // 1.0.6 could select the alignment file as well as both user files.
+        entry.selectedFileIndices = [0, 1, 2]
+        entry.expectsCompletedSelection = true
+        _ = try await engine.restoreSession([entry])
+        let recovered = await waitForAsyncCondition(timeoutNanoseconds: 8_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.verifiedRestoreReady) == true
+        }
+        guard recovered else { return XCTFail("Expected a completed local recheck") }
+        let snapshots = try await engine.fetchActiveSnapshots()
+        let checked = try XCTUnwrap(snapshots.first)
+        XCTAssertEqual(checked.status, .seeding)
+        XCTAssertEqual(checked.progress, 1)
+        XCTAssertEqual(checked.metrics.selectedBytes, 2)
+        XCTAssertEqual(checked.metrics.totalBytes, 2)
+        let verification = try XCTUnwrap(checked.verificationID)
+        try await engine.resumeVerifiedRestore(id: entry.torrentID, attemptID: entry.attemptID, verificationID: verification)
+        let seeds = await waitForAsyncCondition {
+            guard let live = try? await engine.fetchActiveSnapshots().first else { return false }
+            return live.status == .seeding && live.verificationID == nil
+        }
+        XCTAssertTrue(seeds)
+        let folder = URL(fileURLWithPath: entry.suggestedSavePath).appendingPathComponent("bundle")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(".pad/16383").path))
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("first.bin")), Data("a".utf8))
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(".pad/keep.bin")), Data("z".utf8))
+    }
+
+    func testSelectionContainingOnlyAPaddingFileCannotAttach() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        try await engine.boot()
+        var entry = fixture.entry
+        entry.selectedFileIndices = [1]
+        do {
+            _ = try await engine.restoreSession([entry])
+            XCTFail("A virtual file alone must not start a download")
+        } catch {
+            XCTAssertTrue(error is TorrentEngineError)
+        }
+        let active = try await engine.fetchActiveSnapshots()
+        XCTAssertTrue(active.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.resumeDataURL.path))
+    }
+
     func testColdRestoreWithAnotherCardsArchiveOnlyAttachesItsRightfulOwner() async throws {
         let first = try EngineFixture.make(named: "ForeignArchive")
         let second = try EngineFixture.make(named: "IntactArchive", payloadSize: 48 * 1024)

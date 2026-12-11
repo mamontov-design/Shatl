@@ -7,6 +7,47 @@ import XCTest
 
 @MainActor
 final class DiskIssueDetectorTests: XCTestCase {
+    func testReappearingArchiveKeepsLegacyFootprintOrdinalsUntilSelectionIsMigrated() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        defer { fixture.remove() }
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL)
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("bundle/first.bin"))
+        var record = makeTestRecord(id: fixture.torrentID, infoHash: fixture.infoHashHex, savePath: folder.path,
+                                    selectedFileIndices: [0, 1, 2], selectedFileCount: 3, totalFileCount: 3)
+        record.hasVerifiedPayloadSelection = false
+        record.materializedSelectionFootprint = .init(selectedFileCount: 3, materializedOrdinals: [1, 2])
+        let oldMask = MaterializedSelectionFootprint(selectedFileCount: 3, materializedOrdinals: [2])
+        let detector = bundle.diskIssueDetector
+        let unavailable = await detector.captureCurrentFootprint(for: record)
+        XCTAssertNil(unavailable)
+
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath), to: archive)
+        let checked = await detector.validateAfterUserAction(for: record)
+        XCTAssertFalse(checked.blocksAction)
+        XCTAssertEqual(checked.footprint, oldMask)
+        let migrated = try await detector.verifiedPayloadSelection(for: record)
+        let newMask = await detector.captureCurrentFootprint(for: migrated)
+        XCTAssertEqual(newMask, .init(selectedFileCount: 2, materializedOrdinals: [1]))
+        let afterMigration = await detector.captureCurrentFootprint(for: record)
+        XCTAssertEqual(afterMigration, oldMask)
+
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("bundle/.pad/keep.bin"))
+        let missing = await detector.validateAfterUserAction(for: record)
+        XCTAssertEqual(missing.issue?.kind, .missingContent)
+        XCTAssertTrue(missing.issue?.debugReason?.contains("bundle/.pad/keep.bin") == true)
+        XCTAssertEqual(missing.footprint, oldMask)
+
+        record.selectedFileIndices = [1, 2]
+        record.selectedFileCount = 2
+        record.materializedSelectionFootprint = nil
+        let singlePayload = await detector.validateAfterUserAction(for: record)
+        XCTAssertEqual(singlePayload.issue?.kind, .missingContent)
+        XCTAssertTrue(singlePayload.issue?.debugReason?.contains("bundle/.pad/keep.bin") == true)
+    }
+
     func testDiskCheckReportsAnArchiveMismatchWithoutUsingItsFileList() async throws {
         let own = try EngineFixture.make(named: "DiskCheckOwn")
         defer { own.remove() }

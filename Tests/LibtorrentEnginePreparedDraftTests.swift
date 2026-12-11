@@ -83,6 +83,33 @@ final class LibtorrentEnginePreparedDraftTests: XCTestCase {
         }
     }
 
+    func testPaddedTorrentKeepsOnlyRealFilesAtTheirNativeIndices() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        var draft = try await prepare(fixture, in: engine)
+        XCTAssertEqual(draft.files.map(\.name), ["bundle/first.bin", "bundle/.pad/keep.bin"])
+        XCTAssertEqual(draft.selectedFileIndices, [0, 2])
+        XCTAssertEqual(draft.selectedFileCount, 2)
+        XCTAssertEqual(draft.totalBytes, 2)
+        XCTAssertEqual(draft.selectedBytes, 2)
+
+        let files = try await engine.inspectTorrentContents(at: fixture.entry.archivedTorrentPath,
+                                                            expecting: fixture.entry.archiveExpectation)
+        XCTAssertEqual(files.map(\.relativePath), ["bundle/first.bin", "bundle/.pad/keep.bin"])
+        XCTAssertEqual(files.map(\.fileIndex), [0, 2])
+
+        let first = try XCTUnwrap(draft.files.first(where: { $0.fileIndex == 0 }))
+        XCTAssertTrue(draft.setFileSelection(id: first.id, isSelected: false))
+        let record = try await engine.addTorrent(using: draft, recordID: fixture.torrentID, attemptID: fixture.entry.attemptID)
+        XCTAssertEqual(record.selectedFileIndices, [2])
+        XCTAssertEqual(record.selectedFileRelativePaths, ["bundle/.pad/keep.bin"])
+        XCTAssertEqual(record.selectedFileCount, 1)
+        XCTAssertEqual(record.totalFileCount, 2)
+        XCTAssertEqual(record.metrics.selectedBytes, 1)
+        XCTAssertEqual(record.metrics.totalBytes, 2)
+    }
+
     private func prepare(_ fixture: EngineFixture, in engine: LibtorrentEngine) async throws -> AddTorrentDraft {
         try await engine.prepareDraft(
             from: AddTorrentSource(kind: .torrentFile, rawValue: fixture.entry.archivedTorrentPath),

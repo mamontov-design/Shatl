@@ -8,6 +8,71 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadDeletionServiceTests: XCTestCase {
+    func testLegacyRemovalNeverDeletesPhysicalFileAtPaddingIndex() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        defer { fixture.remove() }
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL)
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        let padPath = "bundle/.pad/16383"
+        let physicalFile = folder.appendingPathComponent(padPath)
+        let bytes = Data("independent file".utf8)
+        try bytes.write(to: physicalFile)
+        let paths = ["bundle/first.bin", padPath, "bundle/.pad/keep.bin"]
+        var record = makeTestRecord(id: fixture.torrentID, infoHash: fixture.infoHashHex, savePath: folder.path,
+                                    selectedFileIndices: [0, 1, 2], selectedFileRelativePaths: paths,
+                                    selectedFileCount: 3, totalFileCount: 3)
+        record.hasVerifiedPayloadSelection = false
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath), to: archive)
+
+        for indices in [[1], [0, 9]] {
+            var invalid = record
+            invalid.selectedFileIndices = indices
+            let result = await bundle.payloadDeletionService.deletePayload(for: invalid)
+            guard case .unresolved = result else { return XCTFail("An unverified selection cannot identify any disposable file") }
+            XCTAssertEqual(try Data(contentsOf: physicalFile), bytes)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(paths[0]).path))
+        }
+
+        let result = await bundle.payloadDeletionService.deletePayload(for: record)
+        guard case .deleted(let report) = result else { return XCTFail("The archive verifies the two payload files") }
+        XCTAssertEqual(report.deletedManagedFileCount, 2)
+        XCTAssertEqual(report.missingManagedFileCount, 0)
+        XCTAssertEqual(try Data(contentsOf: physicalFile), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(paths[0]).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(paths[2]).path))
+    }
+
+    func testMissingArchiveUsesOnlyPaddingFreeStoredManifest() async throws {
+        let fixture = try EngineFixture.makeWithPadding()
+        defer { fixture.remove() }
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL)
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath, isDirectory: true)
+        let padFile = folder.appendingPathComponent("bundle/.pad/16383")
+        let bytes = Data("independent file".utf8)
+        try bytes.write(to: padFile)
+        var record = makeTestRecord(id: fixture.torrentID, infoHash: fixture.infoHashHex, savePath: folder.path,
+                                    selectedFileIndices: [1, 2], selectedFileRelativePaths: ["bundle/.pad/16383", "bundle/.pad/keep.bin"],
+                                    selectedFileCount: 2, totalFileCount: 3)
+        record.hasVerifiedPayloadSelection = false
+        let first = await bundle.payloadDeletionService.deletePayload(for: record)
+        guard case .unresolved(let failure) = first else { return XCTFail("The old manifest still contains padding") }
+        XCTAssertEqual(failure.reason, .archiveMissing)
+        XCTAssertEqual(try Data(contentsOf: padFile), bytes)
+
+        let layout = try await engine.inspectTorrentLayout(at: fixture.entry.archivedTorrentPath, expecting: record.archiveExpectation)
+        XCTAssertEqual(record.normalizePaddingFiles(using: layout), .normalized)
+        let second = await bundle.payloadDeletionService.deletePayload(for: record)
+        guard case .deleted(let report) = second else { return XCTFail("The verified manifest identifies the payload") }
+        XCTAssertEqual(report.payloadSource, .storedManifest)
+        XCTAssertEqual(report.deletedManagedFileCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("bundle/.pad/keep.bin").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("bundle/first.bin").path))
+        XCTAssertEqual(try Data(contentsOf: padFile), bytes)
+    }
+
     func testRemovingDownloadWithAnotherTorrentsArchiveKeepsBothFiles() async throws {
         let fixture = try EngineFixture.make(named: "SwappedArchive")
         defer { fixture.remove() }
