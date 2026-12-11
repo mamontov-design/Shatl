@@ -35,6 +35,7 @@
 #include "libtorrent/magnet_uri.hpp"
 #include "libtorrent/read_resume_data.hpp"
 #include "libtorrent/session.hpp"
+#include "libtorrent/socket_io.hpp"
 #include "libtorrent/ip_filter.hpp"
 #include "libtorrent/settings_pack.hpp"
 #include "libtorrent/torrent_flags.hpp"
@@ -1011,6 +1012,7 @@ static lt::settings_pack LTMakeSessionSettingsPack(LTPerformanceProfile profile,
 struct LTPreparedTorrent {
     lt::add_torrent_params metadata;
     NSData *originalFile = nil;
+    std::vector<lt::tcp::endpoint> directPeers;
 };
 
 /// A temporary upload-mode torrent that exists only to receive magnet metadata.
@@ -1018,6 +1020,7 @@ struct LTMagnetMetadataFetch {
     lt::torrent_handle handle;
     lt::info_hash_t infoHashes;
     lt::add_torrent_params archiveMetadata;
+    std::vector<lt::tcp::endpoint> directPeers;
     std::string draftIdentifier;
     std::string suggestedSavePath;
     // Set when a record or a newer add took the same torrent: the temporary
@@ -1882,6 +1885,10 @@ struct LTCompletionCheckpoint {
     LTMagnetMetadataFetch fetch;
     fetch.handle = handle;
     fetch.infoHashes = params.info_hashes;
+    std::set<lt::tcp::endpoint> seen;
+    for (auto const& peer : params.peers) {
+        if (peer.port() != 0 && seen.insert(peer).second) { fetch.directPeers.push_back(peer); }
+    }
     fetch.archiveMetadata.trackers = std::move(params.trackers);
     fetch.archiveMetadata.tracker_tiers = std::move(params.tracker_tiers);
     fetch.archiveMetadata.url_seeds = std::move(params.url_seeds);
@@ -1950,10 +1957,13 @@ struct LTCompletionCheckpoint {
     // libtorrent exposes const metadata from a handle but accepts a mutable
     // shared_ptr in add_torrent_params. Shatl never edits the info dictionary.
     fetch.archiveMetadata.ti = std::const_pointer_cast<lt::torrent_info>(torrentInfo);
-    self->_preparedTorrentsByDraftID[fetch.draftIdentifier] = {std::move(fetch.archiveMetadata), nil};
+    NSMutableArray<NSString *> *addresses = [NSMutableArray arrayWithCapacity:fetch.directPeers.size()];
+    for (auto const& peer : fetch.directPeers) { [addresses addObject:LTToNSString(lt::print_endpoint(peer))]; }
+    self->_preparedTorrentsByDraftID[fetch.draftIdentifier] = {std::move(fetch.archiveMetadata), nil, std::move(fetch.directPeers)};
     LTPreparedDraft *preparedDraft = [self makePreparedDraftFromTorrentInfo:torrentInfo
                                                           suggestedSavePath:suggestedSavePath];
 
+    if (addresses.count > 0) { preparedDraft.directPeers = addresses; }
     if (status.num_complete >= 0) { preparedDraft.trackerSeeds = @(status.num_complete); }
     if (status.num_incomplete >= 0) { preparedDraft.trackerLeechers = @(status.num_incomplete); }
 
@@ -2060,7 +2070,7 @@ struct LTCompletionCheckpoint {
 
     lt::add_torrent_params metadata;
     metadata.ti = torrentInfo;
-    self->_preparedTorrentsByDraftID[LTToStdString(draftIdentifier)] = {std::move(metadata), bytes};
+    self->_preparedTorrentsByDraftID[LTToStdString(draftIdentifier)] = {std::move(metadata), bytes, {}};
     return [self makePreparedDraftFromTorrentInfo:torrentInfo suggestedSavePath:suggestedSavePath];
 }
 
@@ -2186,6 +2196,7 @@ struct LTCompletionCheckpoint {
     }
 
     lt::add_torrent_params params = prepared->second.metadata;
+    params.peers.assign(prepared->second.directPeers.begin(), prepared->second.directPeers.end());
     params.save_path = LTToStdString(normalizedSavePath);
     params.storage_mode = lt::storage_mode_sparse;
     params.flags &= ~lt::torrent_flags::paused;
@@ -2384,7 +2395,7 @@ struct LTCompletionCheckpoint {
                                         probeDownloadLimit:(int)probeDownloadLimit
                                   expectsCompletedSelection:(BOOL)expectsCompletedSelection
                                                      error:(NSError * _Nullable __autoreleasing *)error {
-    return [self restoreTorrentWithTorrentFilePath:torrentFilePath archiveIdentity:nil
+    return [self restoreTorrentWithTorrentFilePath:torrentFilePath archiveIdentity:nil directPeers:@[]
                                 suggestedSavePath:suggestedSavePath stopAfterDownload:stopAfterDownload
                                sequentialDownload:sequentialDownload selectedFileIndices:selectedFileIndices
                                  recordIdentifier:recordIdentifier shouldStart:shouldStart usesResumeData:usesResumeData
@@ -2393,6 +2404,7 @@ struct LTCompletionCheckpoint {
 
 - (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
                                           archiveIdentity:(LTArchiveIdentity *)archiveIdentity
+                                              directPeers:(NSArray<NSString *> *)directPeers
                                        suggestedSavePath:(NSString *)suggestedSavePath
                                         stopAfterDownload:(BOOL)stopAfterDownload
                                        sequentialDownload:(BOOL)sequentialDownload
@@ -2480,6 +2492,16 @@ struct LTCompletionCheckpoint {
             }
         } else {
             LT_BRIDGE_LOG(@"restore.resume.missing", recordIdentifier, nil, YES);
+        }
+    }
+
+    // Keep resume-data peers and merge only this verified card's explicit magnet peers.
+    if (archiveIdentity && directPeers.count > 0) {
+        std::set<lt::tcp::endpoint> known(params.peers.begin(), params.peers.end());
+        for (NSString *address in directPeers) {
+            lt::error_code ec;
+            auto const peer = lt::parse_endpoint(LTToStdString(address), ec);
+            if (!ec && peer.port() != 0 && known.insert(peer).second) { params.peers.push_back(peer); }
         }
     }
 

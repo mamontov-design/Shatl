@@ -13,6 +13,7 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     var attemptID: UUID
     var infoHash: String?
     var archiveIdentity: TorrentArchiveIdentity?
+    var directPeers: [String]? = nil
     var originalName: String
     var alias: String?
     var progress: Double

@@ -24,6 +24,7 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var attemptID: UUID
     var archivedTorrentPath: String
     var archiveExpectation: TorrentArchiveExpectation
+    var directPeers: [String]? = nil
     var suggestedSavePath: String
     var selectedFileIndices: [Int]
     var stopAfterDownload: Bool

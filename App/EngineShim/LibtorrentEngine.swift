@@ -198,6 +198,7 @@ actor LibtorrentEngine: TorrentEngine {
             originalName: preparedDraft.originalName,
             infoHash: preparedDraft.infoHash,
             archiveIdentity: preparedDraft.archiveIdentity.map { TorrentArchiveIdentity(v1: $0.v1, v2: $0.v2) },
+            directPeers: preparedDraft.directPeers,
             suggestedSavePath: preparedDraft.suggestedSavePath,
             alias: "",
             stopAfterDownload: stopAfterDownload,
@@ -389,6 +390,7 @@ actor LibtorrentEngine: TorrentEngine {
             attemptID: attemptID,
             infoHash: addedTorrent.infoHash,
             archiveIdentity: addedTorrent.archiveIdentity.map { TorrentArchiveIdentity(v1: $0.v1, v2: $0.v2) },
+            directPeers: draft.directPeers,
             originalName: addedTorrent.originalName,
             alias: draft.alias.isEmpty ? nil : draft.alias,
             progress: 0,
@@ -439,6 +441,7 @@ actor LibtorrentEngine: TorrentEngine {
                 let bridgeSnapshot = try bridge.restoreTorrent(
                     withTorrentFilePath: entry.archivedTorrentPath,
                     archiveIdentity: bridgeIdentity(entry.archiveExpectation),
+                    directPeers: entry.directPeers ?? [],
                     suggestedSavePath: entry.suggestedSavePath,
                     stopAfterDownload: entry.stopAfterDownload,
                     sequentialDownload: entry.sequentialDownload,

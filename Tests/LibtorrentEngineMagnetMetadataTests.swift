@@ -140,7 +140,7 @@ final class LibtorrentEngineMagnetMetadataTests: XCTestCase {
         try await checkColdMagnetRestore(hybrid: false, saveOffline: true)
     }
 
-    private func checkColdMagnetRestore(hybrid: Bool, saveOffline: Bool = false) async throws {
+    private func localSeed(hybrid: Bool) async throws -> (LocalUDPTracker, EngineFixture, LibtorrentEngine, TorrentArchiveIdentity, UInt16) {
         let tracker = try LocalUDPTracker()
         addTeardownBlock { tracker.stop() }
         let fixture = try EngineFixture.makeV2MagnetSeed(hybrid: hybrid, announceURL: tracker.announceURL)
@@ -153,13 +153,89 @@ final class LibtorrentEngineMagnetMetadataTests: XCTestCase {
             guard tracker.announcedSeedPort != nil, let snapshot = try? await seed.fetchActiveSnapshots().first else { return false }
             return snapshot.status == .seeding && snapshot.progress == 1
         }
-        guard announced else { return XCTFail("The loopback seed did not announce its port") }
+        XCTAssertTrue(announced)
 
         guard case .hashes(let identity) = fixture.entry.archiveExpectation else {
-            return XCTFail("The fixture must provide its complete archive identity")
+            throw NSError(domain: "Invalid fixture identity", code: 1)
         }
-        let v2 = try XCTUnwrap(identity.v2)
         let port = try XCTUnwrap(tracker.announcedSeedPort)
+        return (tracker, fixture, seed, identity, port)
+    }
+
+    private enum DirectPeerStart { case immediate, queued, saved }
+
+    func testDirectPeerStartsImmediateDownload() async throws { try await checkDirectPeer(.immediate) }
+    func testDirectPeerStartsQueuedDownload() async throws { try await checkDirectPeer(.queued) }
+    func testDirectPeerStartsSavedDownloadAfterRelaunch() async throws { try await checkDirectPeer(.saved) }
+
+    private func checkDirectPeer(_ action: DirectPeerStart) async throws {
+        let (tracker, fixture, _, identity, port) = try await localSeed(hybrid: false)
+        tracker.stop()
+        let root = fixture.rootURL.appendingPathComponent("Client")
+        let folder = root.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let directories = DataDirectories(applicationSupportURL: root.appendingPathComponent("ApplicationSupport"),
+                                          cachesURL: root.appendingPathComponent("Caches"))
+        let v2 = try XCTUnwrap(identity.v2)
+        let address = "127.0.0.1:\(port)"
+        let magnet = "magnet:?xt=urn:btmh:1220\(v2)&x.pe=\(address)"
+        let engine = LibtorrentEngine(directories: directories, metadataTimeout: .seconds(15))
+        addTeardownBlock { await engine.shutdown() }
+        try await engine.applyPerformanceSettings(.init(mode: .economical, opensRouterPort: false))
+        let draft = try await engine.prepareDraft(from: .init(kind: .magnet, rawValue: magnet),
+                                                  suggestedSavePath: folder.path, stopAfterDownload: false)
+        var prefs = Preferences.defaultValue
+        prefs.downloadQueueEnabled = action == .queued
+        prefs.downloadQueueLimit = 1
+        prefs.hasCompletedOnboarding = true
+        let busy = makeTestRecord(savePath: folder.path, status: .downloading)
+        let session = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                          torrents: action == .queued ? [busy] : [], preferences: prefs)
+        session.store.currentAddTorrentDraft = draft
+        if action == .saved { session.store.saveDraftToList(byChoice: true) } else { session.store.confirmDraft() }
+        let added = await waitForCondition { session.store.torrents.contains { $0.archiveIdentity == identity } }
+        XCTAssertTrue(added)
+        let card = try XCTUnwrap(session.store.torrents.first { $0.archiveIdentity == identity })
+        let archive = try await session.archiveStore.destinationURL(for: card.id)
+        XCTAssertNil(try Data(contentsOf: archive).range(of: Data(address.utf8)))
+
+        var client = engine
+        var owner = session
+        if action == .queued {
+            XCTAssertTrue(card.isWaitingInDownloadQueue)
+            session.store.setDownloadQueueLimit(5)
+        } else if action == .saved {
+            let canQuit = await session.store.prepareForTermination()
+            XCTAssertTrue(canQuit)
+            await session.store.finishTermination()
+            let cold = LibtorrentEngine(directories: directories)
+            addTeardownBlock { await cold.shutdown() }
+            owner = makeTestStoreBundle(engine: cold, router: ExternalOpenRouter(), rootURL: root,
+                                        preferences: prefs, sessionStoreStartupMode: .requiresInitialLoad)
+            owner.store.bootstrapRuntimeState()
+            let loaded = await waitForCondition { owner.store.hasLoadedInitialSession && !owner.store.isRestoringSession }
+            XCTAssertTrue(loaded)
+            owner.store.startTorrent(id: card.id)
+            client = cold
+        }
+        let receiver = client
+        let finished = await waitForAsyncCondition(timeoutNanoseconds: 18_000_000_000) {
+            guard let snapshot = try? await receiver.fetchActiveSnapshots().first(where: { $0.id == card.id }) else { return false }
+            return snapshot.status == .seeding && snapshot.progress == 1
+        }
+        guard finished else { return XCTFail("The sole peer from the magnet did not deliver the payload") }
+        // A completed piece may still be in libtorrent's disk cache.
+        try await receiver.removeTorrent(id: card.id)
+        let flushed = await waitForAsyncCondition { await !receiver.closingTorrentIDs().contains(card.id) }
+        XCTAssertTrue(flushed)
+        let original = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("payload.bin")), try Data(contentsOf: original))
+        await owner.store.finishTermination()
+    }
+
+    private func checkColdMagnetRestore(hybrid: Bool, saveOffline: Bool = false) async throws {
+        let (tracker, fixture, seed, identity, port) = try await localSeed(hybrid: hybrid)
+        let v2 = try XCTUnwrap(identity.v2)
         var magnet = "magnet:?xt=urn:btmh:1220\(v2)&tr=\(tracker.announceURL)&x.pe=127.0.0.1:\(port)"
         if let v1 = identity.v1 { magnet += "&xt=urn:btih:\(v1)" }
         let webSeed = "http://127.0.0.1:1/fixture"

@@ -73,6 +73,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) NSArray<LTPreparedFile *> *files;
 @property (nonatomic, readonly) LTTorrentDraftState reviewState;
 @property (nonatomic, readonly, nullable) NSString *invalidMessage;
+@property (nonatomic, copy, nullable) NSArray<NSString *> *directPeers;
 @property (nonatomic) NSInteger metadataProgressPPM;
 /// Tracker totals already available when magnet metadata arrives.
 @property (nonatomic, strong, nullable) NSNumber *trackerSeeds;
@@ -488,6 +489,7 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 - (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
                                                   archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
+                                              directPeers:(NSArray<NSString *> *)directPeers
                                                 suggestedSavePath:(NSString *)suggestedSavePath
                                                  stopAfterDownload:(BOOL)stopAfterDownload
                                                 sequentialDownload:(BOOL)sequentialDownload

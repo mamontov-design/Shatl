@@ -841,6 +841,14 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   [Magnet metadata tests](../../Tests/LibtorrentEngineMagnetMetadataTests.swift)
   and [prepared draft tests](../../Tests/LibtorrentEnginePreparedDraftTests.swift).
 
+- A magnet may supply its only peer through `x.pe`. Retain the parsed endpoints
+  in that draft and in its local session record. Immediate starts use them when
+  the transfer attaches. Queue admission, manual start and cold restore merge
+  them with checkpoint peers after verifying the archive identity. Closing a draft
+  releases its peer list. Exported torrent metadata contains no direct peer addresses.
+  [Magnet metadata tests](../../Tests/LibtorrentEngineMagnetMetadataTests.swift) compare
+  the downloaded bytes in all three start paths with a loopback seed.
+
 - Restore, file inspection and the queue's tracker lookup use the metadata
   object that passed the check. Redownload verifies the archive before
   replacing its attempt and stores the full identity with the new destination.

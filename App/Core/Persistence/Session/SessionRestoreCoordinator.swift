@@ -90,6 +90,7 @@ actor SessionRestoreCoordinator {
                 attemptID: record.attemptID,
                 archivedTorrentPath: archiveURL.path,
                 archiveExpectation: record.archiveExpectation,
+                directPeers: record.directPeers,
                 suggestedSavePath: saveURL.path,
                 selectedFileIndices: record.selectedFileIndices,
                 stopAfterDownload: record.stopAfterDownload,

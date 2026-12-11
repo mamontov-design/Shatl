@@ -453,6 +453,7 @@ actor SessionStore {
             attemptID: record.attemptID,
             infoHash: record.infoHash,
             archiveIdentity: record.archiveIdentity,
+            directPeers: record.directPeers,
             archiveIdentityRejected: record.runtimeErrorState?.kind == .archiveIdentityMismatch ? true : nil,
             originalName: record.originalName,
             alias: record.alias,
