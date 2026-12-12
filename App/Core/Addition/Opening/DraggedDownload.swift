@@ -50,37 +50,34 @@ nonisolated struct DraggedContent: Equatable, Sendable {
     /// A text may hold several links, one to a line.
     var offer: DraggedDownloadOffer {
         guard fileURLs.isEmpty else {
-            var torrents: [URL] = []
-            var others: [URL] = []
-            for url in fileURLs {
+            var seen = Set<URL>()
+            var torrents: [DraggedDownload] = []
+            var leftOut: LeftOutFiles?
+            for url in fileURLs where seen.insert(url).inserted {
                 if url.pathExtension.lowercased() == "torrent" {
-                    if !torrents.contains(url) { torrents.append(url) }
-                } else if !others.contains(url) {
-                    others.append(url)
+                    torrents.append(.torrentFile(url))
+                } else {
+                    leftOut = leftOut == nil ? .one(name: url.lastPathComponent) : .several
                 }
             }
             guard !torrents.isEmpty else { return .unsupported }
-            let leftOut: LeftOutFiles? = switch others.count {
-            case 0: nil
-            case 1: .one(name: others[0].lastPathComponent)
-            default: .several
-            }
-            return .accept(torrents.map(DraggedDownload.torrentFile), leftOut: leftOut)
+            return .accept(torrents, leftOut: leftOut)
         }
 
-        var magnets: [URL] = []
+        var seen = Set<URL>()
+        var magnets: [DraggedDownload] = []
         for text in texts {
             for word in text.split(whereSeparator: \.isWhitespace) {
                 guard let url = URL(string: String(word)),
                       url.scheme?.lowercased() == "magnet",
-                      !magnets.contains(url) else {
+                      seen.insert(url).inserted else {
                     continue
                 }
-                magnets.append(url)
+                magnets.append(.magnetLink(url))
             }
         }
 
         guard !magnets.isEmpty else { return .unsupported }
-        return .accept(magnets.map(DraggedDownload.magnetLink))
+        return .accept(magnets)
     }
 }

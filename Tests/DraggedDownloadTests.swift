@@ -154,6 +154,39 @@ final class DraggedDownloadTests: XCTestCase {
         XCTAssertEqual(DraggedContent(pasteboard: pasteboard).offer, .unsupported)
     }
 
+    @MainActor
+    func testLargeDragIsReadOncePerPasteboardRevisionAndRechecksAvailability() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let urls = (0..<1000).map { URL(fileURLWithPath: "/tmp/drag-\($0).torrent") }
+        let input = urls + urls.reversed() + [picture, picture]
+        XCTAssertTrue(board.writeObjects(input.map { $0 as NSURL }))
+        let expected = DraggedDownloadOffer.accept(urls.map(DraggedDownload.torrentFile),
+                                                   leftOut: .one(name: picture.lastPathComponent))
+        var reads = 0
+        let cache = DownloadDragOfferCache { pasteboard in
+            reads += 1
+            return DraggedContent(pasteboard: pasteboard).offer
+        }
+        for _ in 0..<30 {
+            XCTAssertEqual(cache.offer(from: board, isAvailable: true), expected)
+        }
+        XCTAssertEqual(cache.offer(from: board, isAvailable: false), .unsupported)
+        XCTAssertEqual(reads, 1)
+
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([picture as NSURL]))
+        for _ in 0..<5 {
+            XCTAssertEqual(cache.offer(from: board, isAvailable: true), .unsupported)
+        }
+        XCTAssertEqual(reads, 2)
+
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([otherTorrent as NSURL]))
+        XCTAssertEqual(cache.offer(from: board, isAvailable: true), .accept([.torrentFile(otherTorrent)]))
+        XCTAssertEqual(reads, 3)
+    }
+
     func testAcceptedDownloadOpensByItsOwnAddress() throws {
         let url = try XCTUnwrap(URL(string: magnet))
         XCTAssertEqual(DraggedDownload.torrentFile(torrent).url, torrent)
