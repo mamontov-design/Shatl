@@ -221,29 +221,92 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(handler.finishCount, 1)
     }
 
-    /// macOS hands a launch to the quitting copy instead of starting a new
-    /// one, so the quitting copy starts the next one only when asked to.
-    func testQuitRelaunchesOnlyWhenShatlWasOpenedDuringIt() {
-        let torrent = URL(fileURLWithPath: "/tmp/a.torrent")
-        let magnet = URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")!
+    func testQuitRelaunchesOnlyWhenShatlWasOpenedDuringIt() async {
+        let request = RelaunchRequest()
+        var launches = 0
+        await request.finish(after: .user) { launches += 1 }
+        XCTAssertEqual(launches, 0)
+        // A Dock click needs a successor even when no URLs arrived.
+        request.noteReopen()
+        await request.finish(after: .user) { launches += 1 }
+        await request.finish(after: .user) { launches += 1 }
+        XCTAssertEqual(launches, 1)
+    }
 
-        XCTAssertFalse(RelaunchRequest().shouldRelaunch(after: .user))
+    func testOpenArrivingDuringRelaunchReachesSuccessor() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("A.torrent")
+        let last = root.appendingPathComponent("C.torrent")
+        try Data([1]).write(to: first)
+        try Data([3]).write(to: last)
+        let link = try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:late"))
+        let outgoing = PendingOpens(directory: root)
+        let request = RelaunchRequest()
+        var launches = 0
+        await request.finish(after: .user) { XCTFail("No reopen was requested") }
+        try outgoing.append([first])
+        let attributes = try FileManager.default.attributesOfItem(atPath: root.appendingPathComponent("PendingOpens.plist").path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        request.noteReopen()
+        await request.finish(after: .user) {
+            launches += 1
+            // Simulate LaunchServices receiving the request without answering.
+            await Relauncher.waitForLaunch(timeout: 0.02) { _ in
+                do { try outgoing.append([link, last]) } catch { XCTFail(String(describing: error)) }
+            }
+        }
+        await request.finish(after: .user) { launches += 1 }
+        XCTAssertEqual(launches, 1)
 
-        var reopened = RelaunchRequest()
-        reopened.noteReopen()
-        XCTAssertTrue(reopened.shouldRelaunch(after: .user))
-        XCTAssertEqual(reopened.urls, [])
+        // A file bookmark follows a rename while the successor waits for the lock.
+        let renamed = root.appendingPathComponent("New.torrent")
+        try FileManager.default.moveItem(at: first, to: renamed)
+        let next = ExternalOpenRouter()
+        next.pendingOpens = PendingOpens(directory: root)
+        var ready = false
+        var received: [URL] = []
+        next.attach(whenReady: { ready }) { received.append($0) }
+        next.deliverHeldOpens()
+        XCTAssertTrue(received.isEmpty)
+        ready = true
+        next.deliverHeldOpens()
+        XCTAssertEqual(received.map { $0.isFileURL ? $0.lastPathComponent : $0.absoluteString },
+                       ["New.torrent", link.absoluteString, "C.torrent"])
+        let scoped = try XCTUnwrap(received.first)
+        XCTAssertTrue(scoped.startAccessingSecurityScopedResource())
+        defer { scoped.stopAccessingSecurityScopedResource() }
+        XCTAssertEqual(try Data(contentsOf: scoped), Data([1]))
+        try PendingOpens(directory: root).deliver { _ in XCTFail("Already acknowledged") }
+    }
 
-        var opened = RelaunchRequest()
-        opened.note([])
-        XCTAssertFalse(opened.shouldRelaunch(after: .user))
-        opened.note([torrent])
-        opened.note([magnet])
-        XCTAssertTrue(opened.shouldRelaunch(after: .user))
-        XCTAssertEqual(opened.urls, [torrent, magnet])
+    func testCancelledQuitDeliversHeldOpensInThisProcessAndSystemQuitLeavesThemOnDisk() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let link = try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:cancel"))
+        let router = ExternalOpenRouter()
+        router.pendingOpens = PendingOpens(directory: root)
+        var received: [URL] = []
+        router.attach(whenReady: { true }) { received.append($0) }
+        router.holdsOpensForQuit = true
+        try router.hold([link])
+        router.deliverHeldOpens()
+        XCTAssertTrue(received.isEmpty)
+        router.holdsOpensForQuit = false
+        router.deliverHeldOpens()
+        router.deliverHeldOpens()
+        XCTAssertEqual(received, [link])
 
-        // A logout or restart must not be held up by a new copy.
-        XCTAssertFalse(opened.shouldRelaunch(after: .system))
+        let request = RelaunchRequest()
+        request.noteReopen()
+        router.holdsOpensForQuit = true
+        try router.hold([link])
+        await request.finish(after: .system) { XCTFail("System shutdown must proceed without relaunch") }
+        var recovered: [URL] = []
+        try PendingOpens(directory: root).deliver { recovered.append($0) }
+        XCTAssertEqual(recovered, [link])
     }
 
     func testQuitReasonSeparatesSystemRequestsFromUserQuit() {

@@ -399,7 +399,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         // The last card leaves and the list sets off for its new end.
         await list.store.removeTorrent(id: list.records[7].id, policy: .removeFromListOnly)
         let start = CACurrentMediaTime()
-        while list.offset > before - 5, CACurrentMediaTime() - start < 0.6 {
+        while list.offset >= before - 5, CACurrentMediaTime() - start < 0.6 {
             try await Task.sleep(for: .milliseconds(4))
         }
         XCTAssertLessThan(list.offset, before - 5, "The list must be on its way for this to test anything")

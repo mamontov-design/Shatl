@@ -8,6 +8,7 @@ import SwiftUI
 /// the window is in use reaches this window and not the main window's list;
 /// see `AddTorrentReviewModel`.
 struct AddTorrentReviewView: View {
+    @State private var dragCache = DownloadDragOfferCache()
     @EnvironmentObject private var store: AppStore
 
     var body: some View {
@@ -19,6 +20,7 @@ struct AddTorrentReviewView: View {
             // builds the window with this catcher over it.
             .overlay {
                 DraggedDownloadCatcher(
+                    cache: dragCache,
                     isAvailable: { store.acceptsDraggedDownloads },
                     onDrop: { downloads in
                         NSApp.activate()

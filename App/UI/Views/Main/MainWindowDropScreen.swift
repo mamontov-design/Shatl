@@ -105,35 +105,40 @@ struct MainWindowDropScreen: View {
 /// Answers a drag over the main window while it is still in the air: the
 /// same answers as `DraggedDownloadCatcher`, for a drag that reaches SwiftUI.
 struct MainWindowDropDelegate: DropDelegate {
+    let cache: DownloadDragOfferCache
     /// Whether the window can add a download right now.
     let isAvailable: () -> Bool
     /// The window's answer, or `nil` once the drag has left.
     let onOffer: (DraggedDownloadOffer?) -> Void
     let onDrop: ([DraggedDownload]) -> Void
 
+    private var currentOffer: DraggedDownloadOffer {
+        cache.offer(from: NSPasteboard(name: .drag), isAvailable: isAvailable())
+    }
+
     /// A drag of anything else passes over the window as if it took no drops.
     func validateDrop(info: DropInfo) -> Bool {
-        isAvailable() && DraggedContent.ofCurrentDrag().offer != .unsupported
+        currentOffer != .unsupported
     }
 
     func dropEntered(info: DropInfo) {
-        onOffer(DraggedContent.ofCurrentDrag().offer)
+        let offer = currentOffer
+        cache.show(offer == .unsupported ? nil : offer, onOffer: onOffer, entering: true)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        if case .accept = DraggedContent.ofCurrentDrag().offer {
-            return DropProposal(operation: .copy)
-        }
-        return DropProposal(operation: .forbidden)
+        let offer = currentOffer
+        cache.show(offer == .unsupported ? nil : offer, onOffer: onOffer)
+        return DropProposal(operation: offer == .unsupported ? .forbidden : .copy)
     }
 
     func dropExited(info: DropInfo) {
-        onOffer(nil)
+        cache.show(nil, onOffer: onOffer, entering: true)
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        guard isAvailable(),
-              case let .accept(downloads, _) = DraggedContent.ofCurrentDrag().offer else {
+        defer { cache.endDrag() }
+        guard case let .accept(downloads, _) = currentOffer else {
             onOffer(nil)
             return false
         }

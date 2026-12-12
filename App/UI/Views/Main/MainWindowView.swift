@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 
 struct MainWindowView: View {
+    @State private var dragCache = DownloadDragOfferCache()
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -253,6 +254,7 @@ struct MainWindowView: View {
         // own drop stays for a drag that reaches the hosting view instead.
         .overlay {
             DraggedDownloadCatcher(
+                cache: dragCache,
                 isAvailable: { acceptsDrops },
                 onOffer: showDropOffer,
                 onDrop: takeDrop
@@ -263,6 +265,7 @@ struct MainWindowView: View {
         .onDrop(
             of: MainWindowDropLayout.draggedTypes,
             delegate: MainWindowDropDelegate(
+                cache: dragCache,
                 isAvailable: { acceptsDrops },
                 onOffer: showDropOffer,
                 onDrop: takeDrop

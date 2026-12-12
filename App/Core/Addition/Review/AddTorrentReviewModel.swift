@@ -82,6 +82,9 @@ final class AddTorrentReviewModel: ObservableObject {
     /// closes without a question, as a single one always did; a broken file
     /// or a duplicate loses nothing.
     struct ClosingLoss: Equatable {
+        /// All rows present when the question opened, including messages and
+        /// links whose prepared draft can change while the sheet is visible.
+        let itemIDs: Set<UUID>
         /// The downloads that would leave unadded, in the window's order.
         var drafts: [AddTorrentDraft]
         /// Those of them that can go to the list: ready, with a file ticked.
@@ -204,6 +207,7 @@ final class AddTorrentReviewModel: ObservableObject {
         guard waiting.count >= 2 || waiting.contains(where: \.isEdited) else { return nil }
         let drafts = waiting.map(\.draft)
         return ClosingLoss(
+            itemIDs: Set(items.map(\.id)),
             drafts: drafts,
             savableDrafts: drafts.filter(\.canConfirmDownload),
             includesWaitingLinks: drafts.contains { $0.reviewState == .loadingMetadata }
@@ -358,6 +362,26 @@ final class AddTorrentReviewModel: ObservableObject {
     /// The window is closed: nothing is read and nothing is shown.
     func dismiss() {
         removeAll()
+    }
+
+    /// A Finder open can append rows while the sheet is waiting for an answer.
+    /// Keep their preparations and the current selection if it is among them.
+    func dismiss(_ loss: ClosingLoss) {
+        let remaining = items.filter { !loss.itemIDs.contains($0.id) }
+        guard !remaining.isEmpty else {
+            removeAll()
+            return
+        }
+        guard remaining.count != items.count else { return }
+        let selected = currentItemID
+        for item in items where loss.itemIDs.contains(item.id) {
+            preparationTasks.removeValue(forKey: item.id)?.cancel()
+            releasePreparedDraftUnlessAdding(item.draft.id)
+        }
+        publish {
+            items = remaining
+            currentIndex = remaining.firstIndex { $0.id == selected } ?? 0
+        }
     }
 
     // MARK: - Downloads leaving

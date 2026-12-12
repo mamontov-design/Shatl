@@ -667,15 +667,14 @@ final class AddTorrentQueueTests: XCTestCase {
         open(["Alpha", "Bravo"], in: bundle.store)
         let isReady = await waitUntilReady(review, count: 2)
         XCTAssertTrue(isReady)
-        XCTAssertNotNil(review.closingLoss, "Two waiting: the quit asks")
+        let loss = try XCTUnwrap(review.closingLoss, "Two waiting: the quit asks")
 
         let shouldTerminate = await TerminationFlow.resolve(
             handler: bundle.store,
             source: .user,
             presenter: UnexpectedSaveFailurePresenter(),
             confirmQuit: {
-                bundle.store.saveWaitingDraftsToList()
-                return true
+                AddTorrentCloseQuestion.apply(.saveToList, about: loss, to: bundle.store, window: nil, whenQuitting: true)
             }
         )
 
@@ -696,7 +695,7 @@ final class AddTorrentQueueTests: XCTestCase {
         review.showNext()
         bundle.store.updateDraftStopAfterDownload(true)
 
-        bundle.store.saveWaitingDraftsToList()
+        AddTorrentCloseQuestion.apply(.saveToList, about: try XCTUnwrap(review.closingLoss), to: bundle.store, window: nil)
 
         XCTAssertNil(bundle.store.presentedModal)
         let didSave = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
@@ -708,6 +707,61 @@ final class AddTorrentQueueTests: XCTestCase {
         let bravo = try XCTUnwrap(bundle.store.torrents.first { $0.originalName == "Bravo" })
         XCTAssertEqual(alpha.alias, "First")
         XCTAssertTrue(bravo.stopAfterDownload)
+    }
+
+    func testQuitSavesThePromisedDownloadAfterTheOtherPreparationFails() async throws {
+        let (engine, bundle) = await makeBundle(requiresPreparedDrafts: true)
+        let store = bundle.store
+        let review = store.addTorrentReview
+        open(["Alpha"], in: store)
+        let alphaReady = await waitUntilReady(review, count: 1)
+        XCTAssertTrue(alphaReady)
+        await engine.setPrepareSuspended(true)
+        open(["Bravo"], in: store)
+        let loss = try XCTUnwrap(review.closingLoss)
+        XCTAssertEqual(loss.savableDrafts.map(\.originalName), ["Alpha"])
+        await engine.setPrepareError(TorrentEngineError(kind: .invalidTorrentFile), forSource: fileURL("Bravo").path)
+        await engine.setPrepareSuspended(false)
+        let failed = await waitForCondition { review.items.last?.draft.errorState != nil }
+        XCTAssertTrue(failed)
+        XCTAssertNil(review.closingLoss)
+
+        let quit = await TerminationFlow.resolve(
+            handler: store, source: .user, presenter: UnexpectedSaveFailurePresenter(),
+            confirmQuit: {
+                AddTorrentCloseQuestion.apply(.saveToList, about: loss, to: store, window: nil, whenQuitting: true)
+            }
+        )
+        XCTAssertTrue(quit)
+        let data = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
+        let saved = try JSONDecoder().decode(SessionSnapshot.self, from: data)
+        XCTAssertEqual(saved.torrents.map(\.originalName), ["Alpha"])
+        XCTAssertEqual(saved.torrents.first?.savedByChoice, true)
+    }
+
+    func testCloseSavesOnlyWhatWasPromisedAndKeepsANewArrivalInReview() async throws {
+        let (engine, bundle) = await makeBundle(requiresPreparedDrafts: true)
+        let store = bundle.store
+        let review = store.addTorrentReview
+        open(["Alpha"], in: store)
+        let alphaReady = await waitUntilReady(review, count: 1)
+        XCTAssertTrue(alphaReady)
+        await engine.setPrepareSuspended(true)
+        open(["Bravo"], in: store)
+        let loss = try XCTUnwrap(review.closingLoss)
+        XCTAssertEqual(loss.savableDrafts.map(\.originalName), ["Alpha"])
+
+        open(["Charlie"], in: store)
+        await engine.setPrepareSuspended(false)
+        let ready = await waitUntilReady(review, count: 3)
+        XCTAssertTrue(ready)
+        XCTAssertFalse(AddTorrentCloseQuestion.apply(.saveToList, about: loss, to: store, window: nil))
+        XCTAssertEqual(names(review), ["Charlie"])
+        XCTAssertEqual(store.presentedModal, .addTorrentReview)
+        let settled = await waitForCondition { !store.torrents.isEmpty && store.torrentRowIDs.count == store.torrents.count }
+        XCTAssertTrue(settled)
+        let saved = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(saved?.torrents.map(\.originalName), ["Alpha"])
     }
 
     // MARK: - Many at once

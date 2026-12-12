@@ -30,6 +30,32 @@ enum AddTorrentCloseQuestion {
         return answer(for: response, canSave: !loss.savableDrafts.isEmpty)
     }
 
+    /// Applies the same snapshot that supplied the alert's text and buttons.
+    /// Returning false keeps the app open when another download arrived.
+    @discardableResult
+    static func apply(
+        _ answer: Answer,
+        about loss: AddTorrentReviewModel.ClosingLoss,
+        to store: AppStore,
+        window: NSWindow?,
+        whenQuitting: Bool = false
+    ) -> Bool {
+        switch answer {
+        case .goBack:
+            return false
+        case .saveToList:
+            window?.makeFirstResponder(nil)
+            return store.closeReviewedDrafts(loss, savingToList: true)
+        case .close:
+            if whenQuitting {
+                // Keep the review intact if saving the session later cancels quit.
+                return store.addTorrentReview.items.allSatisfy { loss.itemIDs.contains($0.id) }
+            }
+            window?.makeFirstResponder(nil)
+            return store.closeReviewedDrafts(loss, savingToList: false)
+        }
+    }
+
     static func makeAlert(
         about loss: AddTorrentReviewModel.ClosingLoss,
         whenQuitting: Bool = false,

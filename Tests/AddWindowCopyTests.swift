@@ -288,7 +288,7 @@ final class AddWindowCopyTests: XCTestCase {
 
     func testCloseQuestionGoesBackOnReturnAndOffersToKeepWhatWaits() {
         let draft = skipDraft(source: AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/tor164677.torrent"))
-        let loss = AddTorrentReviewModel.ClosingLoss(drafts: [draft, draft], savableDrafts: [draft, draft], includesWaitingLinks: false)
+        let loss = AddTorrentReviewModel.ClosingLoss(itemIDs: [], drafts: [draft, draft], savableDrafts: [draft, draft], includesWaitingLinks: false)
         let alert = AddTorrentCloseQuestion.makeAlert(about: loss, localeOverride: .russian)
         XCTAssertEqual(
             alert.buttons.map { plain($0.title) },
@@ -299,13 +299,13 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertEqual(AddTorrentCloseQuestion.answer(for: .alertThirdButtonReturn, canSave: true), .close)
 
         // Of two waiting, one has its files: the button saves one.
-        let oneSavable = AddTorrentReviewModel.ClosingLoss(drafts: [draft, draft], savableDrafts: [draft], includesWaitingLinks: true)
+        let oneSavable = AddTorrentReviewModel.ClosingLoss(itemIDs: [], drafts: [draft, draft], savableDrafts: [draft], includesWaitingLinks: true)
         XCTAssertEqual(
             AddTorrentCloseQuestion.makeAlert(about: oneSavable, localeOverride: .russian).buttons.map { plain($0.title) },
             ["Вернуться в окно добавления", "Сохранить загрузку в список", "Закрыть окно добавления"]
         )
 
-        let unsavable = AddTorrentReviewModel.ClosingLoss(drafts: [draft, draft], savableDrafts: [], includesWaitingLinks: true)
+        let unsavable = AddTorrentReviewModel.ClosingLoss(itemIDs: [], drafts: [draft, draft], savableDrafts: [], includesWaitingLinks: true)
         let shortAlert = AddTorrentCloseQuestion.makeAlert(about: unsavable, localeOverride: .russian)
         XCTAssertEqual(shortAlert.buttons.map { plain($0.title) }, ["Вернуться в окно добавления", "Закрыть окно добавления"])
         XCTAssertEqual(AddTorrentCloseQuestion.answer(for: .alertSecondButtonReturn, canSave: false), .close)
@@ -338,7 +338,7 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertEqual(plain(several.title), "2 загрузки не добавлены")
         XCTAssertTrue(plain(several.message).hasPrefix("Если выйти из Shatl, они не появятся"), several.message)
 
-        let loss = AddTorrentReviewModel.ClosingLoss(drafts: [file, link], savableDrafts: [file, link], includesWaitingLinks: false)
+        let loss = AddTorrentReviewModel.ClosingLoss(itemIDs: [], drafts: [file, link], savableDrafts: [file, link], includesWaitingLinks: false)
         let alert = AddTorrentCloseQuestion.makeAlert(about: loss, whenQuitting: true, localeOverride: .russian)
         XCTAssertEqual(
             alert.buttons.map { plain($0.title) },

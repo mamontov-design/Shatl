@@ -57,14 +57,16 @@ nonisolated final class OriginalTorrentSource: @unchecked Sendable, Equatable {
     static func capture(_ source: AddTorrentSource) -> OriginalTorrentSource? {
         guard source.kind != .magnet else { return nil }
         let url: URL
-        if source.rawValue.hasPrefix("file:") {
+        if let opened = source.openedFileURL {
+            url = opened
+        } else if source.rawValue.hasPrefix("file:") {
             guard let parsed = URL(string: source.rawValue), parsed.isFileURL else { return nil }
-            url = parsed
+            url = parsed.standardizedFileURL
         } else {
             guard source.rawValue.hasPrefix("/") else { return nil }
-            url = URL(fileURLWithPath: source.rawValue)
+            url = URL(fileURLWithPath: source.rawValue).standardizedFileURL
         }
-        let captured = OriginalTorrentSource(url: url.standardizedFileURL)
+        let captured = OriginalTorrentSource(url: url)
         captured.trace.log("source.opened", ["kind": source.kind.rawValue])
         return captured
     }

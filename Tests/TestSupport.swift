@@ -78,6 +78,8 @@ actor FakeTorrentEngine {
     private var queuedActiveSnapshots: [[EngineTorrentSnapshot]] = []
     private var appliedPerformanceSettingsValue: [EnginePerformanceSettings] = []
     private var portMappingStatusValue: EnginePortMappingStatus?
+    private var suspendsPortMappingRead = false
+    private var portMappingRead: CheckedContinuation<Void, Never>?
     private var restartPortMappingCheckCountValue = 0
     private var checkpointedTorrentIDsValue: [UUID] = []
 
@@ -443,7 +445,19 @@ actor FakeTorrentEngine {
     }
 
     func portMappingStatus() async -> EnginePortMappingStatus? {
-        portMappingStatusValue
+        let status = portMappingStatusValue
+        if suspendsPortMappingRead {
+            await withCheckedContinuation { portMappingRead = $0 }
+        }
+        return status
+    }
+
+    func suspendPortMappingRead() { suspendsPortMappingRead = true }
+    func hasPendingPortMappingRead() -> Bool { portMappingRead != nil }
+    func resumePortMappingRead() {
+        suspendsPortMappingRead = false
+        portMappingRead?.resume()
+        portMappingRead = nil
     }
 
     func setPortMappingStatus(_ status: EnginePortMappingStatus?) {

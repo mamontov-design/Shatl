@@ -5,6 +5,39 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// AppKit and SwiftUI can receive callbacks for the same drag. Share the latest
+/// contents between listeners but ask the window about availability on every call.
+@MainActor
+final class DownloadDragOfferCache {
+    private var cached: (name: NSPasteboard.Name, revision: Int, offer: DraggedDownloadOffer)?
+    private var preview: DraggedDownloadOffer?
+    private let read: (NSPasteboard) -> DraggedDownloadOffer
+
+    init(read: @escaping (NSPasteboard) -> DraggedDownloadOffer = { DraggedContent(pasteboard: $0).offer }) {
+        self.read = read
+    }
+
+    func offer(from board: NSPasteboard, isAvailable: Bool) -> DraggedDownloadOffer {
+        guard isAvailable else { return .unsupported }
+        let revision = board.changeCount
+        if let cached, cached.name == board.name, cached.revision == revision { return cached.offer }
+        let offer = read(board)
+        cached = (board.name, revision, offer)
+        return offer
+    }
+
+    func show(_ offer: DraggedDownloadOffer?, onOffer: (DraggedDownloadOffer?) -> Void, entering: Bool = false) {
+        guard entering || preview != offer else { return }
+        preview = offer
+        onOffer(offer)
+    }
+
+    func endDrag() {
+        cached = nil
+        preview = nil
+    }
+}
+
 /// Takes every drag over a window's content before anything under it can:
 /// the main window's, and the add window's, which adds what is dropped at
 /// its end.
@@ -16,6 +49,7 @@ import UniformTypeIdentifiers
 /// for it, so this view lies over all the content, and the field under it
 /// never hears of the drag. Clicks pass through it.
 struct DraggedDownloadCatcher: NSViewRepresentable {
+    let cache: DownloadDragOfferCache
     /// Whether the window can add a download right now.
     let isAvailable: () -> Bool
     /// The window's answer, or `nil` once the drag has left.
@@ -54,8 +88,8 @@ struct DraggedDownloadCatcher: NSViewRepresentable {
         /// A drag of anything the window does not add passes over it as if
         /// it took no drops.
         private func offer(for sender: NSDraggingInfo) -> DraggedDownloadOffer? {
-            guard let catcher, catcher.isAvailable() else { return nil }
-            let offer = DraggedContent(pasteboard: sender.draggingPasteboard).offer
+            guard let catcher else { return nil }
+            let offer = catcher.cache.offer(from: sender.draggingPasteboard, isAvailable: catcher.isAvailable())
             return offer == .unsupported ? nil : offer
         }
 
@@ -68,21 +102,26 @@ struct DraggedDownloadCatcher: NSViewRepresentable {
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
             let offer = offer(for: sender)
-            if let offer {
-                catcher?.onOffer(offer)
-            }
+            if let catcher { catcher.cache.show(offer, onOffer: catcher.onOffer, entering: true) }
             return operation(for: offer)
         }
 
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-            operation(for: offer(for: sender))
+            let offer = offer(for: sender)
+            if let catcher { catcher.cache.show(offer, onOffer: catcher.onOffer) }
+            return operation(for: offer)
         }
 
         override func draggingExited(_ sender: NSDraggingInfo?) {
-            catcher?.onOffer(nil)
+            if let catcher { catcher.cache.show(nil, onOffer: catcher.onOffer, entering: true) }
+        }
+
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            catcher?.cache.endDrag()
         }
 
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            defer { catcher?.cache.endDrag() }
             guard case let .accept(downloads, _) = offer(for: sender) else {
                 catcher?.onOffer(nil)
                 return false
@@ -94,13 +133,6 @@ struct DraggedDownloadCatcher: NSViewRepresentable {
 }
 
 extension DraggedContent {
-    /// What the drag in progress carries. The system's drag pasteboard holds
-    /// it while the pointer is still over the window, so the window can tell
-    /// a `.torrent` file from a picture before anything is released.
-    static func ofCurrentDrag() -> DraggedContent {
-        DraggedContent(pasteboard: NSPasteboard(name: .drag))
-    }
-
     /// What a pasteboard carries: files, and links and text as text.
     init(pasteboard: NSPasteboard) {
         let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]) ?? []

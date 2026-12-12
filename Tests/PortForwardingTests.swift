@@ -51,6 +51,65 @@ final class PortForwardingTests: XCTestCase {
         XCTAssertEqual(PortForwardingIndicator(isEnabled: true, status: mapped), .open)
     }
 
+    func testRenewalRefusalClearsOnlyTheMatchingRouterRule() {
+        let table = LTPortMappingTable(startTime: 10)
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "UPnP", tcp: true,
+                            externalPort: 6111, error: nil, atTime: 11)
+        // Mapping indices are local to both the mapper and the network interface.
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "NAT-PMP", tcp: false,
+                            externalPort: 6222, error: nil, atTime: 11)
+        table.recordMapping(0, atAddress: "192.168.0.2", transport: "UPnP", tcp: false,
+                            externalPort: 6333, error: nil, atTime: 11)
+        XCTAssertEqual(table.status(atTime: 12).externalPort, 6111)
+
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "UPnP", tcp: false,
+                            externalPort: 0, error: "renewal refused", atTime: 2500)
+        XCTAssertTrue([6222, 6333].contains(table.status(atTime: 2500).externalPort))
+
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "NAT-PMP", tcp: false,
+                            externalPort: 0, error: "renewal refused", atTime: 2501)
+        XCTAssertEqual(table.status(atTime: 2501).externalPort, 6333)
+        XCTAssertEqual(table.status(atTime: 3611).state, .searching)
+        XCTAssertTrue(table.needsNewCheck)
+    }
+
+    func testSoleRulesRenewalFailureEndsConfirmationBeforeLeaseExpiry() {
+        let table = LTPortMappingTable(startTime: 10)
+        table.recordMapping(3, atAddress: "192.168.0.2", transport: "UPnP", tcp: true,
+                            externalPort: 6111, error: nil, atTime: 11)
+        XCTAssertEqual(table.status(atTime: 12).state, .mapped)
+        table.recordMapping(3, atAddress: "192.168.0.2", transport: "UPnP", tcp: false,
+                            externalPort: 0, error: "renewal refused", atTime: 2700)
+        XCTAssertEqual(table.status(atTime: 2701).state, .searching)
+        XCTAssertEqual(table.status(atTime: 3700).errorMessage, "renewal refused")
+    }
+
+    func testPortConfirmationRenewsAndAZeroPortWithdrawsIt() {
+        let table = LTPortMappingTable(startTime: 0)
+        table.recordMapping(2, atAddress: "::1", transport: "NAT-PMP", tcp: true,
+                            externalPort: 6111, error: nil, atTime: 1)
+        table.recordMapping(2, atAddress: "::1", transport: "NAT-PMP", tcp: true,
+                            externalPort: 6222, error: nil, atTime: 2700)
+        XCTAssertEqual(table.status(atTime: 3601).externalPort, 6222)
+        XCTAssertFalse(table.needsNewCheck)
+        table.recordMapping(2, atAddress: "::1", transport: "NAT-PMP", tcp: true,
+                            externalPort: 0, error: nil, atTime: 4000)
+        XCTAssertEqual(table.status(atTime: 4000).state, .searching)
+    }
+
+    func testQueuedAnswerFromThePreviousNetworkCannotReopenTheIndicator() {
+        let table = LTPortMappingTable(startTime: 20)
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "UPnP", tcp: true,
+                            externalPort: 6111, error: nil, atTime: 19)
+        XCTAssertEqual(table.status(atTime: 21).state, .searching)
+        XCTAssertEqual(table.status(atTime: 21).waitingSeconds, 1)
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "UPnP", tcp: true,
+                            externalPort: 6111, error: nil, atTime: 21)
+        table.recordMapping(0, atAddress: "10.0.0.2", transport: "UPnP", tcp: false,
+                            externalPort: 0, error: "old refusal", atTime: 18)
+        XCTAssertEqual(table.status(atTime: 21).state, .mapped)
+    }
+
     /// A move counts once the registry stands still: another router (even
     /// one with the same address), another address, a cable plugged in, or
     /// the connection lost or found. The first answer is the baseline at
@@ -112,6 +171,10 @@ final class PortForwardingTests: XCTestCase {
         await store.refreshPortForwardingIndicator()
         XCTAssertEqual(store.portForwardingIndicator, .open)
 
+        await engine.suspendPortMappingRead()
+        let pending = Task { await store.refreshPortForwardingIndicator() }
+        let isReadingOldNetwork = await waitForAsyncCondition { await engine.hasPendingPortMappingRead() }
+        XCTAssertTrue(isReadingOldNetwork)
         monitor.simulateNetworkChange()
         let didAskAgain = await waitForAsyncCondition {
             await engine.restartPortMappingCheckCount() == 1
@@ -119,6 +182,9 @@ final class PortForwardingTests: XCTestCase {
         XCTAssertTrue(didAskAgain)
         let didTurnGrey = await waitForCondition { store.portForwardingIndicator == .checking }
         XCTAssertTrue(didTurnGrey)
+        await engine.resumePortMappingRead()
+        await pending.value
+        XCTAssertEqual(store.portForwardingIndicator, .checking, "The old network's late answer must stay discarded")
     }
 
     @MainActor

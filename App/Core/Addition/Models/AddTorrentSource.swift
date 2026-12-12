@@ -14,4 +14,12 @@ nonisolated enum AddTorrentSourceKind: String, Codable, Sendable {
 nonisolated struct AddTorrentSource: Equatable, Codable, Sendable {
     var kind: AddTorrentSourceKind
     var rawValue: String
+    /// Keep Finder's scoped URL through asynchronous draft preparation.
+    var openedFileURL: URL? = nil
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.kind == rhs.kind && lhs.rawValue == rhs.rawValue
+    }
+
+    private enum CodingKeys: String, CodingKey { case kind, rawValue }
 }

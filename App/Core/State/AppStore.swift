@@ -204,6 +204,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     @Published private(set) var isHaloSpeedNoticeVisible = false
     /// Refreshed only while Settings shows it: `refreshPortForwardingIndicator`.
     @Published private(set) var portForwardingIndicator: PortForwardingIndicator = .hidden
+    private var portMappingRevision = 0
+    private var isRestartingPortMapping = false
     @Published var presentedModal: PresentedModal? {
         didSet { if presentedModal != nil { automaticQuit.cancel() } }
     }
@@ -578,7 +580,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         refreshAutomaticRemoval()
         addTorrentReview.host = self
 
-        externalOpenRouter.attach { [weak self] url in
+        externalOpenRouter.attach(whenReady: { [weak self] in
+            self?.isReadyToProcessIncomingURLs == true
+        }) { [weak self] url in
             self?.automaticQuit.cancel()
             self?.handleIncomingURL(url)
         }
@@ -1227,6 +1231,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func setOpensRouterPortAutomatically(_ isEnabled: Bool) {
         guard preferences.opensRouterPortAutomatically != isEnabled else { return }
 
+        portMappingRevision += 1
+        isRestartingPortMapping = false
         preferences.opensRouterPortAutomatically = isEnabled
         // The dot answers the switch at once: grey while the router is asked.
         portForwardingIndicator = PortForwardingIndicator(isEnabled: isEnabled, status: nil)
@@ -1242,11 +1248,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard preferences.opensRouterPortAutomatically else { return }
 
         Self.logger.notice("Network changed: asking the router to open the port again")
+        portMappingRevision += 1
+        let revision = portMappingRevision
+        isRestartingPortMapping = true
+        portForwardingIndicator = .checking
         Task { [weak self, engine] in
             await engine.restartPortMappingCheck()
-            // Grey once the old answer is gone, so Settings cannot read it back.
-            guard let self, self.preferences.opensRouterPortAutomatically else { return }
-            self.portForwardingIndicator = PortForwardingIndicator(isEnabled: true, status: nil)
+            guard let self, self.portMappingRevision == revision else { return }
+            self.isRestartingPortMapping = false
         }
     }
 
@@ -1254,10 +1263,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Downloads tab is shown; the last answer stays, so the dot is in place
     /// when the tab opens again.
     func refreshPortForwardingIndicator() async {
+        guard !isRestartingPortMapping else { return }
+        let revision = portMappingRevision
         let isEnabled = preferences.opensRouterPortAutomatically
         let status = isEnabled ? await engine.portMappingStatus() : nil
-        // The switch may have moved while the engine answered.
-        guard isEnabled == preferences.opensRouterPortAutomatically else { return }
+        // The switch or the network may have changed while the engine answered.
+        guard revision == portMappingRevision, isEnabled == preferences.opensRouterPortAutomatically else { return }
 
         let indicator = PortForwardingIndicator(isEnabled: isEnabled, status: status)
         if indicator != portForwardingIndicator {
@@ -1315,6 +1326,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func completeOnboarding() {
         preferences.hasCompletedOnboarding = true
         onboardingPresentation = .hidden
+        externalOpenRouter.deliverHeldOpens()
     }
 
     func presentInitialOnboardingIfNeeded() {
@@ -3563,18 +3575,21 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    /// "Сохранить в список" in the question closing the add window asks:
-    /// every download still waiting goes to the list, each with its own
-    /// files, folder and alias, saved by choice; then the window closes.
-    /// One already in the list or being added is left out, as "Скачать"
-    /// would leave it.
-    func saveWaitingDraftsToList() {
-        guard canAddTorrent else { return }
-        let drafts = addTorrentReview.closingLoss?.savableDrafts ?? []
-        for draft in drafts where !isDuplicateDraft(draft) {
-            startAddition(of: draft, savesToList: true, byChoice: true)
+    /// Save the prepared drafts named in the sheet, with the choices it saw.
+    /// Both closing the window and quitting leave later arrivals for review.
+    @discardableResult
+    func closeReviewedDrafts(_ loss: AddTorrentReviewModel.ClosingLoss, savingToList: Bool) -> Bool {
+        if savingToList {
+            guard canAddTorrent else { return false }
+            let held = Set(addTorrentReview.items.filter { loss.itemIDs.contains($0.id) }.map(\.draft.id))
+            for draft in loss.savableDrafts where held.contains(draft.id) && !isDuplicateDraft(draft) {
+                startAddition(of: draft, savesToList: true, byChoice: true)
+            }
         }
-        dismissModal()
+        addTorrentReview.dismiss(loss)
+        guard addTorrentReview.count == 0 else { return false }
+        if presentedModal == .addTorrentReview { dismissModal() }
+        return true
     }
 
     /// A pending addition for `draft`, which takes the draft's prepared
@@ -4084,6 +4099,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         scheduleDownloadQueue()
         refreshAutomaticRemoval()
         refreshIdleSleepPolicy()
+        externalOpenRouter.deliverHeldOpens()
         flushPendingIncomingURLs()
         physicalNetworkMonitor?.start { [weak self] in
             guard let self else { return }
@@ -4886,7 +4902,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard url.pathExtension.lowercased() == "torrent" else { return }
 
         startDraftPreparation(
-            for: AddTorrentSource(kind: .externalOpen, rawValue: url.path),
+            for: AddTorrentSource(kind: .externalOpen, rawValue: url.path, openedFileURL: url),
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,

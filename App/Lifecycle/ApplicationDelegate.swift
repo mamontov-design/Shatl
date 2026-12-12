@@ -35,6 +35,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
     private var isPreparingForTermination = false
     /// Set once the quit is decided and Shatl has left the screen.
     private var isLeaving = false
+    private var systemIsQuitting = false
     private var relaunchRequest = RelaunchRequest()
     private var windowObserver: NSObjectProtocol?
     private let notificationCenterDelegate = UserNotificationCenterDelegate()
@@ -96,10 +97,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
         guard !isPreparingForTermination else { return .terminateLater }
 
         isPreparingForTermination = true
+        ExternalOpenRouter.shared.holdsOpensForQuit = true
         SingleInstance.setClosing(true)
         let incomingSource = TerminationRequestSource.current()
         let source: TerminationRequestSource = incomingSource == .system ? .system
             : (requestsAutomaticQuit ? .automatic : .user)
+        systemIsQuitting = source == .system
         requestsAutomaticQuit = false
         if source != .automatic { automaticQuitDidCancel() }
         let presenter = terminationFailurePresenter
@@ -113,10 +116,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
                 willFinish: { self?.leaveScreen() },
                 canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false }
             )
-            self?.isPreparingForTermination = false
             if shouldTerminate {
-                await self?.relaunchIfRequested(after: source)
+                await self?.relaunchRequest.finish(after: source, launch: Relauncher.relaunch)
             } else {
+                self?.isPreparingForTermination = false
                 SingleInstance.setClosing(false)
                 if source == .automatic { self?.automaticQuitDidCancel() }
                 self?.deliverHeldOpens()
@@ -135,18 +138,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
         NSApp.setActivationPolicy(.prohibited)
     }
 
-    private func relaunchIfRequested(after source: TerminationRequestSource) async {
-        guard relaunchRequest.shouldRelaunch(after: source) else { return }
-        await Relauncher.relaunch(with: relaunchRequest.urls)
-    }
-
     /// Opens held while the quit was undecided belong to this copy after all.
     private func deliverHeldOpens() {
-        let urls = relaunchRequest.urls
+        if relaunchRequest.requested { NSApp.activate(ignoringOtherApps: true) }
         relaunchRequest = RelaunchRequest()
-        guard !urls.isEmpty else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        ExternalOpenRouter.shared.receive(urls: urls)
+        ExternalOpenRouter.shared.holdsOpensForQuit = false
+        ExternalOpenRouter.shared.deliverHeldOpens()
     }
 
     /// Clicking the Dock icon should restore the main window.
@@ -166,24 +163,32 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        receiveOpened(urls)
+        _ = receiveOpened(urls)
     }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        receiveOpened(filenames.map { URL(fileURLWithPath: $0) })
-        sender.reply(toOpenOrPrint: .success)
+        let accepted = receiveOpened(filenames.map { URL(fileURLWithPath: $0) })
+        sender.reply(toOpenOrPrint: accepted ? .success : .failure)
     }
 
     /// While a quit runs, torrents wait for its outcome: the next copy gets
     /// them, or this one does if the user returns to Shatl.
-    private func receiveOpened(_ urls: [URL]) {
+    private func receiveOpened(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return true }
         if !isLeaving, !urls.isEmpty { automaticQuitDidCancel() }
         if isPreparingForTermination || isLeaving {
-            relaunchRequest.note(urls)
-            return
+            do {
+                try ExternalOpenRouter.shared.hold(urls)
+                relaunchRequest.noteReopen()
+                return true
+            } catch {
+                if !systemIsQuitting { NSApp.presentError(error) }
+                return false
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         ExternalOpenRouter.shared.receive(urls: urls)
+        return true
     }
 
     static func configureWindowChrome(_ window: NSWindow) {
