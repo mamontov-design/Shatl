@@ -221,6 +221,18 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(handler.finishCount, 1)
     }
 
+    func testQuitRelaunchesOnlyWhenShatlWasOpenedDuringIt() async {
+        let request = RelaunchRequest()
+        var launches = 0
+        await request.finish(after: .user) { launches += 1 }
+        XCTAssertEqual(launches, 0)
+        // A Dock click needs a successor even when no URLs arrived.
+        request.noteReopen()
+        await request.finish(after: .user) { launches += 1 }
+        await request.finish(after: .user) { launches += 1 }
+        XCTAssertEqual(launches, 1)
+    }
+
     func testOpenArrivingDuringRelaunchReachesSuccessor() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
