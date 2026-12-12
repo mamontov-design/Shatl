@@ -204,6 +204,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     @Published private(set) var isHaloSpeedNoticeVisible = false
     /// Refreshed only while Settings shows it: `refreshPortForwardingIndicator`.
     @Published private(set) var portForwardingIndicator: PortForwardingIndicator = .hidden
+    private var portMappingRevision = 0
+    private var isRestartingPortMapping = false
     @Published var presentedModal: PresentedModal? {
         didSet { if presentedModal != nil { automaticQuit.cancel() } }
     }
@@ -1227,6 +1229,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func setOpensRouterPortAutomatically(_ isEnabled: Bool) {
         guard preferences.opensRouterPortAutomatically != isEnabled else { return }
 
+        portMappingRevision += 1
+        isRestartingPortMapping = false
         preferences.opensRouterPortAutomatically = isEnabled
         // The dot answers the switch at once: grey while the router is asked.
         portForwardingIndicator = PortForwardingIndicator(isEnabled: isEnabled, status: nil)
@@ -1242,11 +1246,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard preferences.opensRouterPortAutomatically else { return }
 
         Self.logger.notice("Network changed: asking the router to open the port again")
+        portMappingRevision += 1
+        let revision = portMappingRevision
+        isRestartingPortMapping = true
+        portForwardingIndicator = .checking
         Task { [weak self, engine] in
             await engine.restartPortMappingCheck()
-            // Grey once the old answer is gone, so Settings cannot read it back.
-            guard let self, self.preferences.opensRouterPortAutomatically else { return }
-            self.portForwardingIndicator = PortForwardingIndicator(isEnabled: true, status: nil)
+            guard let self, self.portMappingRevision == revision else { return }
+            self.isRestartingPortMapping = false
         }
     }
 
@@ -1254,10 +1261,12 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Downloads tab is shown; the last answer stays, so the dot is in place
     /// when the tab opens again.
     func refreshPortForwardingIndicator() async {
+        guard !isRestartingPortMapping else { return }
+        let revision = portMappingRevision
         let isEnabled = preferences.opensRouterPortAutomatically
         let status = isEnabled ? await engine.portMappingStatus() : nil
-        // The switch may have moved while the engine answered.
-        guard isEnabled == preferences.opensRouterPortAutomatically else { return }
+        // The switch or the network may have changed while the engine answered.
+        guard revision == portMappingRevision, isEnabled == preferences.opensRouterPortAutomatically else { return }
 
         let indicator = PortForwardingIndicator(isEnabled: isEnabled, status: status)
         if indicator != portForwardingIndicator {

@@ -23,6 +23,7 @@
 #include <optional>
 #include <set>
 #include <thread>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -982,6 +983,11 @@ static int LTSessionAlertMask(BOOL diagnostics, BOOL portForwarding) {
     return static_cast<int>(static_cast<std::uint32_t>(mask));
 }
 
+// Both mapper settings default to one hour in libtorrent 2.0.14. Its alerts
+// omit the granted lifetime. A confirmation is shown at most for the lease
+// we requested, and a refusal invalidates it immediately.
+static constexpr int LTRequestedPortLeaseSeconds = 3600;
+
 /// The only settings the session gets, at boot and on every profile switch.
 /// libtorrent caps connections to the limit only when the session is created,
 /// and never caps the file pool. A profile pack alone would also reset port
@@ -994,6 +1000,8 @@ static lt::settings_pack LTMakeSessionSettingsPack(LTPerformanceProfile profile,
     LTDescriptorBudget const budget = LTFitProfileIntoOpenFileLimit(pack, openFileLimit);
     pack.set_int(lt::settings_pack::connections_limit, budget.connectionsLimit);
     pack.set_int(lt::settings_pack::file_pool_size, budget.filePoolSize);
+    pack.set_int(lt::settings_pack::upnp_lease_duration, LTRequestedPortLeaseSeconds);
+    pack.set_int(lt::settings_pack::natpmp_lease_duration, LTRequestedPortLeaseSeconds);
     pack.set_bool(lt::settings_pack::enable_upnp, portForwarding);
     pack.set_bool(lt::settings_pack::enable_natpmp, portForwarding);
     pack.set_int(lt::settings_pack::alert_mask, LTSessionAlertMask(diagnostics, portForwarding));
@@ -1048,19 +1056,64 @@ static NSString *LTPortMappingTransportName(lt::portmap_transport transport) {
     return transport == lt::portmap_transport::upnp ? @"UPnP" : @"NAT-PMP";
 }
 
-/// What the router answered since port forwarding was switched on. libtorrent
-/// asks it over UPnP and NAT-PMP for every listen socket; one opened port is
-/// enough for peers to reach Shatl.
-struct LTPortMappingSummary {
-    /// When the running session started asking the router; empty before boot.
-    std::optional<std::chrono::steady_clock::time_point> startedAt;
-    bool hasMapping = false;
-    int externalPort = 0;
-    std::string transport;
-    int failureCount = 0;
-    std::string lastError;
-    std::string lastErrorTransport;
+static NSTimeInterval LTPortMappingTime(lt::time_point instant = lt::clock_type::now()) {
+    return std::chrono::duration<double>(instant.time_since_epoch()).count();
+}
+
+struct LTConfirmedPort {
+    NSInteger port;
+    bool tcp;
+    NSTimeInterval expires;
 };
+
+@implementation LTPortMappingTable {
+    // Each local mapper reuses indices independently. Its error alert has
+    // the index, transport and local address but no TCP/UDP field.
+    std::map<std::tuple<std::string, std::string, NSInteger>, LTConfirmedPort> _confirmed;
+    NSTimeInterval _startTime;
+    NSString *_lastError;
+    NSString *_lastErrorTransport;
+}
+
+- (instancetype)initWithStartTime:(NSTimeInterval)startTime {
+    if ((self = [super init])) {
+        _startTime = startTime;
+    }
+    return self;
+}
+
+- (void)recordMapping:(NSInteger)mapping atAddress:(NSString *)address transport:(NSString *)transport
+                  tcp:(BOOL)tcp externalPort:(NSInteger)port error:(NSString *)error atTime:(NSTimeInterval)time {
+    if (time < _startTime) { return; } // Queued before the network changed.
+    auto key = std::make_tuple(LTToStdString(address), LTToStdString(transport), mapping);
+    if (error || port <= 0) {
+        _confirmed.erase(key);
+        if (error) {
+            _lastError = [error copy];
+            _lastErrorTransport = [transport copy];
+        }
+        return;
+    }
+    _confirmed[key] = {port, bool(tcp), time + LTRequestedPortLeaseSeconds};
+    _needsNewCheck = NO;
+}
+
+- (LTPortMappingStatus *)statusAtTime:(NSTimeInterval)time {
+    auto const expired = std::erase_if(_confirmed, [time](auto const& item) {
+        return item.second.expires <= time;
+    });
+    if (!_confirmed.empty()) {
+        // Prefer the TCP port when both protocols are confirmed.
+        auto it = std::find_if(_confirmed.begin(), _confirmed.end(), [](auto const& item) { return item.second.tcp; });
+        if (it == _confirmed.end()) { it = _confirmed.begin(); }
+        return [[LTPortMappingStatus alloc] initWithState:LTPortMappingStateMapped externalPort:it->second.port
+            waitingSeconds:-1 transport:LTToNSString(std::get<1>(it->first)) errorMessage:nil];
+    }
+    if (expired) { _needsNewCheck = YES; }
+    return [[LTPortMappingStatus alloc] initWithState:LTPortMappingStateSearching externalPort:0
+        waitingSeconds:time - _startTime transport:_lastErrorTransport errorMessage:_lastError];
+}
+@end
 
 #if DEBUG
 /// A tracker URL reduced to its scheme and host: private trackers keep the
@@ -1249,7 +1302,7 @@ struct LTCompletionCheckpoint {
     BOOL _diagnosticAlertsEnabled;
 #endif
     BOOL _portForwardingEnabled;
-    LTPortMappingSummary _portMapping;
+    LTPortMappingTable *_portMapping;
     LTPerformanceProfile _performanceProfile;
     int _downloadRateLimit;
     int _uploadRateLimit;
@@ -1468,6 +1521,7 @@ struct LTCompletionCheckpoint {
         LT_DIAGNOSTIC_ALERTS_ENABLED
     );
 
+    auto const mappingStart = LTPortMappingTime();
     try {
         pack.set_int(lt::settings_pack::download_rate_limit, _downloadRateLimit);
         pack.set_int(lt::settings_pack::upload_rate_limit, _uploadRateLimit);
@@ -1485,7 +1539,7 @@ struct LTCompletionCheckpoint {
         return NO;
     }
     if (_portForwardingEnabled) {
-        _portMapping.startedAt = std::chrono::steady_clock::now();
+        _portMapping = [[LTPortMappingTable alloc] initWithStartTime:mappingStart];
     }
 
     if (LTDiagnosticsLoggingEnabled()) {
@@ -1695,13 +1749,13 @@ struct LTCompletionCheckpoint {
         return YES;
     }
     _portForwardingEnabled = enabled;
-    _portMapping = LTPortMappingSummary();
+    _portMapping = nil;
 
     if (_session == nullptr) {
         return YES;
     }
     if (enabled) {
-        _portMapping.startedAt = std::chrono::steady_clock::now();
+        _portMapping = [[LTPortMappingTable alloc] initWithStartTime:LTPortMappingTime()];
     }
 
     try {
@@ -1725,8 +1779,7 @@ struct LTCompletionCheckpoint {
     if (!_portForwardingEnabled || _session == nullptr) {
         return YES;
     }
-    _portMapping = LTPortMappingSummary();
-    _portMapping.startedAt = std::chrono::steady_clock::now();
+    _portMapping = nil;
 
     try {
         // Off and on again, in order: the mappings of the old router are
@@ -1736,6 +1789,12 @@ struct LTCompletionCheckpoint {
             lt::settings_pack pack;
             pack.set_bool(lt::settings_pack::enable_upnp, enabled);
             pack.set_bool(lt::settings_pack::enable_natpmp, enabled);
+            if (enabled) {
+                // apply_settings is asynchronous; wait for disable to finish
+                // before dating the new network's confirmation table.
+                (void)_session->get_settings();
+                _portMapping = [[LTPortMappingTable alloc] initWithStartTime:LTPortMappingTime()];
+            }
             _session->apply_settings(pack);
         }
     } catch (std::exception const& exception) {
@@ -1770,27 +1829,16 @@ struct LTCompletionCheckpoint {
                                                 transport:nil
                                              errorMessage:nil];
     }
-    if (_portMapping.hasMapping) {
-        return [[LTPortMappingStatus alloc] initWithState:LTPortMappingStateMapped
-                                             externalPort:_portMapping.externalPort
-                                           waitingSeconds:-1
-                                                transport:LTToNSString(_portMapping.transport)
-                                             errorMessage:nil];
+    LTPortMappingStatus *current = [_portMapping statusAtTime:LTPortMappingTime()];
+    if (_portMapping.needsNewCheck) {
+        // A router can silently lose a lease or grant a permanent UPnP
+        // mapping without renewal alerts. Ask again if this was the last
+        // confirmation, once, when Settings next reads the indicator.
+        [self restartPortMappingCheck:nullptr];
+        current = [_portMapping statusAtTime:LTPortMappingTime()];
     }
-    // A refusal from one of the ways does not close the port: another one
-    // may still open it, so the caller decides when the wait is over.
-    NSTimeInterval waitingSeconds = -1;
-    if (_portMapping.startedAt.has_value()) {
-        waitingSeconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - *_portMapping.startedAt
-        ).count();
-    }
-    BOOL const hasError = _portMapping.failureCount > 0;
-    return [[LTPortMappingStatus alloc] initWithState:LTPortMappingStateSearching
-                                         externalPort:0
-                                       waitingSeconds:waitingSeconds
-                                            transport:hasError ? LTToNSString(_portMapping.lastErrorTransport) : nil
-                                         errorMessage:hasError ? LTToNSString(_portMapping.lastError) : nil];
+    return current ?: [[LTPortMappingStatus alloc] initWithState:LTPortMappingStateSearching
+        externalPort:0 waitingSeconds:-1 transport:nil errorMessage:nil];
 }
 
 + (NSInteger)openFileDescriptorCount {
@@ -3331,16 +3379,18 @@ struct LTCompletionCheckpoint {
     }
     for (lt::alert *alert : alerts) {
         if (auto *mapped = lt::alert_cast<lt::portmap_alert>(alert)) {
-            // Peers connect over TCP first; its port is the one to show.
-            if (!_portMapping.hasMapping || mapped->map_protocol == lt::portmap_protocol::tcp) {
-                _portMapping.hasMapping = true;
-                _portMapping.externalPort = mapped->external_port;
-                _portMapping.transport = LTToStdString(LTPortMappingTransportName(mapped->map_transport));
-            }
+            [_portMapping recordMapping:static_cast<int>(mapped->mapping)
+                atAddress:LTToNSString(mapped->local_address.to_string())
+                transport:LTPortMappingTransportName(mapped->map_transport)
+                tcp:mapped->map_protocol == lt::portmap_protocol::tcp
+                externalPort:mapped->map_protocol == lt::portmap_protocol::none ? 0 : mapped->external_port
+                error:nil atTime:LTPortMappingTime(mapped->timestamp())];
         } else if (auto *failed = lt::alert_cast<lt::portmap_error_alert>(alert)) {
-            _portMapping.failureCount += 1;
-            _portMapping.lastError = failed->error.message();
-            _portMapping.lastErrorTransport = LTToStdString(LTPortMappingTransportName(failed->map_transport));
+            [_portMapping recordMapping:static_cast<int>(failed->mapping)
+                atAddress:LTToNSString(failed->local_address.to_string())
+                transport:LTPortMappingTransportName(failed->map_transport)
+                tcp:NO externalPort:0 error:LTToNSString(failed->error.message())
+                atTime:LTPortMappingTime(failed->timestamp())];
         }
     }
 }

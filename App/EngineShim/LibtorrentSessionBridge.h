@@ -239,6 +239,23 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 @end
 
+/// The confirmations for one network, in libtorrent's monotonic clock.
+@interface LTPortMappingTable : NSObject
+- (instancetype)initWithStartTime:(NSTimeInterval)startTime NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+- (void)recordMapping:(NSInteger)mapping
+            atAddress:(NSString *)address
+            transport:(NSString *)transport
+                  tcp:(BOOL)tcp
+         externalPort:(NSInteger)port
+                error:(nullable NSString *)error
+               atTime:(NSTimeInterval)time
+    NS_SWIFT_NAME(recordMapping(_:atAddress:transport:tcp:externalPort:error:atTime:));
+- (LTPortMappingStatus *)statusAtTime:(NSTimeInterval)time NS_SWIFT_NAME(status(atTime:));
+/// Set when the last confirmation aged out without a renewal.
+@property (nonatomic, readonly) BOOL needsNewCheck;
+@end
+
 /// The single entry point into the Objective-C++ layer.
 /// All implementation details of `libtorrent` remain inside it.
 #if DEBUG
