@@ -12,16 +12,39 @@ final class ExternalOpenRouter {
     private var pendingURLs: [URL] = []
     private var handler: ((URL) -> Void)?
 
-    init() {}
+    var pendingOpens: PendingOpens?
+    var reportHandoffError: (Error) -> Void = { _ in }
+    var holdsOpensForQuit = false
+    private var canDeliverHeldOpens: () -> Bool = { false }
 
-    func attach(handler: @escaping (URL) -> Void) {
+    func hold(_ urls: [URL]) throws {
+        if let pendingOpens {
+            try pendingOpens.append(urls)
+        } else {
+            pendingURLs.append(contentsOf: urls)
+        }
+    }
+
+    func deliverHeldOpens() {
+        guard !holdsOpensForQuit, canDeliverHeldOpens(), let handler else { return }
+        do {
+            try pendingOpens?.deliver(handler)
+            flushPendingURLs()
+        } catch {
+            reportHandoffError(error)
+        }
+    }
+
+    func attach(whenReady: @escaping () -> Bool, handler: @escaping (URL) -> Void) {
         self.handler = handler
+        canDeliverHeldOpens = whenReady
         flushPendingURLs()
     }
 
     func receive(urls: [URL]) {
         guard !urls.isEmpty else { return }
 
+        deliverHeldOpens()
         if let handler {
             urls.forEach(handler)
         } else {

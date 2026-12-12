@@ -580,7 +580,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         refreshAutomaticRemoval()
         addTorrentReview.host = self
 
-        externalOpenRouter.attach { [weak self] url in
+        externalOpenRouter.attach(whenReady: { [weak self] in
+            self?.isReadyToProcessIncomingURLs == true
+        }) { [weak self] url in
             self?.automaticQuit.cancel()
             self?.handleIncomingURL(url)
         }
@@ -1324,6 +1326,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func completeOnboarding() {
         preferences.hasCompletedOnboarding = true
         onboardingPresentation = .hidden
+        externalOpenRouter.deliverHeldOpens()
     }
 
     func presentInitialOnboardingIfNeeded() {
@@ -4096,6 +4099,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         scheduleDownloadQueue()
         refreshAutomaticRemoval()
         refreshIdleSleepPolicy()
+        externalOpenRouter.deliverHeldOpens()
         flushPendingIncomingURLs()
         physicalNetworkMonitor?.start { [weak self] in
             guard let self else { return }
@@ -4898,7 +4902,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         guard url.pathExtension.lowercased() == "torrent" else { return }
 
         startDraftPreparation(
-            for: AddTorrentSource(kind: .externalOpen, rawValue: url.path),
+            for: AddTorrentSource(kind: .externalOpen, rawValue: url.path, openedFileURL: url),
             suggestedSavePath: preferences.defaultDownloadPath,
             stopAfterDownload: preferences.alwaysStopAfterDownload,
             sequentialDownload: preferences.sequentialDownload,

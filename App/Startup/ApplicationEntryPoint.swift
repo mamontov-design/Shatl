@@ -19,6 +19,8 @@ enum ApplicationEntryPoint {
         switch SingleInstanceGate.resolve(directoryURL: directory) {
         case .primary(let lock):
             SingleInstance.lock = lock
+            ExternalOpenRouter.shared.pendingOpens = PendingOpens(directory: directory)
+            ExternalOpenRouter.shared.reportHandoffError = { NSApp.presentError($0) }
             DesktopApplication.main()
         case .secondary(let holder):
             SecondaryInstance.run(handoff: .live(holder: holder))
