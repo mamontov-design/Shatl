@@ -301,6 +301,8 @@ when changing shared formats or rolling numbers.
   primary direction label and a secondary bodyRegular limit with monospaced digits. Passive 10 pt labels 2/5/10/15/∞ sit below the ticks;
   their centers follow the native thumb travel, inset by half knobThickness,
   in a wrapper view (modern AppKit's tick rect API omits that inset).
+  VoiceOver reads the same localized limit shown above each slider through
+  its AXValueDescription. Its numeric AXValue remains the native tick position.
   The “5” label has a 0.5 pt optical offset to the right.
   Only the digits use numericText. Switching between a limit and unlimited
   uses native blurReplace for the label. These transitions are
@@ -486,6 +488,13 @@ Also read [metrics](#metrics-and-transfer-limits) for external speed formatting 
 Also read the affected feature section: [add window](#add-window-and-download-choices),
 [original files](#original-files-and-payload-deletion), [queue](#queue-and-adaptive-taster),
 [automatic actions](#automatic-actions-and-lifecycle), or [metrics](#metrics-and-transfer-limits).
+
+- The port indicator tracks confirmations by local address, mapper and mapping ID.
+  A refusal or withdrawal removes that rule. Another confirmed rule can keep the
+  indicator green. The bridge asks for a fresh confirmation after the last known
+  lease expires and resets its observations when the physical network changes.
+  libtorrent reports a mapping result without the lifetime granted by the router,
+  so the indicator bounds the age of each result by the requested lease duration.
 
 - Settings symbol selectors (`SelectionCard`): themes and speed location
   use one centred outline SF Symbol in a 73 pt plate, 24 pt Regular, primary typography when selected
@@ -755,6 +764,14 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   alias field requests closing too; in a batch it still only releases field focus.
   An unchanged draft (including changes restored to their original values) closes
   without a question. The close sheet ignores repeated requests while open.
+  Command-W and Command-Q act on the review items captured when the question
+  appeared. Save uses the ready drafts and choices shown then. A later arrival
+  stays in review and keeps the app open.
+
+- The main window’s AppKit and SwiftUI drop handlers share the parsed offer for
+  each drag pasteboard revision. The add window uses the same parser. Both check
+  availability on release. Repeated files and magnet links keep their first
+  position. Unrelated files still contribute to the drop message.
 
 - Return in the alias field uses native `onSubmit` and the same confirmation
   action as Download. The action checks the current draft, selected files and
@@ -919,6 +936,10 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   closing owner. If macOS cannot create, open or lock the file, the process
   shows a localized notice and exits before constructing the runtime. After
   access is restored, the next launch opens the existing session.
+  Finder opens received by the departing owner wait in `PendingOpens.plist`
+  beside the lock. File entries carry bookmarks. A cancelled quit delivers
+  them locally. A successor consumes them in order once its store is ready.
+  A launch timeout or system shutdown leaves them for the next primary launch.
 
 - At launch the primary live app presents the file-sharing notice until the
   user accepts, including on upgrades from versions without the notice.
