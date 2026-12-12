@@ -417,6 +417,13 @@ when changing shared formats or rolling numbers.
 
 Also read [metrics](#metrics-and-transfer-limits) for external speed formatting and update cadence.
 
+- While the main download list scrolls, the Dock controller keeps the latest
+  speed pair. At the end of deceleration it compares that pair with the
+  visible tile and displays it once if it changed. Wheel or programmatic
+  clip movement without a native phase uses the speedometer’s 150 ms
+  still check. Leaving the list releases the hold. Explicit display-location
+  changes take effect immediately. Menu-bar speeds follow their own controller.
+
 - Dock badge appearance (`DockIconAppearance`): follows macOS icon style,
   independently of Shatl's theme. Missing `AppleIconAppearanceTheme` means
   light icons even on a dark desktop; Automatic follows `AppleInterfaceStyle`.
@@ -548,7 +555,7 @@ updates on disappearance and reset from saved preferences on appearance.
 Also read [cards and scrolling](#download-cards-and-selection), [add-window disk estimates](#add-window-and-download-choices),
 and [automatic actions](#automatic-actions-and-lifecycle) before changing queue integration in AppStore.
 
-- Settings → Behavior enables the download queue and adaptive taster v21 in live
+- Settings → Behavior enables the download queue and adaptive taster v23 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
@@ -557,6 +564,14 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   Keep probes ephemeral and their original queue ranks durable. A search can use
   up to four extra handles and one wide speed measurement. Start eligible probes
   at least one second apart and choose each from the latest queue observation.
+  After the engine grants the wide cap, the first valid payload counter starts
+  a 20-second comparison window. End it at most 40 seconds after first contact.
+  A narrow scout measuring at least 85% of its cap over four seconds queues
+  for the wide slot if the cap prevents it from demonstrating a 35% win.
+  Serve the oldest request first. Stop waiting at 31 seconds from contact.
+  Other narrow probes keep their 20-second contact deadline. Confirm a speed win as
+  soon as eight seconds of samples qualify. If the final poll is up to five
+  seconds late, compare only the bytes through the deadline.
   On disable, release the probe caps immediately. Analysis-only badges leave
   in list order one second apart, with their analysis actions already inactive.
   Every probe card shows its current status as soon as analysis ends.
@@ -570,6 +585,10 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   After 30 minutes waiting, the oldest eligible gets the next ordinary opening
   and two minutes of protection. Only one such turn can be protected at a time.
 
+- After raising a previously saturated manual cap, hold new scouts for up to
+  60 seconds. Compare ordinary payload rates across the first two complete
+  ten-second windows from the same ordinary downloads. Growth below 5% (or
+  zero traffic) releases the hold early. Ordinary queue admission continues.
 - At 95% of the manual download cap over ten seconds, pause regular searches.
   Reopen after three consecutive ten-second windows below 70/75/80/85% for
   2/5/10/15 MiB/s respectively. A scout already measuring can finish its
@@ -763,6 +782,11 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   cannot confirm the next one. Return never activates Save to List, whether
   the alias field has focus or not. `AddTorrentAliasFocusTests` covers native
   Return, the last typed character, blocked actions and batch advancement.
+  The Download button's identity follows the review item ID to re-register
+  its default keyboard action on batch advancement. Otherwise Return can retain
+  the departing item's callback while mouse clicks already use the new one.
+  The regression also sends Return for three dropped files without field focus
+  or intervening clicks; Save to List stays excluded in both focus paths.
 
 - In the add window nothing is shown or hidden through an effect of its own
   over the settings plate: no opacity, scale or blur on the files stage. For

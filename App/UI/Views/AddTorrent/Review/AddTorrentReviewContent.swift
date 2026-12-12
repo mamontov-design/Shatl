@@ -1860,14 +1860,35 @@ struct AddTorrentReviewContent: View {
             performConfirmation(for: itemID, downloadOnly: false)
         }
         .keyboardShortcut(savesToList ? nil : .defaultAction)
+        // Re-register the default action for each batch item. Reusing the button
+        // lets Return retain the departing item's callback even after clicks
+        // have switched to the next one; the item guard then rejects Return.
+        .id(itemID)
     }
 
     /// Both the button and the alias field use current readiness and disk checks.
     /// A callback from a departing field/button cannot confirm the next batch item.
     private func performConfirmation(for itemID: UUID?, downloadOnly: Bool) {
+        #if DEBUG
+        AddTorrentReviewDiagnosticsLog.event("confirmation.input", fields: [
+            "source": downloadOnly ? "alias-submit" : "button",
+            "itemMatches": String(itemID != nil && review.currentItemID == itemID),
+            "draftReady": String(review.draft?.canConfirmDownload == true),
+            "aliasFocused": String(isAliasFocused),
+            "remainingCount": String(review.count)
+        ], flush: true)
+        #endif
         guard let itemID, review.currentItemID == itemID,
               review.draft?.canConfirmDownload == true else { return }
         let state = confirmationState
+        #if DEBUG
+        AddTorrentReviewDiagnosticsLog.event("confirmation.availability", fields: [
+            "source": downloadOnly ? "alias-submit" : "button",
+            "enabled": String(state.isEnabled),
+            "downloads": String(state.choice == .download),
+            "awaitsSpace": String(downloadAwaitingSpace != nil)
+        ], flush: true)
+        #endif
         guard state.isEnabled, !downloadOnly || state.choice == .download else { return }
         isAliasFocused = false
         windowFocus.release()

@@ -264,6 +264,50 @@ final class DockSpeedBadgeTests: XCTestCase {
         XCTAssertEqual(model.state.download?.number, "20")
     }
 
+    func testScrollingHoldsNewestDockPairThroughMomentumAndSkipsRoundTrips() {
+        var preferences = Preferences.defaultValue
+        preferences.speedDisplayLocation = .dock
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [], preferences: preferences)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let display = BadgeDisplaySpy()
+        let controller = DockSpeedBadgeController(display: display)
+        controller.connect(to: bundle.store)
+        let now = ContinuousClock.now
+        func publish(_ mb: Int64, at seconds: Int) {
+            let transfer = record(.downloading, mb * 1_048_576, 2 * mb * 1_048_576)
+            bundle.store.dockSpeedBadges.update(totals: TorrentTransferTotals(records: [transfer]),
+                                              locale: .russian, at: now.advanced(by: .seconds(seconds)))
+        }
+
+        publish(8, at: 0)
+        let before = display.states
+        controller.setListScrolling(true)
+        publish(10, at: 2)
+        controller.setListScrolling(true)
+        publish(24, at: 4)
+        let newest = bundle.store.dockSpeedBadges.state
+        XCTAssertNotEqual(before.last?.download, newest.download)
+        XCTAssertNotEqual(before.last?.upload, newest.upload)
+        XCTAssertEqual(display.states, before)
+        controller.setListScrolling(false)
+        controller.setListScrolling(false)
+        XCTAssertEqual(display.states, before + [newest])
+
+        controller.setListScrolling(true)
+        publish(12, at: 6)
+        publish(24, at: 8)
+        controller.setListScrolling(false)
+        XCTAssertEqual(display.states, before + [newest], "The visible pair is already current")
+
+        controller.setListScrolling(true)
+        publish(32, at: 10)
+        bundle.store.preferences.speedDisplayLocation = .window
+        XCTAssertEqual(display.states.last, .init(), "Leaving the Dock hides its tile immediately")
+        let hidden = display.states
+        controller.setListScrolling(false)
+        XCTAssertEqual(display.states, hidden)
+    }
+
     func testActivityOnlyChangesDoNotRedrawTheDock() {
         var preferences = Preferences.defaultValue
         preferences.speedDisplayLocation = .dock
@@ -378,7 +422,7 @@ final class DockSpeedBadgeTests: XCTestCase {
 }
 
 @MainActor
-private final class BadgeDisplaySpy: DockSpeedBadgeDisplaying {
+final class BadgeDisplaySpy: DockSpeedBadgeDisplaying {
     var states: [DockSpeedBadgeState] = []
     func show(_ state: DockSpeedBadgeState) { states.append(state) }
 }

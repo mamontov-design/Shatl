@@ -41,6 +41,11 @@
 
 ## Build and verification
 
+For local pre-release verification, run `./Scripts/release-check.sh`. The
+[testing guide](Docs/Development/TestingGuide.md) explains how to run and
+extend the checks. Agree changes to the product capability map with the
+owner separately from implementing the tests that cover it.
+
 The project targets Apple Silicon and macOS 26+ and is built with Xcode 27. If
 `xcode-select` points at CommandLineTools, use Xcode explicitly:
 

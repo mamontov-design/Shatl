@@ -18,6 +18,7 @@ final class DockSpeedBadgeController: ObservableObject {
     private var preferencesObservation: AnyCancellable?
     private var realState = DockSpeedBadgeState()
     private var shownState = DockSpeedBadgeState()
+    private var listIsScrolling = false
     private var location = SpeedDisplayLocation.window
 
     #if DEBUG
@@ -35,15 +36,13 @@ final class DockSpeedBadgeController: ObservableObject {
         guard observation == nil else { return }
         preferencesObservation = store.preferenceValues.$current.sink { [weak self] preferences in
             guard let self else { return }
-            #if DEBUG
             let locationChanged = location != preferences.speedDisplayLocation
-            #endif
             location = preferences.speedDisplayLocation
             #if DEBUG
             previewLocale = preferences.localeOverride
             if locationChanged { setPreviewing(false) }
             #endif
-            refresh()
+            refresh(immediately: locationChanged)
         }
         observation = store.dockSpeedBadges.$state.sink { [weak self] state in
             guard let self else { return }
@@ -58,7 +57,16 @@ final class DockSpeedBadgeController: ObservableObject {
         #endif
     }
 
-    private func refresh() {
+    func setListScrolling(_ scrolling: Bool) {
+        guard listIsScrolling != scrolling else { return }
+        listIsScrolling = scrolling
+        if !scrolling { refresh() }
+    }
+
+    private func refresh(immediately: Bool = false) {
+        // realState continues to receive the latest pair throughout a gesture.
+        // On idle, show() compares it with the pair actually on the tile.
+        guard immediately || !listIsScrolling else { return }
         #if DEBUG
         if isPreviewing {
             showPreviewStep()
@@ -84,7 +92,7 @@ final class DockSpeedBadgeController: ObservableObject {
         previewTask = nil
         isPreviewing = enabled
         guard enabled else {
-            refresh()
+            refresh(immediately: true)
             return
         }
         previewStep = 0
@@ -105,7 +113,7 @@ final class DockSpeedBadgeController: ObservableObject {
     func advancePreview() {
         guard isPreviewing else { return }
         previewStep = (previewStep + 1) % Self.previewSpeeds.count
-        showPreviewStep()
+        refresh()
     }
 
     private func showPreviewStep() {

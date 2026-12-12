@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import CryptoKit
+import Darwin
 import Foundation
 import Network
 import XCTest
@@ -10,6 +11,20 @@ import XCTest
 /// A generated torrent with its payload in a temporary folder, for tests that
 /// run the real libtorrent bridge.
 struct EngineFixture {
+    struct File {
+        let name: String
+        let data: Data
+
+        /// Independent contents give each live test its own info hash and distinguish every piece.
+        static func random(_ name: String, size: Int) -> Self {
+            var payload = Data(count: size)
+            payload.withUnsafeMutableBytes { buffer in
+                if let address = buffer.baseAddress { arc4random_buf(address, buffer.count) }
+            }
+            return Self(name: name, data: payload)
+        }
+    }
+
     let rootURL: URL
     let directories: DataDirectories
     let torrentID: UUID
@@ -23,7 +38,7 @@ struct EngineFixture {
 
     /// The same torrent as a magnet link without trackers.
     var magnetSource: AddTorrentSource {
-        AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:\(infoHashHex)&dn=payload.bin")
+        AddTorrentSource(kind: .magnet, rawValue: "magnet:?xt=urn:btih:\(infoHashHex)")
     }
 
     func detachAndWaitForRelease(
@@ -40,15 +55,18 @@ struct EngineFixture {
         XCTAssertTrue(released, "The previous native handle is still alive", file: file, line: line)
     }
 
-    /// `announceURL` adds a tracker; without it no peers are contacted.
-    /// `webSeedURL` adds a web seed, the one source a test can download
-    /// from: see `LocalWebSeed`.
+    /// Optional local sources are a tracker for BitTorrent peers and an HTTP web seed.
     static func make(
         named name: String,
         announceURL: String? = nil,
         webSeedURL: String? = nil,
-        payloadSize: Int = 32 * 1024
+        payloadSize: Int = 32 * 1024,
+        files: [File]? = nil
     ) throws -> EngineFixture {
+        let files = files ?? [
+            File(name: "payload.bin", data: Data((0..<payloadSize).map { UInt8(truncatingIfNeeded: $0 &* 31) }))
+        ]
+        let first = try XCTUnwrap(files.first)
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("LibtorrentEngine-\(name)-\(UUID().uuidString)", isDirectory: true)
         let directories = DataDirectories(
@@ -58,12 +76,15 @@ struct EngineFixture {
         try directories.ensureSessionDirectories()
 
         let saveURL = rootURL.appendingPathComponent("Downloads", isDirectory: true)
-        try FileManager.default.createDirectory(at: saveURL, withIntermediateDirectories: true)
-        let payload = Data((0..<payloadSize).map { UInt8(truncatingIfNeeded: $0 &* 31) })
-        try payload.write(to: saveURL.appendingPathComponent("payload.bin", isDirectory: false))
+        let torrentName = files.count == 1 ? first.name : "bundle"
+        let payloadFolder = files.count == 1 ? saveURL : saveURL.appendingPathComponent(torrentName)
+        try FileManager.default.createDirectory(at: payloadFolder, withIntermediateDirectories: true)
+        for file in files {
+            try file.data.write(to: payloadFolder.appendingPathComponent(file.name))
+        }
 
         let torrentURL = rootURL.appendingPathComponent("fixture.torrent", isDirectory: false)
-        let info = makeInfoDictionary(fileName: "payload.bin", payload: payload, pieceLength: 16 * 1024)
+        let info = makeInfoDictionary(name: torrentName, files: files, pieceLength: 16 * 1024)
         // Bencoded dictionary keys must be sorted: "announce", "info", "url-list".
         let announce = announceURL.map { Data("8:announce\($0.utf8.count):\($0)".utf8) } ?? Data()
         let webSeed = webSeedURL.map { Data("8:url-list\($0.utf8.count):\($0)".utf8) } ?? Data()
@@ -82,7 +103,7 @@ struct EngineFixture {
                 archivedTorrentPath: torrentURL.path,
                 archiveExpectation: .hashes(.init(v1: infoHash, v2: nil)),
                 suggestedSavePath: saveURL.path,
-                selectedFileIndices: [0],
+                selectedFileIndices: Array(files.indices),
                 stopAfterDownload: false,
                 shouldStart: false
             )
@@ -187,9 +208,9 @@ struct EngineFixture {
         try? FileManager.default.removeItem(at: rootURL)
     }
 
-    /// The bencoded info dictionary of a minimal single-file v1 torrent. Its
-    /// SHA-1 is the info hash.
-    private static func makeInfoDictionary(fileName: String, payload: Data, pieceLength: Int) -> Data {
+    /// v1 hashes one logical stream, so a piece may cross file boundaries.
+    private static func makeInfoDictionary(name: String, files: [File], pieceLength: Int) -> Data {
+        let payload = files.reduce(into: Data()) { $0.append($1.data) }
         var pieces = Data()
         var offset = 0
         while offset < payload.count {
@@ -203,12 +224,69 @@ struct EngineFixture {
         func integer(_ value: Int) -> Data { Data("i\(value)e".utf8) }
 
         // Bencoded dictionary keys must be sorted.
-        return Data("d".utf8)
-            + string("length") + integer(payload.count)
-            + string("name") + string(fileName)
+        var info = Data("d".utf8)
+        if files.count == 1 {
+            info += string("length") + integer(payload.count)
+        } else {
+            info += string("files") + Data("l".utf8)
+            for file in files {
+                info += Data("d".utf8) + string("length") + integer(file.data.count)
+                info += string("path") + Data("l".utf8) + string(file.name) + Data("ee".utf8)
+            }
+            info += Data("e".utf8)
+        }
+        return info + string("name") + string(name)
             + string("piece length") + integer(pieceLength)
             + string("pieces") + bytes(pieces)
             + Data("e".utf8)
+    }
+}
+
+/// Two real engine sessions share only the synthetic swarm. Their storage and payload folders differ.
+struct LocalPeerTransfer {
+    let fixture: EngineFixture
+    let tracker: LocalUDPTracker
+    let seed: LibtorrentEngine
+    let client: LibtorrentEngine
+    let output: URL
+
+    @MainActor
+    static func start(_ name: String, files: [EngineFixture.File], in test: XCTestCase) async throws -> Self {
+        let tracker = try LocalUDPTracker()
+        test.addTeardownBlock { tracker.stop() }
+        let fixture = try EngineFixture.make(named: name, announceURL: tracker.announceURL, files: files)
+        test.addTeardownBlock { fixture.remove() }
+        let output = fixture.rootURL.appendingPathComponent("Received", isDirectory: true)
+        let clientDirectories = DataDirectories(
+            applicationSupportURL: fixture.rootURL.appendingPathComponent("ClientSupport"),
+            cachesURL: fixture.rootURL.appendingPathComponent("ClientCaches")
+        )
+        try clientDirectories.ensureSessionDirectories()
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let seed = LibtorrentEngine(directories: fixture.directories)
+        let client = LibtorrentEngine(directories: clientDirectories, metadataTimeout: .seconds(12))
+        test.addTeardownBlock {
+            await client.shutdown()
+            await seed.shutdown()
+        }
+        // Both peers use the loopback tracker. Halo also disables local peer discovery.
+        try await seed.applyPerformanceSettings(.init(mode: .economical, opensRouterPort: false))
+        try await client.applyPerformanceSettings(.init(mode: .economical, opensRouterPort: false))
+        var entry = fixture.entry
+        entry.shouldStart = true
+        _ = try await seed.restoreSession([entry])
+        _ = await waitForAsyncCondition(timeoutNanoseconds: 12_000_000_000, pollNanoseconds: 100_000_000) {
+            tracker.announcedSeedPort != nil
+        }
+        _ = try XCTUnwrap(tracker.announcedSeedPort, "The seed never registered with the loopback tracker")
+        return Self(fixture: fixture, tracker: tracker, seed: seed, client: client, output: output)
+    }
+
+    func hasFinished(_ id: UUID) async -> Bool {
+        await waitForAsyncCondition(timeoutNanoseconds: 20_000_000_000, pollNanoseconds: 100_000_000) {
+            guard let snapshot = try? await client.fetchActiveSnapshots().first(where: { $0.id == id }) else { return false }
+            return snapshot.status == .seeding && snapshot.progress == 1
+        }
     }
 }
 

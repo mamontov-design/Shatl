@@ -525,3 +525,79 @@ extension LibtorrentEngineResumeDataTests {
         XCTAssertEqual(try Data(contentsOf: file), seed.payload)
     }
 }
+
+extension LibtorrentEngineResumeDataTests {
+    func testManualStopSurvivesRelaunchAndStartFinishesTheSameFile() async throws {
+        let seed = try LocalWebSeed()
+        defer { seed.stop() }
+        let file = EngineFixture.File.random("payload.bin", size: 24 * 1024 * 1024)
+        let fixture = try EngineFixture.make(named: "ManualStop", webSeedURL: "http://127.0.0.1:\(seed.port)/payload.bin",
+                                             files: [file])
+        addTeardownBlock { fixture.remove() }
+        seed.payload = file.data
+        let folder = URL(fileURLWithPath: fixture.entry.suggestedSavePath)
+        let destination = folder.appendingPathComponent(file.name)
+        try FileManager.default.removeItem(at: destination)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.downloadRateLimit = .two
+
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let first = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(),
+                                        rootURL: fixture.rootURL, preferences: preferences)
+        addTeardownBlock {
+            _ = await first.store.prepareForTermination()
+            await engine.shutdown()
+        }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID, infoHash: fixture.infoHashHex,
+                                    originalName: file.name, savePath: folder.path, selectedFileRelativePaths: [file.name],
+                                    status: .downloading, progress: 0)
+        let archive = try await first.archiveStore.destinationURL(for: record.id)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixture.entry.archivedTorrentPath), to: archive)
+        await first.bookmarkStore.saveBookmark(for: record.id, url: folder)
+        let persisted = await first.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(persisted, .saved)
+        first.store.bootstrapRuntimeState()
+        let started = await waitForCondition(timeoutNanoseconds: 15_000_000_000) {
+            guard let row = first.store.torrentRecord(for: record.id) else { return false }
+            return row.status == .downloading && row.progress > 0 && row.progress < 1
+        }
+        guard started else { return XCTFail("The first launch did not reach a partially downloaded file") }
+        first.store.stopTorrent(id: record.id)
+        let stopped = await waitForCondition(timeoutNanoseconds: 10_000_000_000) {
+            first.store.torrentRecord(for: record.id)?.status == .stopped && !first.store.transitioningTorrentIDs.contains(record.id)
+        }
+        guard stopped else { return XCTFail("Manual Stop did not finish") }
+        let closed = await first.store.prepareForTermination()
+        guard closed else { return XCTFail("The first launch failed to save its session") }
+        await engine.shutdown()
+
+        let reopenedEngine = LibtorrentEngine(directories: fixture.directories)
+        let reopened = makeTestStoreBundle(engine: reopenedEngine, router: ExternalOpenRouter(), rootURL: fixture.rootURL,
+                                          preferences: preferences, sessionStoreStartupMode: .requiresInitialLoad)
+        addTeardownBlock {
+            _ = await reopened.store.prepareForTermination()
+            await reopenedEngine.shutdown()
+        }
+        let servedBeforeRelaunch = seed.bytesServed
+        reopened.store.bootstrapRuntimeState()
+        let restored = await waitForCondition(timeoutNanoseconds: 10_000_000_000) {
+            reopened.store.torrentRecord(for: record.id)?.status == .stopped && !reopened.store.isRestoringSession
+        }
+        guard restored else { return XCTFail("The manually stopped card was not restored") }
+        let progress = try XCTUnwrap(reopened.store.torrentRecord(for: record.id)?.progress)
+        XCTAssertGreaterThan(progress, 0)
+        XCTAssertLessThan(progress, 1)
+        let active = try await reopenedEngine.fetchActiveSnapshots()
+        XCTAssertFalse(active.contains { $0.id == record.id })
+        XCTAssertEqual(seed.bytesServed, servedBeforeRelaunch)
+        reopened.store.startTorrent(id: record.id)
+        let complete = await waitForCondition(timeoutNanoseconds: 40_000_000_000) {
+            reopened.store.torrentRecord(for: record.id)?.status == .seeding
+        }
+        guard complete else { return XCTFail("Manual Start did not finish the same card") }
+        XCTAssertGreaterThan(seed.bytesServed, servedBeforeRelaunch)
+        XCTAssertEqual(reopened.store.torrents.map(\.id), [record.id])
+        XCTAssertEqual(try Data(contentsOf: destination), file.data)
+    }
+}

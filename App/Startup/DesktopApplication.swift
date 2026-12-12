@@ -61,8 +61,10 @@ struct DesktopApplication: App {
         Window("Shatl", id: WindowID.main) {
             // The 440 × 448 minimum belongs to the list's content, not to
             // the onboarding: see `MainWindowView`.
-            mainWindowContent
-                .windowFullScreenBehavior(.disabled)
+            MainWindowLaunchGate(delegate: appDelegate) {
+                mainWindowContent
+            }
+            .windowFullScreenBehavior(.disabled)
         }
         .defaultSize(width: 440, height: 448)
         // The window follows its content: the onboarding's fixed size keeps
@@ -145,45 +147,52 @@ struct DesktopApplication: App {
         .windowResizability(.contentSize)
     }
 
-    /// The unit-test host shows an empty window: `MainWindowView` would
-    /// bootstrap the store, ask for notifications and present onboarding.
-    @ViewBuilder
     private var mainWindowContent: some View {
-        if LaunchMode.current == .unitTestHost || !appDelegate.canStartMainWindow {
-            Color.clear
-        } else {
-            MainWindowView()
-                .modifier(MenuBarConnection(store: store, controller: menuBarSpeeds))
-                .environmentObject(store)
-                .environmentObject(accentState)
-                .environmentObject(updaterController)
-                .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
-                .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
-                .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
-                .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
-                .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-                .onAppear {
-                    if LaunchMode.current == .live {
-                        dockSpeedBadges.connect(to: store)
-                    }
-                    appDelegate.terminationHandler = store
-                    store.automaticQuit.requestQuit = { [weak appDelegate] in
-                        appDelegate?.requestAutomaticQuit()
-                    }
-                    appDelegate.automaticQuitIsStillValid = { [weak store] in
-                        store?.canFinishAutomaticQuit() ?? false
-                    }
-                    appDelegate.automaticQuitDidCancel = { [weak store] in store?.automaticQuit.cancel() }
-                    appDelegate.userAttentionHandler = store
-                    appDelegate.terminationFailurePresenter = TerminationAlertPresenter { [weak store = store] in
-                        store?.preferences.localeOverride ?? .system
-                    }
-                    appDelegate.quitConfirmation = { [weak store = store] in
-                        guard let store else { return true }
-                        return await AddTorrentQuitQuestion.confirm(for: store)
-                    }
-                    store.setApplicationUserAttentionActive(NSApp.isActive)
+        MainWindowView()
+            .environment(\.dockSpeedBadgeController, dockSpeedBadges)
+            .modifier(MenuBarConnection(store: store, controller: menuBarSpeeds))
+            .environmentObject(store)
+            .environmentObject(accentState)
+            .environmentObject(updaterController)
+            .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
+            .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
+            .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
+            .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
+            .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
+            .onAppear {
+                if LaunchMode.current == .live {
+                    dockSpeedBadges.connect(to: store)
                 }
+                appDelegate.terminationHandler = store
+                store.automaticQuit.requestQuit = { [weak appDelegate] in
+                    appDelegate?.requestAutomaticQuit()
+                }
+                appDelegate.automaticQuitIsStillValid = { [weak store] in
+                    store?.canFinishAutomaticQuit() ?? false
+                }
+                appDelegate.automaticQuitDidCancel = { [weak store] in store?.automaticQuit.cancel() }
+                appDelegate.userAttentionHandler = store
+                appDelegate.terminationFailurePresenter = TerminationAlertPresenter { [weak store = store] in
+                    store?.preferences.localeOverride ?? .system
+                }
+                appDelegate.quitConfirmation = { [weak store = store] in
+                    guard let store else { return true }
+                    return await AddTorrentQuitQuestion.confirm(for: store)
+                }
+                store.setApplicationUserAttentionActive(NSApp.isActive)
+            }
+    }
+}
+
+private struct MainWindowLaunchGate<Content: View>: View {
+    @ObservedObject var delegate: ApplicationDelegate
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if LaunchMode.current != .unitTestHost && delegate.canStartMainWindow {
+            content()
+        } else {
+            Color.clear
         }
     }
 }

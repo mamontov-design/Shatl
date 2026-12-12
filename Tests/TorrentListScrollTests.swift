@@ -151,7 +151,8 @@ final class TorrentListScrollFollowTests: XCTestCase {
 
     private func makeList(
         cards: Int = 8,
-        bottomPadding: CGFloat = BottomChipLayout.standardListBottomPadding
+        bottomPadding: CGFloat = BottomChipLayout.standardListBottomPadding,
+        dockSpeedBadges: DockSpeedBadgeController? = nil
     ) async throws -> HostedList {
         let records = (0..<cards).map { index in
             makeTestRecord(originalName: "Download \(index + 1)", status: .stopped, progress: 0.3)
@@ -166,6 +167,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let padding = BottomPadding(bottomPadding)
         let hosting = NSHostingView(
             rootView: PaddedList(padding: padding)
+                .environment(\.dockSpeedBadgeController, dockSpeedBadges)
                 .environmentObject(bundle.store)
                 .frame(width: size.width, height: size.height)
         )
@@ -192,6 +194,52 @@ final class TorrentListScrollFollowTests: XCTestCase {
         list.scroll.contentView.scroll(to: NSPoint(x: 0, y: list.end - short))
         list.scroll.reflectScrolledClipView(list.scroll.contentView)
         try await Task.sleep(for: .milliseconds(300))
+    }
+
+    func testHostedListHoldsDockSpeedsUntilDirectClipScrollingStops() async throws {
+        let display = BadgeDisplaySpy()
+        let controller = DockSpeedBadgeController(display: display)
+        let list = try await makeList(dockSpeedBadges: controller)
+        defer { list.window.close() }
+        list.store.preferences.speedDisplayLocation = .dock
+        controller.connect(to: list.store)
+        let now = ContinuousClock.now
+        var transfer = list.records[0]
+        transfer.status = .downloading
+        for (i, y) in [30, 48, 60].enumerated() {
+            list.scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            list.scroll.reflectScrolledClipView(list.scroll.contentView)
+            try await Task.sleep(for: .milliseconds(25))
+            transfer.metrics.downloadSpeedBytesPerSecond = Int64(i + 1) * 1_048_576
+            list.store.dockSpeedBadges.update(totals: TorrentTransferTotals(records: [transfer]),
+                                             locale: .russian, at: now.advanced(by: .seconds(i * 2)))
+            XCTAssertTrue(display.states.isEmpty)
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(display.states, [list.store.dockSpeedBadges.state])
+        XCTAssertEqual(display.states.last?.download?.number, "3")
+    }
+
+    func testNativeScrollingHoldsPastClipStillCheckUntilIdleOrDetach() async throws {
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        scroll.documentView = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 1_000))
+        let speedometer = TorrentListScrollSpeedometer()
+        var changes: [Bool] = []
+        speedometer.onScrollingChange = { changes.append($0) }
+        speedometer.watch(scroll)
+        speedometer.noteScrollPhase(.tracking)
+        XCTAssertTrue(changes.isEmpty)
+        speedometer.noteScrollPhase(.interacting)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 20))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        speedometer.noteScrollPhase(.decelerating)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(changes, [true])
+        speedometer.noteScrollPhase(.idle)
+        XCTAssertEqual(changes, [true, false])
+        speedometer.noteScrollPhase(.animating)
+        speedometer.watch(nil)
+        XCTAssertEqual(changes, [true, false, true, false])
     }
 
     func testRowObserverKeepsAnAnimationForExpansionAndCollapse() async throws {

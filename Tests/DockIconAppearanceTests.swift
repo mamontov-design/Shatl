@@ -31,6 +31,62 @@ final class DockIconAppearanceTests: XCTestCase {
         }
     }
 
+    func testIncrementalTileMatchesFreshPixelsAcrossCellAndLayoutChanges() throws {
+        let frame = NSRect(x: 0, y: 0, width: 128, height: 128)
+        let view = DockSpeedBadgeView(frame: frame)
+        let upload = DockSpeedBadgeValue(number: "24", unit: "К")
+        var states = ["124", "126", "99", "100", "1,2", "1024", "8", "<1"].map {
+            DockSpeedBadgeState(download: .init(number: $0, unit: "М"), upload: upload)
+        }
+        states += [.init(download: .init(number: "<1", unit: "Г"), upload: upload),
+                   .init(download: .init(number: "<1", unit: "Г"), upload: .init(number: "25", unit: "К")),
+                   .init(upload: upload), .init(download: upload), .init(), states[0]]
+        for appearance: NSAppearance.Name in [.aqua, .darkAqua] {
+            view.appearance = NSAppearance(named: appearance)
+            for state in states {
+                let fresh = DockSpeedBadgeView(frame: frame)
+                fresh.appearance = view.appearance
+                fresh.state = state
+                view.state = state
+                XCTAssertTrue(try tilePixels(view) == tilePixels(fresh),
+                              "Incremental pixels differ for \(state) in \(appearance)")
+            }
+        }
+    }
+
+    func testDigitActuallyChangesInExtendedRGBDockContext() throws {
+        let frame = NSRect(x: 0, y: 0, width: 128, height: 128)
+        let view = DockSpeedBadgeView(frame: frame)
+        view.state = DockSpeedBadgeState(download: .init(number: "124", unit: "М"), upload: .init(number: "24", unit: "К"))
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedSRGB))
+        let format = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+            | CGImageAlphaInfo.premultipliedLast.rawValue
+        func pixels(_ view: DockSpeedBadgeView) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 16,
+                                                  bytesPerRow: 0, space: space, bitmapInfo: format))
+            context.translateBy(x: 0, y: frame.height)
+            context.scaleBy(x: 1, y: -1)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            view.draw(frame)
+            return Data(bytes: try XCTUnwrap(context.data), count: context.bytesPerRow * context.height)
+        }
+        let before = try pixels(view)
+        view.state.download?.number = "126"
+        let after = try pixels(view)
+        XCTAssertFalse(before == after, "A live Dock color space must produce visible, changing digits")
+        let fresh = DockSpeedBadgeView(frame: frame)
+        fresh.state = view.state
+        XCTAssertTrue(try pixels(fresh) == after)
+    }
+
+    private func tilePixels(_ view: NSView) throws -> Data {
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: bitmap.pixelsHigh * bitmap.bytesPerRow)
+    }
+
     private func iconPixels(_ view: NSView, above plate: NSRect) throws -> Data {
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)

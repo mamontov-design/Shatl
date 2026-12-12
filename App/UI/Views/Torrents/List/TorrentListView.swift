@@ -470,10 +470,15 @@ struct TorrentRowPresentationObserver<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var dockSpeedBadgeController: DockSpeedBadgeController? = nil
+}
+
 /// Tells the store's conductor when the list moves too fast to read, and
 /// in Debug shows the readout over the list.
 private struct TorrentListScrollPaceReporting: ViewModifier {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.dockSpeedBadgeController) private var dockSpeedBadges
     let speedometer: TorrentListScrollSpeedometer
     #if DEBUG
     @State private var readout = TorrentListScrollReadout()
@@ -481,7 +486,18 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear(perform: reportToTheConductor)
+            .onAppear {
+                reportToTheConductor()
+                speedometer.onScrollingChange = dockSpeedBadges?.setListScrolling
+                dockSpeedBadges?.setListScrolling(speedometer.isScrolling)
+            }
+            .onScrollPhaseChange { _, phase in
+                speedometer.noteScrollPhase(phase)
+            }
+            .onDisappear {
+                speedometer.noteScrollPhase(.idle)
+                speedometer.onScrollingChange = nil
+            }
             #if DEBUG
             .overlay(alignment: .topTrailing) {
                 if store.preferences.showsListScrollReadout {

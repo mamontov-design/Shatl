@@ -44,8 +44,10 @@ final class TransferRateLimitTests: XCTestCase {
         let started = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000, pollNanoseconds: 50_000_000) {
             (try? await engine.fetchActiveSnapshots().first?.tasterSample?.payloadDownloadedBytes ?? 0) ?? 0 > 0
         }
-        XCTAssertTrue(started)
+        guard started else { return XCTFail("The local download did not start") }
         let initial = try await engine.fetchActiveSnapshots().first?.tasterSample?.payloadDownloadedBytes ?? 0
+        // A profile change during a transfer must preserve the user's cap.
+        try await engine.applyPerformanceSettings(.init(mode: .maximum, downloadLimit: .two))
         let start = ContinuousClock.now
         try await Task.sleep(for: .seconds(6))
         let received = try await engine.fetchActiveSnapshots().first?.tasterSample?.payloadDownloadedBytes ?? 0
@@ -55,11 +57,12 @@ final class TransferRateLimitTests: XCTestCase {
         XCTAssertGreaterThan(received, initial)
         XCTAssertLessThan(Double(received - initial), Double(2 * 1024 * 1024) * seconds + 2 * 1024 * 1024)
         XCTAssertLessThan(received, Int64(seed.payload.count), "LAN must not bypass the budget")
-        try await engine.applyPerformanceSettings(.init(mode: .balanced))
+        try await engine.applyPerformanceSettings(.init(mode: .maximum))
         let finished = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000, pollNanoseconds: 100_000_000) {
             (try? await engine.fetchActiveSnapshots().first?.tasterSample?.selectedRemainingBytes) == 0
         }
-        XCTAssertTrue(finished)
+        guard finished else { return XCTFail("The same download did not finish after lifting the cap") }
+        XCTAssertEqual(try Data(contentsOf: payload), seed.payload, "Changing profiles must preserve every payload byte")
     }
 
     func testPreferencesRoundTripAndLegacyDefaults() throws {

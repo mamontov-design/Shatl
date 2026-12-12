@@ -49,10 +49,13 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         }
     }
 
-    private func makeWindow(store: AppStore, modelsUncoveredDisplay: Bool = false) -> NSWindow {
+    private func makeWindow(store: AppStore, modelsUncoveredDisplay: Bool = false, fullWindow: Bool = false) -> NSWindow {
+        if fullWindow { store.addTorrentReviewPresentWindow() }
         let size = NSSize(width: AddTorrentReviewLayout.minimumWindowWidth, height: AddTorrentReviewLayout.minimumWindowHeight)
         let hosting = NSHostingView(
-            rootView: AddTorrentReviewView()
+            rootView: Group {
+                if fullWindow { AddTorrentReviewWindowRoot() } else { AddTorrentReviewView() }
+            }
                 .environmentObject(store)
                 .frame(width: size.width, height: size.height)
         )
@@ -82,17 +85,28 @@ final class AddTorrentAliasFocusTests: XCTestCase {
     private func editAlias(_ text: String, in window: NSWindow) throws -> NSTextView {
         let field = try XCTUnwrap(allViews(in: try XCTUnwrap(window.contentView))
             .compactMap { $0 as? NSTextField }.first(where: \.isEditable))
-        XCTAssertTrue(window.makeFirstResponder(field))
+        let point = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         return editor
     }
 
     private func pressReturn(in editor: NSTextView, window: NSWindow) throws {
+        XCTAssertTrue(window.firstResponder === editor)
+        try pressReturn(window: window)
+    }
+
+    private func pressReturn(window: NSWindow) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        editor.keyDown(with: event)
+        NSApp.sendEvent(event)
     }
 
     func testReturnFromAliasDownloadsWithTheLastTypedText() async throws {
@@ -133,6 +147,10 @@ final class AddTorrentAliasFocusTests: XCTestCase {
             let measured = await waitForAsyncCondition { await disk.reads > 0 }
             XCTAssertTrue(measured)
             try await Task.sleep(for: .milliseconds(400))
+            try pressReturn(window: window)
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, draft.id, "unfocused Return, reason \(reason)")
+            XCTAssertTrue(bundle.store.torrents.isEmpty)
             let editor = try editAlias("Оставить в окне", in: window)
             try pressReturn(in: editor, window: window)
             try await Task.sleep(for: .milliseconds(150))
@@ -146,18 +164,25 @@ final class AddTorrentAliasFocusTests: XCTestCase {
 
     func testAliasSubmitInBatchDoesNotConfirmTheFollowingDownload() async throws {
         let engine = FakeTorrentEngine()
+        await engine.setNamesDraftsBySource(true)
         let disk = AliasTestDisk(bytes: 4_000_000_000)
-        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = NSTemporaryDirectory()
+        let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, diskSpaceReader: disk)
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        bundle.store.currentAddTorrentDraft = makeDraft(isReady: true)
+        bundle.store.bootstrapRuntimeState()
+        let acceptsDrop = await waitForCondition { bundle.store.acceptsDraggedDownloads }
+        XCTAssertTrue(acceptsDrop)
+        bundle.store.addDraggedDownloads([
+            .torrentFile(URL(fileURLWithPath: "/tmp/First.torrent")),
+            .torrentFile(URL(fileURLWithPath: "/tmp/Second.torrent"))
+        ])
         let review = bundle.store.addTorrentReview
-        review.enqueue(AddTorrentSource(kind: .externalOpen, rawValue: "/tmp/Second.torrent"),
-                       suggestedSavePath: NSTemporaryDirectory(), stopAfterDownload: false,
-                       alias: "", savePathBookmarkData: nil)
         let ready = await waitForCondition { review.items.count == 2 && review.items.allSatisfy { $0.draft.canConfirmDownload } }
         XCTAssertTrue(ready)
         let nextID = try XCTUnwrap(review.items.last?.id)
-        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true)
+        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true, fullWindow: true)
         defer { window.orderOut(nil) }
         window.makeKeyAndOrderFront(nil)
         let measured = await waitForAsyncCondition { await disk.reads > 0 }
@@ -173,6 +198,51 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         XCTAssertEqual(review.draft?.alias, "")
         let calls = await engine.addCallCount()
         XCTAssertEqual(calls, 1)
+        try await Task.sleep(for: .milliseconds(400))
+        let secondEditor = try editAlias("Вторая загрузка", in: window)
+        try pressReturn(in: secondEditor, window: window)
+        let secondAdded = await waitForCondition { bundle.store.torrents.count == 2 }
+        XCTAssertTrue(secondAdded)
+        XCTAssertNil(review.currentItemID)
+        XCTAssertEqual(Set(bundle.store.torrents.compactMap(\.alias)), ["Только первая", "Вторая загрузка"])
+        let totalCalls = await engine.addCallCount()
+        XCTAssertEqual(totalCalls, 2)
+    }
+
+    func testReturnDownloadsEveryDroppedBatchItemWithoutClicking() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setNamesDraftsBySource(true)
+        let disk = AliasTestDisk(bytes: 4_000_000_000)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = NSTemporaryDirectory()
+        let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.bootstrapRuntimeState()
+        let acceptsDrop = await waitForCondition { bundle.store.acceptsDraggedDownloads }
+        XCTAssertTrue(acceptsDrop)
+        bundle.store.addDraggedDownloads([
+            .torrentFile(URL(fileURLWithPath: "/tmp/First.torrent")),
+            .torrentFile(URL(fileURLWithPath: "/tmp/Second.torrent")),
+            .torrentFile(URL(fileURLWithPath: "/tmp/Third.torrent"))
+        ])
+        let review = bundle.store.addTorrentReview
+        let ready = await waitForCondition { review.items.count == 3 && review.items.allSatisfy { $0.draft.canConfirmDownload } }
+        XCTAssertTrue(ready)
+        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true, fullWindow: true)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        for count in 1...3 {
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertFalse(isFieldFocused(in: window))
+            try pressReturn(window: window)
+            let added = await waitForCondition { bundle.store.torrents.count == count }
+            XCTAssertTrue(added, "Return must confirm batch item \(count) without another click")
+            guard added else { return }
+        }
+        XCTAssertNil(review.currentItemID)
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 3)
     }
 
     func testFilesAlreadyInTheWindowDoNotFocusTheAliasFieldAsItIsShown() async throws {

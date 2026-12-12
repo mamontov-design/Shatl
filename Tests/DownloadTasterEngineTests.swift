@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
-import Network
 import XCTest
 @testable import Shatl
 
 @MainActor
 final class DownloadTasterEngineTests: XCTestCase {
     func testColdHintUsesTrackerOnlyAndPreservesAKnownZero() async throws {
-        let tracker = try LocalScrapeTracker()
+        let tracker = try LocalUDPTracker()
         defer { tracker.stop() }
-        let fixture = try EngineFixture.make(named: "Hint", announceURL: "udp://127.0.0.1:\(tracker.port)/announce")
+        let fixture = try EngineFixture.make(named: "Hint", announceURL: tracker.announceURL)
         let engine = LibtorrentEngine(directories: fixture.directories)
         addTeardownBlock { await engine.shutdown(); fixture.remove() }
         let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
@@ -106,65 +105,5 @@ final class DownloadTasterEngineTests: XCTestCase {
             return current.payloadDownloadedBytes >= expected && current.selectedRemainingBytes == 0
         }
         XCTAssertTrue(received, "The two wanted pieces arrived and no selected bytes remain")
-    }
-}
-
-/// A BEP 15 loopback tracker. The connect response echoes the transaction ID
-/// and issues a connection ID. One scrape returns 0 seeds and 17 leechers.
-private nonisolated final class LocalScrapeTracker: @unchecked Sendable {
-    private let listener: NWListener
-    private let queue = DispatchQueue(label: "ShatlTests.LocalScrapeTracker")
-    private let lock = NSLock()
-    private var actions = [UInt8]()
-    // Accessed only on the listener's queue, including stop().
-    private var connections = [NWConnection]()
-    var receivedActions: [UInt8] { lock.withLock { actions } }
-    var port: UInt16 { listener.port?.rawValue ?? 0 }
-
-    init() throws {
-        let parameters = NWParameters.udp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        listener = try NWListener(using: parameters)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { state in
-            switch state {
-            case .ready, .failed: ready.signal()
-            default: break
-            }
-        }
-        listener.newConnectionHandler = { [weak self] connection in
-            guard let self else { return }
-            self.connections.append(connection)
-            connection.start(queue: self.queue)
-            self.receive(connection)
-        }
-        listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
-    }
-
-    func stop() {
-        queue.sync {
-            listener.cancel()
-            connections.forEach { $0.cancel() }
-            connections.removeAll()
-        }
-    }
-
-    private func receive(_ connection: NWConnection) {
-        connection.receiveMessage { [weak self] request, _, _, error in
-            guard let self, error == nil, let request, request.count >= 16 else { connection.cancel(); return }
-            let action = request[11]
-            self.lock.withLock { self.actions.append(action) }
-            var reply = Data([0, 0, 0, action])
-            reply.append(request[12..<16])
-            switch action {
-            case 0: reply.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 7])
-            case 2: reply.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 17])
-            default: connection.cancel(); return
-            }
-            connection.send(content: reply, completion: .contentProcessed { error in
-                if error == nil { self.receive(connection) } else { connection.cancel() }
-            })
-        }
     }
 }

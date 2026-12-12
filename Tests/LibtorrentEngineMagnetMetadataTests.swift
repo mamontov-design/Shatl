@@ -8,6 +8,38 @@ import XCTest
 /// Exercises magnet metadata acquisition and cancellation on the real bridge.
 @MainActor
 final class LibtorrentEngineMagnetMetadataTests: XCTestCase {
+    func testMagnetResolvesFromLocalPeerAndDownloadsMatchingPayload() async throws {
+        let file = EngineFixture.File.random("payload.bin", size: 256 * 1024)
+        let transfer = try await LocalPeerTransfer.start("MagnetTransfer", files: [file], in: self)
+        let fixture = transfer.fixture
+        let destination = transfer.output.appendingPathComponent(file.name)
+        let magnet = "magnet:?xt=urn:btih:\(fixture.infoHashHex)&tr=\(transfer.tracker.announceURL)"
+        let draft = try await transfer.client.prepareDraft(
+            from: .init(kind: .magnet, rawValue: magnet),
+            suggestedSavePath: transfer.output.path,
+            stopAfterDownload: false
+        )
+        XCTAssertEqual(draft.reviewState, .ready)
+        XCTAssertEqual(draft.infoHash?.lowercased(), fixture.infoHashHex)
+        XCTAssertEqual(draft.files.map(\.name), ["payload.bin"])
+        XCTAssertEqual(draft.selectedBytes, Int64(file.data.count))
+        XCTAssertTrue(transfer.tracker.introducedSeed, "The tracker must supply the local peer endpoint")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+
+        let id = UUID()
+        _ = try await transfer.client.addTorrent(using: draft, recordID: id, attemptID: UUID())
+        await transfer.client.releasePreparedDraft(id: draft.id)
+        let completed = await transfer.hasFinished(id)
+        XCTAssertTrue(completed, "The confirmed magnet did not download the payload from the local peer")
+        guard completed else { return }
+        XCTAssertEqual(try Data(contentsOf: destination), file.data)
+        let sent = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000, pollNanoseconds: 100_000_000) {
+            guard let snapshot = try? await transfer.seed.fetchActiveSnapshots().first else { return false }
+            return snapshot.metrics.uploadedBytes >= Int64(file.data.count)
+        }
+        XCTAssertTrue(sent, "The local seed should account for the complete payload")
+    }
+
     func testEngineServesOtherCommandsWhileMagnetMetadataIsPending() async throws {
         let fixture = try EngineFixture.make(named: "MagnetBusy")
         addTeardownBlock { fixture.remove() }

@@ -49,6 +49,16 @@
                ReferencedContainer = "container:Shatl.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B70D60011AAC1000000BB005"
+               BuildableName = "ShatlUITests.xctest"
+               BlueprintName = "ShatlUITests"
+               ReferencedContainer = "container:Shatl.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

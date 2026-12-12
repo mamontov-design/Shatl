@@ -1451,6 +1451,72 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(preparedSources.first?.kind, .externalOpen)
     }
 
+    func testExternallyOpenedTorrentDownloadsAndPersistsAfterReviewConfirmation() async throws {
+        let seed = try LocalWebSeed()
+        addTeardownBlock { seed.stop() }
+        let file = EngineFixture.File.random("review-download.bin", size: 256 * 1024)
+        seed.payload = file.data
+        let fixture = try EngineFixture.make(named: "ExternalReview",
+            webSeedURL: "http://127.0.0.1:\(seed.port)/\(file.name)", files: [file])
+        addTeardownBlock { fixture.remove() }
+        let destination = fixture.rootURL.appendingPathComponent("Confirmed", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let target = destination.appendingPathComponent(file.name)
+        var preferences = Preferences.defaultValue
+        preferences.defaultDownloadPath = destination.path
+        preferences.opensRouterPortAutomatically = false
+        preferences.performanceProfile = .economical
+        preferences.alwaysStopAfterDownload = false
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: fixture.rootURL,
+                                         preferences: preferences, sessionStoreStartupMode: .requiresInitialLoad)
+        addTeardownBlock {
+            _ = await bundle.store.prepareForTermination()
+            await engine.shutdown()
+        }
+
+        bundle.router.receive(urls: [URL(fileURLWithPath: fixture.entry.archivedTorrentPath)])
+        bundle.store.bootstrapRuntimeState()
+        let ready = await waitForCondition(timeoutNanoseconds: 8_000_000_000) {
+            bundle.store.currentAddTorrentDraft?.reviewState == .ready
+        }
+        guard ready else { return XCTFail("Opening the file did not produce a ready review") }
+        let draft = try XCTUnwrap(bundle.store.currentAddTorrentDraft)
+        XCTAssertEqual(bundle.store.presentedModal, .addTorrentReview)
+        XCTAssertEqual(draft.source.kind, .externalOpen)
+        XCTAssertEqual(draft.files.map(\.name), [file.name])
+        XCTAssertTrue(draft.canConfirmDownload)
+        XCTAssertTrue(bundle.store.torrentRowIDs.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertEqual(seed.bytesServed, 0)
+
+        bundle.store.confirmDraft()
+        let finished = await waitForCondition(timeoutNanoseconds: 20_000_000_000, pollNanoseconds: 100_000_000) {
+            bundle.store.torrents.first?.status == .seeding
+        }
+        guard finished else { return XCTFail("The confirmed download did not finish") }
+        let record = try XCTUnwrap(bundle.store.torrents.first)
+        XCTAssertEqual(bundle.store.torrentRowIDs, [record.id])
+        XCTAssertEqual(bundle.store.torrentRowPresentationModel(for: record.id)?.state.status, .seeding)
+        XCTAssertEqual(record.infoHash?.lowercased(), fixture.infoHashHex)
+        XCTAssertEqual(try Data(contentsOf: target), file.data)
+        XCTAssertGreaterThanOrEqual(seed.bytesServed, file.data.count)
+
+        let didSave = await bundle.store.prepareForTermination()
+        XCTAssertTrue(didSave)
+        let session = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        XCTAssertEqual(session.torrents.map(\.torrentID), [record.id])
+        let saved = try XCTUnwrap(session.torrents.first)
+        XCTAssertEqual(saved.originalName, file.name)
+        XCTAssertEqual(saved.progress, 1)
+        XCTAssertEqual(saved.status, .seeding)
+        XCTAssertEqual(saved.selectedFileIndices, [0])
+        XCTAssertEqual(URL(fileURLWithPath: saved.canonicalSavePath).resolvingSymlinksInPath(), destination.resolvingSymlinksInPath())
+        let archiveURL = await bundle.archiveStore.resolveArchiveURL(relativePath: saved.archivedTorrentRelativePath)
+        let archiveFiles = try await engine.inspectTorrentContents(at: archiveURL.path)
+        XCTAssertEqual(archiveFiles.map(\.relativePath), [file.name])
+    }
+
     func testDefaultDownloadBookmarkDataPropagatesToNewDraft() async throws {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)

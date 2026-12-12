@@ -6,7 +6,7 @@ import Foundation
 /// The store serializes these commands with ordinary admissions. Each stage starts only
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
-    static let policyVersion = 21
+    static let policyVersion = 23
     private static let fairWait: TimeInterval = 30 * 60
     private static let protectedService: TimeInterval = 120
     static let probeStartInterval: TimeInterval = 1
@@ -99,6 +99,7 @@ nonisolated struct AdaptiveDownloadTaster {
         var entryAt: Double?
         var raisedAt: Double?
         var speedStart: Double?
+        var wideRequestedAt: Double?
 
         mutating func observeContact(_ item: Input, firstSampleBytes: Int64?, at t: Double) {
             // A restored handle's initial counter may already be positive.
@@ -162,6 +163,8 @@ nonisolated struct AdaptiveDownloadTaster {
     private var credit: [(at: Double, bytes: Int)] = []
     private var turns = 0
     private var capWindow = CapWindow()
+    private var scoutStartDelay: Double = 10
+    private var needsGrowthCheck = false
     private var waitingSince: [UUID: Double] = [:]
     private var previouslyProductive: Set<UUID> = []
     private var yieldedPlace: Set<UUID> = []
@@ -190,6 +193,10 @@ nonisolated struct AdaptiveDownloadTaster {
             turns += 1
         case .cap(let cap):
             probes[id]?.cap = cap
+            if action.reason == .measureSpeedLevel {
+                probes[id]?.speedStart = nil
+                probes[id]?.wideRequestedAt = nil
+            }
             if action.reason == .singleEntry || action.reason == .entryStarted {
                 probes[id]?.entryAt = t
                 probes[id]?.solo = action.reason == .singleEntry
@@ -306,6 +313,15 @@ nonisolated struct AdaptiveDownloadTaster {
         }
         let earlier = rates(ids, from: t - 20, to: t - 10)
         let latest = rates(ids, from: t - 10, to: t)
+        if needsGrowthCheck, t - capWindow.changedAt >= 20, t - capWindow.changedAt < 60,
+           earlier.count == limit, latest.count == limit,
+           ids.allSatisfy({ (series[$0]?.ordinarySince ?? .infinity) <= t - 20 }) {
+            // Compare two complete post-change windows of ordinary payload.
+            let currentRate = latest.values.reduce(0, +)
+            let growing = currentRate > 0 && currentRate >= 1.05 * earlier.values.reduce(0, +)
+            needsGrowthCheck = false
+            scoutStartDelay = growing ? 60 : 20
+        }
         let firstHalf = rates(ids, from: t - 10, to: t - 5)
         let secondHalf = rates(ids, from: t - 5, to: t)
         let fastThreshold = Double(TransferSpeedLevel.hare.threshold)
@@ -390,6 +406,11 @@ nonisolated struct AdaptiveDownloadTaster {
         let sharedRate = latest.values.reduce(0, +)
         // Peer discovery can run in parallel, but only one scout samples at hare speed.
         var canMeasureSpeedLevel = !probes.values.contains { $0.cap >= Self.speedLevelAllowance }
+        // Reserve the next wide measurement for the oldest bandwidth-limited scout.
+        let firstWaiting = running.compactMap { item -> (id: UUID, requested: Double, started: Double)? in
+            guard let probe = probes[item.id], let requested = probe.wideRequestedAt else { return nil }
+            return (item.id, requested, probe.start)
+        }.min { ($0.requested, $0.started) < ($1.requested, $1.started) }?.id
         for (index, item) in running.enumerated() {
             guard var probe = probes[item.id] else { continue }
             if probe.downloadLimit != downloadLimit {
@@ -421,7 +442,7 @@ nonisolated struct AdaptiveDownloadTaster {
                 item, at: t, probe: &probe, targets: targets,
                 sharedRate: sharedRate, width: max(1, width),
                 soloAvailable: probes.count == 1 && (width == 1 || eligible.isEmpty),
-                profile: profile, canMeasureSpeedLevel: canMeasureSpeedLevel)
+                profile: profile, canMeasureSpeedLevel: canMeasureSpeedLevel && (firstWaiting == nil || firstWaiting == item.id))
             probes[item.id] = probe
             if let action {
                 if case .keep = action.operation { return [action] }
@@ -430,7 +451,7 @@ nonisolated struct AdaptiveDownloadTaster {
             }
         }
         // An expired probe can park while another already-vacant scouting place fills.
-        guard ready, width > probes.count, downloadLimit == 0 || t - capWindow.changedAt >= 10,
+        guard ready, width > probes.count, downloadLimit == 0 || t - capWindow.changedAt >= scoutStartDelay,
             (!atProfileLimit && borrowedPlace == nil) || special != nil,
             !probes.values.contains(where: \.solo), !actions.contains(where: { $0.reason == .singleEntry })
         else { return actions }
@@ -485,7 +506,19 @@ nonisolated struct AdaptiveDownloadTaster {
         }
         if probe.contactBytes == nil { probe.contactBytes = item.bytes }
         let age = t - contact
-        if probe.raisedAt == nil, canMeasureSpeedLevel, weak != nil, age < 20,
+        if probe.raisedAt != nil, probe.cap < Self.speedLevelAllowance, probe.wideRequestedAt == nil, let weak,
+           let start = probe.speedStart, t - start >= 4,
+           let useful = series[id]?.rate(from: t - 4, to: t), useful >= 0.85 * Double(probe.cap),
+           let owner = series[weak.id]?.rate(from: t - 4, to: t), 1.35 * owner > Double(probe.cap) {
+            probe.wideRequestedAt = t
+        }
+        let waitingForWide = probe.wideRequestedAt != nil
+        if waitingForWide {
+            // Leave time for the next sample and eight seconds of evidence before contact + 40.
+            if age >= 31 || weak == nil { return park(.probeExpired) }
+            if !canMeasureSpeedLevel { return nil }
+        }
+        if waitingForWide || (probe.raisedAt == nil && age < 20), canMeasureSpeedLevel, weak != nil,
            let bytes = item.bytes, let origin = probe.firstObservedBytes,
            bytes >= origin, bytes - origin >= Self.block {
             let incumbentRate = weak.flatMap { series[$0.id]?.rate(from: t - 5, to: t) } ?? 0
@@ -498,6 +531,15 @@ nonisolated struct AdaptiveDownloadTaster {
             return cap(Self.entry, .singleEntry)
         }
         if let start = probe.entryAt {
+            if let raised = probe.raisedAt, probe.speedStart == nil, t >= raised, item.bytes != nil {
+                probe.speedStart = t
+            }
+            // Parallel discovery can spend most of the contact window waiting for the wide cap.
+            // Once granted, use the first engine sample as the origin and bound even a missing sample.
+            var deadline = contact + 20
+            if probe.cap >= Self.speedLevelAllowance {
+                deadline = min(contact + 40, probe.speedStart.map { $0 + 20 } ?? .infinity)
+            }
             let seconds = t - start
             let total = series[id]?.rate(from: start, to: t)
             let received = total.map { $0 * seconds }
@@ -505,7 +547,7 @@ nonisolated struct AdaptiveDownloadTaster {
                 .init(
                     id: id, operation: op, reason: why, candidateRate: rate, candidateBytes: received,
                     speedSeconds: span, width: width,
-                    soloDecisionAfterDeadline: probe.solo && age > 20 ? true : nil)
+                    soloDecisionAfterDeadline: probe.solo && t > deadline ? true : nil)
             }
             if probe.raisedAt == nil {
                 guard age < 20 else { return evidence(.park, .probeExpired) }
@@ -525,18 +567,15 @@ nonisolated struct AdaptiveDownloadTaster {
                 }
                 return evidence(.cap(allowance), .entryGain)
             }
-            // Start speed evidence at an actual sample after engine acknowledgement. Keep the
-            // original peer deadline, including when the next poll arrives just after it.
-            if probe.speedStart == nil, item.bytes != nil, t >= probe.raisedAt! { probe.speedStart = t }
             let span = probe.speedStart.map { t - $0 } ?? 0
             let fast = probe.speedStart.flatMap { series[id]?.rate(from: $0, to: t) }
-            let end = min(t, contact + 20)
+            let end = min(t, deadline)
             let timeout = evidence(.park, .probeExpired, fast, span)
-            guard let start = probe.speedStart, end - start >= 8, age <= 25,
+            guard let start = probe.speedStart, end - start >= 8, t <= deadline + 5,
                   let first = series[id]?.rate(from: end - 8, to: end - 4),
                   let last = series[id]?.rate(from: end - 4, to: end),
                   let candidateNow = series[id]?.rate(from: end - 2, to: end)
-            else { return age >= 20 ? timeout : nil }
+            else { return t >= deadline ? timeout : nil }
 
             // Require the same candidate to beat the same slow transfer in both windows.
             let stableRate = min(first, last, candidateNow)
@@ -582,7 +621,7 @@ nonisolated struct AdaptiveDownloadTaster {
                     return action
                 }
             }
-            return age >= 20 ? rejection : nil
+            return t >= deadline ? rejection : nil
         }
         guard age < 20 else { return park(.probeExpired) }
         guard let bytes = item.bytes, let origin = probe.contactBytes, bytes >= origin else { return nil }
@@ -661,6 +700,8 @@ nonisolated struct AdaptiveDownloadTaster {
 
     mutating func updateDownloadLimit(_ value: Int) {
         guard capWindow.limit != value else { return }
+        needsGrowthCheck = capWindow.paused && capWindow.limit > 0 && value > capWindow.limit
+        scoutStartDelay = needsGrowthCheck ? 60 : 10
         capWindow = CapWindow()
         capWindow.limit = value
         capWindow.changedAt = previousTime ?? -.infinity
