@@ -158,18 +158,7 @@ private struct AddTorrentReviewWindowContent: View {
                 localeOverride: store.preferences.localeOverride,
                 window: window
             )
-            switch answer {
-            case .goBack:
-                break
-            case .saveToList:
-                // The focus leaves before the window does; see
-                // `AddTorrentReviewWindowFocus`.
-                window.makeFirstResponder(nil)
-                store.saveWaitingDraftsToList()
-            case .close:
-                window.makeFirstResponder(nil)
-                store.dismissModal()
-            }
+            AddTorrentCloseQuestion.apply(answer, about: loss, to: store, window: window)
         }
         return false
     }

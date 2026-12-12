@@ -3563,18 +3563,21 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    /// "Сохранить в список" in the question closing the add window asks:
-    /// every download still waiting goes to the list, each with its own
-    /// files, folder and alias, saved by choice; then the window closes.
-    /// One already in the list or being added is left out, as "Скачать"
-    /// would leave it.
-    func saveWaitingDraftsToList() {
-        guard canAddTorrent else { return }
-        let drafts = addTorrentReview.closingLoss?.savableDrafts ?? []
-        for draft in drafts where !isDuplicateDraft(draft) {
-            startAddition(of: draft, savesToList: true, byChoice: true)
+    /// Save the prepared drafts named in the sheet, with the choices it saw.
+    /// Both closing the window and quitting leave later arrivals for review.
+    @discardableResult
+    func closeReviewedDrafts(_ loss: AddTorrentReviewModel.ClosingLoss, savingToList: Bool) -> Bool {
+        if savingToList {
+            guard canAddTorrent else { return false }
+            let held = Set(addTorrentReview.items.filter { loss.itemIDs.contains($0.id) }.map(\.draft.id))
+            for draft in loss.savableDrafts where held.contains(draft.id) && !isDuplicateDraft(draft) {
+                startAddition(of: draft, savesToList: true, byChoice: true)
+            }
         }
-        dismissModal()
+        addTorrentReview.dismiss(loss)
+        guard addTorrentReview.count == 0 else { return false }
+        if presentedModal == .addTorrentReview { dismissModal() }
+        return true
     }
 
     /// A pending addition for `draft`, which takes the draft's prepared

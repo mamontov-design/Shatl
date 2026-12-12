@@ -31,17 +31,6 @@ enum AddTorrentQuitQuestion {
             localeOverride: store.preferences.localeOverride,
             window: window
         )
-        switch answer {
-        case .goBack:
-            return false
-        case .saveToList:
-            // The focus leaves before the window does; see
-            // `AddTorrentReviewWindowFocus`.
-            window?.makeFirstResponder(nil)
-            store.saveWaitingDraftsToList()
-            return true
-        case .close:
-            return true
-        }
+        return AddTorrentCloseQuestion.apply(answer, about: loss, to: store, window: window, whenQuitting: true)
     }
 }
