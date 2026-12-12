@@ -8,6 +8,44 @@ import XCTest
 
 @MainActor
 final class TransferRateSlidersTests: XCTestCase {
+    func testArrowKeysExposeLocalizedLimitsOnBothNativeSliders() throws {
+        for locale in [LocaleOverride.russian, .english] {
+            let host = NSHostingView(rootView: TransferRateSliders(localeOverride: locale).frame(width: 408))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 408, height: 190),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            let controls = sliders(in: host)
+            XCTAssertEqual(controls.count, 2)
+            let expectedTitles = ["download", "upload"].map {
+                L10n.string("settings.downloads.rate_limits." + $0, localeOverride: locale)
+            }
+            XCTAssertEqual(Set(controls.compactMap { $0.accessibilityLabel() }), Set(expectedTitles))
+            for slider in controls {
+                XCTAssertTrue(window.makeFirstResponder(slider))
+                let arrow = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: [.numericPad, .function], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
+                for (offset, limit) in [0, 15, 10, 5, 2].enumerated() {
+                    if offset > 0 { slider.interpretKeyEvents([arrow]) }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+                    let expected: String
+                    if limit == 0 {
+                        expected = L10n.string("settings.downloads.rate_limits.unlimited", localeOverride: locale)
+                    } else {
+                        let unit = L10n.string("unit.speed.megabytes_per_second", localeOverride: locale)
+                        expected = L10n.format("settings.downloads.rate_limits.up_to", localeOverride: locale,
+                                               defaultValue: "%@", "\(limit) \(unit)")
+                    }
+                    XCTAssertEqual(slider.accessibilityValueDescription(), expected)
+                    XCTAssertEqual(slider.integerValue, 5 - offset)
+                }
+            }
+        }
+    }
+
     func testLimitsRemainIndependentAndKeepTheBlockHeight() throws {
         func content(monochrome: Bool) -> some View {
             TransferRateSliders(localeOverride: .russian)
@@ -23,10 +61,6 @@ final class TransferRateSlidersTests: XCTestCase {
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        func sliders(in view: NSView) -> [NSSlider] {
-            if let slider = view as? NSSlider { return [slider] }
-            return view.subviews.flatMap { sliders(in: $0) }
-        }
         let controls = sliders(in: host)
         XCTAssertEqual(controls.count, 2)
         guard controls.count == 2 else { return }
@@ -76,5 +110,10 @@ final class TransferRateSlidersTests: XCTestCase {
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
                 .write(to: URL(fileURLWithPath: "/tmp/shatl-speed-design-\(name).png"))
         }
+    }
+
+    private func sliders(in view: NSView) -> [NSSlider] {
+        if let slider = view as? NSSlider { return [slider] }
+        return view.subviews.flatMap { sliders(in: $0) }
     }
 }

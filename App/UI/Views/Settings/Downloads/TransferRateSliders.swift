@@ -79,7 +79,8 @@ struct TransferRateSliders: View {
 
             TransferRateTickSlider(
                 value: position,
-                accessibilityTitle: title
+                accessibilityTitle: title,
+                accessibilityLimit: value
             )
             .frame(height: 32)
         }
@@ -95,6 +96,7 @@ private struct TransferRateTickSlider: NSViewRepresentable {
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Binding var value: Double
     var accessibilityTitle: String
+    var accessibilityLimit: String
 
     func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
 
@@ -106,7 +108,6 @@ private struct TransferRateTickSlider: NSViewRepresentable {
         slider.allowsTickMarkValuesOnly = true
         slider.tickMarkPosition = .below
         slider.isContinuous = true
-        slider.setAccessibilityLabel(accessibilityTitle)
         return TransferRateSliderView(slider: slider)
     }
 
@@ -116,6 +117,7 @@ private struct TransferRateTickSlider: NSViewRepresentable {
         slider.trackFillColor = usesMonochrome ? NSColor(Colors.accentMonochrome) : nil
         slider.doubleValue = value
         slider.setAccessibilityLabel(accessibilityTitle)
+        slider.setAccessibilityValueDescription(accessibilityLimit)
         view.updateLabelColors()
     }
 
