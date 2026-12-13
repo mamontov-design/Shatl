@@ -9,6 +9,7 @@ set -euo pipefail
 # This keeps normal Xcode builds independent from Homebrew paths.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT_DIR}/Scripts/vendor-build-common.sh"
 
 LIBTORRENT_VERSION="2.0.14"
 LIBTORRENT_ARCHIVE_NAME="libtorrent-rasterbar-${LIBTORRENT_VERSION}.tar.gz"
@@ -16,11 +17,11 @@ LIBTORRENT_SOURCE_URL="https://github.com/arvidn/libtorrent/releases/download/v$
 LIBTORRENT_ARCHIVE_SHA256="1b0b21b9755b5fbec23ca9ba2d2d10434ecb6711c39f37f5fc9d5aa25cf369c9"
 
 SOURCE_ARCHIVE_PATH="${ROOT_DIR}/Vendor/Sources/${LIBTORRENT_ARCHIVE_NAME}"
-SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src"
+SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src/${ARCH}"
 SOURCE_DIR="${SOURCE_ROOT_DIR}/libtorrent-rasterbar-${LIBTORRENT_VERSION}"
-BUILD_DIR="${ROOT_DIR}/.build/vendor-build/libtorrent-rasterbar-${LIBTORRENT_VERSION}"
-INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/libtorrent/macos-arm64"
-OPENSSL_INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/openssl/macos-arm64"
+BUILD_DIR="${ROOT_DIR}/.build/vendor-build/${ARCH}/libtorrent-rasterbar-${LIBTORRENT_VERSION}"
+INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/libtorrent/macos-${ARCH}"
+OPENSSL_INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/openssl/macos-${ARCH}"
 BOOST_INCLUDE_DIR="${ROOT_DIR}/Vendor/Artifacts/boost/include"
 
 LOCAL_CMAKE_BIN="${ROOT_DIR}/.build/python-tools/cmake/data/bin/cmake"
@@ -90,18 +91,6 @@ EOF
   exit 1
 }
 
-download_sources_if_needed() {
-  mkdir -p "${ROOT_DIR}/Vendor/Sources"
-
-  if [[ -f "${SOURCE_ARCHIVE_PATH}" ]]; then
-    log "Source archive already exists: ${SOURCE_ARCHIVE_PATH}"
-    return
-  fi
-
-  log "Downloading libtorrent ${LIBTORRENT_VERSION} sources"
-  curl -L "${LIBTORRENT_SOURCE_URL}" -o "${SOURCE_ARCHIVE_PATH}"
-}
-
 verify_source_archive() {
   local actual_sha256
   actual_sha256="$(shasum -a 256 "${SOURCE_ARCHIVE_PATH}" | awk '{print $1}')"
@@ -124,14 +113,15 @@ configure_and_build() {
   local ninja_bin="$2"
 
   log "Configuring CMake"
-  "${cmake_bin}" \
+  # Keep the build machine's checkout path out of the vendored archive.
+  CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=\"${ROOT_DIR}/\"=" "${cmake_bin}" \
     -S "${SOURCE_DIR}" \
     -B "${BUILD_DIR}" \
     -G Ninja \
     -DCMAKE_MAKE_PROGRAM="${ninja_bin}" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+    -DCMAKE_OSX_ARCHITECTURES="${ARCH}" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_DIR}" \
     -DBUILD_SHARED_LIBS=OFF \
     -Dpython-bindings=OFF \
@@ -153,33 +143,16 @@ write_metadata() {
   log "Updating vendored artifact metadata"
   local openssl_version
   openssl_version="$(sed -n 's/^- Version: //p' "${OPENSSL_INSTALL_DIR}/BUILD-METADATA.md" | head -n 1)"
-  cat > "${ROOT_DIR}/Vendor/Artifacts/VENDOR-METADATA.md" <<EOF
-# Vendored Artifacts
-
-Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
-
-## libtorrent
+  cat > "${INSTALL_DIR}/BUILD-METADATA.md" <<EOF
+# libtorrent Build Metadata
 
 - Version: ${LIBTORRENT_VERSION}
 - Source: ${LIBTORRENT_SOURCE_URL}
 - Source SHA-256: ${LIBTORRENT_ARCHIVE_SHA256}
+- Architecture: ${ARCH}
+- Deployment target: macOS ${MACOSX_DEPLOYMENT_TARGET}
+- OpenSSL: ${openssl_version}
 - Linkage: static
-- Artifact: \`Vendor/Artifacts/libtorrent/macos-arm64/lib/libtorrent-rasterbar.a\`
-
-## OpenSSL
-
-- Version: ${openssl_version}
-- Source: vendored static build produced by \`Scripts/build-openssl.sh\`
-- Artifact root: \`Vendor/Artifacts/openssl/macos-arm64\`
-- Artifacts:
-  - \`Vendor/Artifacts/openssl/macos-arm64/lib/libssl.a\`
-  - \`Vendor/Artifacts/openssl/macos-arm64/lib/libcrypto.a\`
-  - \`Vendor/Artifacts/openssl/macos-arm64/include/openssl/\`
-
-## Notes
-
-Normal application builds and vendored artifact rebuilds do not depend on Homebrew paths.
-Rebuilds use vendored OpenSSL artifacts and a local CMake/Ninja toolchain.
 EOF
 }
 
@@ -193,7 +166,7 @@ main() {
   ninja_bin="$(find_ninja)"
 
   build_openssl_if_needed
-  download_sources_if_needed
+  download_source_archive "${LIBTORRENT_SOURCE_URL}" "${SOURCE_ARCHIVE_PATH}"
   verify_source_archive
   extract_sources
   configure_and_build "${cmake_bin}" "${ninja_bin}"

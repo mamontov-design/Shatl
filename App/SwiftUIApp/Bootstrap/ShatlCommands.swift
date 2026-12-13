@@ -90,7 +90,7 @@ struct ShatlCommands: Commands {
             Button {
                 TorrentSelectionActions.revealInFinder(in: store)
             } label: {
-                Label("torrent.action.reveal_in_finder", systemImage: "finder")
+                Label("torrent.action.reveal_in_finder", systemImage: ShatlSystemSymbol.revealInFinder)
             }
             // As in Music and Photos.
             .keyboardShortcut("r", modifiers: [.command, .shift])

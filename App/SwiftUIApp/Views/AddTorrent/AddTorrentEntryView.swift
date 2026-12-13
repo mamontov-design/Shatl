@@ -45,7 +45,7 @@ struct AddTorrentEntryView: View {
 
     /// The modal's padding; the window's corners are rounder on macOS 26.
     private static var modalPadding: CGFloat {
-        if #available(macOS 27.0, *) { 16 } else { 18 }
+        ShatlCornerRadius.usesTahoeWindowCorners ? 18 : 16
     }
 
     var body: some View {
@@ -149,9 +149,9 @@ struct AddTorrentEntryView: View {
         addTorrentBoxContent
             .padding(12)
             .frame(width: 250)
-            .glassEffect(
-                .regular.tint(.accent.opacity(ShatlGlassTint.subtleOpacity)),
-                in: addTorrentBoxShape
+            .shatlControlBackground(
+                in: addTorrentBoxShape,
+                tint: .accent.opacity(ShatlGlassTint.subtleOpacity)
             )
             .background { addTorrentBoxShadow }
     }
@@ -195,18 +195,7 @@ struct AddTorrentEntryView: View {
         )
     }
 
-    @ViewBuilder
     private var chooseFileButton: some View {
-        if hasMagnetInput {
-            chooseFileButtonContent
-                .buttonStyle(.glass)
-        } else {
-            chooseFileButtonContent
-                .buttonStyle(.glassProminent)
-        }
-    }
-
-    private var chooseFileButtonContent: some View {
         Button {
             presentTorrentFilePicker()
         } label: {
@@ -219,6 +208,7 @@ struct AddTorrentEntryView: View {
             )
             .frame(maxWidth: .infinity)
         }
+        .shatlActionButtonStyle(prominent: !hasMagnetInput)
         .controlSize(.large)
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -266,7 +256,7 @@ struct AddTorrentEntryView: View {
                 }
                 .labelStyle(.iconOnly)
             }
-            .buttonStyle(.glassProminent)
+            .shatlActionButtonStyle(prominent: true)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(!hasMagnetInput)

@@ -14,3 +14,9 @@ xcuserdata/
 
 # Downloaded third-party source archives
 Vendor/Sources/
+
+# Intel dependency rebuilds also install development files locally.
+Vendor/Artifacts/*/macos-x86_64/include/
+Vendor/Artifacts/*/macos-x86_64/share/
+Vendor/Artifacts/*/macos-x86_64/lib/cmake/
+Vendor/Artifacts/*/macos-x86_64/lib/pkgconfig/

@@ -95,7 +95,6 @@ private struct AddTorrentReviewSearchModifier: ViewModifier {
                 prompt: Text(prompt)
             )
             .searchFocused($isSearchFocused)
-            .searchToolbarBehavior(.automatic)
             .onChange(of: resetKey) { _, _ in
                 searchText = ""
                 isSearchFocused = false
@@ -453,20 +452,20 @@ enum AddTorrentReviewLayout {
     /// The window's corners are rounder on macOS 26: the buttons and cards
     /// near them keep more room, so the two curves sit together.
     static var settingsColumnPadding: CGFloat {
-        if #available(macOS 27.0, *) { 12 } else { 18 }
+        ShatlCornerRadius.usesTahoeWindowCorners ? 18 : 12
     }
     static let leftColumnOutlineWidth: CGFloat = 1
     /// The summary card's distance from the window's edges, below and at
     /// the sides: 12 pt, and 8 pt on macOS 26, where the window's rounder
     /// corner leaves the card's corner one gap all round.
     static var summaryInset: CGFloat {
-        if #available(macOS 27.0, *) { 12 } else { 8 }
+        ShatlCornerRadius.usesTahoeWindowCorners ? 8 : 12
     }
     /// The summary card grows with the files' side up to this width, then
     /// stands in the middle of it as the window is widened further: 396 pt,
     /// and 404 pt on macOS 26 (the owner's measures, November 2026).
     static var summaryMaximumWidth: CGFloat {
-        if #available(macOS 27.0, *) { 396 } else { 404 }
+        ShatlCornerRadius.usesTahoeWindowCorners ? 404 : 396
     }
 
     static let standardListItemHeight: CGFloat = 32
@@ -689,10 +688,7 @@ private struct AddTorrentFileListItem<SelectionControl: View>: View {
 
     private var stickyBackground: some View {
         Color.clear
-            .glassEffect(
-                .regular.interactive(false),
-                in: Rectangle()
-            )
+            .shatlControlBackground(in: Rectangle())
     }
 
     private var hierarchyGuides: some View {

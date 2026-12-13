@@ -437,9 +437,13 @@ enum ShatlCornerRadius {
     /// as a download card is, so the mark stands 10 pt in, as there.
     static let containerSelectionCorner: CGFloat = 18
 
-    /// A window's corner as macOS rounds it: 16 pt, and 26 pt on macOS 26.
+    /// Tahoe's rounder window needs larger insets around controls.
+    static let usesTahoeWindowCorners = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
+
     static var window: CGFloat {
-        if #available(macOS 27.0, *) { 16 } else { 26 }
+        if #available(macOS 27.0, *) { 16 }
+        else if #available(macOS 26.0, *) { 26 }
+        else { 10 }
     }
 
     /// The corner of a shape nested in a rounder one. The gap between the two

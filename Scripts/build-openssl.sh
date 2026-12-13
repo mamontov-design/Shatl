@@ -9,15 +9,16 @@ set -euo pipefail
 # This keeps the libtorrent rebuild pipeline independent from Homebrew.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT_DIR}/Scripts/vendor-build-common.sh"
 
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.6.1}"
 OPENSSL_ARCHIVE_NAME="openssl-${OPENSSL_VERSION}.tar.gz"
 OPENSSL_SOURCE_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/${OPENSSL_ARCHIVE_NAME}"
 
 SOURCE_ARCHIVE_PATH="${ROOT_DIR}/Vendor/Sources/${OPENSSL_ARCHIVE_NAME}"
-SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src"
+SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src/${ARCH}"
 SOURCE_DIR="${SOURCE_ROOT_DIR}/openssl-${OPENSSL_VERSION}"
-INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/openssl/macos-arm64"
+INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/openssl/macos-${ARCH}"
 
 log() {
   printf '\n[%s] %s\n' "build-openssl" "$1"
@@ -29,18 +30,6 @@ require_command() {
     echo "Required command not found: ${name}" >&2
     exit 1
   fi
-}
-
-download_sources_if_needed() {
-  mkdir -p "${ROOT_DIR}/Vendor/Sources"
-
-  if [[ -f "${SOURCE_ARCHIVE_PATH}" ]]; then
-    log "Source archive already exists: ${SOURCE_ARCHIVE_PATH}"
-    return
-  fi
-
-  log "Downloading OpenSSL ${OPENSSL_VERSION} sources"
-  curl -L "${OPENSSL_SOURCE_URL}" -o "${SOURCE_ARCHIVE_PATH}"
 }
 
 extract_sources() {
@@ -65,21 +54,21 @@ configure_and_build() {
     export CXX="${CXX:-$(xcrun --find clang++)}"
     export SDKROOT="${SDKROOT:-${sdk_root}}"
     export CPPFLAGS="${CPPFLAGS:-} -isysroot ${SDKROOT}"
-    export CFLAGS="${CFLAGS:-} -arch arm64 -isysroot ${SDKROOT}"
-    export CXXFLAGS="${CXXFLAGS:-} -arch arm64 -isysroot ${SDKROOT}"
-    export LDFLAGS="${LDFLAGS:-} -arch arm64 -isysroot ${SDKROOT}"
+    export CFLAGS="${CFLAGS:-} -arch ${ARCH} -isysroot ${SDKROOT}"
+    export CXXFLAGS="${CXXFLAGS:-} -arch ${ARCH} -isysroot ${SDKROOT}"
+    export LDFLAGS="${LDFLAGS:-} -arch ${ARCH} -isysroot ${SDKROOT}"
 
     perl ./Configure \
-      darwin64-arm64-cc \
+      "darwin64-${ARCH}-cc" \
       no-shared \
       no-tests \
       no-module \
       no-apps \
-      --prefix="${INSTALL_DIR}" \
-      --openssldir="${INSTALL_DIR}/ssl"
+      --prefix=/usr/local \
+      --openssldir=/etc/ssl
 
     make -j "$(sysctl -n hw.ncpu 2>/dev/null || echo 8)"
-    make install_sw
+    make install_sw INSTALLTOP="${INSTALL_DIR}"
   )
 }
 
@@ -92,6 +81,8 @@ Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
 
 - Version: ${OPENSSL_VERSION}
 - Source: ${OPENSSL_SOURCE_URL}
+- Architecture: ${ARCH}
+- Deployment target: macOS ${MACOSX_DEPLOYMENT_TARGET}
 - Linkage: static
 - Artifacts:
   - \`lib/libssl.a\`
@@ -107,7 +98,7 @@ main() {
   require_command tar
   require_command xcrun
 
-  download_sources_if_needed
+  download_source_archive "${OPENSSL_SOURCE_URL}" "${SOURCE_ARCHIVE_PATH}"
   extract_sources
   configure_and_build
   write_metadata

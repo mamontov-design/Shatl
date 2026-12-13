@@ -21,7 +21,7 @@
 
 ## Build and verification
 
-The project targets Apple Silicon and macOS 26+ and is built with Xcode 27. If
+The project targets Apple Silicon and Intel Macs running macOS 15.0+ and is built with Xcode 27. If
 `xcode-select` points at CommandLineTools, use Xcode explicitly:
 
 ```sh

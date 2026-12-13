@@ -5,11 +5,6 @@ import AppKit
 import Combine
 import SwiftUI
 
-enum ShatlBrandRenderingMode {
-    case glass
-    case flat
-}
-
 struct ShatlWordmark: View {
     let artworkAlignment: Alignment
     let isInteractive: Bool
@@ -78,15 +73,6 @@ struct ShatlWordmark: View {
         selection?.wrappedValue ?? localSelection
     }
 
-    /// Glass on macOS 27; flat on macOS 26.
-    private var renderingMode: ShatlBrandRenderingMode {
-        if #available(macOS 27.0, *) {
-            .glass
-        } else {
-            .flat
-        }
-    }
-
     var body: some View {
         ZStack(alignment: artworkAlignment) {
             ShatlTypeWordmarkArtwork(
@@ -101,8 +87,7 @@ struct ShatlWordmark: View {
 
             TimelineView(.animation(paused: !playsLogomark)) { context in
                 ShatlLogomarkArtwork(
-                    animationPhase: logomarkAnimationState.phase(at: context.date, reduceMotion: reduceMotion),
-                    renderingMode: renderingMode
+                    animationPhase: logomarkAnimationState.phase(at: context.date, reduceMotion: reduceMotion)
                 )
             }
                 .frame(width: 84, height: 84)
@@ -382,7 +367,6 @@ private struct ShatlLogomarkArtwork: View {
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
 
     let animationPhase: CGFloat
-    let renderingMode: ShatlBrandRenderingMode
 
     private var strokeWidth: CGFloat {
         ShatlBrandAnimation.strokeWidth(
@@ -392,7 +376,7 @@ private struct ShatlLogomarkArtwork: View {
     }
 
     private var strokeOpacity: Double {
-        guard renderingMode == .glass else { return 1 }
+        guard #available(macOS 27.0, *) else { return 1 }
 
         return ShatlBrandAnimation.interpolatedOpacity(
             phase: animationPhase,
@@ -402,7 +386,7 @@ private struct ShatlLogomarkArtwork: View {
     }
 
     private var starOpacity: Double {
-        guard renderingMode == .glass else { return 1 }
+        guard #available(macOS 27.0, *) else { return 1 }
 
         return ShatlBrandAnimation.interpolatedOpacity(
             phase: animationPhase,
@@ -438,19 +422,16 @@ private struct ShatlLogomarkArtwork: View {
         .frame(width: 84, height: 84)
     }
 
-    /// Flat is macOS 26 (see `ShatlWordmark.renderingMode`): the
-    /// letter and the star take the glass's colors as solid ones, over a
-    /// plain shape.
+    /// On earlier systems the letter and star use the glass colors as solid fills.
     @ViewBuilder
     private var backgroundLayer: some View {
-        switch renderingMode {
-        case .glass:
+        if #available(macOS 27.0, *) {
             Color.clear
                 .glassEffect(
                     .regular.tint(.accent.opacity(ShatlGlassTint.subtleOpacity)),
                     in: ShatlLogomarkAppShape()
                 )
-        case .flat:
+        } else {
             ShatlLogomarkAppShape()
                 .fill(ShatlColor.backgroundSecondary)
                 .overlay {
@@ -462,8 +443,7 @@ private struct ShatlLogomarkArtwork: View {
 
     @ViewBuilder
     private var aLayer: some View {
-        switch renderingMode {
-        case .glass:
+        if #available(macOS 27.0, *) {
             ShatlLogomarkAStrokeShape()
                 .stroke(
                     aColor,
@@ -473,7 +453,7 @@ private struct ShatlLogomarkArtwork: View {
                     .clear.tint(aColor),
                     in: ShatlLogomarkAStrokeGlassShape(lineWidth: strokeWidth)
                 )
-        case .flat:
+        } else {
             ShatlLogomarkAStrokeShape()
                 .stroke(
                     aColor,
@@ -487,14 +467,13 @@ private struct ShatlLogomarkArtwork: View {
         if usesMonochrome {
             ShatlMonochromeStar(shape: ShatlLogomarkStarMorphShape(progress: animationPhase))
         } else {
-            switch renderingMode {
-            case .glass:
+            if #available(macOS 27.0, *) {
                 ShatlLogomarkStarMorphShape(progress: animationPhase)
                     .glassEffect(
                         .clear.tint(starColor),
                         in: ShatlLogomarkStarMorphShape(progress: animationPhase)
                     )
-            case .flat:
+            } else {
                 ShatlLogomarkStarMorphShape(progress: animationPhase)
                     .fill(starColor)
             }
