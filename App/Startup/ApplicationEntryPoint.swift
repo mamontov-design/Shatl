@@ -10,6 +10,20 @@ import SwiftUI
 @main
 enum ApplicationEntryPoint {
     static func main() {
+        #if DEBUG
+        if LaunchMode.current == .performanceBench {
+            // A restored, windowless XCTest host can suppress even an explicitly
+            // presented scene. Ignore restoration for this process only.
+            let defaults = UserDefaults.standard
+            var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            arguments["ApplePersistenceIgnoreState"] = true
+            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+            // Only the isolated bench times AppKit's synchronous event dispatch.
+            _ = BenchEventApplication.shared
+            PerformanceBenchApplication.main()
+            return
+        }
+        #endif
         guard usesSingleInstanceLock(LaunchMode.current) else {
             DesktopApplication.main()
             return

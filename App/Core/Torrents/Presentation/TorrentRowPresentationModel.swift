@@ -43,6 +43,13 @@ final class TorrentRowPresentationModel: ObservableObject, Identifiable {
     @Published private(set) var state: TorrentRowState
     #if DEBUG
     var presentationJournal: DownloadQueueJournal?
+    private(set) var publishingWithoutMotion = false
+
+    func updateBenchNumbers(_ state: TorrentRowState, animated: Bool) {
+        publishingWithoutMotion = !animated
+        defer { publishingWithoutMotion = false }
+        update(state: state)
+    }
     #endif
 
     init(state: TorrentRowState) {
@@ -53,6 +60,7 @@ final class TorrentRowPresentationModel: ObservableObject, Identifiable {
     func update(state newState: TorrentRowState) {
         guard state != newState else { return }
         #if DEBUG
+        PerformanceBenchRecorder.current?.counts.published += 1
         if let presentationJournal, presentationJournal.diagnosticsEnabled {
             presentationJournal.recordRowPresentation(id: id, previous: state, current: newState)
         }

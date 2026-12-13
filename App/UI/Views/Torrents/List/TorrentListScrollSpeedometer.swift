@@ -6,6 +6,95 @@ import Observation
 import QuartzCore
 import SwiftUI
 
+#if DEBUG
+/// The live pace latches fast scrolling until the list comes to rest. On
+/// the bench use its measured speed, so slow motion can reopen the viewport.
+nonisolated struct BenchScrollGate {
+    enum Phase: Equatable {
+        case idle, holding, reading(Int), settling
+    }
+    static let resumeSpeed = 700.0
+    static let confirmation = 0.15
+    static let visibleDelay = 0.5
+    let staged: Bool
+    private(set) var phase: Phase = .idle
+    private var fast = false
+    private var direction = 0
+    private var openAt: Double?
+    private var stillAt: Double?
+    private var releaseAt: Double?
+
+    init(staged: Bool = false) { self.staged = staged }
+
+    var nextCheck: Double? {
+        if let stillAt { return min(stillAt, openAt ?? stillAt) }
+        return releaseAt
+    }
+
+    mutating func input(at time: Double, speed: Double? = nil, direction: Int = 0) {
+        if staged {
+            phase = .holding
+            stillAt = time + Self.visibleDelay
+            releaseAt = time + TorrentListScrollPace.calmAfter
+            return
+        }
+        if stillAt == nil {
+            phase = .holding
+            openAt = time + Self.confirmation
+            fast = false
+            self.direction = 0
+        }
+        stillAt = time + TorrentListScrollPace.stillAfter
+        releaseAt = time + TorrentListScrollPace.calmAfter
+        if direction != 0 { self.direction = direction }
+        if let speed {
+            if speed > TorrentListScrollPace.fastSpeed {
+                fast = true
+                phase = .holding
+                openAt = nil
+            } else if fast {
+                openAt = speed < Self.resumeSpeed ? (openAt ?? time + Self.confirmation) : nil
+            }
+        }
+        advance(to: time, native: false)
+    }
+
+    mutating func endNative(at time: Double) {
+        guard phase != .idle else { return }
+        if staged {
+            input(at: time)
+            return
+        }
+        releaseAt = time + TorrentListScrollPace.calmAfter
+        // A very short gesture still gets the initial quiet interval.
+        if phase != .holding { stillAt = nil; phase = .settling }
+    }
+
+    mutating func advance(to time: Double, native: Bool) {
+        if staged && native {
+            // No timer while the finger rests or momentum runs. The native
+            // end event starts both deadlines from the actual stop.
+            stillAt = nil
+            releaseAt = nil
+            return
+        }
+        if let stillAt, time >= stillAt {
+            self.stillAt = nil
+            openAt = nil
+            phase = .settling
+            if native { releaseAt = nil }
+        } else if let openAt, time >= openAt {
+            self.openAt = nil
+            fast = false
+            phase = .reading(direction)
+        } else if case .reading = phase {
+            phase = .reading(direction)
+        }
+        if let releaseAt, time >= releaseAt, !native { self = Self(staged: staged) }
+    }
+}
+#endif
+
 /// Tells how fast the list of downloads moves, from where its clip view
 /// stands, and says when it becomes too fast to read and when it calms
 /// down (`TorrentListScrollPace`). It reads AppKit directly and redraws
@@ -20,12 +109,83 @@ final class TorrentListScrollSpeedometer {
     private enum Movement { case idle, native, clip }
     private var movement = Movement.idle {
         didSet {
+            #if DEBUG
+            if onBenchPhase != nil, movement != oldValue {
+                if movement == .native {
+                    noteBenchScroll()
+                } else if oldValue == .native {
+                    let previous = gate.phase
+                    gate.endNative(at: CACurrentMediaTime())
+                    if gate.phase != previous { onBenchPhase?(gate.phase) }
+                    scheduleStillCheck()
+                }
+            }
+            // Keep the hold through native deceleration, even between sparse moves.
+            // Start the cooldown at native idle, not at the last nonzero delta.
+            if movement != oldValue && (movement == .native || oldValue == .native) {
+                // A second gesture can interrupt the long cooldown. Let the next
+                // clip move schedule the gauge's shorter zero-speed check.
+                if oldValue == .idle, movement == .native, onBenchScrollHoldChange != nil, readout != nil {
+                    stillCheck?.cancel()
+                    stillCheck = nil
+                }
+                if onBenchPhase == nil { noteBenchScroll() }
+            }
+            #endif
             if (oldValue == .idle) != (movement == .idle) { onScrollingChange?(isScrolling) }
         }
     }
     var isScrolling: Bool { movement != .idle }
 
+    #if DEBUG
+    private(set) var benchMomentum = false
+    var onBenchPhase: ((BenchScrollGate.Phase) -> Void)?
+    var onBenchViewportAvailable: (() -> Void)?
+    private var gate = BenchScrollGate()
+    private var gateWake: Double?
+
+    func configureBenchGate(staged: Bool) {
+        guard gate.staged != staged else { return }
+        gate = BenchScrollGate(staged: staged)
+    }
+
+    // Only the isolated bench connects this alternative to onFastChange.
+    // The single existing still check reads the latest deadline at each wake.
+    var onBenchScrollHoldChange: (@MainActor (Bool) -> Void)?
+    private var benchReleaseAt: CFTimeInterval?
+
+    func noteBenchScroll(direction: Int = 0) {
+        if let onBenchPhase {
+            let previous = gate.phase
+            gate.input(at: CACurrentMediaTime(), speed: direction == 0 ? nil : pace.speed, direction: direction)
+            if previous != gate.phase { onBenchPhase(gate.phase) }
+            // A wheel event can interrupt the cooldown before the clip moves.
+            if let wake = gateWake, let next = gate.nextCheck, next < wake {
+                stillCheck?.cancel()
+                stillCheck = nil
+                gateWake = nil
+            }
+            scheduleStillCheck()
+            return
+        }
+        guard let onBenchScrollHoldChange else { return }
+        let wasHolding = benchReleaseAt != nil
+        benchReleaseAt = CACurrentMediaTime() + TorrentListScrollPace.calmAfter
+        if !wasHolding { onBenchScrollHoldChange(true) }
+        scheduleStillCheck()
+    }
+
+    private func endBenchHold() {
+        guard benchReleaseAt != nil else { return }
+        benchReleaseAt = nil
+        onBenchScrollHoldChange?(false)
+    }
+    #endif
+
     func noteScrollPhase(_ phase: ScrollPhase) {
+        #if DEBUG
+        benchMomentum = phase == .decelerating
+        #endif
         switch phase {
         case .interacting, .decelerating, .animating: movement = .native
         case .idle: movement = .idle
@@ -60,7 +220,11 @@ final class TorrentListScrollSpeedometer {
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: nil
             ) { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
-                    if window?.occlusionState.contains(.visible) != true { self?.movement = .idle }
+                    let visible = window?.occlusionState.contains(.visible) == true
+                    if !visible { self?.movement = .idle }
+                    #if DEBUG
+                    if visible { self?.onBenchViewportAvailable?() }
+                    #endif
                 }
             }
         }
@@ -85,6 +249,12 @@ final class TorrentListScrollSpeedometer {
         windowObservation = nil
         movement = .idle
         clip = nil
+        #if DEBUG
+        endBenchHold()
+        if gate.phase != .idle { onBenchPhase?(.idle) }
+        gate = BenchScrollGate(staged: gate.staged)
+        gateWake = nil
+        #endif
         stillCheck?.cancel()
         stillCheck = nil
         let wasFast = pace.isFast
@@ -98,6 +268,9 @@ final class TorrentListScrollSpeedometer {
         let origin = clip.bounds.origin.y
         pace.note(origin: Double(origin), at: CACurrentMediaTime())
         if origin != lastOrigin {
+            #if DEBUG
+            let direction = origin > lastOrigin ? 1 : -1
+            #endif
             lastOrigin = origin
             if movement == .idle {
                 movement = .clip
@@ -105,6 +278,9 @@ final class TorrentListScrollSpeedometer {
                 stillCheck?.cancel()
                 stillCheck = nil
             }
+            #if DEBUG
+            noteBenchScroll(direction: direction)
+            #endif
         }
         report(wasFast: wasFast)
         scheduleStillCheck()
@@ -115,10 +291,16 @@ final class TorrentListScrollSpeedometer {
     /// later if the list has moved since.
     private func scheduleStillCheck() {
         guard stillCheck == nil else { return }
+        #if DEBUG
+        if movement == .native && benchReleaseAt != nil && (readout == nil || pace.speed == 0) { return }
+        #endif
         stillCheck = Task { @MainActor [weak self] in
             while true {
                 guard !Task.isCancelled else { return }
                 guard let self, let next = self.nextStillCheck() else { break }
+                #if DEBUG
+                if self.onBenchPhase != nil { self.gateWake = next }
+                #endif
                 let wait = next - CACurrentMediaTime()
                 if wait > 0 {
                     try? await Task.sleep(for: .seconds(wait))
@@ -131,6 +313,17 @@ final class TorrentListScrollSpeedometer {
                    now >= last + TorrentListScrollPace.stillAfter {
                     self.movement = .idle
                 }
+                #if DEBUG
+                if let onBenchPhase = self.onBenchPhase {
+                    self.gateWake = nil
+                    let previous = self.gate.phase
+                    self.gate.advance(to: now, native: self.movement == .native)
+                    if previous != self.gate.phase { onBenchPhase(self.gate.phase) }
+                }
+                if self.movement == .idle, let deadline = self.benchReleaseAt, now >= deadline {
+                    self.endBenchHold()
+                }
+                #endif
                 self.report(wasFast: wasFast)
             }
             self?.stillCheck = nil
@@ -138,9 +331,24 @@ final class TorrentListScrollSpeedometer {
     }
 
     private func nextStillCheck() -> CFTimeInterval? {
+        #if DEBUG
+        if onBenchPhase != nil, let next = gate.nextCheck {
+            return min(next, pace.nextStillCheck(after: CACurrentMediaTime()) ?? next)
+        }
+        #endif
         if movement == .clip, let last = pace.lastMoveAt {
             return last + TorrentListScrollPace.stillAfter
         }
+        #if DEBUG
+        if let benchReleaseAt {
+            // The velocity can reach zero while a gesture or the hold is still
+            // active. Share this check with the gauge, keeping the hold intact.
+            if readout != nil, pace.speed > 0, let last = pace.lastMoveAt {
+                return last + TorrentListScrollPace.stillAfter
+            }
+            return movement == .native ? nil : benchReleaseAt
+        }
+        #endif
         return pace.nextStillCheck(after: CACurrentMediaTime())
     }
 
@@ -149,7 +357,7 @@ final class TorrentListScrollSpeedometer {
             onFastChange?(pace.isFast)
         }
         #if DEBUG
-        readout?.show(speed: pace.speed, isFast: pace.isFast, at: CACurrentMediaTime())
+        readout?.show(speed: pace.speed, isFast: benchReleaseAt != nil || pace.isFast, at: CACurrentMediaTime())
         #endif
     }
 }

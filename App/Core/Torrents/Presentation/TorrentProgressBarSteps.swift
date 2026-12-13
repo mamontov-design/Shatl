@@ -29,10 +29,13 @@ nonisolated enum TorrentProgressBarSteps {
         _ progress: Double,
         simplification: CardSimplificationLevel = .full
     ) -> Double {
-        guard progress.isFinite else { return 0 }
+        displayedProgress(progress, middleStep: middleStepPercent(for: simplification))
+    }
+
+    static func displayedProgress(_ progress: Double, middleStep: Int) -> Double {
+        guard progress.isFinite, middleStep > 0 else { return 0 }
 
         let percent = Int((min(max(progress, 0), 1) * 100).rounded(.down))
-        let middleStep = middleStepPercent(for: simplification)
         let step: Int
         if percent >= fineStepsFromPercent {
             step = 1

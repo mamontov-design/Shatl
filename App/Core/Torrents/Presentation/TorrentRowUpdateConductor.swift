@@ -3,6 +3,13 @@
 
 import Foundation
 
+#if DEBUG
+nonisolated struct BenchViewport: Equatable {
+    var visible: [UUID]
+    var ahead: UUID?
+}
+#endif
+
 /// When each card shows its new numbers.
 ///
 /// The engine reports once a second, and every card used to take its new
@@ -59,6 +66,9 @@ final class TorrentRowUpdateConductor {
         weak var model: TorrentRowPresentationModel?
         var state: TorrentRowState
         var due: ContinuousClock.Instant
+        #if DEBUG
+        var changedAt: ContinuousClock.Instant?
+        #endif
     }
 
     private var waiting: [UUID: Waiting] = [:]
@@ -69,6 +79,97 @@ final class TorrentRowUpdateConductor {
     private let schedulesWakes: Bool
     private var wake: Task<Void, Never>?
     private var wakeAt: ContinuousClock.Instant?
+
+    #if DEBUG
+    private var benchViewport: ((Int) -> BenchViewport?)?
+    private var benchPhase: BenchScrollGate.Phase = .idle
+    private var stagedResume = false
+    private var benchBeatAt: ContinuousClock.Instant?
+    private var backgroundOrder: [UUID] = []
+    private var backgroundCursor = 0
+    static let backgroundSeconds = 5
+
+    func useBenchViewport(staged: Bool = false, _ viewport: @escaping (Int) -> BenchViewport?) {
+        benchViewport = viewport
+        stagedResume = staged
+        backgroundOrder = arrangedIDs.sorted { Self.shuffleKey(of: $0) < Self.shuffleKey(of: $1) }
+        backgroundCursor = 0
+        let time = now()
+        for id in waiting.keys { waiting[id]?.changedAt = time }
+        cancelWake()
+        scheduleWake()
+    }
+
+    func setBenchPhase(_ phase: BenchScrollGate.Phase) {
+        guard benchViewport != nil, phase != benchPhase else { return }
+        benchPhase = phase
+        listMovesFast = phase == .holding
+        if listMovesFast { cancelWake() } else { scheduleWake() }
+    }
+
+    func benchViewportAvailable() {
+        if benchViewport != nil, wake == nil { scheduleWake() }
+    }
+
+    /// Read the clip only on a beat with work. Never replay missed beats.
+    private func publishBenchBeat(_ viewport: (Int) -> BenchViewport?) {
+        let time = now()
+        if let beat = benchBeatAt, time + .milliseconds(2) < beat { scheduleWake(); return }
+        benchBeatAt = time + .seconds(1.0 / Double(Self.beatsPerSecond))
+        let direction: Int
+        if case .reading(let sign) = benchPhase { direction = sign } else { direction = 0 }
+        let recorder = PerformanceBenchRecorder.current
+        let began = recorder == nil ? nil : ContinuousClock.now
+        // When the window is hidden, wait for visibility/layout or new data.
+        guard let view = viewport(direction) else { return }
+        defer { scheduleWake() }
+        if let began, let recorder {
+            recorder.counts.visibilityMS += Self.seconds(began.duration(to: .now)) * 1000
+            recorder.counts.visibleRows = view.visible.count
+            recorder.counts.viewportChecks += 1
+        }
+        var published = 0
+        func publish(_ id: UUID, animated: Bool) -> Bool {
+            guard let entry = waiting.removeValue(forKey: id), let model = entry.model else { return false }
+            if let recorder, let since = entry.changedAt {
+                let lag = Self.seconds(since.duration(to: time)) * 1000
+                recorder.counts.maxPendingMS = max(recorder.counts.maxPendingMS, lag)
+                if animated { recorder.counts.maxVisiblePendingMS = max(recorder.counts.maxVisiblePendingMS, lag) }
+            }
+            model.updateBenchNumbers(entry.state, animated: animated)
+            published += 1
+            return true
+        }
+        let pending = view.visible.filter { waiting[$0] != nil }.sorted {
+            (waiting[$0]?.changedAt ?? time) < (waiting[$1]?.changedAt ?? time)
+        }
+        let visibleCount = stagedResume ? view.visible.count { arrangedIDs.contains($0) } : view.visible.count
+        let capacity = stagedResume && benchPhase == .settling
+            ? 1 : (visibleCount + Self.beatsPerSecond - 1) / Self.beatsPerSecond
+        for id in pending.prefix(capacity) {
+            if publish(id, animated: true) { recorder?.counts.visibleUpdates += 1 }
+        }
+        if direction != 0, let id = view.ahead, publish(id, animated: false) {
+            recorder?.counts.preparedUpdates += 1
+        }
+        // Pause the five-second rotation throughout scrolling and cooldown.
+        // Resume at the same slice without catching up on missed beats.
+        if benchPhase == .idle, !backgroundOrder.isEmpty {
+            let period = Self.backgroundSeconds * Self.beatsPerSecond
+            let count = backgroundOrder.count
+            let first = backgroundCursor * count / period
+            backgroundCursor = (backgroundCursor + 1) % period
+            let end = backgroundCursor == 0 ? count : backgroundCursor * count / period
+            for id in backgroundOrder[first..<end] where !view.visible.contains(id) {
+                if publish(id, animated: false) { recorder?.counts.backgroundUpdates += 1 }
+            }
+        }
+        if published > 0 {
+            recorder?.beat(published)
+            onWaitingCountChange?(waiting.count)
+        }
+    }
+    #endif
 
     /// `now` and `schedulesWakes` let tests drive the clock themselves.
     init(
@@ -93,6 +194,9 @@ final class TorrentRowUpdateConductor {
         guard idSet != arrangedIDs else { return }
         arrangedIDs = idSet
         let order = ids.sorted { Self.shuffleKey(of: $0) < Self.shuffleKey(of: $1) }
+        #if DEBUG
+        if benchViewport != nil { backgroundOrder = order }
+        #endif
         let beats = max(1, min(order.count, Self.beatsPerSecond))
         phases = Dictionary(uniqueKeysWithValues: order.enumerated().map { index, id in
             (id, Double(index % beats) / Double(beats))
@@ -113,11 +217,21 @@ final class TorrentRowUpdateConductor {
     /// The newest state of a card: shown at once, or on the card's beat
     /// when only its numbers have changed.
     func offer(_ state: TorrentRowState, to model: TorrentRowPresentationModel) {
+        #if DEBUG
+        PerformanceBenchRecorder.current?.counts.offered += 1
+        #endif
         guard spreadsNumbers, isConducting else {
             model.update(state: state)
             return
         }
         let id = model.id
+        #if DEBUG
+        if stagedResume && !arrangedIDs.contains(id) {
+            drop(id)
+            model.update(state: state)
+            return
+        }
+        #endif
         guard state != model.state else {
             // Back to what the card shows: nothing to wait for.
             drop(id)
@@ -129,11 +243,19 @@ final class TorrentRowUpdateConductor {
             return
         }
         if var entry = waiting[id] {
+            #if DEBUG
+            PerformanceBenchRecorder.current?.counts.replaced += 1
+            #endif
             entry.state = state
             entry.model = model
             waiting[id] = entry
         } else {
-            waiting[id] = Waiting(model: model, state: state, due: nextSlot(for: id, after: now()))
+            let time = now()
+            var entry = Waiting(model: model, state: state, due: nextSlot(for: id, after: time))
+            #if DEBUG
+            if benchViewport != nil { entry.changedAt = time }
+            #endif
+            waiting[id] = entry
             onWaitingCountChange?(waiting.count)
         }
         scheduleWake()
@@ -177,6 +299,12 @@ final class TorrentRowUpdateConductor {
     /// update.
     func publishDue() {
         guard !listMovesFast else { return }
+        #if DEBUG
+        if let benchViewport {
+            publishBenchBeat(benchViewport)
+            return
+        }
+        #endif
         // A wake that comes a moment early still counts.
         let time = now() + .milliseconds(2)
         let due = waiting
@@ -187,6 +315,9 @@ final class TorrentRowUpdateConductor {
             entry.model?.update(state: entry.state)
         }
         if !due.isEmpty {
+            #if DEBUG
+            PerformanceBenchRecorder.current?.beat(due.count)
+            #endif
             onWaitingCountChange?(waiting.count)
         }
         scheduleWake()
@@ -205,10 +336,22 @@ final class TorrentRowUpdateConductor {
     }
 
     private func scheduleWake() {
-        guard schedulesWakes, !listMovesFast, let next = waiting.values.map(\.due).min() else {
+        guard schedulesWakes, !listMovesFast, !waiting.isEmpty else {
             cancelWake()
             return
         }
+        #if DEBUG
+        if benchViewport != nil {
+            guard wake == nil else { return }
+            schedule(at: max(benchBeatAt ?? start, now()))
+            return
+        }
+        #endif
+        guard let next = waiting.values.map(\.due).min() else { return }
+        schedule(at: next)
+    }
+
+    private func schedule(at next: ContinuousClock.Instant) {
         if wake != nil, let wakeAt, wakeAt <= next {
             return
         }

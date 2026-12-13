@@ -246,3 +246,97 @@ struct ApplicationCommands: Commands {
         return store.selectedTorrentNavigationAvailability.canReveal
     }
 }
+
+#if DEBUG
+struct PerformanceBenchCommands: Commands {
+    let bench: PerformanceBenchEnvironment
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {}
+        CommandMenu("settings.tab.debug") {
+            Menu("bench.menu") {
+                BenchOptions(bench: bench)
+            }
+        }
+    }
+}
+
+private struct BenchOptions: View {
+    let bench: PerformanceBenchEnvironment
+
+    var body: some View {
+        Group {
+            Picker("bench.count", selection: Binding(get: { bench.simulation.population },
+                                                     set: { bench.reset(population: $0) })) {
+                ForEach(TorrentListSimulation.populations, id: \.self) { population in
+                    if population.completed == 0 {
+                        Text(verbatim: String(population.count)).tag(population)
+                    } else {
+                        Text(verbatim: L10n.format("bench.count.split", defaultValue: "%lld + %lld",
+                                                  population.count - population.completed, population.completed))
+                            .tag(population)
+                    }
+                }
+            }
+            Picker("bench.scenario", selection: Binding(get: { bench.simulation.scenario },
+                                                        set: { bench.reset(scenario: $0) })) {
+                ForEach(TorrentListSimulation.Scenario.allCases, id: \.self) { scenario in
+                    Text(LocalizedStringKey("bench." + scenario.rawValue)).tag(scenario)
+                        .disabled(scenario == .mixed && bench.simulation.population.completed > 0)
+                }
+            }
+            Toggle("bench.conductor", isOn: Binding(get: { bench.store.benchPolicy?.conducts == true }, set: {
+                bench.policy.conducts = $0
+                bench.reset()
+            }))
+            .disabled(bench.policy.conducts && bench.store.benchPolicy?.conducts == false)
+            Picker("bench.scrollMode", selection: Binding(get: { bench.policy.scrollMode }, set: {
+                bench.policy.scrollMode = $0
+                bench.reset()
+            })) {
+                Text("bench.fastOnly").tag(TorrentListSimulation.Policy.ScrollMode.fastOnly)
+                Text("bench.anyScroll").tag(TorrentListSimulation.Policy.ScrollMode.anyScroll)
+                Text("bench.visible").tag(TorrentListSimulation.Policy.ScrollMode.visible)
+                Text("bench.staged").tag(TorrentListSimulation.Policy.ScrollMode.staged)
+            }
+            .disabled(!bench.policy.conducts)
+            Picker("bench.level", selection: Binding(get: { bench.policy.level }, set: {
+                bench.policy.level = $0
+                bench.reset()
+            })) {
+                Text("bench.auto").tag(nil as CardSimplificationLevel?)
+                Text("bench.full").tag(CardSimplificationLevel.full)
+                Text(verbatim: "A1").tag(CardSimplificationLevel.lighter)
+                Text(verbatim: "A2").tag(CardSimplificationLevel.lightest)
+            }
+            Toggle("bench.pause", isOn: Binding(get: { bench.paused }, set: {
+                bench.paused = $0
+                bench.schedule()
+            }))
+            Button("bench.restart") { bench.reset() }
+            Toggle("bench.animations", isOn: Binding(get: { bench.animatesMetrics }, set: {
+                bench.animatesMetrics = $0
+            }))
+            Toggle("bench.details", isOn: Binding(get: { bench.detailed }, set: { bench.detailed = $0 }))
+        }
+        .disabled(bench.recording || bench.exporting)
+        Divider()
+        if bench.recording {
+            Button("bench.stop") { bench.finish() }
+        } else {
+            Menu("bench.start") {
+                Button("bench.input.magic") { bench.start(input: .magicMouse) }
+                Button("bench.input.fixOn") { bench.start(input: .wheelFixOn) }
+                Button("bench.input.fixOff") { bench.start(input: .wheelFixOff) }
+                Button("bench.input.other") { bench.start(input: .other) }
+            }
+            .disabled(bench.exporting)
+            Button("bench.replay") { bench.restartAndMeasure() }.disabled(bench.exporting)
+        }
+        Button("bench.results") {
+            if let report = bench.report { NSWorkspace.shared.open(report) }
+        }
+        .disabled(bench.report == nil || bench.exporting || bench.recording)
+    }
+}
+#endif

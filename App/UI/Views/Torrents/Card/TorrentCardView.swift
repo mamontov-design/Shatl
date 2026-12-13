@@ -185,23 +185,35 @@ struct TorrentCardView: View, Equatable {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.countBody(\.cards)
+        #endif
         VStack(alignment: .leading, spacing: 8) {
             torrentNameHeader
 
             if showsProgressBar {
                 progressBar
                     .shatlCardPreviewBlur(.progressBar)
+                    #if DEBUG
+                    .modifier(BenchMetricMotion())
+                    #endif
                     .transition(progressBarTransition)
             }
 
             if layoutStage < .statusHidden {
                 primaryMetricContainer
+                    #if DEBUG
+                    .modifier(BenchMetricMotion())
+                    #endif
                     .shatlFocusBlur(showsSelectionRefusal)
                     .transition(statusRowTransition)
             }
 
             if row.errorState == nil, row.isExpanded, row.canExpand, let expandedMetricGroups = row.expandedMetricGroups {
                 expandedContent(expandedMetricGroups)
+                    #if DEBUG
+                    .modifier(BenchMetricMotion())
+                    #endif
                     .transition(Motion.appearFromTop)
             }
 
@@ -254,7 +266,7 @@ struct TorrentCardView: View, Equatable {
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
         .contextMenu {
-            if presentationMode.allowsContextMenu {
+            if allowsCardMenu {
                 contextMenuContent
                     .onAppear {
                         Task { await refreshNavigationAvailability() }
@@ -738,9 +750,21 @@ struct TorrentCardView: View, Equatable {
         )
     }
 
+    private var allowsCardMenu: Bool {
+        #if DEBUG
+        if LaunchMode.current == .performanceBench { return false }
+        #endif
+        return presentationMode.allowsContextMenu
+    }
+
     var statusBadge: some View {
         HStack(spacing: 8) {
             progressGroup
+
+            if showsSavedInfo {
+                savedInfoButton
+                    .transition(Motion.appearFromTop)
+            }
 
             // Keep the slot stable while its text changes immediately.
             // The outer geometry group still moves it with the badge's edge.
@@ -752,19 +776,19 @@ struct TorrentCardView: View, Equatable {
             }
             .frame(width: statusTitleWidth, alignment: .leading)
 
-            if row.isSavedForLater, presentationMode == .normal {
-                savedInfoButton
-                    .padding(.leading, -2)
-                    .transition(Motion.appearFromTop)
-            }
         }
         // The fixed title slot must not consume the percentage's space when
         // the outer HStack proposes a narrow share of the row to this group.
         .fixedSize(horizontal: true, vertical: false)
-        // Animate the slot's position only when the badge changes width;
+        // Animate the slot's position when the badge or info button changes width;
         // changing the status title must not animate the group's geometry.
         .geometryGroup()
         .animation(Motion.progressGroupResize, value: progressGroupResizeAnimationKey)
+        .animation(Motion.metricResize, value: showsSavedInfo)
+    }
+
+    private var showsSavedInfo: Bool {
+        row.isSavedForLater && presentationMode == .normal
     }
 
     /// Used by the name row when it switches to a selection-refusal message.
@@ -1327,7 +1351,12 @@ struct TorrentCardView: View, Equatable {
     /// The bar moves in steps, longer ones with many downloads running; see
     /// `TorrentProgressBarSteps`.
     private var displayedBarProgress: Double {
-        TorrentProgressBarSteps.displayedProgress(row.progress, simplification: row.simplification)
+        #if DEBUG
+        if let step = row.benchProgressStep {
+            return TorrentProgressBarSteps.displayedProgress(row.progress, middleStep: step)
+        }
+        #endif
+        return TorrentProgressBarSteps.displayedProgress(row.progress, simplification: row.simplification)
     }
 
     private var clampedProgress: Double {

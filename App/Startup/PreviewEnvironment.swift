@@ -6,8 +6,11 @@ import Foundation
 #if DEBUG
 extension RuntimeEnvironment {
     @MainActor
-    static func previewStore(torrents: [TorrentRecord] = []) -> AppStore {
-        let directories = DataDirectories.preview
+    static func previewStore(
+        torrents: [TorrentRecord] = [], preferences: Preferences = .defaultValue,
+        isolatedDirectories: DataDirectories? = nil
+    ) -> AppStore {
+        let directories = isolatedDirectories ?? DataDirectories.preview
         let archiveStore = TorrentArchiveStore(directories: directories)
         let bookmarkStore = BookmarkStore(directories: directories)
         let resumeDataStore = ResumeDataStore(directories: directories)
@@ -23,6 +26,7 @@ extension RuntimeEnvironment {
 
         return AppStore(
             engine: engine,
+            queueJournal: isolatedDirectories == nil ? DownloadQueueJournal.shared : nil,
             sessionStore: SessionStore(
                 directories: directories,
                 archiveStore: archiveStore,
@@ -50,10 +54,10 @@ extension RuntimeEnvironment {
             externalOpenRouter: ExternalOpenRouter(),
             userEventNotifier: nil,
             userEventBadgeDisplay: nil,
-            usageTelemetryCoordinator: usageTelemetryCoordinator,
+            usageTelemetryCoordinator: isolatedDirectories == nil ? usageTelemetryCoordinator : nil,
             usageTelemetrySender: nil,
             torrents: torrents,
-            preferences: .defaultValue,
+            preferences: preferences,
             hasLoadedInitialSession: true
         )
     }

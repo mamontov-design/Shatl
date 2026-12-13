@@ -29,7 +29,7 @@ struct TorrentListView: View {
 
     /// The coordinates of the scrolled content, in which cards report their
     /// frames to the scroll driver.
-    private static let contentSpace = "torrent-list-content"
+    private nonisolated static let contentSpace = "torrent-list-content"
 
     private var visibleTorrentIDs: [UUID] {
         store.torrentRowIDs(matching: searchText)
@@ -145,6 +145,18 @@ struct TorrentListView: View {
                             // Only the card that expands tells the scroll
                             // driver where it is.
                             .background {
+                                #if DEBUG
+                                if store.benchPolicy?.prioritizesVisible == true {
+                                    Color.clear
+                                        .onGeometryChange(for: CGRect.self) { proxy in
+                                            proxy.frame(in: .named(Self.contentSpace))
+                                        } action: { frame in
+                                            scrollDriver.benchFrames.set(frame, for: torrentID)
+                                            scrollSpeedometer.onBenchViewportAvailable?()
+                                        }
+                                        .onDisappear { scrollDriver.benchFrames.set(nil, for: torrentID) }
+                                }
+                                #endif
                                 if store.expandedTorrentID == torrentID {
                                     ExpandingCardFrameReader(
                                         space: Self.contentSpace,
@@ -200,7 +212,7 @@ struct TorrentListView: View {
                 .coordinateSpace(.named(Self.contentSpace))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(TorrentListScrollPaceReporting(speedometer: scrollSpeedometer))
+            .modifier(TorrentListScrollPaceReporting(speedometer: scrollSpeedometer, driver: scrollDriver))
             // The keyboard works on the list as the toolbar does on the
             // selected cards: ⌘A selects all, Esc none; Space starts or
             // stops, Delete offers to remove. The search field keeps its own
@@ -222,6 +234,9 @@ struct TorrentListView: View {
                 store.selectAllTorrents(visibleTorrentIDs: visibleTorrentIDs)
             }
             .onKeyPress(.space) {
+                #if DEBUG
+                if store.benchPolicy != nil { return .ignored }
+                #endif
                 guard store.isToolbarStartStopEnabled else { return .ignored }
                 store.toggleSelectedTorrentsRunningState()
                 return .handled
@@ -233,6 +248,9 @@ struct TorrentListView: View {
             // ⌘V adds copied magnet links or `.torrent` files the way a drop
             // into the window does; anything else gets the system's "no".
             .onPasteCommand(of: MainWindowDropLayout.draggedTypes) { providers in
+                #if DEBUG
+                if store.benchPolicy != nil { return }
+                #endif
                 store.addPastedDownloads(from: providers)
             }
             .onGeometryChange(for: Bool.self) { proxy in
@@ -453,6 +471,14 @@ struct TorrentRowPresentationObserver<Content: View>: View {
         content(displayedState)
             .onReceive(model.$state) { next in
                 guard displayedState != next else { return }
+                #if DEBUG
+                if model.publishingWithoutMotion {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { displayedState = next }
+                    return
+                }
+                #endif
                 // The transaction must include the row's parent layout, not only
                 // expanded content or error block: siblings move with its height.
                 // Published snapshots need their own transaction even when the
@@ -480,6 +506,7 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dockSpeedBadgeController) private var dockSpeedBadges
     let speedometer: TorrentListScrollSpeedometer
+    let driver: TorrentListScrollDriver
     #if DEBUG
     @State private var readout = TorrentListScrollReadout()
     #endif
@@ -501,7 +528,7 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
             #if DEBUG
             .overlay(alignment: .topTrailing) {
                 if store.preferences.showsListScrollReadout {
-                    TorrentListScrollReadoutView(readout: readout)
+                    TorrentListScrollReadoutView(readout: readout, speedOnly: store.benchPolicy != nil)
                         .padding(8)
                         .allowsHitTesting(false)
                 }
@@ -514,6 +541,25 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
 
     private func reportToTheConductor() {
         let conductor = store.rowUpdateConductor
+        #if DEBUG
+        if let policy = store.benchPolicy, policy.prioritizesVisible {
+            let staged = policy.scrollMode == .staged
+            speedometer.configureBenchGate(staged: staged)
+            conductor.useBenchViewport(staged: staged) { [weak driver] direction in
+                driver?.benchViewport(direction: direction)
+            }
+            speedometer.onBenchPhase = conductor.setBenchPhase
+            speedometer.onBenchViewportAvailable = conductor.benchViewportAvailable
+            if speedometer.isScrolling { speedometer.noteBenchScroll() }
+            return
+        }
+        if let policy = store.benchPolicy, policy.conducts && policy.scrollMode == .anyScroll {
+            speedometer.onFastChange = nil
+            speedometer.onBenchScrollHoldChange = conductor.setListMovesFast
+            if speedometer.isScrolling { speedometer.noteBenchScroll() }
+            return
+        }
+        #endif
         speedometer.onFastChange = { isFast in
             conductor.setListMovesFast(isFast)
         }
@@ -529,6 +575,8 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
         }
         let readout = readout
         speedometer.readout = readout
+        // The permanent bench gauge should never wake for queue changes.
+        guard store.benchPolicy == nil else { return }
         readout.waitingCount = conductor.waitingCount
         conductor.onWaitingCountChange = { count in
             readout.waitingCount = count
@@ -543,21 +591,25 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
 /// the cards that wait for their point in the second.
 private struct TorrentListScrollReadoutView: View {
     let readout: TorrentListScrollReadout
+    let speedOnly: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             Label {
                 Text(verbatim: "\(readout.speed)")
+                    .frame(minWidth: speedOnly ? 40 : nil, alignment: .trailing)
             } icon: {
                 Image(systemName: "gauge.with.dots.needle.67percent")
             }
-            if readout.isFast {
-                Image(systemName: "snowflake")
-            }
-            Label {
-                Text(verbatim: "\(readout.waitingCount)")
-            } icon: {
-                Image(systemName: "hourglass")
+            if !speedOnly {
+                if readout.isFast {
+                    Image(systemName: "snowflake")
+                }
+                Label {
+                    Text(verbatim: "\(readout.waitingCount)")
+                } icon: {
+                    Image(systemName: "hourglass")
+                }
             }
         }
         .labelStyle(.titleAndIcon)

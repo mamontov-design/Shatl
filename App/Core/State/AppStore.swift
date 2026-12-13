@@ -472,6 +472,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Positions in `torrents`, so lookups by ID do not scan the list.
     private var torrentIndexByID: [UUID: Int] = [:]
     #if DEBUG
+    private(set) var benchPolicy: TorrentListSimulation.Policy?
+
+    func configureBench(_ policy: TorrentListSimulation.Policy, analysis: Set<UUID>) {
+        benchPolicy = policy
+        startingAnalysisIDs = analysis
+        refreshTorrentPresentations()
+    }
+
     private(set) var recordRowInputEvaluationCountForTesting = 0
     private(set) var recordRowStateBuildCountForTesting = 0
     #endif
@@ -781,6 +789,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             #if DEBUG
             var enablesCardLayoutDiagnostics = false
             var enablesMetricAnimationDiagnostics = false
+            var benchProgressStep: Int?
             #endif
         }
 
@@ -818,6 +827,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         #if DEBUG
         shared.enablesCardLayoutDiagnostics = CardLayoutDiagnosticsLog.isEnabled
         shared.enablesMetricAnimationDiagnostics = MetricAnimationDiagnosticsLog.isEnabled
+        shared.benchProgressStep = benchPolicy?.progressStep
         #endif
         return shared
     }
@@ -1065,6 +1075,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         #if DEBUG
         state.enablesCardLayoutDiagnostics = shared.enablesCardLayoutDiagnostics
         state.enablesMetricAnimationDiagnostics = shared.enablesMetricAnimationDiagnostics
+        state.benchProgressStep = shared.benchProgressStep
         #endif
         if inputs.showsSpeedProbe, errorState == nil {
             state.compactTransferMetricSet = nil
@@ -1120,10 +1131,20 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 }
                 torrentRowInputsByID = torrentRowInputsByID.filter { currentIDs.contains($0.key) }
             }
+            #if DEBUG
+            if benchPolicy?.scrollMode == .staged {
+                // Sleeping rows still belong to the list, but consume no beat slots.
+                rowUpdateConductor.arrange(records.compactMap { $0.status.isActive ? $0.id : nil })
+            } else {
+                rowUpdateConductor.arrange(ids)
+            }
+            #else
             rowUpdateConductor.arrange(ids)
+            #endif
         }
 
         #if DEBUG
+        PerformanceBenchRecorder.current?.counts.evaluated += records.count
         recordRowInputEvaluationCountForTesting += records.count
         #endif
         if expandedMetricSizePlacement.torrentID != expandedTorrentID
@@ -1150,8 +1171,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
             #if DEBUG
             recordRowStateBuildCountForTesting += 1
+            let recorder = PerformanceBenchRecorder.current
+            let start = recorder == nil ? 0 : ProcessInfo.processInfo.systemUptime
             #endif
             let state = Self.makeRowState(inputs)
+            #if DEBUG
+            if let recorder {
+                recorder.counts.built += 1
+                recorder.counts.buildMS += (ProcessInfo.processInfo.systemUptime - start) * 1000
+            }
+            #endif
             if let model = existingModel {
                 // New numbers wait for the card's beat; see the conductor.
                 rowUpdateConductor.offer(state, to: model)
@@ -1189,6 +1218,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             activeDownloads: activeDownloads,
             previous: automaticCardSimplification
         )
+        #if DEBUG
+        if let policy = benchPolicy {
+            let level = policy.level ?? automaticCardSimplification
+            if cardSimplification != level { cardSimplification = level }
+            rowUpdateConductor.setConducting(policy.conducts)
+            return
+        }
+        #endif
         if cardSimplification != automaticCardSimplification {
             cardSimplification = automaticCardSimplification
         }
@@ -1616,6 +1653,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     /// The toolbar must not offer removal actions for cards with persistent issues.
     var canAddTorrent: Bool {
+        #if DEBUG
+        if benchPolicy != nil { return false }
+        #endif
         guard hasLoadedInitialSession,
               sessionLoadIssue == nil,
               !onboardingPresentation.isPresented,
@@ -2729,6 +2769,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     func primaryLocation(for id: UUID) async -> ManagedTorrentLocation? {
+        #if DEBUG
+        if benchPolicy != nil { return nil }
+        #endif
         guard let record = torrentRecord(for: id) else { return nil }
         return await torrentPayloadLocator.primaryLocation(for: record)
     }
@@ -4540,6 +4583,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         if shouldRefreshSelectedNavigationAvailability {
             refreshSelectedTorrentNavigationAvailability()
         }
+        #if DEBUG
+        if benchPolicy != nil { return }
+        #endif
         switch durableChange {
         case .none:
             break
@@ -5947,6 +5993,9 @@ extension AppStore {
     /// One serial admission path. A completing Stop or removal retains its slot until the
     /// handle is gone. Calls during a transition are coalesced by its final unlock.
     private func scheduleDownloadQueue() {
+        #if DEBUG
+        if benchPolicy != nil { return }
+        #endif
         guard hasQueueWork,
               queueTask == nil, hasLoadedInitialSession, sessionLoadIssue == nil,
               !isPreparingForTermination, !isRestoringSession,

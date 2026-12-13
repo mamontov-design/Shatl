@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
 import XCTest
 @testable import Shatl
 
@@ -49,6 +50,139 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         state.progress = progress
         return state
     }
+
+    #if DEBUG
+    func testStagedResumeLimitsTheFirstBeatsAndPublishesHiddenRowsWithoutMotion() throws {
+        let conductor = makeConductor()
+        let states = try makeStates(26)
+        let rows = states.map { TorrentRowPresentationModel(state: $0) }
+        conductor.arrange(rows.prefix(25).map(\.id))
+        let visible = rows.prefix(7).map(\.id)
+        var checks = 0
+        conductor.useBenchViewport(staged: true) { direction in
+            XCTAssertEqual(direction, 0)
+            checks += 1
+            return BenchViewport(visible: visible)
+        }
+        var motion: [UUID: Bool] = [:]
+        let subscriptions = rows.map { row in
+            row.$state.dropFirst().sink { [weak row] state in
+                motion[state.id] = row?.publishingWithoutMotion
+            }
+        }
+        defer { subscriptions.forEach { $0.cancel() } }
+        conductor.setBenchPhase(.holding)
+        for row in rows { conductor.offer(withProgress(row.state, 0.5), to: row) }
+        XCTAssertEqual(rows.last?.state.progress, 0.5) // Not in the rotation.
+        clock.at(2)
+        conductor.publishDue()
+        XCTAssertEqual(checks, 0)
+        conductor.setBenchPhase(.settling)
+        for beat in 0..<5 {
+            clock.at(2 + Double(beat) / 5)
+            conductor.publishDue()
+            XCTAssertEqual(conductor.waitingCount, 24 - beat)
+            XCTAssertEqual(rows.prefix(7).filter { $0.state.progress == 0.5 }.count, beat + 1)
+        }
+        conductor.setBenchPhase(.holding)
+        for row in rows.prefix(25) { conductor.offer(withProgress(row.state, 0.8), to: row) }
+        clock.at(6)
+        conductor.publishDue()
+        XCTAssertEqual(checks, 5)
+        XCTAssertEqual(conductor.waitingCount, 25)
+        conductor.setBenchPhase(.idle)
+        for beat in 0..<25 {
+            clock.at(6 + Double(beat) / 5)
+            let updated = rows[7..<25].filter { $0.state.progress == 0.8 }.count
+            conductor.publishDue()
+            XCTAssertLessThanOrEqual(rows[7..<25].filter { $0.state.progress == 0.8 }.count - updated, 1)
+        }
+        XCTAssertEqual(conductor.waitingCount, 0)
+        for row in rows.prefix(25) {
+            XCTAssertEqual(row.state.progress, 0.8)
+            XCTAssertEqual(motion[row.id], !visible.contains(row.id))
+        }
+    }
+
+    func testBackgroundRotationWaitsThroughFastScrollReadingAndCooldown() throws {
+        let conductor = makeConductor()
+        let states = try makeStates(100)
+        let ids = states.map(\.id)
+        let models = states.map { TorrentRowPresentationModel(state: $0) }
+        conductor.arrange(ids)
+        var checks = 0
+        conductor.useBenchViewport { direction in
+            checks += 1
+            return BenchViewport(visible: Array(ids.prefix(5)), ahead: direction > 0 ? ids[5] : nil)
+        }
+        conductor.setBenchPhase(.holding)
+        for i in states.indices { conductor.offer(self.withProgress(states[i], 0.5), to: models[i]) }
+        clock.at(7)
+        conductor.publishDue()
+        XCTAssertEqual(checks, 0)
+        XCTAssertEqual(conductor.waitingCount, 100)
+        conductor.offer(withProgress(states[5], 0.7), to: models[5])
+        var stopped = states[99]
+        stopped.status = .stopped
+        conductor.offer(stopped, to: models[99])
+        XCTAssertEqual(models[99].state, stopped)
+        conductor.setBenchPhase(.reading(1))
+        conductor.publishDue()
+        XCTAssertEqual(models[5].state.progress, 0.7)
+        XCTAssertEqual(models.prefix(5).filter { $0.state.progress == 0.5 }.count, 1)
+        XCTAssertEqual(conductor.waitingCount, 97)
+        // Keep reading past the normal five-second background rotation.
+        for beat in 1...30 {
+            clock.at(7 + Double(beat) / 5)
+            let before = conductor.waitingCount
+            conductor.publishDue()
+            XCTAssertLessThanOrEqual(before - conductor.waitingCount, 1)
+            if beat == 4 { XCTAssertTrue(models.prefix(5).allSatisfy { $0.state.progress == 0.5 }) }
+        }
+        XCTAssertEqual(conductor.waitingCount, 93)
+        XCTAssertEqual(checks, 31)
+        conductor.offer(withProgress(states[6], 0.9), to: models[6])
+        conductor.setBenchPhase(.settling)
+        for beat in 31...37 {
+            clock.at(7 + Double(beat) / 5)
+            conductor.publishDue()
+        }
+        XCTAssertEqual(conductor.waitingCount, 93)
+        conductor.setBenchPhase(.idle)
+        for beat in 38...62 {
+            clock.at(7 + Double(beat) / 5)
+            let before = conductor.waitingCount
+            conductor.publishDue()
+            XCTAssertLessThanOrEqual(before - conductor.waitingCount, 4)
+        }
+        XCTAssertEqual(conductor.waitingCount, 0)
+        XCTAssertEqual(models[6].state.progress, 0.9)
+    }
+
+    func testSettlingKeepsHiddenRowsPendingWithoutReplayingObsoleteValues() throws {
+        let conductor = makeConductor()
+        let states = try makeStates(2)
+        let rows = states.map { TorrentRowPresentationModel(state: $0) }
+        conductor.arrange(rows.map(\.id))
+        conductor.useBenchViewport { _ in BenchViewport(visible: [rows[0].id]) }
+        conductor.setBenchPhase(.settling)
+        for row in rows { conductor.offer(withProgress(row.state, 0.6), to: row) }
+        for beat in 0...7 {
+            clock.at(Double(beat) / 5)
+            conductor.publishDue()
+        }
+        XCTAssertEqual(rows[0].state.progress, 0.6)
+        XCTAssertEqual(rows[1].state.progress, 0.4)
+        conductor.offer(withProgress(rows[1].state, 0.8), to: rows[1])
+        conductor.setBenchPhase(.idle)
+        for beat in 8...32 {
+            clock.at(Double(beat) / 5)
+            conductor.publishDue()
+        }
+        XCTAssertEqual(rows[1].state.progress, 0.8)
+        XCTAssertEqual(conductor.waitingCount, 0)
+    }
+    #endif
 
     /// Steps the clock from `start` to `end` in steps of `step`, asking the
     /// conductor each time, and says when each card took new numbers.

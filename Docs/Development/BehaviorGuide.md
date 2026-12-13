@@ -102,7 +102,10 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Text keeps its intrinsic horizontal size on one line and may overflow the
   slot without truncation or clipping (owner's choice).
   Its Text updates immediately without a changing .id or content transition;
-  only badge-width changes animate the slot's position. The trailing metrics
+  badge-width changes and saved-info visibility animate the slot's position.
+  The saved-info button sits between the badge and status title, with 8 pt gaps;
+  it uses appearFromTop and metricResize when appearing or disappearing.
+  The trailing metrics
   remain right-aligned in the flexible remaining space.
   Keep the leading group at its intrinsic horizontal size so the fixed title
   cannot squeeze out the percentage. Do not clear the Text's animation
@@ -257,6 +260,167 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
 Behavior badge rest colors follow Figma teal tokens (2026-11-24); Short Activity
 is not selected in the UI. Behavior and beta badges use their monochrome palette
 when shatlUsesSystemAccent is true, as well as in monochrome appearance.
+
+### Debug list performance bench
+
+On the experimental branch the shared Run scheme sets
+`SHATL_PERFORMANCE_BENCH=1`. This is a launch option, not a different
+binary. During the experiment direct Debug launches also default to
+the bench, with explicit 0 for live. Remove the processMode default and
+disable the scheme option before merging. The isolated UI test runner
+retains its separate storage and preferences. Release ignores it. XCTest and previews
+take precedence. The bench enters a separate SwiftUI App before acquiring
+the live lock or assembling the live runtime. Its separate window is explicitly
+presented on each launch, independently of live window restoration. It uses the real
+TorrentListViewport, TorrentListView, cards, transfer chips and conductor.
+Settings only exposes AppearanceSettingsTab with preferences in memory.
+There is no live delegate, restore, telemetry, updater, notification prompt,
+sleep lease, Dock/menu-bar integration, payload access or session saving.
+Relaunching discards bench preferences and data. Never use a live store
+as a fallback for the simulator.
+
+Debug → Performance bench controls deterministic batches at 1 Hz. The
+default is 100 downloads with stable rates. Static freezes the dynamic
+scenario's first batch, including its speed levels, ETA and progress.
+Download count offers 5, 6, 50, 75, 100 or 150 rows and two fixed compositions
+(10 downloading + 25 completed and 25 downloading + 50 completed).
+In the latter two, downloading rows occupy reproducibly shuffled gaps
+between completed rows. Completed rows stay at 100% and receive no snapshots.
+The report records cards, downloadingCards and completedCards separately.
+Mixed assigns waiting, simulated analysis, idle and seeding rows without
+running queue admission. It is available only for populations without completed rows.
+Switching from Mixed to a fixed composition selects Stable. Changing
+count, scenario or scheduling restarts with a fresh store. The conductor
+switch is independent of the automatic, full, A1 and A2 detail levels.
+The experimental bench defaults to «Пауза с поэтапным обновлением» (staged).
+Choose the mode under «Обновление при прокрутке» or set SHATL_BENCH_SCROLL_MODE
+to staged, visible, anyScroll or fastOnly. The last three preserve the earlier
+comparisons and their original simplification rules. Explicit
+SHATL_BENCH_ANY_SCROLL=1 or 0 still selects anyScroll or fastOnly when the
+new variable is absent. Changing the mode restarts the scenario. The picker
+is unavailable while measuring or when the conductor is off. summary.json
+records the selection in config.scrollMode and the effective value in
+config.scrollHold, including off.
+
+Staged resolves its policy once per scenario. Count downloading and checking
+rows excluding simulated probes. Up to five downloads show numbers directly.
+From six, the conductor schedules active rows only, including active probes
+and seeding rows. Completed and stopped rows take no slots. Automatic detail
+keeps full cards through 24 downloads. At 25 it folds speeds and stops rolling
+digits (A2). The middle progress step is independent of manual detail overrides,
+2% through 25 and 5% above 25. The start, finish and badge are unchanged.
+These thresholds apply only to the isolated bench.
+
+In staged mode every scroll input immediately holds new numeric publications
+through momentum. After 500 ms of quiet, publish at most one visible row per
+200 ms beat, starting with the longest wait. At 1.5 s resume regular visible
+batches and the five-second background rotation. Both delays start at the
+last movement or native end. A new gesture restarts the hold. No lookahead
+while scrolling. Existing animations can finish. Report the effective middle
+step and first delay in config.progressStep and config.visibleDelay.
+
+Staged and visible modes track card frames in the content's local coordinate
+space. The driver indexes changed frames and uses a binary search on a
+numeric beat to find even partly visible cards. Wheel input, clip movement
+and automatic replay use the same viewport. During automatic replay only,
+covering the bench window does not suspend the numeric workload. Keep the
+window visible to assess rendering. In visible mode wheel input, clip movement
+or native scrolling starts a 150 ms pause. Above 1,500 pt/s numbers stay
+on hold until the list stops or stays below 700 pt/s for 150 ms. While the
+list moves slowly, update visible rows first, oldest pending changes first,
+and prepare one more row in the direction of travel. Status changes remain
+immediate. The store still prepares all row states.
+
+Five beats per second divide the visible work. In staged and visible modes
+(`config.backgroundPolicy = idleOnly`), the five-second rotation of
+offscreen updates pauses throughout any scroll and for 1.5 s afterwards.
+Only visible mode prepares one row ahead during slow scrolling.
+Visible rows can update during the cooldown. Once idle, the rotation resumes
+at the saved position, visiting one of 25 slices of the shuffled IDs per
+beat. Missed beats never replay. Preparation and background updates suppress
+animations. No pending numbers means no scheduled conductor wake.
+
+timeline.csv and summary.json include viewportChecks, visibilityMS,
+visibleUpdates, preparedUpdates and backgroundUpdates. visibleRows is
+sampled on a viewport check (maxVisibleRows in the summary). maxPendingMS
+measures the time from the first unmatched value to publication, including
+any time offscreen. maxVisiblePendingMS restricts that measurement to
+publications in view. Neither measures the age of the newest engine sample.
+
+The isolated bench always shows the speed gauge in the upper right, even
+outside a recording. It reads the existing clip speed in points per second
+over the last 100 ms, without observing the conductor's waiting count.
+The gauge returns to zero after 150 ms without movement, independently
+of the hold. In timeline.csv, readoutPtPerSec captures the gauge value and
+ptPerSec retains the displacement between display-link samples per second.
+
+The anyScroll option uses the first vertical wheel delta over the bench
+list (even before clip movement), the first change of clip origin or a
+native interacting, decelerating or animating phase. Tracking alone does
+nothing. This works outside recording too. The speedometer keeps its
+existing single still check. Native movement keeps the hold until idle,
+then the 1.5 s cooldown starts. For direct clip movement or wheel input
+without native phases, count 1.5 s from the last movement or delta. New
+activity renews the deadline. Detaching releases the hold. This policy
+only changes the signal to the conductor in the bench. The five beats,
+replacement of pending numbers, immediate status changes, Dock timing
+and the live list's original threshold stay unchanged.
+
+The bench-only motion switch overrides the transaction for the progress
+bar, status/transfer row, expanded metrics and transfer chips. It preserves
+the input snapshots, conductor, simplification and native scrolling. Turning
+it on respects the usual level's restrictions (A2 still omits digit rolls).
+The override is scoped to the bench list, excluding the Settings preview.
+For reproducible Debug launches use SHATL_PERFORMANCE_BENCH=1 and
+SHATL_BENCH_REPLAY=1. SHATL_BENCH_SCENARIO=still freezes the list,
+SHATL_BENCH_ANIMATIONS=0 suppresses metric motion and
+SHATL_BENCH_DETAILED=1 enables body counts. Defaults are stable, normal
+motion and no body counts. Compare motion on/off with the counters in the
+same state. Measure the detailed case separately to check observer cost.
+In summary.json, metricAnimations records the bench switch and rolling
+records the digit policy after simplification. Neither measures animation frames.
+
+Compare matched scenarios with the same window, display and settings.
+Use manual recording for real gestures or the 75-second automatic replay
+(5 s warmup, 15 s standing, 10 s slow, 10 s standing, 10 s sweeps,
+5 s standing, 10 s simulated deceleration, 10 s standing). Do not touch
+the list during replay. The optional body counters measure evaluations,
+not draws. Stop before changing configuration. Results in Shatl Logs /
+Performance include summary.json, timeline.csv and report.md. Held seconds
+sample the conductor's full numeric hold. In staged and visible modes the background-only
+cooldown is excluded. The waiting
+count is the number of rows with a pending state at sample time. Frame intervals
+are main-thread display-link samples; confirm actual missed presentation
+deadlines with Animation Hitches. The generator CPU is included in process
+CPU. Row build time is part of snapshot application, not additive.
+File output occurs only after collection. A run ends at 90,000 callbacks or
+180,000 wheel events.
+
+For manual runs choose the input under Start measurement each time. The
+label (magicMouse, wheelFixOn, wheelFixOff or other) describes the test
+setup. The bench cannot detect the device or change Mac Mouse Fix. Compare
+the same card count, scenario, animation settings, display and window.
+Include repeated short gestures, a long sweep, a pause over 1.5 seconds
+and a restart as numbers resume. Automatic replay has its own input label.
+
+Only the isolated Debug bench uses BenchEventApplication. During a manual
+recording it times the synchronous sendEvent call for wheel events over
+the list and forwards each event once. No global event tap. Check
+config.wheelCapture and wheelEvents before drawing conclusions. In
+timeline.csv the original phase describes list motion. inputPhase groups
+native events between callbacks as direct, momentum, unphased, mixed or
+none. The columns from wheelT onward contain parallel pipe-separated values
+in delivery order. wheelT is seconds since start, eventPhase and
+momentumPhase are raw NSEvent phase masks. Compare deltas only within
+the same precise flag. ageMS uses the supplied event timestamp (NA if
+unusable), which a smoothing utility may generate. dispatchMS measures wall
+time and dispatchMainMS measures main-thread CPU inside sendEvent. They
+exclude later layout and rendering. clipMoves counts vertical changes of
+the clip origin independently of input. Neither count measures hardware
+wheel detents. summary.json groups sampled intervals containing events
+under inputIntervals. Events after the final callback are kept separately
+and excluded from frame statistics. wheelWithPublish counts intervals
+containing both wheel input and row publications, without implying causation.
 
 ## Metrics and transfer limits
 

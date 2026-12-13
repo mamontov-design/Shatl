@@ -174,6 +174,7 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     #if DEBUG
     var enablesCardLayoutDiagnostics: Bool = false
     var enablesMetricAnimationDiagnostics: Bool = false
+    var benchProgressStep: Int?
     #endif
     var errorState: TorrentRowErrorState?
     var isSelected: Bool

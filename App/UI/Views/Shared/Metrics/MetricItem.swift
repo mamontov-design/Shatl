@@ -52,6 +52,9 @@ struct MetricItem: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.countBody(\.items)
+        #endif
         let item = foldedDownloadSpeed?.displayItem(self.item, isFolded: isFolded) ?? self.item
         let usesSpeedAccessibility = isFolded && foldedDownloadSpeed != nil && (accessibilityEnabled || voiceOverEnabled)
         HStack(spacing: 5) {

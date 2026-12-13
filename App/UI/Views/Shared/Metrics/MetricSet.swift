@@ -80,6 +80,9 @@ struct MetricSet: View {
     @State private var downloadSpeedHoverIntent = TorrentCardHoverIntent()
 
     var body: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.countBody(\.sets)
+        #endif
         let restShadow = Shadows.metricRest.appearance(for: colorScheme)?.primary
             ?? ShadowLayer(opacity: 0, radius: 0)
         let restOpacity = usesColoredDownloadSpeed ? 0 : restShadow.opacity

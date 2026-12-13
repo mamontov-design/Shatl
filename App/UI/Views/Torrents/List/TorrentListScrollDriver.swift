@@ -70,6 +70,41 @@ nonisolated struct TorrentListSight: Equatable, Sendable {
     }
 }
 
+#if DEBUG
+/// Frames are in content coordinates. Scrolling changes only the query,
+/// never these values. Coalesce layout changes until the next numeric beat.
+struct BenchCardFrames {
+    private var frames: [UUID: CGRect] = [:]
+    private var ordered: [(key: UUID, value: CGRect)] = []
+    private var dirty = false
+
+    mutating func set(_ frame: CGRect?, for id: UUID) {
+        guard frames[id] != frame else { return }
+        frames[id] = frame
+        dirty = true
+    }
+
+    mutating func viewport(top: CGFloat, bottom: CGFloat, direction: Int) -> BenchViewport? {
+        guard top < bottom, !frames.isEmpty else { return nil }
+        if dirty {
+            ordered = frames.sorted { $0.value.minY < $1.value.minY }
+            dirty = false
+        }
+        var low = 0, high = ordered.count
+        while low < high {
+            let middle = (low + high) / 2
+            if ordered[middle].value.maxY <= top { low = middle + 1 } else { high = middle }
+        }
+        var end = low
+        while end < ordered.count, ordered[end].value.minY < bottom { end += 1 }
+        var ahead: UUID?
+        if direction > 0, end < ordered.count { ahead = ordered[end].key }
+        if direction < 0, low > 0 { ahead = ordered[low - 1].key }
+        return BenchViewport(visible: ordered[low..<end].map(\.key), ahead: ahead)
+    }
+}
+#endif
+
 /// Moves the main list's scroll position through AppKit.
 ///
 /// SwiftUI's own animated scrolling is lost when something interrupts it:
@@ -98,6 +133,23 @@ nonisolated struct TorrentListSight: Equatable, Sendable {
 @MainActor
 final class TorrentListScrollDriver {
     fileprivate weak var anchorView: NSView?
+
+    #if DEBUG
+    var benchFrames = BenchCardFrames()
+
+    func benchViewport(direction: Int) -> BenchViewport? {
+        // Replay drives the clip even behind another window. Keep the same
+        // numeric workload there as in the two comparison modes.
+        guard let reach, let window = reach.scroll.window,
+              window.occlusionState.contains(.visible) || PerformanceBenchRecorder.current?.isAutomaticReplay == true
+        else { return nil }
+        let area = sight(of: reach)
+        let top = area.origin - scrolled(.zero, in: reach).minY
+        return benchFrames.viewport(top: top + area.coveredTop,
+            bottom: top + area.viewportHeight - area.coveredBottom - max(0, bottomMargin - 8),
+            direction: direction)
+    }
+    #endif
 
     /// Room kept clear between a card kept in sight and the edges of the
     /// list: its own padding above, and under it the speed chips.
@@ -697,6 +749,11 @@ final class TorrentListScrollAnchorView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        #if DEBUG
+        if LaunchMode.current == .performanceBench, window != nil {
+            TorrentListScrollReplay.anchor = self
+        }
+        #endif
         speedometer?.watch(window == nil ? nil : enclosingScrollView)
     }
 }
