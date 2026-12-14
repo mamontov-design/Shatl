@@ -14,6 +14,137 @@ import XCTest
 /// change, and lookups by ID use an index.
 @MainActor
 final class TorrentRowCacheTests: XCTestCase {
+    #if DEBUG
+    func testLastConductedBatchPublishesOnlyTheLatestProgress() throws {
+        let records = (0..<6).map { _ in makeTestRecord(status: .downloading, progress: 0.4) }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, spreadsCardNumbers: true)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+        let other = try XCTUnwrap(store.torrentRowPresentationModel(for: records[1].id))
+        let conductor = store.rowUpdateConductor
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [row.id, other.id]) }
+        conductor.setScrollPhase(.holding)
+        var updates: [Double] = []
+        let observation = row.$state.dropFirst().sink { updates.append($0.progress) }
+        defer { observation.cancel() }
+        store.applySnapshotsForTesting(records.prefix(2).map {
+            .init(id: $0.id, status: .downloading, progress: 0.5, metrics: $0.metrics, errorState: nil)
+        })
+        XCTAssertEqual(conductor.waitingCount, 2)
+        store.applySnapshotsForTesting([
+            .init(id: row.id, status: .downloading, progress: 0.6, metrics: records[0].metrics, errorState: nil),
+            .init(id: records[5].id, status: .completed, progress: 1, metrics: TorrentMetrics(), errorState: nil)
+        ])
+        XCTAssertFalse(conductor.isConducting)
+        XCTAssertEqual(updates, [0.6])
+        XCTAssertEqual(other.state.progress, 0.5)
+        XCTAssertEqual(conductor.waitingCount, 0)
+    }
+
+    func testDetailedModeUsesTheCurrentETAInsideASimplifiedBucket() throws {
+        var preferences = Preferences.defaultValue
+        preferences.metricsMode = .simplified
+        let record = makeTestRecord(status: .downloading)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record], preferences: preferences)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        for minutes in [59, 55] {
+            store.applySnapshotsForTesting([.init(id: row.id, status: .downloading, progress: 0.4,
+                metrics: TorrentMetrics(downloadSpeedBytesPerSecond: 800_000, etaSeconds: minutes * 60), errorState: nil)])
+        }
+        store.preferences.metricsMode = .detailed
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.number, "55")
+    }
+
+    func testReadmissionStartsWithAFreshForecast() throws {
+        let record = makeTestRecord(status: .downloading)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: 0.4,
+            metrics: TorrentMetrics(downloadSpeedBytesPerSecond: 800_000, etaSeconds: 7_200), errorState: nil)
+        store.applySnapshotsForTesting([sample])
+        DownloadQueuePolicy.enqueue(&store.torrents[0], order: 1)
+        var admitted = store.torrents[0]
+        admitted.downloadQueueOrder = nil
+        admitted.status = .downloading
+        store.torrents[0] = admitted
+        sample.metrics.etaSeconds = 900
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.numericValue, 900)
+    }
+
+    func testDetailedETAStaysAtTwoHoursDuringBriefDipTo55And54Minutes() throws {
+        var preferences = Preferences.defaultValue
+        preferences.metricsMode = .detailed
+        preferences.localeOverride = .russian
+        let record = makeTestRecord(status: .downloading)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record], preferences: preferences)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        let start = ContinuousClock.now
+        for (tick, seconds) in [3_800, 55 * 60, 54 * 60, 3_900].enumerated() {
+            var metrics = record.metrics
+            metrics.downloadSpeedBytesPerSecond = Int64(1_000_000 + tick * 120_000)
+            metrics.etaSeconds = seconds
+            let snapshot = EngineTorrentSnapshot(id: record.id, status: .downloading,
+                progress: Double(40 + tick) / 100, metrics: metrics, errorState: nil)
+            store.applySnapshotsForTesting([snapshot], at: start + .seconds(tick))
+            let eta = try XCTUnwrap(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+            XCTAssertEqual(eta.number, "2")
+            XCTAssertEqual(eta.unit, "ч")
+            XCTAssertEqual(store.torrents[0].metrics.etaSeconds, seconds)
+            XCTAssertEqual(row.state.progress, snapshot.progress)
+        }
+    }
+
+    func testLongETAWaitsForDirectionAndKeepsTheRawEstimateForQueueDecisions() throws {
+        for count in [1, 25] {
+            let records = (0..<count).map { _ in makeTestRecord(status: .downloading) }
+            var preferences = Preferences.defaultValue
+            preferences.metricsMode = count == 1 ? .detailed : .simplified
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+            addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            let row = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+            let start = ContinuousClock.now
+            var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: 0.4,
+                                               metrics: records[0].metrics, errorState: nil)
+            sample.metrics.downloadSpeedBytesPerSecond = 500_000
+            func show(_ seconds: Int?, at time: Double) -> String? {
+                sample.metrics.etaSeconds = seconds
+                store.applySnapshotsForTesting([sample], at: start + .seconds(time))
+                XCTAssertEqual(store.torrents[0].metrics.etaSeconds, seconds)
+                return row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.number
+            }
+
+            XCTAssertEqual(show(7_200, at: 0), "2")
+            let initialBuilds = store.recordRowStateBuildCountForTesting
+            XCTAssertEqual(show(3_600, at: 1), "2")
+            XCTAssertEqual(show(3_601, at: 2), "2")
+            XCTAssertEqual(show(3_600, at: 3), "2")
+            XCTAssertEqual(show(3_400, at: 5), "2")
+            XCTAssertEqual(store.recordRowStateBuildCountForTesting, initialBuilds)
+            XCTAssertEqual(show(1_800, at: 6), "30")
+            XCTAssertEqual(show(3_601, at: 7), "30")
+            XCTAssertEqual(show(3_601, at: 9.99), "30")
+            XCTAssertEqual(show(3_601, at: 10), "2")
+            XCTAssertEqual(store.recordRowStateBuildCountForTesting, initialBuilds + 2)
+            XCTAssertEqual(show(3_600, at: 11), "2")
+            XCTAssertEqual(show(10_800, at: 13), "2")
+            XCTAssertEqual(show(10_800, at: 14), "2")
+            XCTAssertNil(show(nil, at: 15))
+            XCTAssertEqual(show(3_600, at: 16), "1")
+            XCTAssertEqual(show(120, at: 17), "2")
+            XCTAssertEqual(show(59, at: 18), store.preferences.metricsMode == .simplified ? "55" : "59")
+        }
+    }
+    #endif
+
     func testShortQueueKeepsItsOrderOnCompletionAndSpeedOnlyPollsStayLocalToRows() {
         let finishing = makeTestRecord(status: .downloading, progress: 0.99)
         let other = makeTestRecord(status: .downloading)
@@ -474,7 +605,7 @@ final class TorrentRowCacheTests: XCTestCase {
     // MARK: - Helpers
 
     private func foldedSpeedFixture() throws -> (AppStore, TorrentRowPresentationModel, EngineTorrentSnapshot) {
-        let records = (0..<10).map { _ in makeTestRecord(status: .downloading) }
+        let records = (0..<25).map { _ in makeTestRecord(status: .downloading) }
         var preferences = Preferences.defaultValue
         preferences.localeOverride = .english
         preferences.metricsMode = .detailed

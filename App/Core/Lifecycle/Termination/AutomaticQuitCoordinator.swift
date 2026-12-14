@@ -3,7 +3,7 @@
 import Foundation
 import Combine
 
-/// A completion arms one exit. Idle lists, launches and manual removals do not.
+/// Only the last completion arms an exit. Cleanup may delay it.
 @MainActor
 final class AutomaticQuitCoordinator: ObservableObject {
     @Published private(set) var secondsRemaining: Int?
@@ -19,7 +19,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     @Published private(set) var countdown = Countdown()
     var isWindowOpen: () -> Bool = { true }
     var onCancel: (() -> Void)?
-    var isAwaitingAutomaticQuit: Bool { armed || hasRequestedQuit || presentationID != nil }
+    var shouldDeferCompletionNotification: Bool { armed || hasRequestedQuit }
     var requestQuit: (() -> Void)?
     private let now: () -> ContinuousClock.Instant
     private let wait: @MainActor (Duration) async throws -> Void
@@ -44,15 +44,23 @@ final class AutomaticQuitCoordinator: ObservableObject {
     func synchronize(records: [TorrentRecord], enabled: Bool, busy: Bool, waitingForCleanup: Bool = false, completed: Bool = false) {
         let seeding = records.contains { $0.status == .seeding }
         if isSeeding != seeding { isSeeding = seeding }
-        guard enabled, !busy else { cancel(); return }
+        guard enabled, !busy, requestQuit != nil else { cancel(); return }
+        guard completed || shouldDeferCompletionNotification else { return }
+        // A completion in this snapshot batch need not finish the whole queue.
+        // New work also releases a pending notification during cleanup, before
+        // a countdown or a quit request exists.
+        guard !records.contains(where: { Self.blocksExit($0, includingCleanup: false) }) else {
+            cancel()
+            return
+        }
         if completed { armed = true }
-        eligible = !waitingForCleanup && !records.contains(where: Self.blocksExit)
+        eligible = !waitingForCleanup && !records.contains(where: \.isAutomaticRemovalPending)
         guard eligible else {
             // A new activity invalidates an already displayed countdown.
             if task != nil || presentationID != nil || hasRequestedQuit { cancel() }
             return
         }
-        guard armed, task == nil, presentationID == nil, !hasRequestedQuit, requestQuit != nil else { return }
+        guard armed, task == nil, presentationID == nil, !hasRequestedQuit else { return }
         generation += 1
         let ticket = generation
         let showsCountdown = isWindowOpen()
@@ -151,10 +159,10 @@ final class AutomaticQuitCoordinator: ObservableObject {
 
     var canFinishQuit: Bool { hasRequestedQuit && eligible }
 
-    nonisolated static func blocksExit(_ record: TorrentRecord) -> Bool {
+    nonisolated static func blocksExit(_ record: TorrentRecord, includingCleanup: Bool = true) -> Bool {
         record.errorState != nil || record.status == .error
             || record.status == .downloading || record.status == .checking
-            || record.isAutomaticRemovalPending || record.isWaitingInDownloadQueue
+            || record.isWaitingInDownloadQueue || (includingCleanup && record.isAutomaticRemovalPending)
     }
 
     nonisolated static func finishedDownloading(previous: TorrentRecord, current: TorrentRecord) -> Bool {

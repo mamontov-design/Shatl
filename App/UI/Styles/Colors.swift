@@ -497,6 +497,11 @@ struct StatusBadgePalette {
     let outline: Tone?
     let text: Tone
 
+    static let behavior = Self(
+        fill: Tone(rest: Colors.statusBadgeBehaviorDefault, hover: Colors.statusBadgeBehaviorHover),
+        outline: nil,
+        text: Tone(rest: Colors.statusTextBehaviorDefault, hover: Colors.statusTextBehaviorHover)
+    )
     static let downloading = Self(
         fill: Tone(rest: Colors.statusBadgeDownloadingDefault, hover: Colors.statusBadgeDownloadingHover),
         outline: nil,
@@ -596,8 +601,8 @@ extension Colors {
 extension Colors {
     static let messageHeroBackground = Color(light: Palette.gray2, dark: Color(rgb: 0x2A2A2A))
 
-    static let statusBadgeBehaviorDefault = Color(light: Palette.teal4, dark: Palette.tealDark6)
-    static let statusBadgeBehaviorHover = Color(light: Palette.teal5, dark: Palette.tealDark7)
+    static let statusBadgeBehaviorDefault = Color(light: Palette.teal3, dark: Palette.tealDark7)
+    static let statusBadgeBehaviorHover = Color(light: Palette.teal4, dark: Palette.tealDark8)
     static let statusBadgeBehaviorDefaultMonochrome = Color(light: Palette.gray11, dark: Palette.grayDark11)
     static let statusBadgeBehaviorHoverMonochrome = Color(light: Palette.gray12, dark: Palette.grayDark12)
     static let statusTextBehaviorDefault = Color(light: Palette.teal9, dark: Palette.tealDark10)

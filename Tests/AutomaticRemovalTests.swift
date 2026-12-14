@@ -308,4 +308,51 @@ final class AutomaticRemovalTests: XCTestCase {
         _ = await waitForCondition { bundle.store.torrents.isEmpty }
     }
 
+    func testOnlyFinalCompletionWaitsForAutomaticRemovalAndFailedCleanupReleasesIt() async {
+        enum Scenario: String, CaseIterable { case moreWork, last, saveFailure, newWork }
+        for scenario in Scenario.allCases {
+            let gate = RemovalGate()
+            let writer = ControllableSessionDataWriter()
+            let notifier = SpyTorrentUserEventNotifier()
+            let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
+            var first = makeTestRecord(infoHash: "first", stopAfterDownload: true)
+            first.removesAfterDownload = true
+            let other = makeTestRecord(infoHash: "other")
+            let records = scenario == .moreWork ? [first, other] : [first]
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records,
+                userEventNotifier: notifier, automaticRemovalCoordinator: coordinator,
+                sessionWriteData: { try writer.write($0, to: $1) })
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+            let store = bundle.store
+            store.preferences.quitsAfterDownloads = true
+            store.automaticQuit.requestQuit = { XCTFail("Countdown has not started") }
+            let message = TorrentUserNotification.downloadCompleted(torrentID: first.id,
+                torrentTitle: first.displayName, localeOverride: .system)
+            store.applySnapshotsForTesting([.init(id: first.id, status: .completed,
+                progress: 1, metrics: first.metrics, errorState: nil)])
+            let waiting = await waitForAsyncCondition { await gate.entered }
+            XCTAssertTrue(waiting)
+            XCTAssertNil(store.automaticQuit.presentationID)
+            XCTAssertEqual(notifier.notifications, scenario == .moreWork ? [message] : [], scenario.rawValue)
+            if scenario == .saveFailure { writer.failNextWrite() }
+            if scenario == .newWork {
+                store.torrents.append(other)
+                XCTAssertEqual(notifier.notifications, [message])
+            }
+            await gate.release()
+            let settled = await waitForCondition {
+                if scenario == .last { return store.automaticQuit.presentationID != nil }
+                if scenario == .saveFailure { return store.sessionPersistenceIssue != nil && !notifier.notifications.isEmpty }
+                return store.torrentRecord(for: first.id) == nil
+            }
+            XCTAssertTrue(settled, scenario.rawValue)
+            XCTAssertEqual(store.automaticQuit.presentationID != nil, scenario == .last)
+            if scenario == .last {
+                XCTAssertTrue(notifier.notifications.isEmpty)
+                store.cancelAutomaticQuitByUser()
+            }
+            XCTAssertEqual(notifier.notifications, [message], scenario.rawValue)
+        }
+    }
 }

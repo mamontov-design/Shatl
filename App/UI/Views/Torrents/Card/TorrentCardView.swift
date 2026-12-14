@@ -67,6 +67,7 @@ private enum TorrentCardOutlineState: Equatable {
 private enum TorrentStatusBadgeLook: Equatable {
     case downloading
     case downloadingIdle
+    case behavior
     case saved
     case paused
     case seeding
@@ -79,7 +80,7 @@ private enum TorrentStatusBadgeLook: Equatable {
     func palette(monochrome: Bool) -> StatusBadgePalette {
         if monochrome {
             return switch self {
-            case .downloading, .seeding: .monochromaticFilled
+            case .downloading, .seeding, .behavior: .monochromaticFilled
             case .error: .monochromaticError
             case .downloadingIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
             case .saved: .monochromaticSaved
@@ -87,6 +88,7 @@ private enum TorrentStatusBadgeLook: Equatable {
         }
         return switch self {
         case .downloading: .downloading
+        case .behavior: .behavior
         case .downloadingIdle: .downloadingStalled
         case .saved: .saved
         case .paused: .paused
@@ -94,6 +96,42 @@ private enum TorrentStatusBadgeLook: Equatable {
         case .seedingIdle: .seedingStalled
         case .completed: .completed
         case .error: .error
+        }
+    }
+}
+
+/// A removed view can keep its old percentage through its exit transition.
+/// Keep reading the live content until opacity reaches zero, then release it.
+struct TorrentStatusBadgeOverlay: DynamicProperty {
+    private enum Phase: Equatable {
+        case hidden, shown, fading(UUID)
+    }
+
+    @State private var phase = Phase.hidden
+
+    @ViewBuilder
+    func layer<Face: View>(active: Bool, @ViewBuilder face: () -> Face) -> some View {
+        if phase != .hidden || active {
+            face()
+                .compositingGroup()
+                .opacity(phase == .shown ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.identity)
+                .onChange(of: active, initial: true) { _, show in
+                    if show {
+                        withAnimation(Motion.cardState) { phase = .shown }
+                    } else {
+                        let exit = Phase.fading(UUID())
+                        withAnimation(Motion.cardState, completionCriteria: .removed) {
+                            phase = exit
+                        } completion: {
+                            // A quick re-entry supersedes the previous exit.
+                            guard phase == exit else { return }
+                            phase = .hidden
+                        }
+                    }
+                }
         }
     }
 }
@@ -151,6 +189,9 @@ struct TorrentCardView: View, Equatable {
     var cardOutlineColorOverride: Color? = nil
     var usesCompactExpandedMetricsLayout = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
+    private var probeOverlay = TorrentStatusBadgeOverlay()
+    private var hoverOverlay = TorrentStatusBadgeOverlay()
     @State private var isHovered = false
     @State private var isExpandButtonHovered = false
     @State private var cardHoverIntent = TorrentCardHoverIntent()
@@ -738,6 +779,9 @@ struct TorrentCardView: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        #if DEBUG
+        .transaction { BenchMetricMotion.applyMetricResize(to: &$0) }
+        #endif
         .animation(Motion.metricResize, value: compactTransferMetricAnimationKey)
     }
 
@@ -921,6 +965,9 @@ struct TorrentCardView: View, Equatable {
             }
         }
         .geometryGroup()
+        #if DEBUG
+        .transaction { BenchMetricMotion.applyMetricResize(to: &$0) }
+        #endif
         .animation(Motion.metricResize, value: animationKey)
     }
 
@@ -994,9 +1041,7 @@ struct TorrentCardView: View, Equatable {
 
     private var progressGroup: some View {
         progressGroupContent
-        .animation(Motion.progressGroupResize, value: progressGroupResizeAnimationKey)
-        .animation(Motion.cardState, value: statusKind)
-        .animation(Motion.cardState, value: usesHoverStatusPalette)
+            .animation(Motion.progressGroupResize, value: progressGroupResizeAnimationKey)
     }
 
     private var progressGroupResizeAnimationKey: ProgressGroupResizeAnimationKey {
@@ -1007,23 +1052,54 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressGroupContent: some View {
-        TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
-        .foregroundStyle(progressGroupForegroundColor)
-        .padding(6)
-        .background(progressGroupColor)
-        .clipShape(progressGroupShape)
-        .overlay {
-            progressGroupShape
-                .strokeBorder(
-                    progressGroupOutlineColor ?? .clear,
-                    style: StrokeStyle(lineWidth: 1, dash: badgeLook == .saved ? [4, 2] : [])
-                )
-                .opacity(progressGroupOutlineColor == nil ? 0 : 1)
-                .allowsHitTesting(false)
+        let look = badgeLook
+        let probing = row.showsSpeedProbe && look == .behavior
+        let base: TorrentStatusBadgeLook = probing ? .downloadingIdle : look
+        let content = TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
+            .padding(6)
+        let palette = badgePalette(usesSystemAccent: usesSystemAccent)
+        let resting = probing ? base.palette(monochrome: row.usesMonochromeAppearance) : palette
+
+        return badgeFace(content, palette: resting, look: base, hovered: false)
+            .overlay {
+                probeOverlay.layer(active: probing) {
+                    let behavior = TorrentStatusBadgeLook.behavior.palette(
+                        monochrome: row.usesMonochromeAppearance || usesSystemAccent
+                    )
+                    badgeFace(content, palette: behavior, look: .behavior, hovered: false)
+                        .background(backgroundColor)
+                }
+            }
+            .overlay {
+                hoverOverlay.layer(active: usesHoverStatusPalette) {
+                    badgeFace(content, palette: palette, look: look, hovered: true)
+                }
+            }
+            .clipShape(progressGroupShape)
+            .frame(height: MetricLayout.containerHeight)
+            .animation(Motion.cardState, value: row.usesMonochromeAppearance)
+            .animation(Motion.cardState, value: usesSystemAccent)
+    }
+
+    private func badgeFace(
+        _ content: some View, palette: StatusBadgePalette, look: TorrentStatusBadgeLook, hovered: Bool
+    ) -> some View {
+        func tone(_ pair: StatusBadgePalette.Tone) -> Color {
+            hovered ? pair.hover : pair.rest
         }
-        .frame(height: MetricLayout.containerHeight)
-        .animation(Motion.cardState, value: badgeLook)
-        .animation(Motion.cardState, value: row.usesMonochromeAppearance)
+
+        return content
+            .foregroundStyle(progressGroupForegroundColorOverride ?? tone(palette.text))
+            .background(progressGroupBackgroundColorOverride ?? tone(palette.fill))
+            .overlay {
+                if progressGroupBackgroundColorOverride == nil, let outline = palette.outline {
+                    progressGroupShape
+                        .strokeBorder(tone(outline), style: StrokeStyle(lineWidth: 1, dash: look == .saved ? [4, 2] : []))
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.cardState, value: look)
     }
 
     private var progressGroupShape: RoundedRectangle {
@@ -1051,16 +1127,16 @@ struct TorrentCardView: View, Equatable {
         return row.isIdle ? "\(statusKind.rawValue)-idle" : statusKind.rawValue
     }
 
-    private var badgePalette: StatusBadgePalette {
-        badgeLook.palette(monochrome: row.usesMonochromeAppearance)
+    func badgePalette(usesSystemAccent: Bool) -> StatusBadgePalette {
+        badgeLook.palette(monochrome: row.usesMonochromeAppearance || (badgeLook == .behavior && usesSystemAccent))
     }
 
     private var badgeLook: TorrentStatusBadgeLook {
-        if row.isAutomaticRemovalPending { return row.usesMonochromeAppearance ? .completed : .error }
+        if row.isAutomaticRemovalPending { return .behavior }
         if row.isSavedForLater {
             return .saved
         }
-        if row.showsSpeedProbe { return .downloading }
+        if row.showsSpeedProbe { return .behavior }
         if row.isWaitingInDownloadQueue { return .downloadingIdle }
         switch statusKind {
         case .downloading:
@@ -1130,33 +1206,6 @@ struct TorrentCardView: View, Equatable {
 
     private var progressPercent: Int {
         Int((clampedProgress * 100).rounded(.down))
-    }
-
-    private var progressGroupColor: Color {
-        if let progressGroupBackgroundColorOverride {
-            return progressGroupBackgroundColorOverride
-        }
-
-        let palette = badgePalette
-        return usesHoverStatusPalette ? palette.fill.hover : palette.fill.rest
-    }
-
-    /// Nil for a filled badge.
-    private var progressGroupOutlineColor: Color? {
-        if progressGroupBackgroundColorOverride != nil {
-            return nil
-        }
-        guard let outline = badgePalette.outline else { return nil }
-        return usesHoverStatusPalette ? outline.hover : outline.rest
-    }
-
-    private var progressGroupForegroundColor: Color {
-        if let progressGroupForegroundColorOverride {
-            return progressGroupForegroundColorOverride
-        }
-
-        let palette = badgePalette
-        return usesHoverStatusPalette ? palette.text.hover : palette.text.rest
     }
 
     private var cardOutlineState: TorrentCardOutlineState {
@@ -1351,11 +1400,9 @@ struct TorrentCardView: View, Equatable {
     /// The bar moves in steps, longer ones with many downloads running; see
     /// `TorrentProgressBarSteps`.
     private var displayedBarProgress: Double {
-        #if DEBUG
-        if let step = row.benchProgressStep {
+        if let step = row.progressBarStep {
             return TorrentProgressBarSteps.displayedProgress(row.progress, middleStep: step)
         }
-        #endif
         return TorrentProgressBarSteps.displayedProgress(row.progress, simplification: row.simplification)
     }
 

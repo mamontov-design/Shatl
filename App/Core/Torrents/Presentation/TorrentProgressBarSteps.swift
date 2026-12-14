@@ -3,14 +3,9 @@
 
 import Foundation
 
-/// Where a card's progress bar stands. The bar moves in steps, not with every
-/// byte: a download that grows a little each second no longer slides every
-/// visible bar once a second. In the middle of a download a step is 2 %, and
-/// longer with many downloads running: 5 % from the first card
-/// simplification, 10 % from the second. The start keeps 2 % steps up to the
-/// first long one, so a new download shows it has begun, and from 95 % the bar
-/// counts each percent to 100, so the end of a download stays visible. The
-/// percent beside the bar stays exact.
+/// The live list passes the middle step independently of visual detail.
+/// The older per-level mapping is retained for comparisons. Progress stays
+/// precise in the badge and advances in 1% steps from 95% on the bar.
 nonisolated enum TorrentProgressBarSteps {
     static let startStepPercent = 2
     static let fineStepsFromPercent = 95

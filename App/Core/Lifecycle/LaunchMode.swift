@@ -18,15 +18,12 @@ nonisolated enum LaunchMode: Equatable, Sendable {
 
     static func processMode(environment: [String: String]) -> LaunchMode {
         #if DEBUG
-        // Experimental branch only. A Finder launch has no Run-scheme variables.
-        // Remove this default along with the scheme flag after the experiment.
+        // UI tests own their isolated runtime even when inheriting Run options.
         if environment["SHATL_TEST_STORAGE_ROOT"]?.isEmpty == false,
            environment["SHATL_TEST_USER_DEFAULTS_SUITE"]?.isEmpty == false {
             return resolve(environment: environment.filter { $0.key != "SHATL_PERFORMANCE_BENCH" })
         }
-        var options = environment
-        if options["SHATL_PERFORMANCE_BENCH"] != "0" { options["SHATL_PERFORMANCE_BENCH"] = "1" }
-        return resolve(environment: options)
+        return resolve(environment: environment)
         #else
         return .live
         #endif

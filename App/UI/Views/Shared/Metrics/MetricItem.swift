@@ -135,6 +135,9 @@ struct MetricItem: View {
         .clipShape(MetricItemClip(clips: cellPalette != nil))
         .animation(Motion.speedMetricColor, value: speedPalette)
         .animation(Motion.speedMetricColor, value: showsSpeedBadge)
+        #if DEBUG
+        .transaction { BenchMetricMotion.applyMetricResize(to: &$0) }
+        #endif
         .animation(Motion.metricResize, value: foldedDownloadSpeed != nil && !isFolded ? item.widthAnimationSignature : nil)
         .accessibilityHidden(usesSpeedAccessibility)
         .overlay {
@@ -229,6 +232,13 @@ struct MetricItem: View {
             text
                 .contentTransition(.numericText(value: value))
                 .animation(Motion.metricResize, value: number)
+                #if DEBUG
+                .transaction { transaction in
+                    if transaction.benchResumeOptions.pausesDigitRolls {
+                        BenchMetricMotion.apply(enabled: false, to: &transaction)
+                    }
+                }
+                #endif
         } else {
             text
         }

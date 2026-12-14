@@ -769,6 +769,8 @@
 "bench.pause" = "暂停生成器";
 "bench.restart" = "重新启动场景";
 "bench.animations" = "为指标变化添加动画";
+"bench.pauseDigitRolls" = "滚动结束后暂停数字滚动动画一秒钟";
+"bench.pauseMetricResize" = "滚动结束后一秒内调整指标宽度时不使用动画";
 "bench.details" = "统计界面更新次数";
 "bench.start" = "开始测量";
 "bench.input.magic" = "Magic Mouse";

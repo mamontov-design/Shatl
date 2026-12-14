@@ -25,6 +25,7 @@ final class PerformanceBenchRecorder {
     nonisolated struct Counts: Sendable {
         var viewportChecks = 0, visibleRows = 0
         var visibleUpdates = 0, preparedUpdates = 0, backgroundUpdates = 0
+        var quietDigitUpdates = 0, quietWidthUpdates = 0, suppressedResizes = 0
         var visibilityMS = 0.0, maxPendingMS = 0.0, maxVisiblePendingMS = 0.0
         var clipMoves = 0
         var snapshots = 0, evaluated = 0, built = 0, offered = 0, replaced = 0, published = 0
@@ -138,12 +139,21 @@ final class PerformanceBenchRecorder {
             guard total > 0 else { return [:] }
             func percentile(_ percent: Int) -> Double { times[(times.count * percent - 1) / 100] }
             func sum(_ value: (Sample) -> Double) -> Double { rows.reduce(0) { $0 + value($1) } }
-            var peak = 0.0, cpu = 0.0, elapsed = 0.0
+            var peak: Double?
+            var previousEnd: Double?
+            var cpu = 0.0, elapsed = 0.0
             for row in rows {
+                // Phase and input summaries can exclude intervening frames.
+                // Never combine CPU time across those gaps.
+                if let previousEnd, abs(row.t - row.ms / 1000 - previousEnd) > 0.000_001 {
+                    cpu = 0
+                    elapsed = 0
+                }
+                previousEnd = row.t
                 cpu += row.cpu
                 elapsed += row.ms
                 if elapsed >= 250 {
-                    peak = max(peak, cpu * 100 / elapsed)
+                    peak = max(peak ?? 0, cpu * 100 / elapsed)
                     cpu = 0
                     elapsed = 0
                 }
@@ -151,11 +161,12 @@ final class PerformanceBenchRecorder {
             var output: [String: Double] = [
                 "seconds": total / 1000, "callbacks": Double(rows.count),
                 "p50MS": percentile(50), "p95MS": percentile(95), "p99MS": percentile(99),
-                "maxMS": times.last ?? 0, "peakCPU250msPercent": peak,
+                "maxMS": times.last ?? 0,
                 "lateCallbacks": sum { $0.budget > 0 && $0.ms > 1.5 * $0.budget ? 1 : 0 },
                 "cpuPercent": sum(\.cpu) * 100 / total, "mainCPUPercent": sum(\.main) * 100 / total,
                 "peakMiB": rows.map(\.memory).max() ?? 0, "maxSpeed": rows.map(\.speed).max() ?? 0
             ]
+            output["peakCPU250msPercent"] = peak
             output["heldSeconds"] = sum { $0.holding ? $0.ms : 0 } / 1000
             output["maxWaiting"] = Double(rows.map(\.waiting).max() ?? 0)
             output["generatorCPUMS"] = sum { $0.c.generatorCPU }
@@ -178,6 +189,9 @@ final class PerformanceBenchRecorder {
             output["visibilityMS"] = sum { $0.c.visibilityMS }
             output["maxVisibleRows"] = Double(rows.map(\.c.visibleRows).max() ?? 0)
             output["visibleUpdates"] = sum { Double($0.c.visibleUpdates) }
+            output["quietDigitUpdates"] = sum { Double($0.c.quietDigitUpdates) }
+            output["quietWidthUpdates"] = sum { Double($0.c.quietWidthUpdates) }
+            output["suppressedResizes"] = sum { Double($0.c.suppressedResizes) }
             output["preparedUpdates"] = sum { Double($0.c.preparedUpdates) }
             output["backgroundUpdates"] = sum { Double($0.c.backgroundUpdates) }
             output["maxPendingMS"] = rows.map(\.c.maxPendingMS).max() ?? 0
@@ -234,7 +248,7 @@ final class PerformanceBenchRecorder {
             try json.write(to: folder.appendingPathComponent("summary.json"), options: .atomic)
             var csv = "t,phase,ms,budgetMS,y,ptPerSec,cpuMS,mainMS,MiB,generatorCPUms,applyMS,buildMS,snapshots,evaluated,built,offered,replaced,published,beats,beatRows,largestBeat,cardBodies,setBodies,itemBodies,holding,waiting,"
             csv += "clipMoves,inputPhase,wheelCount,wheelT,eventPhase,momentumPhase,precise,deltaX,deltaY,ageMS,dispatchMS,dispatchMainMS,readoutPtPerSec,"
-            csv += "viewportChecks,visibilityMS,visibleRows,visibleUpdates,preparedUpdates,backgroundUpdates,maxPendingMS,maxVisiblePendingMS\n"
+            csv += "viewportChecks,visibilityMS,visibleRows,visibleUpdates,preparedUpdates,backgroundUpdates,maxPendingMS,maxVisiblePendingMS,quietDigitUpdates,quietWidthUpdates,suppressedResizes\n"
             for s in samples {
                 let c = s.c
                 csv += "\(s.t),\(s.phase),\(s.ms),\(s.budget),\(s.y),\(s.speed),\(s.cpu),\(s.main),\(s.memory),"
@@ -249,7 +263,7 @@ final class PerformanceBenchRecorder {
                 csv += field { String($0.dispatchMS) } + "," + field { String($0.mainMS) } + ","
                 csv += (s.readoutSpeed.map { String($0) } ?? "") + ","
                 csv += "\(c.viewportChecks),\(c.visibilityMS),\(c.visibleRows),\(c.visibleUpdates),\(c.preparedUpdates),"
-                csv += "\(c.backgroundUpdates),\(c.maxPendingMS),\(c.maxVisiblePendingMS)\n"
+                csv += "\(c.backgroundUpdates),\(c.maxPendingMS),\(c.maxVisiblePendingMS),\(c.quietDigitUpdates),\(c.quietWidthUpdates),\(c.suppressedResizes)\n"
             }
             try csv.write(to: folder.appendingPathComponent("timeline.csv"), atomically: true, encoding: .utf8)
             var report = "# Shatl · Debug\n\n"

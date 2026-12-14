@@ -61,8 +61,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func replaceTorrentRecords(_ records: [TorrentRecord], notifyStore: Bool, mayReorder: Bool,
-                                      refreshingRow rowID: UUID? = nil) {
-        guard records != storedTorrents else { return }
+                                      refreshingRow rowID: UUID? = nil, ifUnchanged: [TorrentRecord] = []) {
+        guard records != storedTorrents else {
+            if !ifUnchanged.isEmpty { refreshTorrentPresentations(ifUnchanged) }
+            return
+        }
         let oldRecords = storedTorrents
         if notifyStore { objectWillChange.send() }
         storedTorrents = records
@@ -94,7 +97,23 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             scheduleDownloadQueue()
         }
         pruneFailedSelection()
-        refreshTorrentPresentations(for: rowID)
+        // Probe promotion can change the pacing threshold even on a row-only
+        // refresh. Ordinary samples never need to rebuild the beat assignment.
+        let oldLevel = cardSimplification
+        let oldStep = progressBarStep
+        if !oldRecords.elementsEqual(records, by: {
+            $0.id == $1.id && $0.status == $1.status
+                && ($0.downloadTasterOrder == nil) == ($1.downloadTasterOrder == nil)
+        }) {
+            // Parking a handle can bypass the engine's stopped snapshot. Its
+            // next admission must start without the previous speed and ETA.
+            for record in records where !record.status.isActive && previous[record.id]?.status.isActive == true {
+                transferSpeedLevels[record.id] = nil
+            }
+            updateCardScheduling()
+        }
+        let sharedChange = oldLevel != cardSimplification || oldStep != progressBarStep
+        refreshTorrentPresentations(for: sharedChange ? nil : rowID)
     }
 
     /// The cards selected in the list: one by a click, several by Shift, ⌘
@@ -132,6 +151,16 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 usageTelemetryRuntime.clearActiveState()
             }
             preferencesStore?.save(preferences)
+            if oldValue.metricsMode != preferences.metricsMode {
+                // A rounded minute bucket may hide a newer detailed forecast.
+                // Keep missing estimates (including probes) and idle grace intact.
+                for record in torrents where record.status == .downloading && record.metrics.downloadSpeedBytesPerSecond > 0 {
+                    guard var levels = transferSpeedLevels[record.id], levels.shownDownload?.etaSeconds != nil else { continue }
+                    levels.etaChange = nil
+                    levels.shownDownload?.etaSeconds = record.metrics.etaSeconds
+                    transferSpeedLevels[record.id] = levels
+                }
+            }
             if oldValue.downloadRateLimit != preferences.downloadRateLimit {
                 adaptiveActions.removeAll()
                 adaptiveTaster.updateDownloadLimit(preferences.downloadRateLimit.bytesPerSecond)
@@ -141,6 +170,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 schedulePerformanceSettingsApply()
             }
             #if DEBUG
+            if oldValue.conductsFromThreeDownloads != preferences.conductsFromThreeDownloads {
+                updateCardScheduling()
+            }
             if oldValue.isDownloadTasterDiagnosticsLoggingEnabled != preferences.isDownloadTasterDiagnosticsLoggingEnabled {
                 updateTasterDiagnostics()
             }
@@ -270,7 +302,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// What the cards leave out with many downloads running; see
     /// `CardSimplificationLevel`. The speed chips read it too.
     @Published private(set) var cardSimplification = CardSimplificationLevel.full
-    private var automaticCardSimplification = CardSimplificationLevel.full
+    private var progressBarStep: Int?
 
     private let engine: any TorrentEngine
     /// Asked when a magnet link's file list does not arrive in time, so the
@@ -340,6 +372,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private func refreshAutomaticQuit(completed: Bool = false) {
         automaticQuit.synchronize(records: torrents, enabled: preferences.quitsAfterDownloads,
             busy: (didBootstrap && !didCompleteRuntimeBootstrap) || sessionLoadIssue != nil
+                || (isPreparingForTermination && !automaticQuit.hasRequestedQuit)
                 || sessionPersistenceIssue != nil || presentedModal != nil
                 || isAddTorrentReviewWindowActive || !pendingTorrentAdditions.isEmpty,
             waitingForCleanup: !removingTorrentHashesByID.isEmpty,
@@ -473,10 +506,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var torrentIndexByID: [UUID: Int] = [:]
     #if DEBUG
     private(set) var benchPolicy: TorrentListSimulation.Policy?
+    private var automaticCardSimplification = CardSimplificationLevel.full
 
     func configureBench(_ policy: TorrentListSimulation.Policy, analysis: Set<UUID>) {
         benchPolicy = policy
+        // The preview store was initialized before the manual mode was known.
+        rowUpdateConductor.pausesDuringSlowScroll = policy.scrollMode == .staged
         startingAnalysisIDs = analysis
+        updateCardScheduling()
         refreshTorrentPresentations()
     }
 
@@ -577,6 +614,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
         #endif
         refreshTorrentRowOrder()
+        updateCardScheduling()
         refreshTorrentPresentations()
         refreshIdleSleepPolicy()
         // Observe only countdown visibility, never its one-second numbers.
@@ -737,6 +775,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         let pairs = zip(previous, torrents)
         if previous.count != torrents.count || pairs.contains(where: { $0.id != $1.id }) {
             torrentIndexByID = Self.makeTorrentIndex(torrents)
+            torrentRowPresentationModelsByID = torrentRowPresentationModelsByID.filter { torrentIndexByID[$0.key] != nil }
+            torrentRowInputsByID = torrentRowInputsByID.filter { torrentIndexByID[$0.key] != nil }
+            transferSpeedLevels = transferSpeedLevels.filter { torrentIndexByID[$0.key] != nil }
             refreshTorrentRowOrder()
         }
     }
@@ -789,8 +830,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             #if DEBUG
             var enablesCardLayoutDiagnostics = false
             var enablesMetricAnimationDiagnostics = false
-            var benchProgressStep: Int?
             #endif
+            var progressBarStep: Int?
         }
 
         var record: TorrentRecord
@@ -827,8 +868,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         #if DEBUG
         shared.enablesCardLayoutDiagnostics = CardLayoutDiagnosticsLog.isEnabled
         shared.enablesMetricAnimationDiagnostics = MetricAnimationDiagnosticsLog.isEnabled
-        shared.benchProgressStep = benchPolicy?.progressStep
         #endif
+        shared.progressBarStep = progressBarStep
         return shared
     }
 
@@ -890,6 +931,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 isPendingAddition: pendingIDs.contains(record.id),
                 shared: shared
             )
+            // The pending trend and raw seconds never invalidate a card.
+            inputs.speedLevels?.etaChange = nil
+            if inputs.record.status == .downloading, let levels {
+                inputs.record.metrics.etaSeconds = levels.shownDownload?.etaSeconds
+            }
             guard record.status == .downloading, shared.simplification.foldsDownloadSpeed,
                   !inputs.isExpanded, !inputs.showsSpeedProbe, record.errorState == nil else {
                 return (inputs, nil)
@@ -1075,8 +1121,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         #if DEBUG
         state.enablesCardLayoutDiagnostics = shared.enablesCardLayoutDiagnostics
         state.enablesMetricAnimationDiagnostics = shared.enablesMetricAnimationDiagnostics
-        state.benchProgressStep = shared.benchProgressStep
         #endif
+        state.progressBarStep = shared.progressBarStep
         if inputs.showsSpeedProbe, errorState == nil {
             state.compactTransferMetricSet = nil
         }
@@ -1120,33 +1166,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             }
             records = changedRecords
         } else {
-            updateCardSimplification()
             records = torrents
-            let ids = records.map(\.id)
-            let currentIDs = Set(ids)
-            if torrentRowPresentationModelsByID.count != currentIDs.count
-                || torrentRowPresentationModelsByID.keys.contains(where: { !currentIDs.contains($0) }) {
-                torrentRowPresentationModelsByID = torrentRowPresentationModelsByID.filter {
-                    currentIDs.contains($0.key)
-                }
-                torrentRowInputsByID = torrentRowInputsByID.filter { currentIDs.contains($0.key) }
-            }
-            #if DEBUG
-            if benchPolicy?.scrollMode == .staged {
-                // Sleeping rows still belong to the list, but consume no beat slots.
-                rowUpdateConductor.arrange(records.compactMap { $0.status.isActive ? $0.id : nil })
-            } else {
-                rowUpdateConductor.arrange(ids)
-            }
-            #else
-            rowUpdateConductor.arrange(ids)
-            #endif
         }
 
         #if DEBUG
         PerformanceBenchRecorder.current?.counts.evaluated += records.count
         recordRowInputEvaluationCountForTesting += records.count
         #endif
+        defer { rowUpdateConductor.endRowBatch() }
         if expandedMetricSizePlacement.torrentID != expandedTorrentID
             || expandedTorrentID.flatMap({ torrentRecord(for: $0) }) == nil {
             expandedMetricSizePlacement.reset()
@@ -1211,29 +1238,37 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
     }
 
-    /// Before the rows: the level enters every card through its inputs.
-    private func updateCardSimplification() {
-        let activeDownloads = CardSimplificationLevel.activeDownloadCount(in: torrents)
-        automaticCardSimplification = CardSimplificationLevel.level(
-            activeDownloads: activeDownloads,
-            previous: automaticCardSimplification
-        )
+    /// Only changes of membership, role or scheduling settings affect this.
+    /// Probes and seeds take beats but do not advance the download thresholds.
+    private func updateCardScheduling() {
+        let activeIDs = torrents.compactMap { $0.status.isActive ? $0.id : nil }
         #if DEBUG
         if let policy = benchPolicy {
+            rowUpdateConductor.arrange(policy.prioritizesVisible ? activeIDs : torrents.map(\.id))
+            automaticCardSimplification = CardSimplificationLevel.level(
+                activeDownloads: CardSimplificationLevel.activeDownloadCount(in: torrents),
+                previous: automaticCardSimplification
+            )
             let level = policy.level ?? automaticCardSimplification
+            progressBarStep = policy.progressStep
             if cardSimplification != level { cardSimplification = level }
             rowUpdateConductor.setConducting(policy.conducts)
             return
         }
         #endif
-        if cardSimplification != automaticCardSimplification {
-            cardSimplification = automaticCardSimplification
-        }
-        var conducts = cardSimplification == .lightest
+
+        rowUpdateConductor.arrange(activeIDs)
+        let count = CardSimplificationLevel.activeDownloadCount(in: torrents)
+        let policy = CardUpdatePolicy(downloads: count)
+        progressBarStep = policy.progressStep
+        if cardSimplification != policy.level { cardSimplification = policy.level }
+        rowUpdateConductor.pausesDuringSlowScroll = policy.pausesDuringSlowScroll
         #if DEBUG
-        if preferences.conductsFromThreeDownloads && activeDownloads >= 3 { conducts = true }
+        let forceConducting = preferences.conductsFromThreeDownloads && count >= 3
+        #else
+        let forceConducting = false
         #endif
-        rowUpdateConductor.setConducting(conducts)
+        rowUpdateConductor.setConducting(policy.conducts || forceConducting, refreshingRows: true)
     }
 
     private static func presentedProgress(for record: TorrentRecord) -> Double {
@@ -2819,6 +2854,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
         for id in removalIDs { removingTorrentHashesByID[id] = nil }
         await payloadAccess.release(token)
+        // A different download may have finished during a manual detach.
+        refreshAutomaticQuit()
     }
 
     private func removeSelectedRecords(
@@ -4394,7 +4431,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         restoreRecheckRequestedIDs.remove(id)
     }
 
-    private func applySnapshots(_ snapshots: [EngineTorrentSnapshot]) {
+    private func applySnapshots(_ snapshots: [EngineTorrentSnapshot], at now: ContinuousClock.Instant = .now) {
         // Identical snapshots still advance activity and publish due speeds
         // to the Dock and menu bar after their two-second interval.
         defer { dockSpeedBadges.refresh() }
@@ -4406,7 +4443,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         var shouldRefreshSelectedNavigationAvailability = false
         var durableChange = DurableSnapshotChange.none
         var speedLevels = transferSpeedLevels
-        let now = ContinuousClock.now
+        var settledETAs: [TorrentRecord] = []
+        let etaRules = MetricsDisplayRules.rules(for: preferences.metricsMode)
+        let measuring = measuringDownloadIDs
 
         for index in updatedTorrents.indices {
             guard !updatedTorrents[index].isAutomaticRemovalPending,
@@ -4492,7 +4531,23 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             // A torrent that stopped or finished starts its icons afresh, and
             // looks for its first peers again.
             let previousSpeedLevels = resolvedStatus == previousStatus ? speedLevels[torrentID] : nil
-            speedLevels[torrentID] = (previousSpeedLevels ?? TransferSpeedLevels()).following(snapshot.metrics, at: now)
+            var levels = (previousSpeedLevels ?? TransferSpeedLevels()).following(snapshot.metrics, at: now)
+            if updatedTorrents[index].downloadTasterOrder != nil || measuring.contains(torrentID) {
+                // The probe's cap can make its estimate meaningless after promotion.
+                // Keep raw seconds in the record for the engine and queue.
+                levels.shownDownload?.etaSeconds = nil
+            } else if resolvedStatus == .downloading, snapshot.errorState == nil,
+               snapshot.metrics.downloadSpeedBytesPerSecond > 0,
+               let previousSpeedLevels {
+                levels.settleETA(after: previousSpeedLevels, rules: etaRules, at: now)
+                // Identical samples can confirm a trend or be the first
+                // uncapped forecast. Neither changes the stored record.
+                if previousMetrics.etaSeconds == snapshot.metrics.etaSeconds,
+                   levels.shownDownload?.etaSeconds != previousSpeedLevels.shownDownload?.etaSeconds {
+                    settledETAs.append(updatedTorrents[index])
+                }
+            }
+            speedLevels[torrentID] = levels
             let previousRuntimeError = updatedTorrents[index].runtimeErrorState
             updatedTorrents[index].runtimeErrorState = snapshot.errorState
             userEvents.notifyDownloadStoppedIfNeeded(
@@ -4572,14 +4627,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
         }
 
-        if speedLevels.count > updatedTorrents.count {
-            let torrentIDs = Set(updatedTorrents.map(\.id))
-            speedLevels = speedLevels.filter { torrentIDs.contains($0.key) }
-        }
         // Before the records, whose change rebuilds the cards.
         transferSpeedLevels = speedLevels
-        replaceTorrentRecords(updatedTorrents, notifyStore: false, mayReorder: false)
-        userEvents.endCompletionBatch(deferringLast: automaticQuit.isAwaitingAutomaticQuit)
+        replaceTorrentRecords(updatedTorrents, notifyStore: false, mayReorder: false, ifUnchanged: settledETAs)
+        userEvents.endCompletionBatch(deferringLast: automaticQuit.shouldDeferCompletionNotification)
         if shouldRefreshSelectedNavigationAvailability {
             refreshSelectedTorrentNavigationAvailability()
         }
@@ -4597,8 +4648,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     #if DEBUG
-    func applySnapshotsForTesting(_ snapshots: [EngineTorrentSnapshot]) {
-        applySnapshots(snapshots)
+    func applySnapshotsForTesting(_ snapshots: [EngineTorrentSnapshot], at now: ContinuousClock.Instant = .now) {
+        applySnapshots(snapshots, at: now)
     }
 
     /// Runs one tick of the runtime loop without waiting for its timer.
@@ -5855,7 +5906,6 @@ extension AppStore: AutomaticRemovalHost {
         guard !isPreparingForTermination,
               torrentRecord(for: id)?.isAutomaticallyRemoving == true else { return false }
         await performTorrentRemoval(ids: [id], policy: .removeFromListOnly, automatically: true)
-        refreshAutomaticQuit()
         return torrentRecord(for: id) == nil
     }
 
@@ -5870,12 +5920,18 @@ extension AppStore: AutomaticRemovalHost {
 // MARK: - Download queue
 
 extension AppStore {
-    /// Capture the rows affected by disabling analysis before the queue resets its policy.
-    /// Only badges without individual settings leave in staggered list order.
-    private func staggerAnalysisBadgeExits() -> Set<UUID> {
+    /// Includes a promoted handle until the engine confirms its cap was cleared.
+    private var measuringDownloadIDs: Set<UUID> {
         var affected = startingAnalysisIDs.union(adaptiveInitial.keys)
         if let tastingDownloadID { affected.insert(tastingDownloadID) }
         if let parallelDownloadID { affected.insert(parallelDownloadID) }
+        return affected
+    }
+
+    /// Capture the rows affected by disabling analysis before the queue resets its policy.
+    /// Only badges without individual settings leave in staggered list order.
+    private func staggerAnalysisBadgeExits() -> Set<UUID> {
+        var affected = measuringDownloadIDs
         affected.formUnion(departingAnalysisBadges)
 
         // Concurrent additions can give the visible list a different order from the records.

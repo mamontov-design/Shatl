@@ -3,60 +3,26 @@
 
 import Foundation
 
-#if DEBUG
-nonisolated struct BenchViewport: Equatable {
+nonisolated struct TorrentListVisibleRows: Equatable {
     var visible: [UUID]
     var ahead: UUID?
 }
-#endif
 
-/// When each card shows its new numbers.
+/// Schedules numeric changes only. Status, errors, selection and commands
+/// take effect immediately. Each row keeps its newest pending state and
+/// the time it first started waiting, so a busy row cannot starve others.
 ///
-/// The engine reports once a second, and every card used to take its new
-/// numbers in the same frame: their digits rolled all at once, and while
-/// the list scrolled the rolls fought its movement for the same frames.
-/// Now the cards take their newest numbers on five beats a second, each
-/// card on its own beat: the cards are dealt to the beats evenly, in an
-/// order that does not follow the list (it would run down it like a wave).
-/// With five cards or fewer each has a beat of its own, spread over the
-/// second. Every card still changes once a second, with numbers no older
-/// than a second; the changes come a few at a time instead of in one
-/// volley. Not one card at a time with many cards: every separate update
-/// costs SwiftUI a pass over the whole window, and 46 of them a second
-/// fought a scroll that had just begun (the owner's check, 2026-11-13).
-///
-/// While the list rushes (`TorrentListScrollPace`), no card starts a new
-/// change. The changes under way play to their end; the cards keep only
-/// their newest numbers and, once the list has calmed down, each takes
-/// them on its beat of the next second, rolling from what it showed to
-/// what is now true. Nothing stops halfway and nothing changes in one
-/// volley, so the pause is not seen, as the brand marks go on from where
-/// they stood.
-///
-/// Only numbers wait: the speed set, the expanded groups and the progress.
-/// Anything else (a status, an error, the finish, "Простаивает", the
-/// selection) shows at once, with the newest numbers in it. The engine and
-/// the store do not wait at all; the speed chips under the list do not
-/// either: they stand still and their pause would be seen.
-///
-/// It conducts only on the second level of simplification, from 25 active
-/// downloads (`CardSimplificationLevel.lightest`; the owner's decision,
-/// 2026-11-13). With fewer, every card takes its new numbers at once, as
-/// before the conductor.
-///
-/// Ships in 1.0.6 as a first step, to be reworked (the owner, 2026-11-14):
-/// with 46-57 downloads the list still scrolled uncomfortably, held
-/// numbers or not (the owner's checks of 2026-11-13). Open for 1.0.7: what
-/// the remaining load is (engine against interface, never measured at that
-/// count), whether cards out of sight should take numbers at all, and how
-/// it fits the download queue planned for 1.0.7 (`Shatl Features.ru.md`,
-/// item 22), with which no more than five downloads work at once.
+/// With a list attached, slow scrolling gives one visible row a turn
+/// every half second. A second row can be prepared just beyond the clip.
+/// Once scrolling ends, visible work resumes before the background rotation.
+/// Larger populations hold all numbers during motion. Without a viewport,
+/// use the ordinary five beats per second with stable assignment by ID.
 @MainActor
 final class TorrentRowUpdateConductor {
     /// Off, a card shows a new state at once, as it did before the
     /// conductor; the tests of the store work that way.
     let spreadsNumbers: Bool
-    /// Set by the store from the level of simplification.
+    /// Set by the store independently of the level of simplification.
     private(set) var isConducting = true
     private(set) var listMovesFast = false
     /// The Debug readout of the list.
@@ -66,9 +32,7 @@ final class TorrentRowUpdateConductor {
         weak var model: TorrentRowPresentationModel?
         var state: TorrentRowState
         var due: ContinuousClock.Instant
-        #if DEBUG
-        var changedAt: ContinuousClock.Instant?
-        #endif
+        let changedAt: ContinuousClock.Instant
     }
 
     private var waiting: [UUID: Waiting] = [:]
@@ -80,96 +44,155 @@ final class TorrentRowUpdateConductor {
     private var wake: Task<Void, Never>?
     private var wakeAt: ContinuousClock.Instant?
 
+    // Motion is independent of pacing. Direct publications share a single
+    // viewport lookup within the store's synchronous row refresh.
+    var motionViewport: (() -> TorrentListVisibleRows?)?
+    private var directVisible: Set<UUID>?
     #if DEBUG
-    private var benchViewport: ((Int) -> BenchViewport?)?
-    private var benchPhase: BenchScrollGate.Phase = .idle
-    private var stagedResume = false
-    private var benchBeatAt: ContinuousClock.Instant?
+    var benchResumeOptions: (() -> BenchResumeOptions)?
+    #endif
+
+    func endRowBatch() {
+        // On the last conducted batch, fresh offers have already displaced
+        // older numbers. Flush only rows omitted from the incoming batch.
+        if !isConducting, !waiting.isEmpty {
+            let held = waiting
+            waiting = [:]
+            for entry in held.values {
+                if let model = entry.model { publishDirect(entry.state, to: model) }
+            }
+            onWaitingCountChange?(0)
+        }
+        directVisible = nil
+    }
+
+    private func measuredViewport(_ read: () -> TorrentListVisibleRows?) -> TorrentListVisibleRows? {
+        #if DEBUG
+        guard let recorder = PerformanceBenchRecorder.current else { return read() }
+        let start = ContinuousClock.now
+        let view = read()
+        recorder.counts.visibilityMS += Self.seconds(start.duration(to: .now)) * 1000
+        recorder.counts.visibleRows = view?.visible.count ?? 0
+        recorder.counts.viewportChecks += 1
+        return view
+        #else
+        return read()
+        #endif
+    }
+
+    private var viewportReader: ((Int) -> TorrentListVisibleRows?)?
+    private var scrollPhase: TorrentListScrollGate.Phase = .idle
+    var pausesDuringSlowScroll = false {
+        didSet {
+            guard oldValue != pausesDuringSlowScroll, case .reading = scrollPhase else { return }
+            updateScrollHold()
+        }
+    }
+    private var nextViewportBeat: ContinuousClock.Instant?
     private var backgroundOrder: [UUID] = []
     private var backgroundCursor = 0
     static let backgroundSeconds = 5
 
-    func useBenchViewport(staged: Bool = false, _ viewport: @escaping (Int) -> BenchViewport?) {
-        benchViewport = viewport
-        stagedResume = staged
-        backgroundOrder = arrangedIDs.sorted { Self.shuffleKey(of: $0) < Self.shuffleKey(of: $1) }
-        backgroundCursor = 0
-        let time = now()
-        for id in waiting.keys { waiting[id]?.changedAt = time }
+    func useViewport(_ viewport: @escaping (Int) -> TorrentListVisibleRows?) {
+        viewportReader = viewport
+        phases.removeAll()
         cancelWake()
         scheduleWake()
     }
 
-    func setBenchPhase(_ phase: BenchScrollGate.Phase) {
-        guard benchViewport != nil, phase != benchPhase else { return }
-        benchPhase = phase
-        listMovesFast = phase == .holding
+    func setScrollPhase(_ phase: TorrentListScrollGate.Phase) {
+        guard viewportReader != nil, phase != scrollPhase else { return }
+        scrollPhase = phase
+        updateScrollHold()
+    }
+
+    private func updateScrollHold() {
+        switch scrollPhase {
+        case .holding: listMovesFast = true
+        case .reading: listMovesFast = pausesDuringSlowScroll
+        case .settling, .idle: listMovesFast = false
+        }
         if listMovesFast { cancelWake() } else { scheduleWake() }
     }
 
-    func benchViewportAvailable() {
-        if benchViewport != nil, wake == nil { scheduleWake() }
+    func viewportAvailable() {
+        if viewportReader != nil, wake == nil { scheduleWake() }
     }
 
     /// Read the clip only on a beat with work. Never replay missed beats.
-    private func publishBenchBeat(_ viewport: (Int) -> BenchViewport?) {
+    private func publishViewportBeat(_ viewport: (Int) -> TorrentListVisibleRows?) {
         let time = now()
-        if let beat = benchBeatAt, time + .milliseconds(2) < beat { scheduleWake(); return }
-        benchBeatAt = time + .seconds(1.0 / Double(Self.beatsPerSecond))
+        if let beat = nextViewportBeat, time + .milliseconds(2) < beat { scheduleWake(); return }
         let direction: Int
-        if case .reading(let sign) = benchPhase { direction = sign } else { direction = 0 }
-        let recorder = PerformanceBenchRecorder.current
-        let began = recorder == nil ? nil : ContinuousClock.now
-        // When the window is hidden, wait for visibility/layout or new data.
-        guard let view = viewport(direction) else { return }
-        defer { scheduleWake() }
-        if let began, let recorder {
-            recorder.counts.visibilityMS += Self.seconds(began.duration(to: .now)) * 1000
-            recorder.counts.visibleRows = view.visible.count
-            recorder.counts.viewportChecks += 1
+        if case .reading(let sign) = scrollPhase {
+            direction = sign
+            nextViewportBeat = time + .milliseconds(500)
+        } else {
+            direction = 0
+            nextViewportBeat = time + .seconds(1.0 / Double(Self.beatsPerSecond))
         }
+        // When the window is hidden, wait for visibility/layout or new data.
+        guard let view = measuredViewport({ viewport(direction) }) else { return }
+        defer { scheduleWake() }
+        #if DEBUG
+        let recorder = PerformanceBenchRecorder.current
+        let options = scrollPhase == .settling ? benchResumeOptions?() ?? .normal : .normal
+        #endif
         var published = 0
-        func publish(_ id: UUID, animated: Bool) -> Bool {
-            guard let entry = waiting.removeValue(forKey: id), let model = entry.model else { return false }
-            if let recorder, let since = entry.changedAt {
-                let lag = Self.seconds(since.duration(to: time)) * 1000
+        enum Position { case visible, ahead, background }
+        func publish(_ id: UUID, at position: Position) {
+            guard let entry = waiting.removeValue(forKey: id), let model = entry.model else { return }
+            let animated = position == .visible
+            #if DEBUG
+            if let recorder {
+                switch position {
+                case .visible: recorder.counts.visibleUpdates += 1
+                case .ahead: recorder.counts.preparedUpdates += 1
+                case .background: recorder.counts.backgroundUpdates += 1
+                }
+                let lag = Self.seconds(entry.changedAt.duration(to: time)) * 1000
                 recorder.counts.maxPendingMS = max(recorder.counts.maxPendingMS, lag)
                 if animated { recorder.counts.maxVisiblePendingMS = max(recorder.counts.maxVisiblePendingMS, lag) }
             }
-            model.updateBenchNumbers(entry.state, animated: animated)
+            var motion = animated ? options : .normal
+            if !entry.state.rollsDigits { motion.pausesDigitRolls = false }
+            if motion.pausesDigitRolls { recorder?.counts.quietDigitUpdates += 1 }
+            if motion.pausesMetricResize { recorder?.counts.quietWidthUpdates += 1 }
+            model.updateBenchNumbers(entry.state, animated: animated, options: motion)
+            #else
+            model.updateNumbers(entry.state, animated: animated)
+            #endif
             published += 1
-            return true
         }
         let pending = view.visible.filter { waiting[$0] != nil }.sorted {
             (waiting[$0]?.changedAt ?? time) < (waiting[$1]?.changedAt ?? time)
         }
-        let visibleCount = stagedResume ? view.visible.count { arrangedIDs.contains($0) } : view.visible.count
-        let capacity = stagedResume && benchPhase == .settling
-            ? 1 : (visibleCount + Self.beatsPerSecond - 1) / Self.beatsPerSecond
+        let visibleCount = view.visible.count { arrangedIDs.contains($0) }
+        let capacity = scrollPhase == .idle
+            ? (visibleCount + Self.beatsPerSecond - 1) / Self.beatsPerSecond : 1
         for id in pending.prefix(capacity) {
-            if publish(id, animated: true) { recorder?.counts.visibleUpdates += 1 }
+            publish(id, at: .visible)
         }
-        if direction != 0, let id = view.ahead, publish(id, animated: false) {
-            recorder?.counts.preparedUpdates += 1
-        }
+        if direction != 0, let id = view.ahead { publish(id, at: .ahead) }
         // Pause the five-second rotation throughout scrolling and cooldown.
         // Resume at the same slice without catching up on missed beats.
-        if benchPhase == .idle, !backgroundOrder.isEmpty {
+        if scrollPhase == .idle, !backgroundOrder.isEmpty {
             let period = Self.backgroundSeconds * Self.beatsPerSecond
             let count = backgroundOrder.count
             let first = backgroundCursor * count / period
             backgroundCursor = (backgroundCursor + 1) % period
             let end = backgroundCursor == 0 ? count : backgroundCursor * count / period
             for id in backgroundOrder[first..<end] where !view.visible.contains(id) {
-                if publish(id, animated: false) { recorder?.counts.backgroundUpdates += 1 }
+                publish(id, at: .background)
             }
         }
         if published > 0 {
+            #if DEBUG
             recorder?.beat(published)
+            #endif
             onWaitingCountChange?(waiting.count)
         }
     }
-    #endif
 
     /// `now` and `schedulesWakes` let tests drive the clock themselves.
     init(
@@ -193,20 +216,18 @@ final class TorrentRowUpdateConductor {
         let idSet = Set(ids)
         guard idSet != arrangedIDs else { return }
         arrangedIDs = idSet
-        let order = ids.sorted { Self.shuffleKey(of: $0) < Self.shuffleKey(of: $1) }
-        #if DEBUG
-        if benchViewport != nil { backgroundOrder = order }
-        #endif
-        let beats = max(1, min(order.count, Self.beatsPerSecond))
-        phases = Dictionary(uniqueKeysWithValues: order.enumerated().map { index, id in
-            (id, Double(index % beats) / Double(beats))
-        })
-
+        backgroundOrder = ids.sorted { Self.shuffleKey(of: $0) < Self.shuffleKey(of: $1) }
         let before = waiting.count
         waiting = waiting.filter { idSet.contains($0.key) }
-        let time = now()
-        for id in waiting.keys {
-            waiting[id]?.due = nextSlot(for: id, after: time)
+        if viewportReader == nil {
+            let beats = max(1, min(backgroundOrder.count, Self.beatsPerSecond))
+            phases = Dictionary(uniqueKeysWithValues: backgroundOrder.enumerated().map { index, id in
+                (id, Double(index % beats) / Double(beats))
+            })
+            let time = now()
+            for id in waiting.keys {
+                waiting[id]?.due = nextSlot(for: id, after: time)
+            }
         }
         if waiting.count != before {
             onWaitingCountChange?(waiting.count)
@@ -221,17 +242,16 @@ final class TorrentRowUpdateConductor {
         PerformanceBenchRecorder.current?.counts.offered += 1
         #endif
         guard spreadsNumbers, isConducting else {
-            model.update(state: state)
+            if !waiting.isEmpty { drop(model.id) }
+            publishDirect(state, to: model)
             return
         }
         let id = model.id
-        #if DEBUG
-        if stagedResume && !arrangedIDs.contains(id) {
+        if viewportReader != nil && !arrangedIDs.contains(id) {
             drop(id)
-            model.update(state: state)
+            publishDirect(state, to: model)
             return
         }
-        #endif
         guard state != model.state else {
             // Back to what the card shows: nothing to wait for.
             drop(id)
@@ -251,31 +271,21 @@ final class TorrentRowUpdateConductor {
             waiting[id] = entry
         } else {
             let time = now()
-            var entry = Waiting(model: model, state: state, due: nextSlot(for: id, after: time))
-            #if DEBUG
-            if benchViewport != nil { entry.changedAt = time }
-            #endif
-            waiting[id] = entry
+            let due = viewportReader == nil ? nextSlot(for: id, after: time) : time
+            waiting[id] = Waiting(model: model, state: state, due: due, changedAt: time)
             onWaitingCountChange?(waiting.count)
         }
         scheduleWake()
     }
 
-    /// Off, the cards that wait take their numbers at once, in one update,
-    /// and every new state shows at once.
-    func setConducting(_ conducts: Bool) {
+    /// A change of population may come with newer samples for held rows.
+    /// Let the synchronous row refresh finish before draining those rows.
+    func setConducting(_ conducts: Bool, refreshingRows: Bool = false) {
         guard conducts != isConducting else { return }
         isConducting = conducts
         guard !conducts else { return }
         cancelWake()
-        let held = waiting
-        waiting = [:]
-        for entry in held.values {
-            entry.model?.update(state: entry.state)
-        }
-        if !held.isEmpty {
-            onWaitingCountChange?(0)
-        }
+        if !refreshingRows { endRowBatch() }
     }
 
     /// Told by the list as its pace changes.
@@ -299,20 +309,19 @@ final class TorrentRowUpdateConductor {
     /// update.
     func publishDue() {
         guard !listMovesFast else { return }
-        #if DEBUG
-        if let benchViewport {
-            publishBenchBeat(benchViewport)
+        if let viewportReader {
+            publishViewportBeat(viewportReader)
             return
         }
-        #endif
         // A wake that comes a moment early still counts.
         let time = now() + .milliseconds(2)
         let due = waiting
             .filter { $0.value.due <= time }
             .sorted { $0.value.due < $1.value.due }
+        defer { endRowBatch() }
         for (id, entry) in due {
             waiting[id] = nil
-            entry.model?.update(state: entry.state)
+            if let model = entry.model { publishDirect(entry.state, to: model) }
         }
         if !due.isEmpty {
             #if DEBUG
@@ -321,6 +330,25 @@ final class TorrentRowUpdateConductor {
             onWaitingCountChange?(waiting.count)
         }
         scheduleWake()
+    }
+
+    private func publishDirect(_ state: TorrentRowState, to model: TorrentRowPresentationModel) {
+        guard let motionViewport, state != model.state, state.differsOnlyInNumbers(from: model.state) else {
+            model.update(state: state)
+            return
+        }
+        if directVisible == nil {
+            directVisible = Set(measuredViewport(motionViewport)?.visible ?? [])
+        }
+        let visible = directVisible?.contains(model.id) == true
+        #if DEBUG
+        if visible {
+            PerformanceBenchRecorder.current?.counts.visibleUpdates += 1
+        } else {
+            PerformanceBenchRecorder.current?.counts.backgroundUpdates += 1
+        }
+        #endif
+        model.updateNumbers(state, animated: visible)
     }
 
     private func drop(_ id: UUID) {
@@ -340,13 +368,11 @@ final class TorrentRowUpdateConductor {
             cancelWake()
             return
         }
-        #if DEBUG
-        if benchViewport != nil {
+        if viewportReader != nil {
             guard wake == nil else { return }
-            schedule(at: max(benchBeatAt ?? start, now()))
+            schedule(at: max(nextViewportBeat ?? start, now()))
             return
         }
-        #endif
         guard let next = waiting.values.map(\.due).min() else { return }
         schedule(at: next)
     }

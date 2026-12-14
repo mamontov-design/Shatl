@@ -317,6 +317,17 @@ private struct BenchOptions: View {
             Toggle("bench.animations", isOn: Binding(get: { bench.animatesMetrics }, set: {
                 bench.animatesMetrics = $0
             }))
+            Toggle("bench.pauseDigitRolls", isOn: Binding(get: { bench.policy.resumeOptions.pausesDigitRolls }, set: {
+                bench.policy.resumeOptions.pausesDigitRolls = $0
+                bench.reset()
+            }))
+            .disabled(bench.store.benchPolicy?.scrollHold != "staged" || !bench.animatesMetrics ||
+                      !bench.store.preferences.rollsNumberChanges || bench.store.cardSimplification == .lightest)
+            Toggle("bench.pauseMetricResize", isOn: Binding(get: { bench.policy.resumeOptions.pausesMetricResize }, set: {
+                bench.policy.resumeOptions.pausesMetricResize = $0
+                bench.reset()
+            }))
+            .disabled(bench.store.benchPolicy?.scrollHold != "staged" || !bench.animatesMetrics)
             Toggle("bench.details", isOn: Binding(get: { bench.detailed }, set: { bench.detailed = $0 }))
         }
         .disabled(bench.recording || bench.exporting)

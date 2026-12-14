@@ -243,6 +243,30 @@ nonisolated struct TransferSpeedLevels: Equatable, Sendable {
     /// third of a core with 26 downloads (measured 2026-11-12).
     var shownDownload: ShownDownload?
 
+    struct ETAChange: Equatable, Sendable {
+        let increasing: Bool
+        let since: ContinuousClock.Instant
+    }
+    var etaChange: ETAChange?
+
+    /// Called on a fresh sample. Only the direction relative to the displayed
+    /// ETA must persist. A change of direction starts a new interval.
+    mutating func settleETA(after previous: Self, rules: MetricsDisplayRules, at now: ContinuousClock.Instant) {
+        guard let old = previous.shownDownload?.etaSeconds, let new = shownDownload?.etaSeconds,
+              old >= 600, new >= 600 else { return }
+        if rules.etaValue(old) != rules.etaValue(new) {
+            let increasing = new > old
+            if let change = previous.etaChange, change.increasing == increasing {
+                guard change.since.duration(to: now) < .seconds(3) else { return }
+                etaChange = change
+            } else {
+                etaChange = ETAChange(increasing: increasing, since: now)
+            }
+        }
+        // Keep even the numeric transition key stable within a display bucket.
+        shownDownload?.etaSeconds = old
+    }
+
     /// The levels for new metrics that follow these. A download that stands
     /// shows no speed, and its next speed starts afresh.
     func following(_ metrics: TorrentMetrics, at now: ContinuousClock.Instant) -> TransferSpeedLevels {

@@ -70,10 +70,9 @@ nonisolated struct TorrentListSight: Equatable, Sendable {
     }
 }
 
-#if DEBUG
 /// Frames are in content coordinates. Scrolling changes only the query,
 /// never these values. Coalesce layout changes until the next numeric beat.
-struct BenchCardFrames {
+struct TorrentListCardFrames {
     private var frames: [UUID: CGRect] = [:]
     private var ordered: [(key: UUID, value: CGRect)] = []
     private var dirty = false
@@ -84,7 +83,7 @@ struct BenchCardFrames {
         dirty = true
     }
 
-    mutating func viewport(top: CGFloat, bottom: CGFloat, direction: Int) -> BenchViewport? {
+    mutating func viewport(top: CGFloat, bottom: CGFloat, direction: Int) -> TorrentListVisibleRows? {
         guard top < bottom, !frames.isEmpty else { return nil }
         if dirty {
             ordered = frames.sorted { $0.value.minY < $1.value.minY }
@@ -100,10 +99,9 @@ struct BenchCardFrames {
         var ahead: UUID?
         if direction > 0, end < ordered.count { ahead = ordered[end].key }
         if direction < 0, low > 0 { ahead = ordered[low - 1].key }
-        return BenchViewport(visible: ordered[low..<end].map(\.key), ahead: ahead)
+        return TorrentListVisibleRows(visible: ordered[low..<end].map(\.key), ahead: ahead)
     }
 }
-#endif
 
 /// Moves the main list's scroll position through AppKit.
 ///
@@ -134,22 +132,24 @@ struct BenchCardFrames {
 final class TorrentListScrollDriver {
     fileprivate weak var anchorView: NSView?
 
-    #if DEBUG
-    var benchFrames = BenchCardFrames()
+    var cardFrames = TorrentListCardFrames()
 
-    func benchViewport(direction: Int) -> BenchViewport? {
-        // Replay drives the clip even behind another window. Keep the same
-        // numeric workload there as in the two comparison modes.
-        guard let reach, let window = reach.scroll.window,
-              window.occlusionState.contains(.visible) || PerformanceBenchRecorder.current?.isAutomaticReplay == true
-        else { return nil }
+    func visibleRows(direction: Int) -> TorrentListVisibleRows? {
+        guard let reach, let window = reach.scroll.window else { return nil }
+        if !window.occlusionState.contains(.visible) {
+            #if DEBUG
+            // Automatic replay deliberately keeps working behind another window.
+            guard PerformanceBenchRecorder.current?.isAutomaticReplay == true else { return nil }
+            #else
+            return nil
+            #endif
+        }
         let area = sight(of: reach)
         let top = area.origin - scrolled(.zero, in: reach).minY
-        return benchFrames.viewport(top: top + area.coveredTop,
+        return cardFrames.viewport(top: top + area.coveredTop,
             bottom: top + area.viewportHeight - area.coveredBottom - max(0, bottomMargin - 8),
             direction: direction)
     }
-    #endif
 
     /// Room kept clear between a card kept in sight and the edges of the
     /// list: its own padding above, and under it the speed chips.

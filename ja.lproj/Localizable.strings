@@ -769,6 +769,8 @@
 "bench.pause" = "生成を一時停止";
 "bench.restart" = "シナリオを再起動";
 "bench.animations" = "数値の変化をアニメーションで表示";
+"bench.pauseDigitRolls" = "スクロール後の1秒間は数字のアニメーションを停止";
+"bench.pauseMetricResize" = "スクロール後の1秒間は指標の幅をアニメーションなしで変更";
 "bench.details" = "画面の更新回数を記録";
 "bench.start" = "計測を開始";
 "bench.input.magic" = "Magic Mouse";

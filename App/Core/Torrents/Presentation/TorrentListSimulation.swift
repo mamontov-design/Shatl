@@ -4,6 +4,14 @@
 #if DEBUG
 import Foundation
 
+/// Independent switches for visible metric publications during staged resume.
+nonisolated struct BenchResumeOptions: Equatable, Sendable {
+    var pausesDigitRolls = false
+    var pausesMetricResize = false
+
+    static let normal = Self()
+}
+
 /// Same IDs, initial progress and rates on every run. No engine handles or files.
 nonisolated struct TorrentListSimulation: Sendable {
     enum Scenario: String, CaseIterable, Sendable {
@@ -17,6 +25,7 @@ nonisolated struct TorrentListSimulation: Sendable {
             case fastOnly, anyScroll, visible, staged
         }
         var scrollMode: ScrollMode = .staged
+        var resumeOptions = BenchResumeOptions.normal
         var prioritizesVisible: Bool { conducts && (scrollMode == .visible || scrollMode == .staged) }
         var scrollHold: String { conducts ? scrollMode.rawValue : "off" }
         private(set) var progressStep: Int?
@@ -25,13 +34,13 @@ nonisolated struct TorrentListSimulation: Sendable {
         // Resolve once, leaving the user's overrides intact for the next run.
         func resolved(for simulation: TorrentListSimulation) -> Self {
             guard scrollMode == .staged else { return self }
-            let downloads = simulation.records.count {
-                ($0.status == .downloading || $0.status == .checking) && !simulation.analysis.contains($0.id)
-            }
+            let policy = CardUpdatePolicy(downloads: CardSimplificationLevel.activeDownloadCount(
+                in: simulation.records, excluding: simulation.analysis
+            ))
             var result = self
-            result.conducts = conducts && downloads >= 6
-            result.level = level ?? (downloads >= 25 ? .lightest : .full)
-            result.progressStep = downloads > 25 ? 5 : 2
+            result.conducts = conducts && policy.conducts
+            result.level = level ?? policy.level
+            result.progressStep = policy.progressStep
             return result
         }
     }

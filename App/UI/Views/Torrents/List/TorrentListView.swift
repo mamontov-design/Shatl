@@ -145,18 +145,15 @@ struct TorrentListView: View {
                             // Only the card that expands tells the scroll
                             // driver where it is.
                             .background {
-                                #if DEBUG
-                                if store.benchPolicy?.prioritizesVisible == true {
-                                    Color.clear
-                                        .onGeometryChange(for: CGRect.self) { proxy in
-                                            proxy.frame(in: .named(Self.contentSpace))
-                                        } action: { frame in
-                                            scrollDriver.benchFrames.set(frame, for: torrentID)
-                                            scrollSpeedometer.onBenchViewportAvailable?()
-                                        }
-                                        .onDisappear { scrollDriver.benchFrames.set(nil, for: torrentID) }
-                                }
-                                #endif
+                                // Content coordinates stay fixed as the clip scrolls.
+                                Color.clear
+                                    .onGeometryChange(for: CGRect.self) { proxy in
+                                        proxy.frame(in: .named(Self.contentSpace))
+                                    } action: { frame in
+                                        scrollDriver.cardFrames.set(frame, for: torrentID)
+                                        scrollSpeedometer.onViewportAvailable?()
+                                    }
+                                    .onDisappear { scrollDriver.cardFrames.set(nil, for: torrentID) }
                                 if store.expandedTorrentID == torrentID {
                                     ExpandingCardFrameReader(
                                         space: Self.contentSpace,
@@ -471,10 +468,16 @@ struct TorrentRowPresentationObserver<Content: View>: View {
         content(displayedState)
             .onReceive(model.$state) { next in
                 guard displayedState != next else { return }
-                #if DEBUG
                 if model.publishingWithoutMotion {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
+                    withTransaction(transaction) { displayedState = next }
+                    return
+                }
+                #if DEBUG
+                if model.publishingResumeOptions != .normal {
+                    var transaction = Transaction()
+                    transaction.benchResumeOptions = model.publishingResumeOptions
                     withTransaction(transaction) { displayedState = next }
                     return
                 }
@@ -541,28 +544,34 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
 
     private func reportToTheConductor() {
         let conductor = store.rowUpdateConductor
+        conductor.motionViewport = { [weak driver] in driver?.visibleRows(direction: 0) }
         #if DEBUG
-        if let policy = store.benchPolicy, policy.prioritizesVisible {
+        if let policy = store.benchPolicy {
+            if !policy.prioritizesVisible {
+                if policy.conducts && policy.scrollMode == .anyScroll {
+                    speedometer.onBenchScrollHoldChange = conductor.setListMovesFast
+                    if speedometer.isScrolling { speedometer.noteMovement() }
+                } else {
+                    speedometer.onFastChange = conductor.setListMovesFast
+                }
+                return
+            }
             let staged = policy.scrollMode == .staged
             speedometer.configureBenchGate(staged: staged)
-            conductor.useBenchViewport(staged: staged) { [weak driver] direction in
-                driver?.benchViewport(direction: direction)
+            if staged, policy.resumeOptions != .normal {
+                conductor.benchResumeOptions = { [weak speedometer, options = policy.resumeOptions] in
+                    speedometer?.isBeforeResumeMotionDeadline == true ? options : .normal
+                }
             }
-            speedometer.onBenchPhase = conductor.setBenchPhase
-            speedometer.onBenchViewportAvailable = conductor.benchViewportAvailable
-            if speedometer.isScrolling { speedometer.noteBenchScroll() }
-            return
-        }
-        if let policy = store.benchPolicy, policy.conducts && policy.scrollMode == .anyScroll {
-            speedometer.onFastChange = nil
-            speedometer.onBenchScrollHoldChange = conductor.setListMovesFast
-            if speedometer.isScrolling { speedometer.noteBenchScroll() }
-            return
         }
         #endif
-        speedometer.onFastChange = { isFast in
-            conductor.setListMovesFast(isFast)
+        // Wire once even with a short list. Download count can change mid-gesture.
+        conductor.useViewport { [weak driver] direction in
+            driver?.visibleRows(direction: direction)
         }
+        speedometer.onScrollGateChange = conductor.setScrollPhase
+        speedometer.onViewportAvailable = conductor.viewportAvailable
+        if speedometer.isScrolling { speedometer.noteMovement() }
     }
 
     #if DEBUG
@@ -570,6 +579,7 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
         let conductor = store.rowUpdateConductor
         guard isShown else {
             speedometer.readout = nil
+            speedometer.holdsNumbers = nil
             conductor.onWaitingCountChange = nil
             return
         }
@@ -577,6 +587,10 @@ private struct TorrentListScrollPaceReporting: ViewModifier {
         speedometer.readout = readout
         // The permanent bench gauge should never wake for queue changes.
         guard store.benchPolicy == nil else { return }
+        speedometer.holdsNumbers = { [weak conductor] in
+            guard let conductor else { return false }
+            return conductor.isConducting && conductor.listMovesFast
+        }
         readout.waitingCount = conductor.waitingCount
         conductor.onWaitingCountChange = { count in
             readout.waitingCount = count

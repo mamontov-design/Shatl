@@ -41,14 +41,22 @@ final class TorrentRowPresentationModel: ObservableObject, Identifiable {
     let id: UUID
     let foldedDownloadSpeed = FoldedDownloadSpeed()
     @Published private(set) var state: TorrentRowState
-    #if DEBUG
-    var presentationJournal: DownloadQueueJournal?
     private(set) var publishingWithoutMotion = false
 
-    func updateBenchNumbers(_ state: TorrentRowState, animated: Bool) {
+    func updateNumbers(_ state: TorrentRowState, animated: Bool) {
         publishingWithoutMotion = !animated
         defer { publishingWithoutMotion = false }
         update(state: state)
+    }
+
+    #if DEBUG
+    var presentationJournal: DownloadQueueJournal?
+    private(set) var publishingResumeOptions = BenchResumeOptions.normal
+
+    func updateBenchNumbers(_ state: TorrentRowState, animated: Bool, options: BenchResumeOptions = .normal) {
+        publishingResumeOptions = options
+        defer { publishingResumeOptions = .normal }
+        updateNumbers(state, animated: animated)
     }
     #endif
 

@@ -666,6 +666,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(firstAdmission).duration(to: .now), .seconds(2.9))
         // Three stalled and two walking downloads open all four scouting places.
         let trials = records[5...8]
+        XCTAssertFalse(store.rowUpdateConductor.isConducting, "Four probes must not push five downloads past the threshold")
         for record in trials {
             XCTAssertEqual(store.torrentRecord(for: record.id)?.downloadTasterOrder, record.downloadQueueOrder)
             XCTAssertTrue(store.rowState(for: record.id)?.showsSpeedProbe == true)
@@ -760,6 +761,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(starts.count, 4)
         XCTAssertEqual(store.torrents.count(where: DownloadQueuePolicy.occupiesSlot), 9)
         XCTAssertTrue(store.torrents.allSatisfy { $0.downloadTasterOrder == nil })
+        XCTAssertTrue(store.rowUpdateConductor.isConducting, "Nine ordinary downloads must enable pacing without another engine tick")
         // Disable ends the analysis and releases all caps before the last icons slide away.
         XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
         windowUpdates = 0
@@ -940,6 +942,63 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertTrue(store.torrentRecord(for: winner)?.status == .downloading)
         let uncapped = await engine.clearedProbeDownloadLimitIDs()
         XCTAssertFalse(uncapped.contains(scout))
+    }
+
+    func testFirstRegularForecastDoesNotInheritTheEstimateOfACappedProbe() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 1)
+        let store = bundle.store
+        await driveAdaptiveGroup(store, engine: engine, records: records, until: 21) { i, _ in
+            i == 0 ? 0 : 800_000
+        }
+        let probe = records[5]
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: probe.id))
+        XCTAssertTrue(row.state.showsSpeedProbe)
+        let start = ContinuousClock.now
+        var sample = transfer(probe, rate: 64_000, seconds: 22)
+        sample.metrics.etaSeconds = 7_200
+        store.applySnapshotsForTesting([sample], at: start)
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.metrics.etaSeconds, 7_200)
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.map(\.id), ["download-speed"])
+
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        let cap = await engine.assignedProbeDownloadLimit(id: probe.id)
+        XCTAssertNil(cap)
+        XCTAssertFalse(row.state.showsSpeedProbe)
+        XCTAssertNil(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+        sample.metrics.downloadSpeedBytesPerSecond = 2_000_000
+        sample.metrics.etaSeconds = 900
+        store.applySnapshotsForTesting([sample], at: start + .seconds(1))
+        let eta = try XCTUnwrap(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+        XCTAssertEqual(eta.numericValue, 900)
+    }
+
+    func testForecastWaitsForCapReleaseAndAcceptsAnIdenticalNextSnapshot() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 1)
+        let store = bundle.store
+        await driveAdaptiveGroup(store, engine: engine, records: records, until: 21) { i, _ in
+            i == 0 ? 0 : 800_000
+        }
+        let probe = records[5]
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: probe.id))
+        await engine.setClearProbeDownloadLimitError(TorrentEngineError(kind: .engineFailure))
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertNil(store.torrentRecord(for: probe.id)?.downloadTasterOrder)
+        let held = await engine.assignedProbeDownloadLimit(id: probe.id)
+        XCTAssertNotNil(held)
+        var sample = transfer(probe, rate: 64_000, seconds: 22)
+        sample.metrics.etaSeconds = 7_200
+        store.applySnapshotsForTesting([sample])
+        XCTAssertNil(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+
+        await engine.setClearProbeDownloadLimitError(nil)
+        store.setDownloadQueueLimit(10) // Trigger reconciliation without waiting for the retry timer.
+        await store.waitForDownloadQueueForTesting()
+        let released = await engine.assignedProbeDownloadLimit(id: probe.id)
+        XCTAssertNil(released)
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.numericValue, 7_200)
     }
 
     func testAdaptivePromotionPreservesCandidateHandleAndReleasesMeasurementCap() async throws {

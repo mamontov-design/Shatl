@@ -6,6 +6,41 @@ import XCTest
 
 @MainActor
 final class TransferRateLimitTests: XCTestCase {
+    func testHoldingCardNumbersDoesNotDelayOrReplaceEngineLimits() async throws {
+        let records = (0..<6).map { _ in makeTestRecord(status: .downloading, progress: 0.4) }
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine, torrents: records, spreadsCardNumbers: true)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let conductor = store.rowUpdateConductor
+        let record = records[0]
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [record.id]) }
+        conductor.setScrollPhase(.holding)
+        var sample = EngineTorrentSnapshot(id: record.id, status: .downloading, progress: 0.5,
+            metrics: TorrentMetrics(downloadSpeedBytesPerSecond: 800_000, etaSeconds: 7_200), errorState: nil)
+        let start = ContinuousClock.now
+        store.applySnapshotsForTesting([sample], at: start)
+        store.preferences.downloadRateLimit = .five
+        store.preferences.uploadRateLimit = .two
+        sample.progress = 0.6
+        sample.metrics.etaSeconds = 3_300
+        store.applySnapshotsForTesting([sample], at: start + .seconds(1))
+
+        let expected = store.preferences.enginePerformanceSettings
+        let applied = await waitForAsyncCondition {
+            await engine.recordedPerformanceSettings().last == expected
+        }
+        XCTAssertTrue(applied)
+        XCTAssertEqual(store.torrentRecord(for: record.id)?.metrics.etaSeconds, 3_300)
+        XCTAssertEqual(conductor.waitingCount, 1)
+        XCTAssertEqual(row.state.progress, 0.4)
+        conductor.setScrollPhase(.settling)
+        conductor.publishDue()
+        XCTAssertEqual(row.state.progress, 0.6)
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.numericValue, 7_200)
+    }
+
     func testRapidChangesAreSerializedAndLatestValuesWin() async {
         let engine = FakeTorrentEngine()
         await engine.setPerformanceApplyDelay(.milliseconds(100))

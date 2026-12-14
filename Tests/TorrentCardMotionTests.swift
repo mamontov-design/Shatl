@@ -189,7 +189,8 @@ final class CardSimplificationTests: XCTestCase {
         }
         let rowModel = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: active[0].id))
 
-        XCTAssertEqual(bundle.store.cardSimplification, .lighter)
-        XCTAssertEqual(rowModel.state.simplification, .lighter)
+        XCTAssertEqual(bundle.store.cardSimplification, .full)
+        XCTAssertEqual(rowModel.state.simplification, .full)
+        XCTAssertFalse(rowModel.state.foldsDownloadSpeed)
     }
 }

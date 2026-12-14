@@ -71,11 +71,13 @@ nonisolated struct MetricsDisplayRules: Sendable {
     nonisolated func formatETA(_ seconds: Int?) -> String {
         guard let seconds, seconds > 0 else { return "—" }
 
-        switch mode {
-        case .simplified:
-            return formatSimplifiedETA(seconds)
-        case .detailed:
-            return formatDetailedETA(seconds)
+        switch etaValue(seconds) {
+        case .seconds(let value): return metricValue(value, unitKey: "unit.time.seconds", fallback: "сек")
+        case .minutes(let value): return metricValue(value, unitKey: "unit.time.minutes", fallback: "мин")
+        case .hours(let value): return metricValue(value, unitKey: "unit.time.hours", fallback: "ч")
+        case .days(let value): return metricValue(value, unitKey: "unit.time.days", fallback: "дн")
+        case .week: return metricValue(1, unitKey: "unit.time.weeks", fallback: "нед")
+        case .overAWeek: return ">1 \(L10n.string("unit.time.weeks", localeOverride: localeOverride, defaultValue: "нед"))"
         }
     }
 
@@ -181,48 +183,26 @@ nonisolated struct MetricsDisplayRules: Sendable {
         return "\(Int(visible)) \(unit.unit)"
     }
 
-    private nonisolated func formatSimplifiedETA(_ seconds: Int) -> String {
-        if seconds < 60 {
-            let visibleSeconds = seconds <= 10 ? seconds : max(10, (seconds / 5) * 5)
-            return metricValue(visibleSeconds, unitKey: "unit.time.seconds", fallback: "сек")
-        }
-
-        if seconds < 600 {
-            return metricValue(ceilDiv(seconds, by: 60), unitKey: "unit.time.minutes", fallback: "мин")
-        }
-
-        if seconds < 3_600 {
-            let minutes = ceilDiv(seconds, by: 60)
-            let visibleMinutes = min(55, max(10, (minutes / 5) * 5))
-            return metricValue(visibleMinutes, unitKey: "unit.time.minutes", fallback: "мин")
-        }
-
-        return formatDetailedETA(seconds)
+    /// Compare what the card will show without formatting localized strings.
+    nonisolated enum ETAValue: Equatable {
+        case seconds(Int), minutes(Int), hours(Int), days(Int), week, overAWeek
     }
 
-    private nonisolated func formatDetailedETA(_ seconds: Int) -> String {
+    nonisolated func etaValue(_ seconds: Int) -> ETAValue {
         if seconds < 60 {
-            return metricValue(seconds, unitKey: "unit.time.seconds", fallback: "сек")
+            return .seconds(mode == .simplified && seconds > 10 ? (seconds / 5) * 5 : seconds)
         }
-
         if seconds < 3_600 {
-            return metricValue(ceilDiv(seconds, by: 60), unitKey: "unit.time.minutes", fallback: "мин")
+            let minutes = ceilDiv(seconds, by: 60)
+            if mode == .simplified && seconds >= 600 {
+                return .minutes(min(55, (minutes / 5) * 5))
+            }
+            return .minutes(minutes)
         }
-
-        if seconds < 86_400 {
-            return metricValue(ceilDiv(seconds, by: 3_600), unitKey: "unit.time.hours", fallback: "ч")
-        }
-
+        if seconds < 86_400 { return .hours(ceilDiv(seconds, by: 3_600)) }
+        if seconds > 10 * 86_400 { return .overAWeek }
         let days = ceilDiv(seconds, by: 86_400)
-        if days <= 6 {
-            return metricValue(days, unitKey: "unit.time.days", fallback: "дн")
-        }
-
-        if days <= 10 {
-            return metricValue(1, unitKey: "unit.time.weeks", fallback: "нед")
-        }
-
-        return ">1 \(L10n.string("unit.time.weeks", localeOverride: localeOverride, defaultValue: "нед"))"
+        return days <= 6 ? .days(days) : .week
     }
 
     private nonisolated func formatDecimalByteCount(_ bytes: Int64, maximumFractionDigits: Int) -> String {

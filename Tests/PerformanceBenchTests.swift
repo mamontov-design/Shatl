@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #if DEBUG
+import Combine
 import SwiftUI
 import XCTest
 @testable import Shatl
@@ -9,7 +10,7 @@ import XCTest
 @MainActor
 final class PerformanceBenchTests: XCTestCase {
     func testStagedGatePausesOnEveryInputAndStartsBothDelaysFromNativeIdle() {
-        var gate = BenchScrollGate(staged: true)
+        var gate = TorrentListScrollGate(staged: true)
         gate.input(at: 0, speed: 400, direction: 1)
         gate.advance(to: 0.2, native: false)
         XCTAssertEqual(gate.phase, .holding)
@@ -38,7 +39,7 @@ final class PerformanceBenchTests: XCTestCase {
     }
 
     func testVisibleGateKeepsSlowMotionLiveAndRequiresSustainedDeceleration() {
-        var gate = BenchScrollGate()
+        var gate = TorrentListScrollGate()
         gate.input(at: 0)
         gate.input(at: 0.08, speed: 510, direction: 1)
         XCTAssertEqual(gate.phase, .holding)
@@ -56,6 +57,9 @@ final class PerformanceBenchTests: XCTestCase {
         gate.advance(to: 0.581, native: true)
         XCTAssertEqual(gate.phase, .reading(-1))
         gate.endNative(at: 0.6)
+        gate.advance(to: 1.09, native: false)
+        XCTAssertEqual(gate.phase, .holding)
+        gate.advance(to: 1.1, native: false)
         XCTAssertEqual(gate.phase, .settling)
         gate.advance(to: 2, native: false)
         XCTAssertEqual(gate.phase, .settling)
@@ -64,20 +68,87 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertNil(gate.nextCheck)
     }
 
+    func testShortClipGestureDoesNotOpenTheReadingGateWhileWaitingForResume() {
+        var gate = TorrentListScrollGate()
+        gate.input(at: 0, speed: 400, direction: 1)
+        gate.advance(to: 0.16, native: false)
+        XCTAssertEqual(gate.phase, .holding)
+        XCTAssertEqual(gate.nextCheck, 0.5)
+        gate.input(at: 0.4, speed: 500, direction: -1)
+        gate.advance(to: 0.6, native: false)
+        XCTAssertEqual(gate.phase, .holding)
+        gate.advance(to: 0.9, native: false)
+        XCTAssertEqual(gate.phase, .settling)
+    }
+
+    func testResumeOverridesEndOneSecondFromStopWithoutAnotherWake() {
+        var gate = TorrentListScrollGate(staged: true)
+        gate.input(at: 0)
+        gate.endNative(at: 2)
+        gate.advance(to: 2.5, native: false)
+        XCTAssertEqual(gate.phase, .settling)
+        XCTAssertTrue(gate.isBeforeResumeMotionDeadline(at: 2.999))
+        XCTAssertFalse(gate.isBeforeResumeMotionDeadline(at: 3))
+        XCTAssertEqual(gate.nextCheck, 3.5)
+        gate.input(at: 3.1)
+        XCTAssertEqual(gate.phase, .holding)
+        gate.advance(to: 3.7, native: false)
+        XCTAssertTrue(gate.isBeforeResumeMotionDeadline(at: 3.7))
+        XCTAssertFalse(gate.isBeforeResumeMotionDeadline(at: 4.2))
+        var legacy = TorrentListScrollGate()
+        legacy.input(at: 0)
+        legacy.advance(to: 0.7, native: false)
+        XCTAssertFalse(legacy.isBeforeResumeMotionDeadline(at: 0.7))
+    }
+
+    func testSmallBenchReadsVisibilityOncePerChangingBatchWithoutPacing() throws {
+        let bench = PerformanceBenchEnvironment(environment: [:])
+        XCTAssertEqual(bench.policy.resumeOptions, .normal)
+        bench.reset(population: .init(count: 5), scenario: .dynamic)
+        let store = bench.store
+        let conductor = store.rowUpdateConductor
+        XCTAssertFalse(conductor.isConducting)
+        var checks = 0
+        var visible = Array(store.torrentRowIDs.prefix(2))
+        conductor.motionViewport = {
+            checks += 1
+            return TorrentListVisibleRows(visible: visible)
+        }
+        let rows = try store.torrentRowIDs.map { try XCTUnwrap(store.torrentRowPresentationModel(for: $0)) }
+        var silent = Set<UUID>()
+        let subscriptions = rows.map { row in
+            row.$state.dropFirst().sink { [weak row] state in
+                if row?.publishingWithoutMotion == true { silent.insert(state.id) }
+            }
+        }
+        defer { subscriptions.forEach { $0.cancel() } }
+        store.applySnapshotsForTesting(bench.simulation.snapshots(second: 7))
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(silent, Set(store.torrentRowIDs).subtracting(visible))
+        XCTAssertEqual(conductor.waitingCount, 0)
+        visible = Array(store.torrentRowIDs.suffix(2))
+        silent.removeAll()
+        store.applySnapshotsForTesting(bench.simulation.snapshots(second: 16))
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(silent, Set(store.torrentRowIDs).subtracting(visible))
+        store.applySnapshotsForTesting(bench.simulation.snapshots(second: 16))
+        XCTAssertEqual(checks, 2)
+    }
+
     func testViewportIncludesClippedRowsAndPreparesOnlyOneInDirectionOfTravel() {
-        var frames = BenchCardFrames()
+        var frames = TorrentListCardFrames()
         let ids = (0..<5).map { _ in UUID() }
         for i in ids.indices.reversed() {
             frames.set(CGRect(x: 0, y: i * 100, width: 300, height: 92), for: ids[i])
         }
         XCTAssertEqual(frames.viewport(top: 92, bottom: 300, direction: 1),
-                       BenchViewport(visible: [ids[1], ids[2]], ahead: ids[3]))
+                       TorrentListVisibleRows(visible: [ids[1], ids[2]], ahead: ids[3]))
         XCTAssertEqual(frames.viewport(top: 191, bottom: 301, direction: -1),
-                       BenchViewport(visible: [ids[1], ids[2], ids[3]], ahead: ids[0]))
+                       TorrentListVisibleRows(visible: [ids[1], ids[2], ids[3]], ahead: ids[0]))
         frames.set(nil, for: ids[1])
         frames.set(CGRect(x: 0, y: 100, width: 300, height: 192), for: ids[2])
         XCTAssertEqual(frames.viewport(top: 120, bottom: 180, direction: 0),
-                       BenchViewport(visible: [ids[2]], ahead: nil))
+                       TorrentListVisibleRows(visible: [ids[2]], ahead: nil))
     }
 
     func testVisibleModeUsesRealClipAndPublishesDuringSlowScrolling() async throws {
@@ -88,11 +159,27 @@ final class PerformanceBenchTests: XCTestCase {
         try await checkClipMovement(mode: .staged)
     }
 
-    private func checkClipMovement(mode: TorrentListSimulation.Policy.ScrollMode) async throws {
-        let bench = PerformanceBenchEnvironment(environment: ["SHATL_BENCH_SCROLL_MODE": mode.rawValue])
-        bench.policy.level = .full
-        bench.reset(population: .init(count: 50))
-        let store = bench.store
+    func testLiveListUpdatesVisibleRowsDuringSlowScrollingAtTen() async throws {
+        try await checkClipMovement(mode: .visible, liveCount: 10)
+    }
+
+    func testLiveListHoldsNumbersDuringSlowScrollingAtTwentyFive() async throws {
+        try await checkClipMovement(mode: .staged, liveCount: 25)
+    }
+
+    private func checkClipMovement(mode: TorrentListSimulation.Policy.ScrollMode, liveCount: Int? = nil) async throws {
+        let simulation = TorrentListSimulation(population: .init(count: liveCount ?? 50), scenario: .dynamic)
+        let store: AppStore
+        if liveCount != nil {
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: simulation.records, spreadsCardNumbers: true)
+            addTeardownBlock { [root = bundle.rootURL] in try? FileManager.default.removeItem(at: root) }
+            store = bundle.store
+            XCTAssertNil(store.benchPolicy)
+            store.applySnapshotsForTesting(simulation.snapshots(second: 0))
+        } else {
+            store = PerformanceBenchEnvironment.makeStore(simulation,
+                policy: .init(level: .full, scrollMode: mode), preferences: .defaultValue)
+        }
         let hosting = NSHostingView(rootView: TorrentListView(searchText: "", bottomContentPadding: 8,
             onRemoveSelected: {}).environmentObject(store).frame(width: 440, height: 440))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 440),
@@ -100,7 +187,12 @@ final class PerformanceBenchTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         window.orderFrontRegardless()
-        defer { window.close() }
+        defer {
+            window.close()
+            // A closed host can survive into the next test. Its pending beat
+            // must not contribute to the next window's process-wide recorder.
+            store.rowUpdateConductor.setConducting(false)
+        }
         try await Task.sleep(for: .milliseconds(700))
         func findScroll(in view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView { return scroll }
@@ -110,11 +202,17 @@ final class PerformanceBenchTests: XCTestCase {
             return nil
         }
         let scroll = try XCTUnwrap(findScroll(in: hosting))
-        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: false)
+        // A locked display can cover this window despite orderFrontRegardless.
+        // Check the live visibility gate before driving the clip in replay mode.
+        let viewport = try XCTUnwrap(store.rowUpdateConductor.motionViewport)
+        let covered = !window.occlusionState.contains(.visible)
+        XCTAssertEqual(viewport() == nil, covered)
+        let recorder = PerformanceBenchRecorder(metadata: ["automatic": String(covered)], detailed: false)
         let previous = PerformanceBenchRecorder.current
         PerformanceBenchRecorder.current = recorder
         defer { PerformanceBenchRecorder.current = previous }
-        store.applySnapshotsForTesting(bench.simulation.snapshots(second: 7))
+        XCTAssertFalse(try XCTUnwrap(viewport()).visible.isEmpty)
+        store.applySnapshotsForTesting(simulation.snapshots(second: 7))
         for index in 1...20 {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: index * 12))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -124,6 +222,7 @@ final class PerformanceBenchTests: XCTestCase {
         if mode == .staged {
             XCTAssertTrue(store.rowUpdateConductor.listMovesFast)
             XCTAssertEqual(recorder.counts.viewportChecks, 0)
+            XCTAssertEqual(recorder.counts.visibleUpdates, 0)
             try await Task.sleep(for: .milliseconds(700))
         }
         XCTAssertFalse(store.rowUpdateConductor.listMovesFast)
@@ -140,7 +239,7 @@ final class PerformanceBenchTests: XCTestCase {
 
     func testModeNeverTakesLiveLockOrOverridesTestHost() {
         let key = "SHATL_PERFORMANCE_BENCH"
-        XCTAssertEqual(LaunchMode.processMode(environment: [:]), .performanceBench)
+        XCTAssertEqual(LaunchMode.processMode(environment: [:]), .live)
         XCTAssertEqual(LaunchMode.processMode(environment: [key: "0"]), .live)
         XCTAssertEqual(LaunchMode.processMode(environment: [key: "1", "SHATL_TEST_STORAGE_ROOT": "/tmp/fake",
             "SHATL_TEST_USER_DEFAULTS_SUITE": "isolated"]), .live)
@@ -223,12 +322,12 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertTrue(fast.isEmpty)
         try await Task.sleep(for: .milliseconds(650))
         XCTAssertFalse(meter.isScrolling)
-        meter.noteBenchScroll()
+        meter.noteMovement()
         try await Task.sleep(for: .milliseconds(1_050))
         XCTAssertEqual(changes, [true], "The original deadline must not end the renewed hold")
         try await Task.sleep(for: .milliseconds(650))
         XCTAssertEqual(changes, [true, false])
-        meter.noteBenchScroll()
+        meter.noteMovement()
         XCTAssertTrue(conductor.listMovesFast)
         meter.watch(nil)
         XCTAssertEqual(changes, [true, false, true, false])
@@ -267,6 +366,60 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertTrue(transaction.disablesAnimations)
         BenchMetricMotion.apply(enabled: true, to: &transaction)
         XCTAssertTrue(transaction.disablesAnimations)
+    }
+
+    func testWidthOverrideLeavesDigitAndColorAnimationsAvailable() {
+        var transaction = Transaction(animation: Motion.metricResize)
+        transaction.benchResumeOptions = .init(pausesDigitRolls: true)
+        BenchMetricMotion.applyMetricResize(to: &transaction)
+        XCTAssertEqual(transaction.animation, Motion.metricResize)
+        transaction.benchResumeOptions = .init(pausesMetricResize: true)
+        BenchMetricMotion.applyMetricResize(to: &transaction)
+        XCTAssertNil(transaction.animation)
+        XCTAssertFalse(transaction.disablesAnimations)
+        XCTAssertFalse(transaction.benchResumeOptions.pausesDigitRolls)
+        transaction.animation = Motion.speedMetricColor
+        BenchMetricMotion.applyMetricResize(to: &transaction)
+        XCTAssertEqual(transaction.animation, Motion.speedMetricColor)
+    }
+
+    func testRealCardReceivesWidthOverrideOnlyOnRequestedUpdate() async throws {
+        let bench = PerformanceBenchEnvironment(environment: [:])
+        bench.reset(population: .init(count: 5), scenario: .dynamic)
+        let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
+        let model = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id))
+        let card = TorrentRowPresentationObserver(model: model) { row in
+            TorrentCardView(row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+                            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
+                            onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
+                .equatable()
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: card.frame(width: 420))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: false)
+        let previous = PerformanceBenchRecorder.current
+        PerformanceBenchRecorder.current = recorder
+        defer { PerformanceBenchRecorder.current = previous }
+        let original = model.state
+        var changed = original
+        var metrics = try XCTUnwrap(changed.compactTransferMetricSet)
+        let index = try XCTUnwrap(metrics.items.firstIndex { $0.id == "download-speed" })
+        let newNumber = metrics.items[index].number?.count == 1 ? "100" : "1"
+        metrics.items[index].number = newNumber
+        metrics.items[index].numericValue = Double(newNumber)
+        changed.compactTransferMetricSet = metrics
+        model.updateBenchNumbers(changed, animated: true, options: .init(pausesMetricResize: true))
+        try await Task.sleep(for: .milliseconds(200))
+        let suppressed = recorder.counts.suppressedResizes
+        XCTAssertGreaterThan(suppressed, 0)
+        model.updateBenchNumbers(original, animated: true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(recorder.counts.suppressedResizes, suppressed)
     }
 
     func testMeasurementOptionsAreIndependentOfConductorAndSimplification() {
@@ -310,7 +463,7 @@ final class PerformanceBenchTests: XCTestCase {
             XCTAssertEqual(store.rowUpdateConductor.isConducting, count >= 6)
             XCTAssertEqual(store.cardSimplification, count >= 25 ? .lightest : .full)
             let id = try XCTUnwrap(store.torrentRowIDs.first)
-            let step = try XCTUnwrap(store.torrentRowPresentationModel(for: id)?.state.benchProgressStep)
+            let step = try XCTUnwrap(store.torrentRowPresentationModel(for: id)?.state.progressBarStep)
             XCTAssertEqual(step, count > 25 ? 5 : 2)
             XCTAssertEqual(TorrentProgressBarSteps.displayedProgress(0.594, middleStep: step),
                            count > 25 ? 0.55 : 0.58)
@@ -419,6 +572,17 @@ final class PerformanceBenchTests: XCTestCase {
         }
     }
 
+    func testCPUPeakRequiresAContinuousQuarterSecondOfTheSamePhase() {
+        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: false)
+        for (index, phase) in ["slow", "slow", "fast", "slow"].enumerated() {
+            recorder.frame(time: Double(index + 1) * 0.1, interval: 0.1, budget: 0.016,
+                           y: 0, speed: 0, phase: phase, readoutSpeed: 0)
+        }
+        let result = recorder.result()
+        XCTAssertNotNil(result.summary(result.samples)["peakCPU250msPercent"])
+        XCTAssertNil(result.summary(result.samples.filter { $0.phase == "slow" })["peakCPU250msPercent"])
+    }
+
     func testManualWheelTimingKeepsNativePhasesSeparateFromDisplayLinkAndCardWork() async throws {
         let recorder = PerformanceBenchRecorder(metadata: ["input": "wheelFixOn", "automatic": "false"], detailed: false)
         func wheel(_ t: Double, _ phase: NSEvent.Phase, _ momentum: NSEvent.Phase, precise: Bool = true) {
@@ -485,6 +649,8 @@ final class PerformanceBenchTests: XCTestCase {
         recorder.frame(time: 0.5, interval: 0.5, budget: 0.016, y: 0, speed: 0, phase: "warmup")
         recorder.counts.built = 5
         recorder.counts.evaluated = 50
+        recorder.counts.quietWidthUpdates = 2
+        recorder.counts.suppressedResizes = 1
         recorder.beat(4)
         let conductor = TorrentRowUpdateConductor(schedulesWakes: false)
         recorder.conductor = conductor
@@ -501,6 +667,8 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertEqual(phases["measured"]?["heldSeconds"], 0.04)
         XCTAssertEqual(phases["measured"]?["maxMS"], 40)
         XCTAssertEqual(phases["measured"]?["cacheHits"], 45)
+        XCTAssertEqual(phases["measured"]?["quietWidthUpdates"], 2)
+        XCTAssertEqual(phases["measured"]?["suppressedResizes"], 1)
         XCTAssertEqual(phases["measured"]?["largestBeat"], 4)
         XCTAssertEqual(phases["measured"]?["lateCallbacks"], 1)
         let csv = try String(contentsOf: url.appendingPathComponent("timeline.csv"), encoding: .utf8)

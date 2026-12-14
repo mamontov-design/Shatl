@@ -777,6 +777,8 @@
 "bench.pause" = "Suspendre le générateur";
 "bench.restart" = "Relancer le scénario";
 "bench.animations" = "Animer les changements de valeurs";
+"bench.pauseDigitRolls" = "Suspendre le défilement des chiffres une seconde après le défilement de la liste";
+"bench.pauseMetricResize" = "Modifier la largeur des indicateurs sans animation pendant une seconde après le défilement";
 "bench.details" = "Compter les mises à jour de l’interface";
 "bench.start" = "Démarrer la mesure";
 "bench.input.magic" = "Magic Mouse";

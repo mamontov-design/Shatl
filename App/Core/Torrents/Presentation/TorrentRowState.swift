@@ -174,8 +174,8 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     #if DEBUG
     var enablesCardLayoutDiagnostics: Bool = false
     var enablesMetricAnimationDiagnostics: Bool = false
-    var benchProgressStep: Int?
     #endif
+    var progressBarStep: Int?
     var errorState: TorrentRowErrorState?
     var isSelected: Bool
     /// Selected together with other cards: its menu then acts on all of them.

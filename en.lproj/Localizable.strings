@@ -777,6 +777,8 @@
 "bench.pause" = "Pause generator";
 "bench.restart" = "Restart scenario";
 "bench.animations" = "Animate metric changes";
+"bench.pauseDigitRolls" = "Pause digit rolling for one second after scrolling";
+"bench.pauseMetricResize" = "Skip metric width animations for one second after scrolling";
 "bench.details" = "Count view updates";
 "bench.start" = "Start measurement";
 "bench.input.magic" = "Magic Mouse";

@@ -8,8 +8,7 @@ import XCTest
 /// The cards take their new numbers on five beats a second, each card on
 /// its own beat; while the list rushes no card starts a new change, and
 /// once it calms down each takes its newest numbers on its beat of the
-/// next second. Anything but numbers shows at once. The store has it
-/// conduct only from 25 active downloads.
+/// next second. Anything but numbers shows at once.
 @MainActor
 final class TorrentRowUpdateConductorTests: XCTestCase {
     private final class FakeClock {
@@ -52,6 +51,115 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
     }
 
     #if DEBUG
+    func testLivePolicyTracksChangingPopulationDuringTheSameGesture() throws {
+        let active = (0..<26).map { _ in makeTestRecord(status: .downloading) }
+        let completed = (0..<25).map { _ in makeTestRecord(status: .completed, progress: 1) }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: completed, spreadsCardNumbers: true)
+        removeAfterTheTest(bundle)
+        let store = bundle.store
+        XCTAssertNil(store.benchPolicy)
+        let conductor = store.rowUpdateConductor
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [active[0].id]) }
+        conductor.setScrollPhase(.reading(1))
+        for count in [5, 6, 10, 24, 25, 26, 25, 24, 5] {
+            store.torrents = completed + active.prefix(count)
+            let row = try XCTUnwrap(store.torrentRowPresentationModel(for: active[0].id)).state
+            XCTAssertEqual(conductor.isConducting, count >= 6)
+            XCTAssertEqual(conductor.listMovesFast, count >= 25)
+            XCTAssertEqual(row.simplification, count >= 25 ? .lightest : .full)
+            XCTAssertEqual(row.progressBarStep, count > 25 ? 5 : 2)
+        }
+    }
+
+    func testVisibleModeIgnoresSleepingSlotsAndPacesReadingAtHalfSecondIntervals() throws {
+        let conductor = makeConductor()
+        let rows = try makeStates(5).map { TorrentRowPresentationModel(state: $0) }
+        let active = rows.map(\.id)
+        let visible = active + (0..<10).map { _ in UUID() }
+        conductor.arrange(active)
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: visible) }
+        for row in rows { conductor.offer(withProgress(row.state, 0.6), to: row) }
+        conductor.publishDue()
+        XCTAssertEqual(conductor.waitingCount, 4)
+        conductor.setScrollPhase(.reading(1))
+        clock.at(0.2)
+        conductor.publishDue()
+        XCTAssertEqual(conductor.waitingCount, 3)
+        clock.at(0.6)
+        conductor.publishDue()
+        XCTAssertEqual(conductor.waitingCount, 3)
+        clock.at(0.7)
+        conductor.publishDue()
+        XCTAssertEqual(conductor.waitingCount, 2)
+        conductor.setScrollPhase(.holding)
+        clock.at(2)
+        conductor.publishDue()
+        XCTAssertEqual(conductor.waitingCount, 2)
+    }
+
+    func testNormalBeatsUseOneMotionDecisionPerBatchWithoutHoldingStatuses() throws {
+        let conductor = makeConductor()
+        let rows = try makeStates(6).map { TorrentRowPresentationModel(state: $0) }
+        conductor.arrange(rows.map(\.id))
+        var checks = 0
+        conductor.motionViewport = {
+            checks += 1
+            return TorrentListVisibleRows(visible: [rows[0].id])
+        }
+        var silent = Set<UUID>()
+        let subscriptions = rows.map { row in
+            row.$state.dropFirst().sink { [weak row] state in
+                if row?.publishingWithoutMotion == true { silent.insert(state.id) }
+            }
+        }
+        defer { subscriptions.forEach { $0.cancel() } }
+        for row in rows { conductor.offer(withProgress(row.state, 0.6), to: row) }
+        XCTAssertEqual(checks, 0)
+        var stopped = rows[1].state
+        stopped.status = .stopped
+        conductor.offer(stopped, to: rows[1])
+        XCTAssertEqual(rows[1].state, stopped)
+        clock.at(2)
+        conductor.publishDue()
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(silent, Set(rows.dropFirst(2).map(\.id)))
+        XCTAssertTrue(rows.allSatisfy { !$0.publishingWithoutMotion })
+    }
+
+    func testResumeOptionsAreIndependentAndScopedToVisibleSettlingPublications() throws {
+        let conductor = makeConductor()
+        var state = try XCTUnwrap(makeStates(1).first)
+        state.animatesNumberChanges = true
+        let row = TorrentRowPresentationModel(state: state)
+        conductor.arrange([row.id])
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [row.id]) }
+        var options = BenchResumeOptions.normal
+        conductor.benchResumeOptions = { options }
+        var observations: [BenchResumeOptions] = []
+        let subscription = row.$state.dropFirst().sink { _ in
+            XCTAssertFalse(row.publishingWithoutMotion)
+            observations.append(row.publishingResumeOptions)
+        }
+        defer { subscription.cancel() }
+        conductor.setScrollPhase(.settling)
+        let variants: [BenchResumeOptions] = [
+            .normal, .init(pausesDigitRolls: true), .init(pausesMetricResize: true),
+            .init(pausesDigitRolls: true, pausesMetricResize: true)
+        ]
+        for (index, variant) in variants.enumerated() {
+            options = variant
+            clock.at(Double(index) * 0.2)
+            conductor.offer(withProgress(state, 0.5 + Double(index) * 0.05), to: row)
+            conductor.publishDue()
+            XCTAssertEqual(row.publishingResumeOptions, .normal)
+        }
+        conductor.setScrollPhase(.idle)
+        clock.at(1.5)
+        conductor.offer(withProgress(state, 0.8), to: row)
+        conductor.publishDue()
+        XCTAssertEqual(observations, variants + [.normal])
+    }
+
     func testStagedResumeLimitsTheFirstBeatsAndPublishesHiddenRowsWithoutMotion() throws {
         let conductor = makeConductor()
         let states = try makeStates(26)
@@ -59,10 +167,10 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         conductor.arrange(rows.prefix(25).map(\.id))
         let visible = rows.prefix(7).map(\.id)
         var checks = 0
-        conductor.useBenchViewport(staged: true) { direction in
+        conductor.useViewport { direction in
             XCTAssertEqual(direction, 0)
             checks += 1
-            return BenchViewport(visible: visible)
+            return TorrentListVisibleRows(visible: visible)
         }
         var motion: [UUID: Bool] = [:]
         let subscriptions = rows.map { row in
@@ -71,26 +179,26 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
             }
         }
         defer { subscriptions.forEach { $0.cancel() } }
-        conductor.setBenchPhase(.holding)
+        conductor.setScrollPhase(.holding)
         for row in rows { conductor.offer(withProgress(row.state, 0.5), to: row) }
         XCTAssertEqual(rows.last?.state.progress, 0.5) // Not in the rotation.
         clock.at(2)
         conductor.publishDue()
         XCTAssertEqual(checks, 0)
-        conductor.setBenchPhase(.settling)
+        conductor.setScrollPhase(.settling)
         for beat in 0..<5 {
             clock.at(2 + Double(beat) / 5)
             conductor.publishDue()
             XCTAssertEqual(conductor.waitingCount, 24 - beat)
             XCTAssertEqual(rows.prefix(7).filter { $0.state.progress == 0.5 }.count, beat + 1)
         }
-        conductor.setBenchPhase(.holding)
+        conductor.setScrollPhase(.holding)
         for row in rows.prefix(25) { conductor.offer(withProgress(row.state, 0.8), to: row) }
         clock.at(6)
         conductor.publishDue()
         XCTAssertEqual(checks, 5)
         XCTAssertEqual(conductor.waitingCount, 25)
-        conductor.setBenchPhase(.idle)
+        conductor.setScrollPhase(.idle)
         for beat in 0..<25 {
             clock.at(6 + Double(beat) / 5)
             let updated = rows[7..<25].filter { $0.state.progress == 0.8 }.count
@@ -111,11 +219,11 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         let models = states.map { TorrentRowPresentationModel(state: $0) }
         conductor.arrange(ids)
         var checks = 0
-        conductor.useBenchViewport { direction in
+        conductor.useViewport { direction in
             checks += 1
-            return BenchViewport(visible: Array(ids.prefix(5)), ahead: direction > 0 ? ids[5] : nil)
+            return TorrentListVisibleRows(visible: Array(ids.prefix(5)), ahead: direction > 0 ? ids[5] : nil)
         }
-        conductor.setBenchPhase(.holding)
+        conductor.setScrollPhase(.holding)
         for i in states.indices { conductor.offer(self.withProgress(states[i], 0.5), to: models[i]) }
         clock.at(7)
         conductor.publishDue()
@@ -126,7 +234,7 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         stopped.status = .stopped
         conductor.offer(stopped, to: models[99])
         XCTAssertEqual(models[99].state, stopped)
-        conductor.setBenchPhase(.reading(1))
+        conductor.setScrollPhase(.reading(1))
         conductor.publishDue()
         XCTAssertEqual(models[5].state.progress, 0.7)
         XCTAssertEqual(models.prefix(5).filter { $0.state.progress == 0.5 }.count, 1)
@@ -137,18 +245,18 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
             let before = conductor.waitingCount
             conductor.publishDue()
             XCTAssertLessThanOrEqual(before - conductor.waitingCount, 1)
-            if beat == 4 { XCTAssertTrue(models.prefix(5).allSatisfy { $0.state.progress == 0.5 }) }
+            if beat == 12 { XCTAssertTrue(models.prefix(5).allSatisfy { $0.state.progress == 0.5 }) }
         }
         XCTAssertEqual(conductor.waitingCount, 93)
-        XCTAssertEqual(checks, 31)
+        XCTAssertEqual(checks, 11)
         conductor.offer(withProgress(states[6], 0.9), to: models[6])
-        conductor.setBenchPhase(.settling)
+        conductor.setScrollPhase(.settling)
         for beat in 31...37 {
             clock.at(7 + Double(beat) / 5)
             conductor.publishDue()
         }
         XCTAssertEqual(conductor.waitingCount, 93)
-        conductor.setBenchPhase(.idle)
+        conductor.setScrollPhase(.idle)
         for beat in 38...62 {
             clock.at(7 + Double(beat) / 5)
             let before = conductor.waitingCount
@@ -164,8 +272,8 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         let states = try makeStates(2)
         let rows = states.map { TorrentRowPresentationModel(state: $0) }
         conductor.arrange(rows.map(\.id))
-        conductor.useBenchViewport { _ in BenchViewport(visible: [rows[0].id]) }
-        conductor.setBenchPhase(.settling)
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [rows[0].id]) }
+        conductor.setScrollPhase(.settling)
         for row in rows { conductor.offer(withProgress(row.state, 0.6), to: row) }
         for beat in 0...7 {
             clock.at(Double(beat) / 5)
@@ -174,7 +282,7 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         XCTAssertEqual(rows[0].state.progress, 0.6)
         XCTAssertEqual(rows[1].state.progress, 0.4)
         conductor.offer(withProgress(rows[1].state, 0.8), to: rows[1])
-        conductor.setBenchPhase(.idle)
+        conductor.setScrollPhase(.idle)
         for beat in 8...32 {
             clock.at(Double(beat) / 5)
             conductor.publishDue()

@@ -9,6 +9,10 @@ extension EnvironmentValues {
     @Entry var benchAnimatesMetrics = true
 }
 
+extension Transaction {
+    @Entry var benchResumeOptions = BenchResumeOptions.normal
+}
+
 /// Keep layout and the data supplied by the conductor unchanged. Scope this
 /// to the metric subtrees so scrolling and card interactions remain native.
 struct BenchMetricMotion: ViewModifier {
@@ -18,6 +22,15 @@ struct BenchMetricMotion: ViewModifier {
         content.transaction { transaction in
             Self.apply(enabled: enabled, to: &transaction)
         }
+    }
+
+    // Inside the width animation modifier. Clear its animation without
+    // preventing descendants from adding their own color or digit motion.
+    static func applyMetricResize(to transaction: inout Transaction) {
+        guard transaction.benchResumeOptions.pausesMetricResize,
+              transaction.animation == Motion.metricResize else { return }
+        transaction.animation = nil
+        PerformanceBenchRecorder.current?.counts.suppressedResizes += 1
     }
 
     static func apply(enabled: Bool, to transaction: inout Transaction) {
@@ -211,6 +224,8 @@ final class PerformanceBenchEnvironment {
         replayLaunch?.cancel()
         let prefs = store.preferences
         let step = effective.progressStep ?? TorrentProgressBarSteps.middleStepPercent(for: store.cardSimplification)
+        let stagedMotion = animatesMetrics && effective.scrollHold == "staged"
+        let rolling = animatesMetrics && prefs.rollsNumberChanges && store.cardSimplification < .lightest
         let metadata = [
             "mode": "Debug", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?",
             "cards": String(simulation.records.count), "scenario": simulation.scenario.rawValue,
@@ -218,14 +233,19 @@ final class PerformanceBenchEnvironment {
             "completedCards": String(simulation.population.completed),
             "input": input.rawValue, "wheelCapture": String(!automatic && NSApp is BenchEventApplication),
             "scrollMode": policy.scrollMode.rawValue, "scrollHold": effective.scrollHold,
-            "visibleDelay": effective.scrollHold == "staged" ? String(BenchScrollGate.visibleDelay) : "-",
+            "visibleDelay": effective.prioritizesVisible ? String(TorrentListScrollGate.visibleDelay) : "-",
+            "offscreenMotion": "off",
+            "digitRollDelay": stagedMotion && rolling && effective.resumeOptions.pausesDigitRolls
+                ? String(TorrentListScrollGate.resumeMotionDelay) : "-",
+            "metricResizeDelay": stagedMotion && effective.resumeOptions.pausesMetricResize
+                ? String(TorrentListScrollGate.resumeMotionDelay) : "-",
             "progressStep": String(step), "calmAfter": String(TorrentListScrollPace.calmAfter),
             "backgroundPolicy": effective.prioritizesVisible ? "idleOnly" : "standard",
             "initialSecond": String(second), "paused": String(paused), "conductor": String(effective.conducts),
             "level": String(describing: store.cardSimplification), "automatic": String(automatic),
             "metrics": String(describing: prefs.metricsMode), "colors": String(prefs.colorizesDownloadSpeed),
             "monochrome": String(prefs.usesMonochromeAppearance), "metricAnimations": String(animatesMetrics),
-            "rolling": String(animatesMetrics && prefs.rollsNumberChanges && store.cardSimplification < .lightest),
+            "rolling": String(rolling),
             "theme": String(describing: prefs.theme), "window": NSStringFromSize(window.frame.size),
             "screenHz": String(window.screen?.maximumFramesPerSecond ?? 0),
             "scale": String(Double(window.backingScaleFactor)), "os": ProcessInfo.processInfo.operatingSystemVersionString

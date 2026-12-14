@@ -21,7 +21,7 @@ final class BenchEventApplication: NSApplication {
             super.sendEvent(event)
             return
         }
-        if event.scrollingDeltaY != 0 { anchor.speedometer?.noteBenchScroll() }
+        if event.scrollingDeltaY != 0 { anchor.speedometer?.noteMovement() }
         guard let measurement, measurement.scroll === scroll else {
             super.sendEvent(event)
             return

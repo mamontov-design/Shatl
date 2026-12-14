@@ -113,13 +113,18 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   preserving the animated movement following the badge.
   Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
   avoiding symbol replacement between these presentations. Waiting keeps an outline;
-  analysis uses the active fill. Both show the queued title; starting/ending
+  analysis overlays the filled Behavior badge on the waiting badge. The base
+  sets the width, both layers share the immediate percentage and the outer
+  continuous 8 pt clip. Use cardState for opacity and progressGroupResize
+  for width. Both show the queued title; starting/ending
   a probe must not replace the text or trigger a status transition. A new card first
   appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
   so sibling cards move with the changing height; the initial state is unanimated.
-  Q04: pending removal uses neutral status colors in monochrome, real errors stay red.
+  Q04: probes and pending removal use the Behavior fill and text tokens,
+  including hover. System accent or monochrome gives both a neutral filled
+  status badge. Real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
 
 - Status badges (`StatusBadgePalette`): the card's badge, on one line
@@ -127,7 +132,12 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
   to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
-  descriptions.
+  descriptions. A resting pointer (80 ms) or selection adds a composited
+  hover face. Its opacity animates with cardState under the same clip as
+  the probe. The base alone determines layout and accessibility. Keep
+  symbol and percentage live through fade-out, then release the layer
+  at animation completion. Re-entry cancels an obsolete exit. Do not retain
+  an invisible hover copy through ordinary percentage changes.
 
 - Selection mark (`SelectionMark`): the download card and the option
   cards (`SelectionCard`: performance modes, themes).
@@ -149,7 +159,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   on several cards each second, about a third of a core with 26), and
   metric shadows sit under the plate so changing digits leave the blur alone.
   A status badge is filled only while the download works ("Скачивается",
-  "Проверяется", "Раздаётся"); one that stands, has finished ("Скачана") or
+  "Проверяется", "Раздаётся") or shows a probe or pending automatic removal.
+  One that stands, has finished ("Скачана") or
   failed ("Ошибка") wears an outline without a fill, and the error's
   outline stays red in the monochrome appearance (`StatusBadgePaletteTests`).
   A card never shows a zero (the owner's product decision): a metric with
@@ -171,13 +182,13 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   or a new list scan. Repeated empty inputs do not restart the wait; settled
   emptiness schedules nothing. The spacer's presence is part of the existing
   metricResize animation key, so the delayed move stays animated.
-  With many active downloads the cards leave out their costliest motion
-  (`CardSimplificationLevel`: from 10, no metric shadows, a
-  bar that steps 5 % and a download speed that shows its level icon alone,
-  its number under the pointer, `TorrentRowState.foldsDownloadSpeed`, except
-  on the expanded card, whose download is watched; from 25, digits also
-  stop rolling and the bar steps 10 %); the level enters each card through
-  its row inputs. Digits roll only while "Анимировать смену чисел" is on
+  Both live configurations use `CardUpdatePolicy`. Through 24 active downloads,
+  cards keep the full speed and normal motion. At 25 they omit metric shadows
+  and digit rolls. The collapsed card shows the speed level icon and reveals
+  its number under the pointer. Expansion keeps the number visible.
+  The middle progress step is 2% through 25 and 5% above 25. The percentage
+  badge stays precise. `TorrentRowInputs` carries the step and detail level
+  separately. Digits roll only while "Анимировать смену чисел" is on
   (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
   the speed chips follow it too; the menu bar changes digits instantly),
   and the direction follows the underlying speed, byte count, count or duration
@@ -210,8 +221,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   while it moves: the selection bar under the toolbar takes the list from
   under the toolbar and back, cards leave one after another. A list the
   system has moved for that is not a list scrolled by hand; the driver gives
-  way only when the list moves with nothing around it changed. Only the card
-  that expands reports its frame; the driver does nothing between requests.
+  way only when the list moves with nothing around it changed. Only the expanding card supplies a scroll target. The numeric scheduler
+  independently caches the content frames for visibility queries.
   A card that expands partly out of sight is brought into sight along the
   curve it grows by, from the frame it begins to grow in, never in one step
   before it. Content that shrinks under a list scrolled down pushes it there
@@ -220,32 +231,35 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   stands at its new end. When the chips come under a list at its end, the
   driver takes it down to the new end, so the last card stays clear of them.
 
-- From 25 active downloads (`CardSimplificationLevel.lightest`, the
-  owner's decision of 2026-11-13; with fewer, every card takes its numbers
-  at once) cards take their new numbers through `TorrentRowUpdateConductor`
-  (in 1.0.6 as a first step, to be reworked in 1.0.7: see the type),
-  never all in one frame: on five beats a second, each card on its own beat, the
-  cards dealt to the beats evenly in an order that does not follow the
-  list (an order down it ran like a wave). Not one card at a time with
-  many cards: every separate update costs SwiftUI a pass over the whole
-  window, and 46 a second fought a scroll that had just begun (the owner's
-  check, 2026-11-13). Once the list rushes (`TorrentListScrollPace`: above
-  1 500 points a second, read from the clip view by
-  `TorrentListScrollSpeedometer`, which redraws nothing), no card starts a
-  new change until it has stood still for 1.5 s; moving slowly does not
-  calm it. Changes under way play to their end, and once the list is calm
-  each card rolls to its newest numbers on its beat of the next second.
-  Never stop a roll halfway or set held numbers at once without one: the
-  owner wants the pause unseen, as the brand marks go on from where they
-  stood (2026-11-13). Only numbers wait
-  (`differsOnlyInNumbers`: the speed set, expanded groups, progress);
-  anything else shows at once with the newest numbers. The speed chips do
-  not wait: they stand still and their pause would show. Store tests build
-  the conductor with `spreadsCardNumbers: false` so they read numbers right
-  after a snapshot. In Debug, "Показывать скорость прокрутки списка" shows
-  the speed and the waiting cards over the list. A separate Debug setting enables
-  the conductor from three downloading or checking torrents. It changes only
-  row scheduling and defaults to off.
+- In Debug and Release the list attaches `TorrentRowUpdateConductor` to
+  the AppKit clip through `TorrentListScrollSpeedometer` and
+  `TorrentListScrollDriver`. Cache frames in the list's content coordinates.
+  Look up the clip on a numeric beat or once per direct update batch. Hidden
+  cards receive numeric changes without animations, even for a short list.
+  Status, errors, selection, interaction and the speed chips stay immediate.
+  Count downloads and checks excluding records with a probe rank. Probes
+  and seeds participate in numeric beats, and completed rows take no slots.
+  Reevaluate thresholds even during a gesture or a row-only promotion. The
+  last probe can become an ordinary download before its temporary engine
+  cap is cleared. Use the record's role for scheduling, independently of the
+  cap cleanup and departing badge. A 5 + 4 queue that is disabled must start
+  pacing without waiting for a new sample. Refresh the other cards only if
+  their shared appearance or progress step changed.
+  Reuse the record ID index to prune row caches when membership changes.
+  Numeric-only batches do not rebuild the active ID set or beat assignments.
+  - Through five, publish directly. When dropping below the threshold,
+    let the incoming batch supersede held values before publishing the
+    remaining rows. The optional Debug override can start
+    scheduling at three. Store tests can bypass pacing with
+    `spreadsCardNumbers: false`.
+  - From six through 24, hold numbers on the first movement. After 150 ms
+    of slow motion publish at most one visible row every 500 ms, oldest wait
+    first, and prepare one ahead. Above 1,500 pt/s hold until the list stops
+    or stays below 700 pt/s for 150 ms. From 25, hold throughout scrolling.
+  - After 500 ms of quiet, resume one visible row per 200 ms beat. At 1.5 s
+    spread visible active rows over five beats and resume the five-second
+    background rotation. Only the latest pending values survive. Width
+    animation stays on for visible rows, including immediately after a pause.
 
 - Arrow keys do not select cards. Every step drew the whole list anew, and
   with 15 active downloads a held arrow gave one frame of 60-70 ms per step
@@ -263,12 +277,11 @@ when shatlUsesSystemAccent is true, as well as in monochrome appearance.
 
 ### Debug list performance bench
 
-On the experimental branch the shared Run scheme sets
-`SHATL_PERFORMANCE_BENCH=1`. This is a launch option, not a different
-binary. During the experiment direct Debug launches also default to
-the bench, with explicit 0 for live. Remove the processMode default and
-disable the scheme option before merging. The isolated UI test runner
-retains its separate storage and preferences. Release ignores it. XCTest and previews
+Run in Xcode and direct Debug launches use the live session by default.
+For an isolated run, first select Debug as the scheme's Run configuration,
+then enable `SHATL_PERFORMANCE_BENCH=1`. Release ignores that variable and
+opens the live session. The isolated UI test runner retains its separate
+storage and preferences. XCTest and previews
 take precedence. The bench enters a separate SwiftUI App before acquiring
 the live lock or assembling the live runtime. Its separate window is explicitly
 presented on each launch, independently of live window restoration. It uses the real
@@ -278,6 +291,10 @@ There is no live delegate, restore, telemetry, updater, notification prompt,
 sleep lease, Dock/menu-bar integration, payload access or session saving.
 Relaunching discards bench preferences and data. Never use a live store
 as a fallback for the simulator.
+
+The bench shares the live viewport and timing code. Its overrides, recording
+and synthetic data are Debug-only. Keep the live store's benchPolicy nil
+so admission, persistence, menus and integrations remain active.
 
 Debug → Performance bench controls deterministic batches at 1 Hz. The
 default is 100 downloads with stable rates. Static freezes the dynamic
@@ -309,7 +326,11 @@ and seeding rows. Completed and stopped rows take no slots. Automatic detail
 keeps full cards through 24 downloads. At 25 it folds speeds and stops rolling
 digits (A2). The middle progress step is independent of manual detail overrides,
 2% through 25 and 5% above 25. The start, finish and badge are unchanged.
-These thresholds apply only to the isolated bench.
+The staged benchmark always pauses through scrolling when pacing is enabled.
+For the live 10 + 25 scheduling and appearance, use visible with full cards.
+Automatic detail in the historical visible comparison still selects A1 at ten.
+The bench can signal a wheel event before dispatch, while the live window
+uses native phase and clip changes. Check gesture onset in the live window too.
 
 In staged mode every scroll input immediately holds new numeric publications
 through momentum. After 500 ms of quiet, publish at most one visible row per
@@ -319,17 +340,25 @@ last movement or native end. A new gesture restarts the hold. No lookahead
 while scrolling. Existing animations can finish. Report the effective middle
 step and first delay in config.progressStep and config.visibleDelay.
 
-Staged and visible modes track card frames in the content's local coordinate
-space. The driver indexes changed frames and uses a binary search on a
-numeric beat to find even partly visible cards. Wheel input, clip movement
+All list modes track card frames in the content's local coordinate space.
+The driver indexes changed frames and uses a binary search to include even
+partly visible cards. Offscreen numeric publications disable motion for the
+whole row transaction, including metric width changes. This also applies
+with five or fewer downloads and with the conductor switched off. Direct
+updates share a single lazy viewport read per store batch or ordinary beat.
+Status and interaction changes retain their usual behavior. The scheduling
+policy alone decides when a row receives new numbers. Wheel input, clip movement
 and automatic replay use the same viewport. During automatic replay only,
 covering the bench window does not suspend the numeric workload. Keep the
 window visible to assess rendering. In visible mode wheel input, clip movement
 or native scrolling starts a 150 ms pause. Above 1,500 pt/s numbers stay
 on hold until the list stops or stays below 700 pt/s for 150 ms. While the
-list moves slowly, update visible rows first, oldest pending changes first,
-and prepare one more row in the direction of travel. Status changes remain
-immediate. The store still prepares all row states.
+list moves slowly, update at most one visible row every 500 ms, oldest
+pending change first, and prepare one more row in the direction of travel.
+After the stop, both modes wait 500 ms before updating one visible row per
+200 ms beat. Both calculate normal beat capacity using active visible rows
+only. Completed rows never enlarge a batch. Status changes remain immediate.
+The store still prepares all row states.
 
 Five beats per second divide the visible work. In staged and visible modes
 (`config.backgroundPolicy = idleOnly`), the five-second rotation of
@@ -380,6 +409,27 @@ same state. Measure the detailed case separately to check observer cost.
 In summary.json, metricAnimations records the bench switch and rolling
 records the digit policy after simplification. Neither measures animation frames.
 
+For a manual staged comparison, keep metric motion and digit rolling enabled
+and use full cards. The bench has two independent switches, both off by
+default. After the initial 500 ms hold, they affect visible numeric updates
+until 1 s from the last movement or native end. A new gesture starts a new
+hold. There is no extra timer or catch-up publication.
+
+- «Не перекатывать цифры первую секунду после прокрутки» suppresses
+  numericText on metric numbers only.
+- «Менять ширину метрик без анимации первую секунду после прокрутки»
+  clears the metricResize animation at the speed/ETA and expanded metric
+  containers and the unfolded speed item. Keep descendant animations enabled
+  so numericText and speed colors can still animate independently.
+
+Progress, transfer chips and hover interactions retain their usual policy.
+config.offscreenMotion records the common offscreen policy. config.digitRollDelay
+and config.metricResizeDelay record effective delays in seconds or "-".
+quietDigitUpdates and quietWidthUpdates count publications carrying each
+override. suppressedResizes counts metricResize animations cleared by the
+width modifiers. A publication may have no change of width or affect
+several containers. These counts do not measure rendered frames.
+
 Compare matched scenarios with the same window, display and settings.
 Use manual recording for real gestures or the 75-second automatic replay
 (5 s warmup, 15 s standing, 10 s slow, 10 s standing, 10 s sweeps,
@@ -392,7 +442,9 @@ cooldown is excluded. The waiting
 count is the number of rows with a pending state at sample time. Frame intervals
 are main-thread display-link samples; confirm actual missed presentation
 deadlines with Animation Hitches. The generator CPU is included in process
-CPU. Row build time is part of snapshot application, not additive.
+CPU. Row build time is part of snapshot application. Each CPU peak sample
+requires at least 250 ms of consecutive callbacks in the same group.
+Groups without such an interval omit `peakCPU250msPercent`.
 File output occurs only after collection. A run ends at 90,000 callbacks or
 180,000 wheel events.
 
@@ -426,6 +478,22 @@ containing both wheel input and row publications, without implying causation.
 
 Also read [Dock and menu bar](#dock-and-menu-bar) and [cards](#download-cards-and-selection)
 when changing shared formats or rolling numbers.
+
+- In Debug and Release, the download list settles long ETA changes in
+  `TransferSpeedLevels`. When both forecasts are at least ten minutes,
+  compare the values and units the selected formatter would display.
+  Keep the current value until three seconds of estimates on the same
+  side of it, then accept the latest estimate. Returning to the displayed
+  value cancels the wait. Short forecasts and missing estimates pass
+  through immediately during transfer. Existing idle grace still applies.
+  Engine snapshots advance the interval without timers. Identical samples
+  that confirm an estimate refresh only the affected rows. Queue decisions,
+  probes and persisted records use the engine's original seconds. A capped
+  probe shows speed only until its temporary cap is confirmed released,
+  including retries. Promotion and readmission start with a fresh forecast.
+  Switching display mode resolves the latest available estimate under the
+  new rounding rules. Holding card updates during a
+  scroll must not delay applying either of the user's rate limits.
 
 - Metric formats (`MetricsDisplayRules`, `MetricsFormatter`): the card's speed set,
   expanded groups and speed chips; the Dock's compact speed badges
@@ -1145,10 +1213,13 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   tasks or UI observation; platform delivery stays in MacTorrentUserEventNotifier.
 
 - Automatic quit (`AutomaticQuitCoordinator`): Settings → Behavior and the main
-  window's existing message block. A new download completion arms one exit;
-  startup, an empty list, stopping and manual removal never do. Downloading
-  (including idle), checking, errors and pending cleanup block it; stopped/saved
-  downloads and seeding do not. Open windows get a cancellable ten-second countdown,
+  window's existing message block. A new completion can arm one exit only when
+  no downloads (including idle), checks, queued downloads or errors remain.
+  Stopped/saved downloads and seeding do not block it. Pending completed-card
+  cleanup or a removal in progress delays an eligible exit until cleanup finishes.
+  Startup, an empty list, stopping, manual removal and the final engine poll
+  during manual/system termination cannot arm an exit on their own.
+  Open windows get a cancellable ten-second countdown,
   closed windows quit directly. Closing during countdown does not shorten it.
   Entrance and cancellation reuse the main-window stage transition, retaining the
   list underneath. The countdown starts on entrance completion, guarded by a
@@ -1182,13 +1253,16 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   The automatic-exit notification now says the app has closed, since the
   windows are already hidden when it is sent.
 
-- Automatic-exit feedback (2026-12-10): completion notifications are collected
-  for the entire snapshot batch. Only its last event is deferred when the quit
-  coordinator is armed (including pending completed-card cleanup). Cancellation
-  releases the ordinary completion once. A successful automatic termination
-  sends “Automatic exit” instead, after save/revalidation/shutdown; the macOS
-  delivery request is awaited for at most two seconds. Manual/system exits cancel
-  a pending automatic notification. Notification permissions remain system-owned.
+- Automatic-exit feedback (2026-12-14): after applying a snapshot batch, send
+  every intermediate completion immediately, even with automatic exit enabled.
+  Only an eligible exit may defer the last download completion in its batch.
+  Stopped-download and persistent-issue alerts always pass through. Cancellation,
+  new work, save failure or a manual/system exit releases the deferred completion
+  once with the current badge count. A successful automatic termination sends
+  “Automatic exit” instead, after save/revalidation/shutdown. A final check can
+  trigger that exit without producing an ordinary completion on cancellation.
+  The macOS delivery request is awaited for at most two seconds. Notification
+  permissions remain system-owned.
   `AutomaticQuitReceiptStore` atomically stores the latest exit ID/date separately
   from session.json, only in the successful automatic path. Loading never consumes
   it. MainWindowView shows LineMessageBar when its window is visible, below higher
@@ -1218,7 +1292,7 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore
   only adapts existing session/removal operations. Persist the pending bit before
   waiting, resume after bootstrap, and never remove payload. Pending cards skip
-  compact completion layout, use the error badge palette with trash.fill and
+  compact completion layout, use the Behavior badge palette with trash.fill and
   the removing caption, and cannot start/stop or be removed manually. Group
   commands skip them. Persistence failures keep the card and restore ordinary
   actions through the existing persistence notice. Tests inject the waiting clock.

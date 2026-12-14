@@ -3,22 +3,14 @@
 
 import Foundation
 
-/// How much the cards leave out so the list keeps scrolling smoothly with
-/// many downloads running at once. The level follows the number of active
-/// downloads: the list keeps every card alive, and each active card animates
-/// its numbers every second, on screen or not. Measured on an M1 in
-/// September 2026: 25 active downloads scrolled with 17 % late frames with
-/// everything on, 5 % without the bounce the speed set then made at a new
-/// speed level, and 2 % without the rolling digits. The bounce is gone from
-/// every level since October 2026.
+/// Visual detail of a card. CardUpdatePolicy selects full or lightest for
+/// the live list. The benchmark can also replay the old intermediate level.
 nonisolated enum CardSimplificationLevel: Int, CaseIterable, Comparable, Sendable {
     /// Rolling digits and metric shadows.
     case full
-    /// No metric shadows; the progress bar steps 5 %, and the download speed
-    /// shows its level icon alone, its number under the pointer.
+    /// Hide metric shadows and show the download number on hover.
     case lighter
-    /// Also digits that change without rolling, in cards and speed chips; the
-    /// progress bar steps 10 %, and a finished card folds in a single move.
+    /// Also stop digit rolls and finish a card in one move.
     case lightest
 
     /// The download speed shows its level icon alone, and its number only
@@ -28,7 +20,7 @@ nonisolated enum CardSimplificationLevel: Int, CaseIterable, Comparable, Sendabl
         self >= .lighter
     }
 
-    /// Active downloads from which each level starts.
+    /// Historical thresholds for benchmark comparisons.
     var threshold: Int {
         switch self {
         case .full: 0
@@ -55,13 +47,24 @@ nonisolated enum CardSimplificationLevel: Int, CaseIterable, Comparable, Sendabl
     }
 
     /// Downloads whose numbers move: those downloading and those checking.
-    static func activeDownloadCount(in records: [TorrentRecord]) -> Int {
-        records.reduce(0) { count, record in
-            record.status == .downloading || record.status == .checking ? count + 1 : count
+    static func activeDownloadCount(in records: [TorrentRecord], excluding probes: Set<UUID> = []) -> Int {
+        records.count { record in
+            (record.status == .downloading || record.status == .checking)
+                && record.downloadTasterOrder == nil && !probes.contains(record.id)
         }
     }
 
     static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
+}
+
+/// Shared thresholds for live downloads and the staged benchmark. The
+/// choice of scroll policy is independent of manual appearance overrides.
+nonisolated struct CardUpdatePolicy {
+    let downloads: Int
+    var conducts: Bool { downloads >= 6 }
+    var pausesDuringSlowScroll: Bool { downloads >= 25 }
+    var level: CardSimplificationLevel { downloads >= 25 ? .lightest : .full }
+    var progressStep: Int { downloads > 25 ? 5 : 2 }
 }

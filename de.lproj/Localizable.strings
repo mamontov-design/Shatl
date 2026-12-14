@@ -777,6 +777,8 @@
 "bench.pause" = "Generator anhalten";
 "bench.restart" = "Szenario neu starten";
 "bench.animations" = "Änderungen der Messwerte animieren";
+"bench.pauseDigitRolls" = "Ziffernanimation nach dem Scrollen eine Sekunde lang aussetzen";
+"bench.pauseMetricResize" = "Breite der Messwerte nach dem Scrollen eine Sekunde lang ohne Animation ändern";
 "bench.details" = "Ansichtsaktualisierungen zählen";
 "bench.start" = "Messung starten";
 "bench.input.magic" = "Magic Mouse";

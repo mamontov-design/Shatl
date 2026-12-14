@@ -793,6 +793,8 @@
 "bench.pause" = "Приостановить генератор";
 "bench.restart" = "Перезапустить сценарий";
 "bench.animations" = "Анимировать изменения метрик";
+"bench.pauseDigitRolls" = "Не перекатывать цифры первую секунду после прокрутки";
+"bench.pauseMetricResize" = "Менять ширину метрик без анимации первую секунду после прокрутки";
 "bench.details" = "Считать обновления интерфейса";
 "bench.start" = "Начать замер";
 "bench.input.magic" = "Magic Mouse";

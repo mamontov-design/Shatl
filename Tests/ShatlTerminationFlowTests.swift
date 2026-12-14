@@ -353,6 +353,51 @@ final class ShatlTerminationFlowTests: XCTestCase {
         )
         XCTAssertEqual(bundle.store.sessionPersistenceIssue?.kind, .background)
     }
+
+    func testClosedWindowReplacesOnlyFinalCompletionAfterSuccessfulSaveAndShutdown() async {
+        for (lastStatus, saveFails) in [(TorrentStatus.downloading, false), (.downloading, true),
+                                        (.checking, false), (.checking, true)] {
+            let writer = ControllableSessionDataWriter()
+            let first = makeTestRecord(infoHash: "first")
+            let last = makeTestRecord(infoHash: "last", status: lastStatus)
+            let notifier = SpyTorrentUserEventNotifier()
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [first, last],
+                userEventNotifier: notifier, sessionWriteData: { try writer.write($0, to: $1) })
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            store.preferences.quitsAfterDownloads = true
+            store.automaticQuit.isWindowOpen = { false }
+            var requests = 0
+            store.automaticQuit.requestQuit = { requests += 1 }
+            let ordinary = [first, last].map {
+                TorrentUserNotification.downloadCompleted(torrentID: $0.id, torrentTitle: $0.displayName, localeOverride: .system)
+            }
+            for record in [first, last] {
+                store.applySnapshotsForTesting([.init(id: record.id, status: .completed,
+                    progress: 1, metrics: record.metrics, errorState: nil)])
+                XCTAssertEqual(notifier.notifications, [ordinary[0]])
+            }
+            let requested = await waitForCondition { requests == 1 }
+            XCTAssertTrue(requested)
+            // Existing completion saves may have written an identical snapshot.
+            // Force the termination commit to exercise the injected write failure.
+            store.torrents[0].alias = "Checkpoint"
+            writer.setFailsAllWrites(saveFails)
+            let quit = await TerminationFlow.resolve(handler: store, source: .automatic,
+                presenter: ScriptedFailurePresenter(choices: []),
+                willFinish: { XCTAssertEqual(notifier.notifications, [ordinary[0]]) },
+                canFinishAutomaticQuit: { store.canFinishAutomaticQuit() })
+            XCTAssertEqual(quit, !saveFails)
+            if !quit { store.automaticQuit.cancel() } // ApplicationDelegate's failed-exit callback.
+            await store.loadAutomaticQuitReceipt()
+            XCTAssertEqual(store.automaticQuitReceipt != nil, quit)
+            // Checking on its own has no ordinary download notification.
+            let fallback = lastStatus == .checking ? [ordinary[0]] : ordinary
+            XCTAssertEqual(notifier.notifications, quit ? [ordinary[0], .automaticQuit(localeOverride: .system)] : fallback,
+                           "Last status = \(lastStatus), save fails = \(saveFails)")
+            XCTAssertEqual(requests, 1)
+        }
+    }
 }
 
 private final class ScriptedTerminationHandler: TerminationPreparing {
