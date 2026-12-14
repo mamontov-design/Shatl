@@ -1065,7 +1065,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             hasAlias: record.alias?.isEmpty == false,
             status: record.status,
             statusTitle: record.isAutomaticallyRemoving ? L10n.string("torrent.status.removing", localeOverride: shared.localeOverride) : statusTitle,
-            progress: presentedProgress(for: record),
+            progressPercent: presentedProgressPercent(for: record),
             compactTransferMetricSet: compactTransferMetricSet,
             expandedMetricGroups: expandedMetricGroups,
             metricsMode: shared.metricsMode,
@@ -1271,14 +1271,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         rowUpdateConductor.setConducting(policy.conducts || forceConducting, refreshingRows: true)
     }
 
-    private static func presentedProgress(for record: TorrentRecord) -> Double {
-        let clampedProgress = min(max(record.progress, 0), 1)
+    private static func presentedProgressPercent(for record: TorrentRecord) -> Int {
         if record.status == .completed || record.status == .seeding {
-            return 1
+            return 100
         }
-
-        let percent = Int((clampedProgress * 100).rounded(.down))
-        return Double(percent) / 100
+        return TorrentProgressBarSteps.wholePercent(record.progress)
     }
 
     func setPerformanceProfile(_ profile: PerformanceProfile) {

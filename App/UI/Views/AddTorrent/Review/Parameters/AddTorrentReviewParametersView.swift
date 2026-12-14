@@ -285,23 +285,8 @@ struct AddTorrentBehaviorPopover: View {
     let explanation: AddTorrentBehaviorExplanation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if explanation == .overview {
-                Text("settings.tab.behavior")
-                    .shatlTypography(Typography.subheadlineBold)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(explanation.paragraphKeys, id: \.self) { key in
-                    Text(LocalizedStringKey(key))
-                        .shatlTypography(Typography.bodyRegular)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .foregroundStyle(Colors.typographyPrimary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(16)
-        .frame(width: InfoPopoverLayout.width, alignment: .leading)
+        InfoPopover(titleKey: explanation == .overview ? "settings.tab.behavior" : nil,
+                    paragraphKeys: explanation.paragraphKeys)
     }
 }
 

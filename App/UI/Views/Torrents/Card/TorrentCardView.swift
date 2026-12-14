@@ -1072,7 +1072,19 @@ struct TorrentCardView: View, Equatable {
             }
             .overlay {
                 hoverOverlay.layer(active: usesHoverStatusPalette) {
-                    badgeFace(content, palette: palette, look: look, hovered: true)
+                    // The pointer may stay put while the transfer starts or stalls.
+                    // Animate the switch on a container that survives both faces.
+                    ZStack {
+                        if row.isIdle, let outline = palette.outline {
+                            // A second copy would darken the edges of the symbol and digits.
+                            if progressGroupBackgroundColorOverride == nil {
+                                progressGroupShape.strokeBorder(outline.hover, lineWidth: 1)
+                            }
+                        } else {
+                            badgeFace(content, palette: palette, look: look, hovered: true)
+                        }
+                    }
+                    .animation(Motion.cardState, value: row.isIdle)
                 }
             }
             .clipShape(progressGroupShape)
@@ -1205,7 +1217,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressPercent: Int {
-        Int((clampedProgress * 100).rounded(.down))
+        row.progressPercent
     }
 
     private var cardOutlineState: TorrentCardOutlineState {
@@ -1390,24 +1402,11 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressBar: some View {
-        DownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
+        DownloadProgressBar(progress: row.displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
     }
 
     private var isProgressBarComplete: Bool {
-        row.status == .completed || row.status == .seeding || clampedProgress >= 1
-    }
-
-    /// The bar moves in steps, longer ones with many downloads running; see
-    /// `TorrentProgressBarSteps`.
-    private var displayedBarProgress: Double {
-        if let step = row.progressBarStep {
-            return TorrentProgressBarSteps.displayedProgress(row.progress, middleStep: step)
-        }
-        return TorrentProgressBarSteps.displayedProgress(row.progress, simplification: row.simplification)
-    }
-
-    private var clampedProgress: Double {
-        min(max(row.progress, 0), 1)
+        row.status == .completed || row.status == .seeding || progressPercent >= 100
     }
 
     /// The actions an error card shows as buttons.
@@ -1694,11 +1693,10 @@ struct TorrentBehaviorBadge: View {
     var body: some View {
         // Read the snapshot in the anchor body, not only in the lazy popover closure.
         // The first presentation therefore already has complete, localized content.
-        let preparedContent = TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
-        let content = openedContent ?? preparedContent
+        let content = openedContent ?? TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
         return Button {
             guard presentation.isVisible || isPresented else { return }
-            if !isPresented { openedContent = preparedContent }
+            if !isPresented { openedContent = content }
             isPresented.toggle()
         } label: {
             BehaviorBadge(monochrome: monochrome, isHovered: isHovered)
@@ -1712,21 +1710,9 @@ struct TorrentBehaviorBadge: View {
         }
         // The visible/hit circle overflows the 16 pt layout slot by 2 pt on each side.
         .frame(width: 16, height: 16)
-        .accessibilityLabel(Text(L10n.string(presentation.titleKey, localeOverride: locale)))
+        .accessibilityLabel(Text(verbatim: content.title))
         .shatlPopover(isPresented: $isPresented) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: content.title)
-                    .shatlTypography(Typography.subheadlineBold)
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(content.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                        Text(paragraph).shatlTypography(Typography.bodyRegular)
-                    }
-                }
-            }
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(16)
-            .frame(width: 340, alignment: .leading)
+            TorrentBehaviorInfoPopover(content: content)
         }
         .onChange(of: isPresented) { _, shown in
             if !shown { openedContent = nil }
@@ -1744,14 +1730,29 @@ struct TorrentBehaviorBadge: View {
 
 }
 
-/// A fully prepared value, frozen for the lifetime of an open popover.
-struct TorrentBehaviorPopoverContent: Equatable {
-    let title: String
-    let paragraphs: [String]
+struct TorrentBehaviorInfoPopover: View {
+    let content: TorrentBehaviorPopoverContent
 
-    init(presentation: TorrentBehaviorPresentation, locale: LocaleOverride) {
-        title = L10n.string(presentation.titleKey, localeOverride: locale)
-        paragraphs = presentation.paragraphs(locale: locale)
+    var body: some View {
+        InfoPopover(title: Text(verbatim: content.title)) {
+            ForEach(content.settings.indices, id: \.self) { index in
+                let setting = content.settings[index]
+                InfoPopoverSection(
+                    title: Text(verbatim: setting.title),
+                    paragraphs: [Text(verbatim: setting.explanation)],
+                    caption: setting.origin.map { Text(verbatim: $0) }
+                )
+            }
+            if let origin = content.sharedOrigin {
+                InfoPopoverCaption(text: Text(verbatim: origin))
+            }
+            if let analysis = content.analysis {
+                InfoPopoverSection(
+                    title: content.analysisTitle.map { Text(verbatim: $0) },
+                    paragraphs: [Text(verbatim: analysis)]
+                )
+            }
+        }
     }
 }
 
@@ -1771,8 +1772,8 @@ struct SavedDownloadInfoPopover: View {
     static let refreshInterval = Duration.seconds(2)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            paragraph(L10n.string(
+        InfoPopover {
+            Text(verbatim: L10n.string(
                 isSavedByChoice ? "torrent.saved.info.reason.chosen" : "torrent.saved.info.reason",
                 localeOverride: localeOverride
             ))
@@ -1781,29 +1782,19 @@ struct SavedDownloadInfoPopover: View {
             // message block.
             ZStack(alignment: .topLeading) {
                 if let statusText {
-                    paragraph(statusText)
+                    Text(verbatim: statusText)
                         .id(statusText)
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
                 }
             }
             .animation(Motion.messageBlockContent, value: statusText)
         }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
     }
 
     private var statusText: String? {
         status.map {
             Self.statusText($0, metricsMode: metricsMode, localeOverride: localeOverride)
         }
-    }
-
-    private func paragraph(_ text: String) -> some View {
-        Text(text)
-            .shatlTypography(Typography.bodyRegular)
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     static func statusText(

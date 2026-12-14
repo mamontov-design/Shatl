@@ -631,22 +631,23 @@
 
 // Individual download behavior
 "torrent.behavior.title.sequential" = "Sequential downloading";
-"torrent.behavior.title.seeding" = "Seeding after downloading";
-"torrent.behavior.title.removal" = "Automatic download card removal";
-"torrent.behavior.title.multiple" = "Individual settings";
-"torrent.behavior.body.sequential" = "Pieces closer to the beginning are downloaded first.";
-"torrent.behavior.body.seeding" = "After downloading finishes, the files will continue to be shared with other peers.";
+"torrent.behavior.title.seeding" = "Seeding after download";
+"torrent.behavior.title.removal" = "Automatic card removal";
+"torrent.behavior.title.individual" = "Custom “Behavior” settings";
+"torrent.behavior.body.sequential" = "Pieces near the beginning are downloaded first.";
+"torrent.behavior.body.seeding" = "Files will continue to be shared with other peers after the download finishes.";
 "torrent.behavior.body.seeding_active" = "The files in this download are being shared with other peers.";
-"torrent.behavior.body.removal" = "After downloading finishes, the download card will be removed from the list automatically. Downloaded files will remain on disk.";
-"torrent.behavior.origin.addition" = "This behavior was chosen when adding the download.";
-"torrent.behavior.origin.menu" = "This behavior was chosen in the download card’s context menu.";
-"torrent.behavior.origin.both_addition" = "Both behaviors were chosen when adding the download.";
+"torrent.behavior.body.removal" = "When the download finishes, its card will be removed from the list automatically. The files will stay on disk.";
+"torrent.behavior.origin.addition" = "This setting was chosen when you added the download.";
+"torrent.behavior.origin.menu" = "This setting was changed in the download card’s shortcut menu.";
+"torrent.behavior.origin.both_addition" = "Both settings were chosen when you added the download.";
+"torrent.behavior.origin.all_addition" = "All settings were chosen when you added the download.";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "The app quits when downloading finishes and no other downloads are still downloading. Stopped and saved downloads are not counted. File checking and errors prevent quitting.";
 "settings.behavior.quit.seeding" = "File sharing stops when the app quits.";
 "automatic_quit.title" = "Downloading is complete.";
-"automatic_quit.message" = "Automatic quitting is enabled in Behavior settings.";
+"automatic_quit.message" = "Automatic quit is enabled in “Behavior” settings.";
 "automatic_quit.seeding" = "File sharing will stop.";
 "automatic_quit.stay" = "Stay in the app";
 "automatic_quit.countdown.one" = "The app will quit in %lld second.";
@@ -656,7 +657,6 @@
 
 "torrent.status.analyzing" = "Analyzing…";
 "torrent.behavior.title.analysis" = "Download analysis";
-"torrent.behavior.title.activity" = "Download behavior";
 "torrent.behavior.body.analysis" = "Analysis measures this download’s speed. If it stays higher than the speed of an active download, this download takes its place and the slower one returns to the queue.";
 
 "settings.behavior.section.during" = "While downloading";
@@ -667,7 +667,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Delete the .torrent file permanently";
 
-"settings.behavior.queue.analysis" = "The Behavior icon on a download card shows when analysis is underway.";
+"settings.behavior.queue.analysis" = "The “Behavior” icon on a download card shows when analysis is underway.";
 
 "settings.behavior.queue.count %@" = "Simultaneous downloads — %@.";
 
@@ -685,25 +685,25 @@
 
 "settings.behavior.queue.unlimited" = "The number of simultaneous downloads is unlimited.";
 
-"torrent.behavior.title.sequential_disabled" = "Without sequential downloading";
+"torrent.behavior.title.sequential_disabled" = "No sequential downloading";
 "torrent.behavior.title.seeding_disabled" = "No seeding after download";
-"torrent.behavior.title.removal_disabled" = "Keep the download card";
-"torrent.behavior.body.sequential_disabled" = "Pieces are downloaded without prioritizing those near the beginning of the download.";
+"torrent.behavior.title.removal_disabled" = "Keep the card in the list";
+"torrent.behavior.body.sequential_disabled" = "A piece’s position doesn’t affect its download priority.";
 "torrent.behavior.body.seeding_disabled" = "File sharing will stop when the download finishes.";
-"torrent.behavior.body.removal_disabled" = "The download card will remain in the list after downloading.";
+"torrent.behavior.body.removal_disabled" = "The download card will stay in the list after the download finishes.";
 
 // Behavior introduction and Pulsar update
 "behavior_intro.title" = "Customize download behavior.";
 "behavior_intro.settings" = "Configure .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"behavior_intro.badge" = "The Behavior badge to the left of a download’s name appears when you choose an individual setting that differs from the global setting.";
+"behavior_intro.badge" = "The “Behavior” icon appears to the left of a download’s name when you choose a setting that differs from the default.";
 "behavior_intro.analysis" = "With automatic queue management enabled, the badge also appears while download speed is being analyzed.";
 "behavior_intro.got_it" = "Got It";
 "update_message.1_0_7.title" = "New in Shatl 1.0.7 — Pulsar";
 "update_message.1_0_7.features" = "You can now customize download behavior: .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"update_message.1_0_7.location" = "All these settings are in the Behavior section.";
+"update_message.1_0_7.location" = "All these settings are in the “Behavior” section.";
 "update_message.1_0_7.configure" = "Configure Behavior";
 
-"menu.debug.preview_behavior_introduction" = "Show the Behavior introduction";
+"menu.debug.preview_behavior_introduction" = "Show the “Behavior” introduction";
 
 "settings.downloads.rate_limits.title" = "Speed limits";
 "settings.downloads.rate_limits.download" = "Download";
@@ -732,12 +732,15 @@
 "bottom_status.download" = "Download speed is limited to %@";
 "bottom_status.upload" = "Upload speed is limited to %@";
 "bottom_status.limit.shared" = "The limit applies to all downloads combined.";
-"bottom_status.limit.settings" = "You can change it in Settings → Downloads.";
+"bottom_status.download.settings" = "You’re seeing this message because a download speed limit is set in “Downloads” settings.";
+"bottom_status.upload.settings" = "You’re seeing this message because an upload speed limit is set in “Downloads” settings.";
 "bottom_status.quit.title" = "Automatic quit is enabled";
 "bottom_status.quit.message" = "The app will quit when downloading is complete. File sharing will stop.";
+"bottom_status.quit.settings" = "You’re seeing this message because “Quit the app” is turned on in “Behavior” settings.";
 "bottom_status.sleep.title" = "Mac stays awake";
 "bottom_status.sleep.message" = "While downloading or checking files, your Mac does not go to sleep automatically.";
 "bottom_status.sleep.battery" = "On a laptop, this may increase battery use.";
+"bottom_status.sleep.settings" = "You’re seeing this message because “Allow the Mac to sleep” is turned off in “Behavior” settings.";
 
 "automatic_quit.pause_hint" = "Hover over the button to pause the countdown.";
 "automatic_quit.resume_hint" = "Move the pointer away from the button to resume the countdown.";
@@ -750,7 +753,7 @@
 "automatic_quit.notification.title" = "Automatic exit";
 "automatic_quit.notification.body" = "Downloading is complete. The app has closed.";
 "automatic_quit.receipt.title" = "Behavior";
-"automatic_quit.receipt.body" = "%@, the app exited automatically after downloading finished, as configured in Behavior settings.";
+"automatic_quit.receipt.body" = "%@, the app quit automatically after the downloads finished, as configured in “Behavior” settings.";
 "automatic_quit.receipt.day.0" = "Today";
 "automatic_quit.receipt.day.1" = "Yesterday";
 "automatic_quit.receipt.day.2" = "The day before yesterday";

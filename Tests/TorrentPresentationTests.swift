@@ -158,17 +158,19 @@ final class TorrentPresentationTests: XCTestCase {
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 250 * kilobyte), .walk)
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 2 * megabyte), .run)
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 8 * megabyte), .hare)
-        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 25 * megabyte), .bolt)
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 25 * megabyte), .hare)
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: .max), .hare)
 
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 2 * megabyte, after: .walk), .run)
-        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 30 * megabyte, after: .tortoise), .bolt)
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 30 * megabyte, after: .tortoise), .hare)
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 19 * megabyte / 10, after: .run), .run)
         XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 17 * megabyte / 10, after: .run), .walk)
         // A fall through several levels lands where the speed is.
-        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 100 * kilobyte, after: .bolt), .tortoise)
-        // Holding 10 % below the level it holds, not below the one under it.
-        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 23 * megabyte, after: .bolt), .bolt)
-        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 22 * megabyte, after: .bolt), .hare)
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: 100 * kilobyte, after: .hare), .tortoise)
+        // The first whole byte per second at or above 90% of 8 MiB/s.
+        let minimumHareRate = (8 * megabyte * 9 + 9) / 10
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: minimumHareRate, after: .hare), .hare)
+        XCTAssertEqual(TransferSpeedLevel(bytesPerSecond: minimumHareRate - 1, after: .hare), .run)
     }
 
     func testSpeedLevelsStartAfreshOnceTheDownloadStands() {
@@ -230,7 +232,7 @@ final class TorrentPresentationTests: XCTestCase {
         let names = TransferSpeedLevel.allCases.reversed().map {
             MetricsFormatter.formatSpeed($0.nominalBytesPerSecond, mode: .detailed)
         }
-        XCTAssertEqual(names, ["25 МБ/с", "8 МБ/с", "2 МБ/с", "250 КБ/с", "1 КБ/с"])
+        XCTAssertEqual(names, ["8 МБ/с", "2 МБ/с", "250 КБ/с", "1 КБ/с"])
 
         for level in TransferSpeedLevel.allCases where level != .tortoise {
             let nominal = level.nominalBytesPerSecond
@@ -461,7 +463,7 @@ final class TorrentPresentationTests: XCTestCase {
             (250 * 1_024, "figure.walk", "gauge.with.needle"),
             (2 * 1_024 * 1_024, "figure.run", "gauge.with.needle"),
             (8 * 1_024 * 1_024, "hare.fill", "gauge.with.needle"),
-            (25 * 1_024 * 1_024, "bolt.fill", "gauge.with.needle"),
+            (25 * 1_024 * 1_024, "hare.fill", "gauge.with.needle"),
         ]
 
         for testCase in cases {

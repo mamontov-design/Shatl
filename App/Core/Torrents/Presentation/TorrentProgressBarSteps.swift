@@ -10,6 +10,16 @@ nonisolated enum TorrentProgressBarSteps {
     static let startStepPercent = 2
     static let fineStepsFromPercent = 95
 
+    /// Count only whole percentages. Compare the original fraction against
+    /// the nearest boundary: 0.58 * 100 is just below 58, but 0.58.nextDown
+    /// really is below that boundary and must still show 57.
+    static func wholePercent(_ progress: Double) -> Int {
+        guard progress.isFinite, progress > 0 else { return 0 }
+        guard progress < 1 else { return 100 }
+        let nearest = Int((progress * 100).rounded())
+        return progress < Double(nearest) / 100 ? nearest - 1 : nearest
+    }
+
     /// The step between the start and the end.
     static func middleStepPercent(for simplification: CardSimplificationLevel) -> Int {
         switch simplification {
@@ -28,9 +38,11 @@ nonisolated enum TorrentProgressBarSteps {
     }
 
     static func displayedProgress(_ progress: Double, middleStep: Int) -> Double {
-        guard progress.isFinite, middleStep > 0 else { return 0 }
+        displayedProgress(percent: wholePercent(progress), middleStep: middleStep)
+    }
 
-        let percent = Int((min(max(progress, 0), 1) * 100).rounded(.down))
+    static func displayedProgress(percent: Int, middleStep: Int) -> Double {
+        guard middleStep > 0 else { return 0 }
         let step: Int
         if percent >= fineStepsFromPercent {
             step = 1

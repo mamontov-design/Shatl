@@ -648,21 +648,22 @@
 // Individual download behavior
 "torrent.behavior.title.sequential" = "Последовательное скачивание";
 "torrent.behavior.title.seeding" = "Раздача после скачивания";
-"torrent.behavior.title.removal" = "Автоматическое удаление карточки загрузки";
-"torrent.behavior.title.multiple" = "Индивидуальные настройки";
+"torrent.behavior.title.removal" = "Автоматическое удаление карточки";
+"torrent.behavior.title.individual" = "Индивидуальные настройки «Поведения»";
 "torrent.behavior.body.sequential" = "Части ближе к началу скачиваются в первую очередь.";
-"torrent.behavior.body.seeding" = "После завершения скачивания файлы продолжат раздаваться другим участникам.";
+"torrent.behavior.body.seeding" = "После скачивания файлы продолжат раздаваться другим участникам.";
 "torrent.behavior.body.seeding_active" = "Файлы этой загрузки раздаются другим участникам.";
-"torrent.behavior.body.removal" = "После завершения скачивания карточка загрузки автоматически удалится из списка. Скачанные файлы останутся на диске.";
-"torrent.behavior.origin.addition" = "Такое поведение выбрано при добавлении загрузки.";
-"torrent.behavior.origin.menu" = "Такое поведение выбрано в контекстном меню карточки загрузки.";
-"torrent.behavior.origin.both_addition" = "Оба варианта поведения выбраны при добавлении загрузки.";
+"torrent.behavior.body.removal" = "После скачивания карточка загрузки автоматически удалится из списка. Скачанные файлы останутся на диске.";
+"torrent.behavior.origin.addition" = "Настройка выбрана при добавлении загрузки.";
+"torrent.behavior.origin.menu" = "Настройка изменена в контекстном меню карточки загрузки.";
+"torrent.behavior.origin.both_addition" = "Обе настройки выбраны при добавлении загрузки.";
+"torrent.behavior.origin.all_addition" = "Все настройки выбраны при добавлении загрузки.";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "Приложение закрывается, когда скачивание завершено и других скачивающихся загрузок не осталось. Остановленные и сохранённые загрузки не учитываются. Проверка файлов и ошибки препятствуют выходу.";
 "settings.behavior.quit.seeding" = "Раздача файлов при выходе прекращается.";
 "automatic_quit.title" = "Скачивание завершено.";
-"automatic_quit.message" = "В настройках поведения включён автоматический выход.";
+"automatic_quit.message" = "В разделе «Поведение» включён автоматический выход.";
 "automatic_quit.seeding" = "Раздача файлов будет остановлена.";
 "automatic_quit.stay" = "Остаться в приложении";
 "automatic_quit.countdown.one" = "Приложение закроется через %lld секунду.";
@@ -672,7 +673,6 @@
 
 "torrent.status.analyzing" = "Анализ…";
 "torrent.behavior.title.analysis" = "Анализ загрузки";
-"torrent.behavior.title.activity" = "Поведение загрузки";
 "torrent.behavior.body.analysis" = "Во время анализа измеряется скорость этой загрузки. Если она устойчиво выше скорости одной из скачиваемых загрузок, эта загрузка занимает её место, а более медленная возвращается в очередь.";
 
 "settings.behavior.section.during" = "Во время скачивания";
@@ -703,8 +703,8 @@
 
 "torrent.behavior.title.sequential_disabled" = "Без последовательного скачивания";
 "torrent.behavior.title.seeding_disabled" = "Без раздачи после скачивания";
-"torrent.behavior.title.removal_disabled" = "Сохранение карточки загрузки";
-"torrent.behavior.body.sequential_disabled" = "Части скачиваются без приоритета по их расположению в начале загрузки.";
+"torrent.behavior.title.removal_disabled" = "Сохранение карточки в списке";
+"torrent.behavior.body.sequential_disabled" = "Части скачиваются без приоритета по их расположению.";
 "torrent.behavior.body.seeding_disabled" = "После скачивания раздача файлов прекратится.";
 "torrent.behavior.body.removal_disabled" = "После скачивания карточка загрузки останется в списке.";
 
@@ -748,12 +748,15 @@
 "bottom_status.download" = "Скорость скачивания ограничена до %@";
 "bottom_status.upload" = "Скорость раздачи ограничена до %@";
 "bottom_status.limit.shared" = "Лимит действует на все загрузки вместе.";
-"bottom_status.limit.settings" = "Изменить его можно в Настройках → Загрузки.";
+"bottom_status.download.settings" = "Вы видите это сообщение, потому что в разделе «Загрузки» задано ограничение скорости скачивания.";
+"bottom_status.upload.settings" = "Вы видите это сообщение, потому что в разделе «Загрузки» задано ограничение скорости раздачи.";
 "bottom_status.quit.title" = "Включён автоматический выход";
 "bottom_status.quit.message" = "После завершения скачивания приложение закроется. Раздача файлов прекратится.";
+"bottom_status.quit.settings" = "Вы видите это сообщение, потому что в разделе «Поведение» включена настройка «Выходить из приложения».";
 "bottom_status.sleep.title" = "Mac не засыпает автоматически";
 "bottom_status.sleep.message" = "Пока идёт скачивание или проверка файлов, Mac не переходит в сон автоматически.";
 "bottom_status.sleep.battery" = "На ноутбуке это может увеличить расход заряда аккумулятора.";
+"bottom_status.sleep.settings" = "Вы видите это сообщение, потому что в разделе «Поведение» выключена настройка «Разрешать Mac засыпать».";
 
 "automatic_quit.pause_hint" = "Наведите курсор на кнопку, чтобы приостановить отсчёт.";
 "automatic_quit.resume_hint" = "Уберите курсор с кнопки, чтобы продолжить отсчёт.";

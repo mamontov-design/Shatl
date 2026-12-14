@@ -50,8 +50,10 @@ final class TorrentBehaviorTests: XCTestCase {
         var global = defaults
         global.seeding = true
         let presentation = TorrentBehaviorPresentation(record: record, defaults: global)
-        XCTAssertEqual(presentation.titleKey, "torrent.behavior.title.seeding_disabled")
-        XCTAssertTrue(presentation.paragraphs(locale: .russian)[0].contains("прекратится"))
+        let content = TorrentBehaviorPopoverContent(presentation: presentation, locale: .russian)
+        XCTAssertEqual(content.title, L10n.string("torrent.behavior.title.individual", localeOverride: .russian))
+        XCTAssertEqual(content.settings.first?.title, L10n.string("torrent.behavior.title.seeding_disabled", localeOverride: .russian))
+        XCTAssertTrue(content.settings.first?.explanation.contains("прекратится") == true)
         record.seedingChoiceSource = .contextMenu
         XCTAssertEqual(TorrentBehaviorPresentation(record: record, defaults: global).items.first?.source, .contextMenu)
         record.removesAfterDownload = true
@@ -68,15 +70,20 @@ final class TorrentBehaviorTests: XCTestCase {
         record.explicitBehaviorChoices = .init(sequential: true)
         let analyzing = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
         let prepared = TorrentBehaviorPopoverContent(presentation: analyzing, locale: .russian)
-        XCTAssertEqual(prepared.paragraphs.count, 2)
+        XCTAssertEqual(prepared.settings.count, 1)
         XCTAssertFalse(prepared.title.isEmpty)
-        XCTAssertTrue(prepared.paragraphs.allSatisfy { !$0.isEmpty })
+        XCTAssertFalse(prepared.settings[0].title.isEmpty)
+        XCTAssertFalse(prepared.settings[0].explanation.isEmpty)
+        XCTAssertNotNil(prepared.settings[0].origin)
         let opened = prepared
         let finished = TorrentBehaviorPresentation(record: record, defaults: defaults)
         let nextOpening = TorrentBehaviorPopoverContent(presentation: finished, locale: .russian)
-        XCTAssertEqual(opened.paragraphs.count, 2)
-        XCTAssertEqual(nextOpening.paragraphs.count, 1)
-        XCTAssertNotEqual(opened.title, nextOpening.title)
+        XCTAssertNotNil(opened.analysis)
+        XCTAssertNotNil(opened.analysisTitle)
+        XCTAssertNil(nextOpening.analysis)
+        XCTAssertNil(nextOpening.analysisTitle)
+        XCTAssertEqual(opened.title, nextOpening.title)
+        XCTAssertEqual(opened.settings, nextOpening.settings)
     }
 
     func testAnalysisIsTransientAndCombinesWithExplicitBehavior() {
@@ -84,12 +91,18 @@ final class TorrentBehaviorTests: XCTestCase {
         let analysis = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
         XCTAssertTrue(analysis.isVisible)
         XCTAssertEqual(analysis.titleKey, "torrent.behavior.title.analysis")
-        XCTAssertEqual(analysis.paragraphs(locale: .russian).count, 1)
+        let analysisOnly = TorrentBehaviorPopoverContent(presentation: analysis, locale: .russian)
+        XCTAssertTrue(analysisOnly.settings.isEmpty)
+        XCTAssertNil(analysisOnly.sharedOrigin)
+        XCTAssertNil(analysisOnly.analysisTitle, "The main title already names the analysis")
+        XCTAssertNotNil(analysisOnly.analysis)
         record.sequentialDownload = true
         record.explicitBehaviorChoices = .init(sequential: true)
         let combined = TorrentBehaviorPresentation(record: record, defaults: defaults, isAnalyzing: true)
-        XCTAssertEqual(combined.titleKey, "torrent.behavior.title.activity")
-        XCTAssertEqual(combined.paragraphs(locale: .russian).count, 2)
+        XCTAssertEqual(combined.titleKey, "torrent.behavior.title.individual")
+        let content = TorrentBehaviorPopoverContent(presentation: combined, locale: .russian)
+        XCTAssertEqual(content.analysisTitle, analysisOnly.title)
+        XCTAssertEqual(content.analysis, analysisOnly.analysis)
         let ended = TorrentBehaviorPresentation(record: record, defaults: defaults)
         XCTAssertFalse(ended.isAnalyzing)
         XCTAssertTrue(ended.isVisible)
@@ -151,11 +164,44 @@ final class TorrentBehaviorTests: XCTestCase {
         record.behaviorChosenAtAddition = true
         record.seedingChoiceSource = .addition
         presentation = TorrentBehaviorPresentation(record: record, defaults: defaults)
-        XCTAssertEqual(presentation.titleKey, "torrent.behavior.title.multiple")
+        XCTAssertEqual(presentation.titleKey, "torrent.behavior.title.individual")
         XCTAssertTrue(presentation.items.allSatisfy { $0.source == .addition })
+        let shared = TorrentBehaviorPopoverContent(presentation: presentation, locale: .russian)
+        XCTAssertEqual(shared.sharedOrigin, L10n.string("torrent.behavior.origin.both_addition", localeOverride: .russian))
+        XCTAssertTrue(shared.settings.allSatisfy { $0.origin == nil })
         record.seedingChoiceSource = .contextMenu
         presentation = TorrentBehaviorPresentation(record: record, defaults: defaults)
         XCTAssertEqual(presentation.items.map(\.source), [.addition, .contextMenu])
+        let mixed = TorrentBehaviorPopoverContent(presentation: presentation, locale: .russian)
+        XCTAssertNil(mixed.sharedOrigin)
+        XCTAssertEqual(mixed.settings.map(\.origin), ["addition", "menu"].map {
+            L10n.string("torrent.behavior.origin." + $0, localeOverride: .russian)
+        })
+    }
+
+    func testAllBehaviorSectionsAndOriginsAreLocalized() {
+        for locale in LocaleOverride.allCases {
+            for enabled in [true, false] {
+                var presentation = TorrentBehaviorPresentation()
+                presentation.isAnalyzing = true
+                presentation.items = [TorrentBehaviorPresentation.Kind.sequential, .seeding, .removal].map {
+                    .init(kind: $0, source: .addition, isEnabled: enabled)
+                }
+                let content = TorrentBehaviorPopoverContent(presentation: presentation, locale: locale)
+                XCTAssertEqual(content.settings.count, 3)
+                XCTAssertTrue(content.settings.allSatisfy { $0.origin == nil })
+                XCTAssertEqual(content.sharedOrigin, L10n.string("torrent.behavior.origin.all_addition", localeOverride: locale))
+                var strings: [String?] = [content.title, content.sharedOrigin, content.analysisTitle, content.analysis]
+                for setting in content.settings {
+                    strings.append(setting.title)
+                    strings.append(setting.explanation)
+                }
+                for value in strings {
+                    XCTAssertFalse(value?.isEmpty ?? true)
+                    XCTAssertFalse(value?.contains("torrent.behavior.") ?? true)
+                }
+            }
+        }
     }
 
     func testMenuRoundTripPersistsOriginEvenWhenOriginalValueIsRestored() async throws {

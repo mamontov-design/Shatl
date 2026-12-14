@@ -184,48 +184,20 @@ private struct LicensesInfoPopover: View {
     let localeOverride: LocaleOverride
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("settings.about.licenses.popover.title")
-                    .shatlTypography(Typography.subheadlineBold)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("settings.about.licenses.popover.gpl")
-                    .shatlTypography(Typography.captionRegular)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, InfoPopoverLayout.textInset)
-
-            LinkButton(
+        InfoPopover(title: Text("settings.about.licenses.popover.title")) {
+            InfoPopoverCaption(text: Text("settings.about.licenses.popover.gpl"))
+            InfoPopoverLink(
                 title: L10n.string("settings.about.licenses.popover.source", localeOverride: localeOverride),
                 url: ExternalLinks.sourceCode
             )
-            .onPopover()
-
-            Text("settings.about.licenses.popover.components")
-                .shatlTypography(Typography.bodyMedium)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .padding(.horizontal, InfoPopoverLayout.textInset)
-
-            ForEach(ThirdPartyComponent.allCases) { component in
-                LinkButton(title: component.title, url: component.licenseURL)
-                    .onPopover()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("settings.about.licenses.popover.components")
+                    .shatlTypography(Typography.bodyMedium)
+                ForEach(ThirdPartyComponent.allCases) { component in
+                    InfoPopoverLink(title: component.title, url: component.licenseURL)
+                }
             }
-
-            Text("settings.about.licenses.popover.footnote")
-                .shatlTypography(Typography.captionRegular)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, InfoPopoverLayout.textInset)
+            InfoPopoverCaption(text: Text("settings.about.licenses.popover.footnote"))
         }
-        .padding(.vertical, InfoPopoverLayout.verticalPadding)
-        .padding(.horizontal, InfoPopoverLayout.sidePadding)
-        .frame(width: InfoPopoverLayout.width, alignment: .leading)
     }
 }

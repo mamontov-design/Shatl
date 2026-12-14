@@ -3,13 +3,13 @@
 
 import SwiftUI
 
-/// The layout of a popover with link buttons in it: the popover keeps 8 pt
-/// to its sides and the texts 8 pt more, so a text and a button's label
-/// begin on one line. Without buttons, 16 pt all round, as the other
-/// popovers in Settings have.
+/// All informational popovers share the same text column. A link supplies
+/// the last 8 pt of its leading inset inside its own label.
 enum InfoPopoverLayout {
     static let width: CGFloat = 340
-    static let verticalPadding: CGFloat = 16
-    static let sidePadding: CGFloat = 8
-    static let textInset: CGFloat = 8
+    static let padding: CGFloat = 16
+    static let sectionSpacing: CGFloat = 12
+    static let headingSpacing: CGFloat = 2
+    static let paragraphSpacing: CGFloat = 4
+    static let linkInset: CGFloat = 8
 }

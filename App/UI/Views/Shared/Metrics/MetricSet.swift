@@ -59,11 +59,6 @@ struct MetricSet: View {
     var foldsDownloadSpeed = false
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     var isAnalysis = false
-    @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
-
-    private var usesBehaviorColors: Bool {
-        isAnalysis && !usesMonochromeAppearance && !usesSystemAccent
-    }
     #if DEBUG
     @Environment(\.shatlMetricSetDiagnosticsContext) private var diagnosticsContext
     #endif
@@ -102,7 +97,6 @@ struct MetricSet: View {
                         ? monochromeSpeedIconColor ?? metricIconColorOverride
                         : metricIconColorOverride,
                     isAnalysis: isAnalysis,
-                    usesBehaviorColors: usesBehaviorColors,
                     speedPalette: item.id == "download-speed" && !isAnalysis ? speedPalette : nil,
                     showsSpeedBadge: item.id == "download-speed" && items.contains { $0.id == "eta" },
                     isFolded: item.id == "download-speed" && foldsDownloadSpeed && !isDownloadSpeedUnfolded && !isAnalysis,
@@ -190,8 +184,7 @@ struct MetricSet: View {
     }
 
     private var metricOutlineColor: Color {
-        if usesBehaviorColors { return Colors.statusBadgeBehaviorActiveDefault }
-        return outlineColorOverride ?? (isMuted ? .clear : Colors.metricOutline)
+        outlineColorOverride ?? (isMuted ? .clear : Colors.metricOutline)
     }
 
     /// The number comes back once the pointer rests on the set, and folds

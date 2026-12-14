@@ -624,21 +624,22 @@
 // Individual download behavior
 "torrent.behavior.title.sequential" = "順次ダウンロード";
 "torrent.behavior.title.seeding" = "ダウンロード完了後の共有";
-"torrent.behavior.title.removal" = "ダウンロードカードの自動削除";
-"torrent.behavior.title.multiple" = "個別設定";
+"torrent.behavior.title.removal" = "カードの自動削除";
+"torrent.behavior.title.individual" = "「動作」の個別設定";
 "torrent.behavior.body.sequential" = "先頭に近いピースから優先的にダウンロードします。";
-"torrent.behavior.body.seeding" = "ダウンロード完了後も、ほかのピアとのファイル共有を続けます。";
-"torrent.behavior.body.seeding_active" = "このダウンロードのファイルをほかのピアと共有しています。";
-"torrent.behavior.body.removal" = "ダウンロード完了後、ダウンロードカードを一覧から自動的に削除します。ダウンロードしたファイルはディスクに残ります。";
-"torrent.behavior.origin.addition" = "この動作はダウンロードの追加時に選択されました。";
-"torrent.behavior.origin.menu" = "この動作はダウンロードカードのコンテキストメニューで選択されました。";
-"torrent.behavior.origin.both_addition" = "どちらの動作もダウンロードの追加時に選択されました。";
+"torrent.behavior.body.seeding" = "ダウンロード完了後も、ほかの参加者とファイルを共有し続けます。";
+"torrent.behavior.body.seeding_active" = "このダウンロードのファイルをほかの参加者と共有しています。";
+"torrent.behavior.body.removal" = "ダウンロードが完了すると、ダウンロードカードがリストから自動的に削除されます。ダウンロードしたファイルはディスクに残ります。";
+"torrent.behavior.origin.addition" = "この設定はダウンロードの追加時に選択されました。";
+"torrent.behavior.origin.menu" = "この設定はダウンロードカードのショートカットメニューで変更されました。";
+"torrent.behavior.origin.both_addition" = "どちらの設定もダウンロードの追加時に選択されました。";
+"torrent.behavior.origin.all_addition" = "これらの設定はすべてダウンロードの追加時に選択されました。";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "ダウンロードが完了し、ほかにダウンロード中のものがなくなると、アプリが終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
 "settings.behavior.quit.seeding" = "終了するとファイルの共有も停止します。";
 "automatic_quit.title" = "ダウンロードが完了しました。";
-"automatic_quit.message" = "動作設定で自動終了が有効になっています。";
+"automatic_quit.message" = "「動作」で自動終了がオンになっています。";
 "automatic_quit.seeding" = "ファイルの共有を停止します。";
 "automatic_quit.stay" = "アプリを終了しない";
 "automatic_quit.countdown.one" = "あと%lld秒でアプリを終了します。";
@@ -648,7 +649,6 @@
 
 "torrent.status.analyzing" = "分析中…";
 "torrent.behavior.title.analysis" = "ダウンロードの分析";
-"torrent.behavior.title.activity" = "ダウンロードの動作";
 "torrent.behavior.body.analysis" = "分析では、このダウンロードの速度を測定します。進行中のダウンロードより速い状態が続くと、そのダウンロードと交代し、遅い方は待機列に戻ります。";
 
 "settings.behavior.section.during" = "ダウンロード中";
@@ -679,8 +679,8 @@
 
 "torrent.behavior.title.sequential_disabled" = "順次ダウンロードなし";
 "torrent.behavior.title.seeding_disabled" = "ダウンロード後の共有なし";
-"torrent.behavior.title.removal_disabled" = "ダウンロードカードを保持";
-"torrent.behavior.body.sequential_disabled" = "ダウンロードの先頭に近いピースを優先せずにダウンロードします。";
+"torrent.behavior.title.removal_disabled" = "カードをリストに残す";
+"torrent.behavior.body.sequential_disabled" = "ダウンロードするピースの優先順位は、位置によって変わりません。";
 "torrent.behavior.body.seeding_disabled" = "ダウンロードが完了すると、ファイルの共有を停止します。";
 "torrent.behavior.body.removal_disabled" = "ダウンロード後もダウンロードカードはリストに残ります。";
 
@@ -695,7 +695,7 @@
 "update_message.1_0_7.location" = "これらの設定はすべて「動作」セクションにあります。";
 "update_message.1_0_7.configure" = "動作を設定";
 
-"menu.debug.preview_behavior_introduction" = "動作設定の紹介を表示";
+"menu.debug.preview_behavior_introduction" = "「動作」の紹介を表示";
 
 "settings.downloads.rate_limits.title" = "速度制限";
 "settings.downloads.rate_limits.download" = "ダウンロード";
@@ -724,12 +724,15 @@
 "bottom_status.download" = "ダウンロード速度の上限は%@です";
 "bottom_status.upload" = "アップロード速度の上限は%@です";
 "bottom_status.limit.shared" = "この上限はすべてのダウンロードの合計に適用されます。";
-"bottom_status.limit.settings" = "「設定」→「ダウンロード」で変更できます。";
+"bottom_status.download.settings" = "このメッセージが表示されるのは、「ダウンロード」でダウンロード速度の上限が設定されているためです。";
+"bottom_status.upload.settings" = "このメッセージが表示されるのは、「ダウンロード」でアップロード速度の上限が設定されているためです。";
 "bottom_status.quit.title" = "自動終了が有効です";
 "bottom_status.quit.message" = "ダウンロードが完了するとアプリが終了し、ファイルの共有も停止します。";
+"bottom_status.quit.settings" = "このメッセージが表示されるのは、「動作」で「アプリを終了する」がオンになっているためです。";
 "bottom_status.sleep.title" = "Macの自動スリープを防止しています";
 "bottom_status.sleep.message" = "ダウンロード中またはファイルの検証中は、Macは自動的にスリープしません。";
 "bottom_status.sleep.battery" = "ノートブックではバッテリーの消費が増える場合があります。";
+"bottom_status.sleep.settings" = "このメッセージが表示されるのは、「動作」で「Macのスリープを許可」がオフになっているためです。";
 
 "automatic_quit.pause_hint" = "ボタンにポインタを合わせると、カウントダウンが一時停止します。";
 "automatic_quit.resume_hint" = "ボタンからポインタを離すと、カウントダウンが再開します。";
@@ -742,7 +745,7 @@
 "automatic_quit.notification.title" = "自動終了";
 "automatic_quit.notification.body" = "ダウンロードが完了し、アプリが終了しました。";
 "automatic_quit.receipt.title" = "動作";
-"automatic_quit.receipt.body" = "%@、ダウンロードの完了後、動作設定に従ってアプリが自動終了しました。";
+"automatic_quit.receipt.body" = "%@、ダウンロードの完了後に「動作」の設定に従ってアプリが自動終了しました。";
 "automatic_quit.receipt.day.0" = "今日";
 "automatic_quit.receipt.day.1" = "昨日";
 "automatic_quit.receipt.day.2" = "一昨日";

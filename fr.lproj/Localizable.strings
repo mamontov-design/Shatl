@@ -632,21 +632,22 @@
 // Individual download behavior
 "torrent.behavior.title.sequential" = "Téléchargement séquentiel";
 "torrent.behavior.title.seeding" = "Partage après le téléchargement";
-"torrent.behavior.title.removal" = "Retrait automatique de la carte du téléchargement";
-"torrent.behavior.title.multiple" = "Réglages individuels";
+"torrent.behavior.title.removal" = "Retrait automatique de la carte";
+"torrent.behavior.title.individual" = "Réglages personnalisés de « Comportement »";
 "torrent.behavior.body.sequential" = "Les morceaux proches du début sont téléchargés en premier.";
-"torrent.behavior.body.seeding" = "Une fois le téléchargement terminé, les fichiers continueront à être partagés avec les autres pairs.";
-"torrent.behavior.body.seeding_active" = "Les fichiers de ce téléchargement sont partagés avec les autres pairs.";
-"torrent.behavior.body.removal" = "Une fois le téléchargement terminé, sa carte sera automatiquement retirée de la liste. Les fichiers téléchargés resteront sur le disque.";
-"torrent.behavior.origin.addition" = "Ce comportement a été choisi lors de l’ajout du téléchargement.";
-"torrent.behavior.origin.menu" = "Ce comportement a été choisi dans le menu contextuel de la carte du téléchargement.";
-"torrent.behavior.origin.both_addition" = "Ces deux comportements ont été choisis lors de l’ajout du téléchargement.";
+"torrent.behavior.body.seeding" = "Après le téléchargement, les fichiers continueront à être partagés avec les autres participants.";
+"torrent.behavior.body.seeding_active" = "Les fichiers de ce téléchargement sont partagés avec les autres participants.";
+"torrent.behavior.body.removal" = "Après le téléchargement, sa carte sera automatiquement retirée de la liste. Les fichiers téléchargés resteront sur le disque.";
+"torrent.behavior.origin.addition" = "Ce réglage a été choisi lors de l’ajout du téléchargement.";
+"torrent.behavior.origin.menu" = "Ce réglage a été modifié dans le menu contextuel de la carte du téléchargement.";
+"torrent.behavior.origin.both_addition" = "Les deux réglages ont été choisis lors de l’ajout du téléchargement.";
+"torrent.behavior.origin.all_addition" = "Tous les réglages ont été choisis lors de l’ajout du téléchargement.";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "L’application se ferme une fois le téléchargement terminé, si aucun autre téléchargement n’est en cours. Les téléchargements arrêtés et enregistrés ne sont pas pris en compte. La vérification des fichiers et les erreurs empêchent la fermeture.";
 "settings.behavior.quit.seeding" = "Le partage des fichiers s’arrête à la fermeture.";
 "automatic_quit.title" = "Les téléchargements sont terminés.";
-"automatic_quit.message" = "La fermeture automatique est activée dans les réglages de comportement.";
+"automatic_quit.message" = "La fermeture automatique est activée dans la section « Comportement ».";
 "automatic_quit.seeding" = "Le partage des fichiers va s’arrêter.";
 "automatic_quit.stay" = "Rester dans l’application";
 "automatic_quit.countdown.one" = "L’application se fermera dans %lld seconde.";
@@ -656,7 +657,6 @@
 
 "torrent.status.analyzing" = "Analyse…";
 "torrent.behavior.title.analysis" = "Analyse du téléchargement";
-"torrent.behavior.title.activity" = "Comportement du téléchargement";
 "torrent.behavior.body.analysis" = "L’analyse mesure la vitesse de ce téléchargement. Si elle reste supérieure à celle d’un téléchargement actif, il prend sa place et le plus lent retourne dans la file d’attente.";
 
 "settings.behavior.section.during" = "Pendant le téléchargement";
@@ -667,7 +667,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Supprimer définitivement le fichier .torrent";
 
-"settings.behavior.queue.analysis" = "L’icône Comportement sur la carte du téléchargement indique qu’une analyse est en cours.";
+"settings.behavior.queue.analysis" = "L’icône « Comportement » sur la carte du téléchargement indique qu’une analyse est en cours.";
 
 "settings.behavior.queue.count %@" = "Téléchargements simultanés — %@.";
 
@@ -687,15 +687,15 @@
 
 "torrent.behavior.title.sequential_disabled" = "Sans téléchargement séquentiel";
 "torrent.behavior.title.seeding_disabled" = "Aucun partage après le téléchargement";
-"torrent.behavior.title.removal_disabled" = "Conserver la carte du téléchargement";
-"torrent.behavior.body.sequential_disabled" = "Les morceaux sont téléchargés sans donner la priorité à ceux du début du téléchargement.";
+"torrent.behavior.title.removal_disabled" = "Maintien de la carte dans la liste";
+"torrent.behavior.body.sequential_disabled" = "La position des morceaux n’influe pas sur leur priorité de téléchargement.";
 "torrent.behavior.body.seeding_disabled" = "Le partage des fichiers cessera à la fin du téléchargement.";
 "torrent.behavior.body.removal_disabled" = "La carte du téléchargement restera dans la liste après le téléchargement.";
 
 // Behavior introduction and Pulsar update
 "behavior_intro.title" = "Personnalisez le comportement des téléchargements.";
 "behavior_intro.settings" = "Configurez la suppression des fichiers .torrent, le partage après téléchargement, la gestion automatique de la file et les autres options.";
-"behavior_intro.badge" = "Le symbole « Comportement » à gauche du nom apparaît lorsque vous choisissez pour ce téléchargement un réglage différent du réglage général.";
+"behavior_intro.badge" = "L’icône « Comportement » à gauche du nom apparaît lorsque vous choisissez pour ce téléchargement un réglage différent du réglage général.";
 "behavior_intro.analysis" = "Lorsque la gestion automatique de la file est activée, le symbole apparaît aussi pendant l’analyse de la vitesse.";
 "behavior_intro.got_it" = "Compris";
 "update_message.1_0_7.title" = "Nouveautés de Shatl 1.0.7 — Pulsar";
@@ -703,7 +703,7 @@
 "update_message.1_0_7.location" = "Tous ces réglages se trouvent dans la section « Comportement ».";
 "update_message.1_0_7.configure" = "Configurer le comportement";
 
-"menu.debug.preview_behavior_introduction" = "Afficher la présentation du comportement";
+"menu.debug.preview_behavior_introduction" = "Afficher la présentation de la section « Comportement »";
 
 "settings.downloads.rate_limits.title" = "Limites de vitesse";
 "settings.downloads.rate_limits.download" = "Téléchargement";
@@ -732,12 +732,15 @@
 "bottom_status.download" = "Vitesse de téléchargement limitée à %@";
 "bottom_status.upload" = "Vitesse d’envoi limitée à %@";
 "bottom_status.limit.shared" = "La limite s’applique à l’ensemble des téléchargements.";
-"bottom_status.limit.settings" = "Vous pouvez la modifier dans Réglages → Téléchargements.";
+"bottom_status.download.settings" = "Ce message s’affiche parce que la vitesse de téléchargement est limitée dans la section « Téléchargements ».";
+"bottom_status.upload.settings" = "Ce message s’affiche parce que la vitesse d’envoi est limitée dans la section « Téléchargements ».";
 "bottom_status.quit.title" = "La fermeture automatique est activée";
 "bottom_status.quit.message" = "L’application se fermera une fois les téléchargements terminés. Le partage des fichiers cessera.";
+"bottom_status.quit.settings" = "Ce message s’affiche parce que l’option « Quitter l’application » est activée dans la section « Comportement ».";
 "bottom_status.sleep.title" = "Le Mac reste éveillé";
 "bottom_status.sleep.message" = "Pendant le téléchargement ou la vérification des fichiers, le Mac ne se met pas automatiquement en veille.";
 "bottom_status.sleep.battery" = "Sur un ordinateur portable, cela peut augmenter la consommation de la batterie.";
+"bottom_status.sleep.settings" = "Ce message s’affiche parce que l’option « Autoriser la mise en veille du Mac » est désactivée dans la section « Comportement ».";
 
 "automatic_quit.pause_hint" = "Placez le pointeur sur le bouton pour suspendre le compte à rebours.";
 "automatic_quit.resume_hint" = "Éloignez le pointeur du bouton pour reprendre le compte à rebours.";
@@ -750,7 +753,7 @@
 "automatic_quit.notification.title" = "Fermeture automatique";
 "automatic_quit.notification.body" = "Le téléchargement est terminé. L’application est fermée.";
 "automatic_quit.receipt.title" = "Comportement";
-"automatic_quit.receipt.body" = "%@, l’application s’est fermée automatiquement après la fin des téléchargements, conformément aux réglages de comportement.";
+"automatic_quit.receipt.body" = "%@, l’application s’est fermée automatiquement à la fin des téléchargements, conformément au réglage de la section « Comportement ».";
 "automatic_quit.receipt.day.0" = "Aujourd’hui";
 "automatic_quit.receipt.day.1" = "Hier";
 "automatic_quit.receipt.day.2" = "Avant-hier";

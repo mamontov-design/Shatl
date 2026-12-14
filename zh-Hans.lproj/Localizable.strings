@@ -624,21 +624,22 @@
 // Individual download behavior
 "torrent.behavior.title.sequential" = "顺序下载";
 "torrent.behavior.title.seeding" = "下载完成后做种";
-"torrent.behavior.title.removal" = "自动移除下载卡片";
-"torrent.behavior.title.multiple" = "单独设置";
+"torrent.behavior.title.removal" = "自动移除卡片";
+"torrent.behavior.title.individual" = "此下载的“行为”设置";
 "torrent.behavior.body.sequential" = "优先下载靠近开头的分块。";
-"torrent.behavior.body.seeding" = "下载完成后，文件将继续分享给其他用户。";
-"torrent.behavior.body.seeding_active" = "此下载的文件正在分享给其他用户。";
+"torrent.behavior.body.seeding" = "下载完成后，文件将继续与其他参与者共享。";
+"torrent.behavior.body.seeding_active" = "此下载的文件正在与其他参与者共享。";
 "torrent.behavior.body.removal" = "下载完成后，下载卡片将自动从列表中移除。已下载的文件会保留在磁盘上。";
-"torrent.behavior.origin.addition" = "此行为是在添加下载时选择的。";
-"torrent.behavior.origin.menu" = "此行为是在下载卡片的快捷菜单中选择的。";
-"torrent.behavior.origin.both_addition" = "这两种行为都是在添加下载时选择的。";
+"torrent.behavior.origin.addition" = "你在添加下载时选择了这项设置。";
+"torrent.behavior.origin.menu" = "你通过下载卡片的快捷菜单更改了这项设置。";
+"torrent.behavior.origin.both_addition" = "你在添加下载时选择了这两项设置。";
+"torrent.behavior.origin.all_addition" = "你在添加下载时选择了以上所有设置。";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "下载完成且没有其他正在下载的任务时，应用会退出。已停止和已保存的下载不计入。文件检查和错误会阻止退出。";
 "settings.behavior.quit.seeding" = "退出时将停止共享文件。";
 "automatic_quit.title" = "下载已完成。";
-"automatic_quit.message" = "已在行为设置中启用自动退出。";
+"automatic_quit.message" = "已在“行为”中启用自动退出。";
 "automatic_quit.seeding" = "将停止共享文件。";
 "automatic_quit.stay" = "留在应用中";
 "automatic_quit.countdown.one" = "应用将在%lld秒后退出。";
@@ -648,7 +649,6 @@
 
 "torrent.status.analyzing" = "分析中…";
 "torrent.behavior.title.analysis" = "下载分析";
-"torrent.behavior.title.activity" = "下载行为";
 "torrent.behavior.body.analysis" = "分析会测量此下载的速度。如果它持续快于某个正在进行的下载，就会取代该下载，而较慢的下载将返回队列。";
 
 "settings.behavior.section.during" = "下载期间";
@@ -679,8 +679,8 @@
 
 "torrent.behavior.title.sequential_disabled" = "不按顺序下载";
 "torrent.behavior.title.seeding_disabled" = "下载后不再共享";
-"torrent.behavior.title.removal_disabled" = "保留下载卡片";
-"torrent.behavior.body.sequential_disabled" = "下载时不会优先下载靠近开头的分块。";
+"torrent.behavior.title.removal_disabled" = "在列表中保留卡片";
+"torrent.behavior.body.sequential_disabled" = "下载分块时，不会根据分块的位置决定优先顺序。";
 "torrent.behavior.body.seeding_disabled" = "下载完成后将停止共享文件。";
 "torrent.behavior.body.removal_disabled" = "下载完成后，下载卡片将保留在列表中。";
 
@@ -695,7 +695,7 @@
 "update_message.1_0_7.location" = "这些设置均位于“行为”部分。";
 "update_message.1_0_7.configure" = "设置行为";
 
-"menu.debug.preview_behavior_introduction" = "显示行为设置介绍";
+"menu.debug.preview_behavior_introduction" = "显示“行为”设置介绍";
 
 "settings.downloads.rate_limits.title" = "速度限制";
 "settings.downloads.rate_limits.download" = "下载";
@@ -724,12 +724,15 @@
 "bottom_status.download" = "下载速度上限为%@";
 "bottom_status.upload" = "上传速度上限为%@";
 "bottom_status.limit.shared" = "此上限适用于所有下载任务的总速度。";
-"bottom_status.limit.settings" = "可在「设置」→「下载」中更改。";
+"bottom_status.download.settings" = "你看到这条消息，是因为“下载”中设置了下载速度上限。";
+"bottom_status.upload.settings" = "你看到这条消息，是因为“下载”中设置了上传速度上限。";
 "bottom_status.quit.title" = "已启用自动退出";
 "bottom_status.quit.message" = "下载完成后，应用将退出，文件共享也将停止。";
+"bottom_status.quit.settings" = "你看到这条消息，是因为“行为”中的“退出应用”已开启。";
 "bottom_status.sleep.title" = "Mac不会自动进入睡眠";
 "bottom_status.sleep.message" = "下载或校验文件期间，Mac不会自动进入睡眠。";
 "bottom_status.sleep.battery" = "在笔记本电脑上，这可能会增加电池耗电量。";
+"bottom_status.sleep.settings" = "你看到这条消息，是因为“行为”中的“允许 Mac 进入睡眠”已关闭。";
 
 "automatic_quit.pause_hint" = "将指针移到按钮上可暂停倒计时。";
 "automatic_quit.resume_hint" = "将指针移开按钮可继续倒计时。";

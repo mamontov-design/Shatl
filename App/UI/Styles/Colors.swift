@@ -142,22 +142,22 @@ enum Colors {
     /// Figma `card/background/progress-bar/track`: gray/2 and gray-dark/2.
     static let progressBarTrack = Color(light: Palette.gray2.opacity(0.85), dark: Palette.grayDark2)
 
-    static let speedBadgeTortoise = Color(light: Palette.slate3, dark: Palette.slateDark4)
-    static let speedBadgeWalk = Color(light: Palette.grass3, dark: Palette.grassDark4)
-    static let speedBadgeRun = Color(light: Palette.lime3, dark: Palette.limeDark4)
-    static let speedBadgeHare = Color(light: Palette.orange3, dark: Palette.orangeDark4)
+    static let speedBadgeTortoise = Color(light: Palette.gold3, dark: Palette.goldDark4)
+    static let speedBadgeWalk = Color(light: Palette.amber3, dark: Palette.amberDark4)
+    static let speedBadgeRun = Color(light: Palette.orange3, dark: Palette.orangeDark4)
+    static let speedBadgeHare = Color(light: Palette.red3, dark: Palette.redDark4)
     static let speedBadgeBolt = Color(light: Palette.crimson3, dark: Palette.crimsonDark4)
     /// The monochrome appearance leaves the speed without a plate.
     static let speedBadgeMonochromatic = Color(light: Palette.clear, dark: Palette.clear)
-    static let speedIconTortoise = Color(light: Palette.slate9, dark: Palette.slateDark9)
-    static let speedIconWalk = Color(light: Palette.grass9, dark: Palette.grassDark9)
-    static let speedIconRun = Color(light: Palette.lime11.opacity(0.75), dark: Palette.limeDark11.opacity(0.75))
-    static let speedIconHare = Color(light: Palette.orange9, dark: Palette.orangeDark9)
+    static let speedIconTortoise = Color(light: Palette.gold9, dark: Palette.goldDark9)
+    static let speedIconWalk = Color(light: Palette.amber11.opacity(0.8), dark: Palette.amberDark11.opacity(0.8))
+    static let speedIconRun = Color(light: Palette.orange9, dark: Palette.orangeDark9)
+    static let speedIconHare = Color(light: Palette.red9, dark: Palette.redDark9)
     static let speedIconBolt = Color(light: Palette.crimson9, dark: Palette.crimsonDark9)
-    static let speedLabelTortoise = Color(light: Palette.slate11, dark: Palette.slateDark12)
-    static let speedLabelWalk = Color(light: Palette.grass11, dark: Palette.grassDark12)
-    static let speedLabelRun = Color(light: Palette.lime11, dark: Palette.limeDark12)
-    static let speedLabelHare = Color(light: Palette.orange11, dark: Palette.orangeDark12)
+    static let speedLabelTortoise = Color(light: Palette.gold11, dark: Palette.goldDark12)
+    static let speedLabelWalk = Color(light: Palette.amber11, dark: Palette.amberDark12)
+    static let speedLabelRun = Color(light: Palette.orange11, dark: Palette.orangeDark12)
+    static let speedLabelHare = Color(light: Palette.red11, dark: Palette.redDark12)
     static let speedLabelBolt = Color(light: Palette.crimson11, dark: Palette.crimsonDark12)
 
     /// A filled badge says the download is doing something; an outlined one
@@ -189,8 +189,8 @@ enum Colors {
     static let statusBadgeOutlinePausedHover = Color(light: Palette.purple7, dark: Palette.purpleDark8)
     static let statusBadgeOutlineSeedingStalledDefault = Color(light: Palette.mauve6, dark: Palette.mauveDark7)
     static let statusBadgeOutlineSeedingStalledHover = Color(light: Palette.mauve7, dark: Palette.mauveDark8)
-    static let statusBadgeOutlineCompletedDefault = Color(light: Palette.gold6, dark: Palette.goldDark7)
-    static let statusBadgeOutlineCompletedHover = Color(light: Palette.gold7, dark: Palette.goldDark8)
+    static let statusBadgeOutlineCompletedDefault = Color(light: Palette.slate6, dark: Palette.slateDark7)
+    static let statusBadgeOutlineCompletedHover = Color(light: Palette.slate7, dark: Palette.slateDark8)
     /// A step brighter than the other outlines, so an error reads stronger;
     /// red in the monochrome appearance too.
     static let statusBadgeOutlineErrorDefault = Color(light: Palette.red9, dark: Palette.redDark9)
@@ -206,8 +206,8 @@ enum Colors {
     static let statusTextSeedingHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
     static let statusTextSeedingStalledDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA12)
     static let statusTextSeedingStalledHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
-    static let statusTextCompletedDefault = Color(light: Palette.gold9, dark: Palette.goldDark12)
-    static let statusTextCompletedHover = Color(light: Palette.gold10, dark: Palette.goldDark12)
+    static let statusTextCompletedDefault = Color(light: Palette.slate9, dark: Palette.slateDark12)
+    static let statusTextCompletedHover = Color(light: Palette.slate10, dark: Palette.slateDark12)
     static let statusTextErrorDefault = Color(light: Palette.red10, dark: Palette.redDark11)
     static let statusTextErrorHover = Color(light: Palette.red11, dark: Palette.redDark11)
 

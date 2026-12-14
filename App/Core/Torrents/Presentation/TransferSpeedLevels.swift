@@ -12,7 +12,6 @@ nonisolated enum TransferSpeedLevel: Int, CaseIterable, Comparable, Sendable {
     case walk
     case run
     case hare
-    case bolt
 
     static let fallMargin = 0.1
 
@@ -23,7 +22,6 @@ nonisolated enum TransferSpeedLevel: Int, CaseIterable, Comparable, Sendable {
         case .walk: 250 * 1_024
         case .run: 2 * 1_024 * 1_024
         case .hare: 8 * 1_024 * 1_024
-        case .bolt: 25 * 1_024 * 1_024
         }
     }
 
@@ -38,7 +36,6 @@ nonisolated enum TransferSpeedLevel: Int, CaseIterable, Comparable, Sendable {
         case .walk: 250_000
         case .run: 2_000_000
         case .hare: 8_000_000
-        case .bolt: 25_000_000
         }
     }
 
@@ -68,7 +65,6 @@ nonisolated enum TransferSpeedLevel: Int, CaseIterable, Comparable, Sendable {
         case .walk: "figure.walk"
         case .run: "figure.run"
         case .hare: "hare.fill"
-        case .bolt: "bolt.fill"
         }
     }
 

@@ -42,6 +42,10 @@ enum Typography {
         standard: TextStyleVariant(size: 18, lineHeight: 20, weight: .semibold),
         cjk: TextStyleVariant(size: 22, lineHeight: 24, weight: .medium)
     )
+    static let popoverTitle = TextStyle(
+        standard: TextStyleVariant(size: 16, lineHeight: 18, weight: .semibold),
+        cjk: TextStyleVariant(size: 20, lineHeight: 22, weight: .medium)
+    )
     static let bodyBold = TextStyle(
         standard: TextStyleVariant(size: 13, lineHeight: 16, weight: .bold),
         cjk: TextStyleVariant(size: 15, lineHeight: 18, weight: .bold)

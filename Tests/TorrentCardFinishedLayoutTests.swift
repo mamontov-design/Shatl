@@ -220,7 +220,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
         for percent in [0, 1, 10, 100] {
-            row.progress = Double(percent) / 100
+            row.progressPercent = percent
             let card = TorrentCardView(
                 row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
                 onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
@@ -262,7 +262,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
                         var row = initialRow
                         row.title = "Demo"
                         row.statusTitle = L10n.string("torrent.status.downloading", localeOverride: locale)
-                        row.progress = Double(sample.percent) / 100
+                        row.progressPercent = sample.percent
                         row.localeOverride = locale
                         row.metricsMode = mode
                         row.animatesNumberChanges = false

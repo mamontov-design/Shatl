@@ -71,6 +71,80 @@ final class StatusBadgePaletteTests: XCTestCase {
         XCTAssertEqual(palette(system: true).outline?.rest, Colors.statusBadgeOutlineErrorDefault)
     }
 
+    func testIdleHighlightChangesOnlyTheOutlineAndKeepsAnimatingActivityChanges() throws {
+        let record = makeTestRecord(status: .downloading, progress: 0.42)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        row.isIdle = true
+        row.usesMonochromeAppearance = false
+        // Selection drives the same hover layer without moving the user's pointer.
+        func card(selected: Bool) -> some View {
+            row.isSelected = selected
+            return TorrentCardView(
+                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+                onRemove: {}, onRemoveWithFiles: {}
+            ).frame(width: 440).environment(\.colorScheme, .light)
+        }
+        let host = NSHostingView(rootView: card(selected: false))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0.002
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        func snapshot(after delay: TimeInterval = 0.4) throws -> NSBitmapImageRep {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(delay))
+            let inset = TorrentCardLayout.contentInset
+            let height = MetricLayout.containerHeight
+            let y = host.isFlipped ? host.bounds.height - inset - height : inset
+            let rect = CGRect(x: inset, y: y, width: 54, height: height)
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+            host.cacheDisplay(in: rect, to: image)
+            return image
+        }
+        let rest = try snapshot()
+        host.rootView = card(selected: true)
+        let highlighted = try snapshot()
+        let scale = rest.pixelsHigh / Int(MetricLayout.containerHeight)
+        var changedOutline = false
+        for y in 0..<rest.pixelsHigh {
+            for x in 5 * scale..<rest.pixelsWide {
+                let a = try XCTUnwrap(rest.colorAt(x: x, y: y))
+                let b = try XCTUnwrap(highlighted.colorAt(x: x, y: y))
+                if y < 3 * scale || y >= rest.pixelsHigh - 3 * scale {
+                    if a != b { changedOutline = true }
+                } else if a != b {
+                    return XCTFail("The idle symbol and percentage changed at (\(x), \(y))")
+                }
+            }
+        }
+        XCTAssertTrue(changedOutline)
+
+        // Read the fill above the glyphs. The pointer layer must stay in place
+        // while the transfer switches between idle and active in either direction.
+        func fill(_ image: NSBitmapImageRep) throws -> CGFloat {
+            let pixel = image.colorAt(x: image.pixelsWide / 2, y: 4 * scale)
+            return try XCTUnwrap(pixel?.usingColorSpace(.sRGB)).greenComponent
+        }
+        var start = try fill(highlighted)
+        for idle in [false, true] {
+            row.isIdle = idle
+            host.rootView = card(selected: true)
+            let samples = try (0..<6).map { _ in try fill(snapshot(after: 0.02)) }
+            let end = try fill(snapshot())
+            XCTAssertTrue(samples.contains { $0 > min(start, end) + 0.005 && $0 < max(start, end) - 0.005 },
+                          "Expected intermediate fill frames for idle=\(idle): \(start), \(samples), \(end)")
+            start = end
+        }
+        XCTAssertEqual(start, try fill(highlighted), accuracy: 0.01)
+    }
+
     private struct OverlayHost<Content: View>: View {
         var layer = TorrentStatusBadgeOverlay()
         let active: Bool

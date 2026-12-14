@@ -496,15 +496,38 @@ final class BottomStatusPanelTests: XCTestCase {
 
     func testPopoverContentAndExactLimitsInAllLanguages() {
         for locale in [LocaleOverride.russian, .english, .german, .spanish, .french, .japanese, .simplifiedChinese] {
+            var captions = Set<String>()
             for kind in [State.Kind.downloadLimit, .uploadLimit, .automaticQuit, .preventSleep] {
                 let copy = BottomStatusPanelCopy(item: .init(kind: kind, limit: .fifteen), locale: locale)
                 XCTAssertFalse(copy.title.contains("%@"))
                 XCTAssertFalse(copy.title.contains("bottom_status"))
                 XCTAssertFalse(copy.title.isEmpty)
                 XCTAssertFalse(copy.paragraphs.isEmpty)
+                XCTAssertFalse(copy.settings.isEmpty)
+                XCTAssertFalse(copy.settings.contains("bottom_status"))
+                XCTAssertTrue(captions.insert(copy.settings).inserted, "Each indicator explains its own cause in \(locale)")
+                if locale == .russian {
+                    let caption = copy.settings.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    XCTAssertTrue(caption.hasPrefix("Вы видите это сообщение, потому что в разделе «"))
+                }
                 if kind == .downloadLimit || kind == .uploadLimit {
                     XCTAssertTrue(copy.title.contains("15"), "The simplified metric formatter must not round the cap")
-                    XCTAssertEqual(copy.paragraphs.count, 2)
+                    XCTAssertEqual(copy.paragraphs.count, 1)
+                    XCTAssertTrue(copy.settings.contains(L10n.string("settings.tab.downloads", localeOverride: locale)))
+                    let key = kind == .downloadLimit ? "bottom_status.download.settings" : "bottom_status.upload.settings"
+                    XCTAssertEqual(copy.settings, L10n.string(key, localeOverride: locale))
+                    if locale == .russian {
+                        XCTAssertTrue(copy.settings.hasSuffix(kind == .downloadLimit ? "скачивания." : "раздачи."))
+                    }
+                } else {
+                    let sleep = kind == .preventSleep
+                    let key = sleep ? "settings.behavior.allow_sleep" : "settings.behavior.quit"
+                    XCTAssertEqual(copy.paragraphs.count, sleep ? 2 : 1)
+                    XCTAssertTrue(copy.settings.contains(L10n.string("settings.tab.behavior", localeOverride: locale)))
+                    XCTAssertTrue(copy.settings.contains(L10n.string(key, localeOverride: locale)))
+                    if locale == .russian {
+                        XCTAssertTrue(copy.settings.contains(sleep ? "выключена" : "» включена"))
+                    }
                 }
             }
         }

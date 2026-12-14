@@ -609,7 +609,7 @@ private struct BenchState: Equatable {
             .speedWidth: (speedItem?.number.map(MetricWidthAnimationPattern.forText) ?? "") + (speedItem?.unit ?? ""),
             .etaNumber: etaItem?.number ?? "",
             .etaWidth: (etaItem?.number.map(MetricWidthAnimationPattern.forText) ?? "") + (etaItem?.unit ?? ""),
-            .percent: isFinished ? "" : "\(Int((progress * 100).rounded(.down)))",
+            .percent: isFinished ? "" : "\(TorrentProgressBarSteps.wholePercent(progress))",
             .bar: isFinished ? "" : "\(TorrentProgressBarSteps.displayedProgress(progress, simplification: simplification))",
             .badge: "\(isIdle)",
             .shadow: "\(simplification == .full)",
@@ -873,7 +873,7 @@ private final class CardBench {
             hasAlias: false,
             status: record.status,
             statusTitle: L10n.string(statusKey.0, localeOverride: .russian, defaultValue: statusKey.1),
-            progress: record.progress,
+            progressPercent: TorrentProgressBarSteps.wholePercent(record.progress),
             compactTransferMetricSet: TorrentPresentation.compactTransferMetricSet(
                 for: record,
                 mode: state.mode,

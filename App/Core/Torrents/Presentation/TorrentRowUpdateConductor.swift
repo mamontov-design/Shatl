@@ -422,7 +422,7 @@ extension TorrentRowState {
     /// expanded groups and the progress. What the conductor holds back.
     func differsOnlyInNumbers(from other: TorrentRowState) -> Bool {
         var withOtherNumbers = self
-        withOtherNumbers.progress = other.progress
+        withOtherNumbers.progressPercent = other.progressPercent
         withOtherNumbers.compactTransferMetricSet = other.compactTransferMetricSet
         withOtherNumbers.expandedMetricGroups = other.expandedMetricGroups
         return withOtherNumbers == other

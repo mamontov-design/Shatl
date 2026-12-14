@@ -16,6 +16,34 @@ final class PopoverLocaleTests: XCTestCase {
     private static var seenLocale: String?
     private static var seenMonochrome: Bool?
 
+    func testLongBehaviorTitleWrapsAndEverySectionExpandsThePopover() {
+        var presentation = TorrentBehaviorPresentation()
+        func size() -> CGSize {
+            let content = TorrentBehaviorPopoverContent(presentation: presentation, locale: .russian)
+            return NSHostingView(rootView: TorrentBehaviorInfoPopover(content: content)).fittingSize
+        }
+        presentation.items = [.init(kind: .sequential, source: .addition)]
+        let one = size()
+        let singleLine = NSHostingView(rootView: InfoPopover(title: Text("settings.tab.behavior")) {
+            Text("settings.tab.behavior")
+        }).fittingSize
+        let wrapped = NSHostingView(rootView: InfoPopover(
+            title: Text(verbatim: L10n.string("torrent.behavior.title.individual", localeOverride: .russian))
+        ) {
+            Text("settings.tab.behavior")
+        }).fittingSize
+        XCTAssertGreaterThan(wrapped.height, singleLine.height)
+        presentation.items.append(.init(kind: .removal, source: .addition))
+        let two = size()
+        presentation.isAnalyzing = true
+        let withAnalysis = size()
+        for measured in [singleLine, wrapped, one, two, withAnalysis] {
+            XCTAssertEqual(measured.width, 340, accuracy: 0.5)
+        }
+        XCTAssertGreaterThan(two.height, one.height)
+        XCTAssertGreaterThan(withAnalysis.height, two.height)
+    }
+
     func testAPopoverSpeaksItsWindowsLanguage() throws {
         Self.seenLocale = nil
         Self.seenMonochrome = nil
@@ -42,7 +70,9 @@ final class PopoverLocaleTests: XCTestCase {
             Color.clear
                 .frame(width: 60, height: 40)
                 .shatlPopover(isPresented: $isShown) {
-                    Probe()
+                    InfoPopover(title: Text("settings.tab.behavior")) {
+                        Probe()
+                    }
                 }
                 .task {
                     try? await Task.sleep(for: .milliseconds(300))

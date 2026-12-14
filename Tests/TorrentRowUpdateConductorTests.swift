@@ -46,7 +46,7 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
 
     private func withProgress(_ state: TorrentRowState, _ progress: Double) -> TorrentRowState {
         var state = state
-        state.progress = progress
+        state.progressPercent = TorrentProgressBarSteps.wholePercent(progress)
         return state
     }
 

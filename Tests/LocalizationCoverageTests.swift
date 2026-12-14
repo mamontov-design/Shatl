@@ -58,9 +58,9 @@ final class LocalizationCoverageTests: XCTestCase {
     private func literalKeys(under directoryURL: URL) throws -> Set<String> {
         let key = #""([a-z0-9_]+(?:\.[a-z0-9_]+)+)""#
         let callPattern = try NSRegularExpression(
-            pattern: #"(?:L10n\.(?:string|format)\(\s*|localizedTitle:\s*|localizedText:\s*)"# + key
+            pattern: #"(?:L10n\.(?:string|format)\(\s*|localizedTitle:\s*|localizedText:\s*|InfoPopover\(titleKey:\s*)"# + key
         )
-        let linesPattern = try NSRegularExpression(pattern: #"localizedLines:\s*\[([^\]]*)\]"#)
+        let linesPattern = try NSRegularExpression(pattern: #"(?:localizedLines|paragraphKeys):\s*\[([^\]]*)\]"#)
         let keyPattern = try NSRegularExpression(pattern: key)
 
         var keys: Set<String> = []

@@ -76,7 +76,12 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   A menu round trip stays menu, unknown
   old records must not claim an origin. Consuming a stop rule clears its provenance.
   Figma behavior badge: 16 pt slot, 20 pt circle overflowing 2 pt, symbol 10 pt Bold;
-  local hover and native `shatlPopover`, 4 pt between explanation paragraphs.
+  local hover and native `shatlPopover`. The shared [InfoPopover](#messages-and-brand-marks)
+  shows an individual settings title even for one override. Each section names
+  the setting and describes its effect. For two or three choices made at
+  addition, show one shared origin after the settings. Otherwise show each
+  known origin below the corresponding explanation. Analysis follows the
+  origins as a separate section. Analysis alone uses its own title once.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
   its consumers are the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
   `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
@@ -93,9 +98,9 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   their anchor remains until dismissal even if analysis ends. Probe speed uses
   the normal formatter, positive values only, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
-  With the Shatl accent the probe uses the active behavior badge color for its
-  outline and unit, and the resting behavior text color for its number. System
-  accent and monochrome keep the normal outline and tertiary number/unit.
+  Probe speed stays neutral in every appearance. Use `Colors.metricOutline`
+  for the border and `Colors.typographyTertiary` for both number and unit.
+  Only the behavior and status badges carry the Behavior palette during a probe.
   The status title below the progress bar occupies a fixed 150 pt slot. The
   Settings and onboarding demos use 96 pt for their single localized downloading
   status, leaving room for the speed/ETA set inside the narrower preview card.
@@ -133,11 +138,21 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
   descriptions. A resting pointer (80 ms) or selection adds a composited
-  hover face. Its opacity animates with cardState under the same clip as
-  the probe. The base alone determines layout and accessibility. Keep
-  symbol and percentage live through fade-out, then release the layer
-  at animation completion. Re-entry cancels an obsolete exit. Do not retain
-  an invisible hover copy through ordinary percentage changes.
+  hover face. For idle downloads and idle seeding (`row.isIdle`), that face
+  draws only the hover outline. Keep the symbol and percentage on the base
+  alone so their antialiased edges stay unchanged. Keep the hover container
+  mounted across changes in activity. Fade between the outline and the
+  full face with cardState even if the pointer or selection stays put.
+  Queue waiting shares the idle download palette but retains its full hover face.
+  `TorrentStatusBadgeOverlay` manages the probe and hover faces
+  independently under a single clip. The base alone determines layout and
+  accessibility. Animate opacity with cardState (200 ms) and width with
+  progressGroupResize (320 ms). Replace the percentage immediately, even
+  when a new digit initially reaches the moving edge. Keep both symbol and
+  percentage live through fade-out. Release the face at animation completion
+  only if its exit ID still matches. Re-entry supersedes an obsolete exit.
+  Do not retain an invisible hover copy through ordinary percentage changes.
+  See `StatusBadgePaletteTests` for the mounted layer and palette checks.
 
 - Selection mark (`SelectionMark`): the download card and the option
   cards (`SelectionCard`: performance modes, themes).
@@ -186,8 +201,11 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   cards keep the full speed and normal motion. At 25 they omit metric shadows
   and digit rolls. The collapsed card shows the speed level icon and reveals
   its number under the pointer. Expansion keeps the number visible.
-  The middle progress step is 2% through 25 and 5% above 25. The percentage
-  badge stays precise. `TorrentRowInputs` carries the step and detail level
+  The middle progress step is 2% through 25 and 5% above 25. Both the badge
+  and the bar read `TorrentRowState.progressPercent`. Compute whole percentages
+  once from the original fraction and apply the step only to the bar. Converting
+  58% back to 0.58 and truncating again can lose a point.
+  `TorrentRowInputs` carries the step and detail level
   separately. Digits roll only while "Анимировать смену чисел" is on
   (`Preferences.animatesNumberChanges`, `TorrentRowState.rollsDigits`;
   the speed chips follow it too; the menu bar changes digits instantly),
@@ -479,6 +497,15 @@ containing both wheel input and row publications, without implying causation.
 Also read [Dock and menu bar](#dock-and-menu-bar) and [cards](#download-cards-and-selection)
 when changing shared formats or rolling numbers.
 
+- `TransferSpeedLevel` selects the download symbol before rounding the displayed
+  number. The current levels are tortoise (any positive rate), walk (250 KiB/s),
+  run (2 MiB/s) and hare (8 MiB/s and above). Rise at the threshold,
+  fall strictly below 90% of it. The Settings legend uses reversed `allCases`
+  and nominal decimal labels. `SpeedMetricPalette` maps the same symbols to
+  colors. Folded speeds keep their symbol. Upload uses `gauge.with.needle`.
+  Walk, run and hare thresholds also feed queue decisions, so changing those
+  values requires reviewing the [taster](#queue-and-adaptive-taster).
+
 - In Debug and Release, the download list settles long ETA changes in
   `TransferSpeedLevels`. When both forecasts are at least ten minutes,
   compare the values and units the selected formatter would display.
@@ -627,6 +654,12 @@ when changing shared formats or rolling numbers.
   Popover dismissal retains its
   anchor until the native popover has closed. Each shatlPopover has a title and
   explanation, no button; exact limits never use simplified live-speed rounding.
+  Use compact InfoPopover titles and a separate settings caption, also read by
+  VoiceOver. Each caption explains why the message appears. The two limit
+  captions name the Downloads section and the corresponding transfer direction.
+  Sleep permission is off when the cup appears. Automatic quit is
+  on when the door appears. Quote the localized Behavior section and switch
+  labels exactly. The battery warning stays in its own body paragraph.
   Indicator buttons use a private label-only ButtonStyle: hover colors are
   explicit, with no native pressed dimming or scaling. Button actions and
   keyboard activation remain native.
@@ -1303,6 +1336,23 @@ Also read [colors and motion](#colors-and-motion); screens own the outer stage t
 Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
 `InfoPopoverLayout` values are in `App/UI/Styles/Popover.swift`.
 
+- `App/UI/Views/Shared/InfoPopover.swift` owns the content layout inside
+  `shatlPopover`. The caller keeps its anchor, presentation state and data.
+  The same frame serves the card's Behavior and saved-download explanations,
+  the four bottom indicators, the alias, Behavior and removal explanations
+  in Add, and all the information popovers in Appearance, Behavior and About.
+  Use `Typography.popoverTitle` (16 pt semibold, 20 pt in the CJK profile)
+  for regular titles, bodyBold for the bottom indicators. Titles wrap.
+  Each optional bodySemibold heading sits 2 pt above its text. Body paragraphs
+  use 4 pt gaps. Sections and shared notes have 12 pt gaps. All prose uses
+  typographyPrimary, including captionRegular notes. Live content, the speed
+  legend and license links remain views. Preserve the saved-space refresh
+  and the custom link hover, hit area and label contrast.
+- Each bottom indicator ends with a localized explanation of why it appears.
+  Keep distinct download and upload limit keys pointing to Downloads.
+  For Behavior, match the switch polarity. Allowing sleep is off when the
+  cup appears. Automatic quit is on when the door appears.
+
 - Message block (`MessageBlockPrimary` in
   `App/UI/Views/Shared/Messages/MessageBlockPrimary.swift`): session
   loading and recovery, both empty searches, the drop screen, the 1.0.6
@@ -1377,12 +1427,9 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
 
 - Link button (`LinkButton`): the About footer and the "Лицензии"
   button (name alone, no symbol); on a popover, `onPopover()`, Figma's
-  "Contrast on Transparent" variants: the licences, monochrome and transfer-limit
-  popovers. Popovers with buttons share InfoPopoverLayout from
-  `App/UI/Styles/Popover.swift`:
-  340 pt width, 16 pt vertical padding, 8 pt side padding and another 8 pt inset
-  for text only. The button's own 8 pt label inset aligns its text with the heading
-  and paragraphs.
+  "Contrast on Transparent" variants in the licences and monochrome popovers.
+  InfoPopover uses a 340 pt width with 16 pt padding. InfoPopoverLink offsets
+  the button's own 8 pt label inset to align it with the heading and paragraphs.
 
 ## Colors and motion
 

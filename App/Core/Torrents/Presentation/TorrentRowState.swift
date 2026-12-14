@@ -161,7 +161,9 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var hasAlias: Bool
     var status: TorrentStatus
     var statusTitle: String
-    var progress: Double
+    /// Single source for the badge and the stepped progress bar.
+    var progressPercent: Int
+    var progress: Double { Double(progressPercent) / 100 }
     var compactTransferMetricSet: CompactTransferMetricSet?
     var expandedMetricGroups: ExpandedMetricGroupsPresentation?
     var metricsMode: MetricsPresentationMode
@@ -220,6 +222,11 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
 }
 
 extension TorrentRowState {
+    var displayedBarProgress: Double {
+        let step = progressBarStep ?? TorrentProgressBarSteps.middleStepPercent(for: simplification)
+        return TorrentProgressBarSteps.displayedProgress(percent: progressPercent, middleStep: step)
+    }
+
     /// Digits roll into place when a number changes: the setting is on and
     /// the card has not left rolling out for many downloads.
     var rollsDownloadSpeedDigits: Bool { rollsDigits && !showsSpeedProbe }

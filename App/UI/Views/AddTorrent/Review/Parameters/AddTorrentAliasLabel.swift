@@ -26,16 +26,8 @@ struct AddTorrentAliasLabel: View {
             .help(Text("add_torrent.review.alias_help"))
             .accessibilityLabel(Text("add_torrent.review.alias_help"))
             .shatlPopover(isPresented: $showsExplanation) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("add_torrent.review.alias_title")
-                        .shatlTypography(Typography.subheadlineBold)
-                    Text("add_torrent.review.alias_caption")
-                        .shatlTypography(Typography.bodyRegular)
-                }
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-                .frame(width: 340, alignment: .leading)
+                InfoPopover(titleKey: "add_torrent.review.alias_title",
+                            paragraphKeys: ["add_torrent.review.alias_caption"])
             }
         }
     }

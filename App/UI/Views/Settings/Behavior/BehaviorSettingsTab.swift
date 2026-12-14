@@ -48,7 +48,12 @@ struct BehaviorSettingsTab: View {
                         localizedHelp: "settings.behavior.allow_sleep.help",
                         isOn: Binding(get: { store.preferences.allowsSleepDuringDownloads },
                                       set: { store.preferences.allowsSleepDuringDownloads = $0 })
-                    ) { SleepInfoPopover() }
+                    ) {
+                        InfoPopover(titleKey: "settings.behavior.allow_sleep.title", paragraphKeys: [
+                            "settings.behavior.allow_sleep.description",
+                            "settings.behavior.allow_sleep.manual"
+                        ])
+                    }
                     SettingsParameterDivider()
                     SettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.sequential_download",
@@ -56,8 +61,10 @@ struct BehaviorSettingsTab: View {
                         isOn: Binding(get: { store.preferences.sequentialDownload },
                                       set: { store.preferences.sequentialDownload = $0 })
                     ) {
-                        BehaviorInfoPopover(title: "settings.behavior.sequential_download.title", lines: [
-                            "settings.behavior.sequential_download.caption", "settings.behavior.sequential_download.caption.speed"])
+                        InfoPopover(titleKey: "settings.behavior.sequential_download.title", paragraphKeys: [
+                            "settings.behavior.sequential_download.caption",
+                            "settings.behavior.sequential_download.caption.speed"
+                        ])
                     }
                     SettingsParameterDivider()
                     SettingsToggleRow(localizedTitle: "settings.behavior.queue",
@@ -101,8 +108,8 @@ struct BehaviorSettingsTab: View {
                             removalChoice.reset(enabled)
                             if enabled { seedingChoice.update(false) }
                         })) {
-                        BehaviorInfoPopover(title: "settings.behavior.remove_completed.title",
-                                            lines: ["settings.behavior.remove_completed.caption"])
+                        InfoPopover(titleKey: "settings.behavior.remove_completed.title",
+                                    paragraphKeys: ["settings.behavior.remove_completed.caption"])
                     }
                 }
                 AutomaticRemovalCaption(isEnabled: store.preferences.removesCompletedDownloads, showsGeneralDescription: false)
@@ -111,7 +118,8 @@ struct BehaviorSettingsTab: View {
                         localizedHelp: "settings.behavior.quit.help",
                         isOn: Binding(get: { store.preferences.quitsAfterDownloads },
                                       set: { store.preferences.quitsAfterDownloads = $0 })) {
-                        BehaviorInfoPopover(title: "settings.behavior.quit.title", lines: ["settings.behavior.quit.caption"])
+                        InfoPopover(titleKey: "settings.behavior.quit.title",
+                                    paragraphKeys: ["settings.behavior.quit.caption"])
                     }
                 }
                 .padding(.top, 8)
@@ -173,44 +181,5 @@ struct BehaviorSettingsTab: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-    }
-}
-
-private struct BehaviorInfoPopover: View {
-    let title: String
-    let lines: [String]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title))
-                .shatlTypography(Typography.subheadlineBold)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(lines, id: \.self) { Text(LocalizedStringKey($0)) }
-            }
-            .shatlTypography(Typography.bodyRegular)
-        }
-        .foregroundStyle(Colors.typographyPrimary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
-    }
-}
-
-private struct SleepInfoPopover: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("settings.behavior.allow_sleep.title")
-                .shatlTypography(Typography.subheadlineBold)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("settings.behavior.allow_sleep.description")
-                Text("settings.behavior.allow_sleep.manual")
-            }
-            .shatlTypography(Typography.bodyRegular)
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
     }
 }

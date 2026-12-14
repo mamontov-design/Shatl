@@ -14,6 +14,22 @@ import XCTest
 /// change, and lookups by ID use an index.
 @MainActor
 final class TorrentRowCacheTests: XCTestCase {
+    func testBadgeAndBarUseTheSameWholePercentWithoutRoundingTwice() throws {
+        // These whole percentages lose a unit when converted back to a fraction and truncated again.
+        let cases = [(0.295, 29, 28, 25), (0.575, 57, 56, 55), (0.585, 58, 58, 55)]
+        let records = cases.map { makeTestRecord(status: .downloading, progress: $0.0) }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        for (record, (_, percent, normal, coarse)) in zip(records, cases) {
+            var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+            XCTAssertEqual(row.progressPercent, percent)
+            row.progressBarStep = 2
+            XCTAssertEqual(row.displayedBarProgress, Double(normal) / 100)
+            row.progressBarStep = 5
+            XCTAssertEqual(row.displayedBarProgress, Double(coarse) / 100)
+        }
+    }
+
     #if DEBUG
     func testLastConductedBatchPublishesOnlyTheLatestProgress() throws {
         let records = (0..<6).map { _ in makeTestRecord(status: .downloading, progress: 0.4) }

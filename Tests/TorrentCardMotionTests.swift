@@ -61,13 +61,23 @@ final class TorrentCardMotionTests: XCTestCase {
         }
     }
 
+    func testProgressRespectsEachWholePercentBoundary() {
+        XCTAssertEqual(TorrentProgressBarSteps.wholePercent(0), 0)
+        for percent in 1...100 {
+            let boundary = Double(percent) / 100
+            XCTAssertEqual(TorrentProgressBarSteps.wholePercent(boundary.nextDown), percent - 1)
+            XCTAssertEqual(TorrentProgressBarSteps.wholePercent(boundary), percent)
+            XCTAssertEqual(TorrentProgressBarSteps.wholePercent(boundary.nextUp), percent)
+        }
+    }
+
     /// The bar never runs ahead of the percent beside it, nor lags a step behind.
     func testProgressBarStaysWithinAStepBelowThePercent() {
         for level in CardSimplificationLevel.allCases {
             let middleStep = Double(TorrentProgressBarSteps.middleStepPercent(for: level)) / 100
             for thousandth in 0...1000 {
                 let progress = Double(thousandth) / 1000
-                let percent = Double(Int((progress * 100).rounded(.down))) / 100
+                let percent = Double(thousandth / 10) / 100
                 let bar = TorrentProgressBarSteps.displayedProgress(progress, simplification: level)
 
                 XCTAssertLessThanOrEqual(bar, percent + 0.000_1, "\(level) \(progress)")

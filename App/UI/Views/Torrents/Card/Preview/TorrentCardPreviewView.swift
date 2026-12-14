@@ -317,7 +317,7 @@ private extension TorrentRowState {
                 localeOverride: localeOverride,
                 defaultValue: "Загружается"
             ),
-            progress: record.progress,
+            progressPercent: TorrentProgressBarSteps.wholePercent(record.progress),
             compactTransferMetricSet: TorrentPresentation.compactTransferMetricSet(
                 for: record,
                 mode: metricsMode,

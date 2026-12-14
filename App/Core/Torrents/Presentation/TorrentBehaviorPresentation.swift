@@ -72,30 +72,46 @@ nonisolated struct TorrentBehaviorPresentation: Equatable, Sendable {
     }
 
     var titleKey: String {
-        if isAnalyzing { return items.isEmpty ? "torrent.behavior.title.analysis" : "torrent.behavior.title.activity" }
-        guard items.count == 1 else { return "torrent.behavior.title.multiple" }
-        let item = items[0]
-        return "torrent.behavior.title.\(item.kind.rawValue)\(item.isEnabled ? "" : "_disabled")"
+        isAnalyzing && items.isEmpty ? "torrent.behavior.title.analysis" : "torrent.behavior.title.individual"
+    }
+}
+
+/// Localized once for the open popover. The origin describes the user's
+/// choices only, even when a temporary speed analysis follows them.
+nonisolated struct TorrentBehaviorPopoverContent: Equatable, Sendable {
+    struct Setting: Equatable, Sendable {
+        let title: String
+        let explanation: String
+        let origin: String?
     }
 
-    func paragraphs(locale: LocaleOverride) -> [String] {
-        let sharedOrigin = items.count == 2 && items.allSatisfy { $0.source == .addition }
-        var paragraphs = items.enumerated().map { index, item in
-            let bodyKey = !item.isEnabled ? "\(item.kind.rawValue)_disabled"
-                : (item.kind == .seeding && isSeeding ? "seeding_active" : item.kind.rawValue)
-            var text = L10n.string("torrent.behavior.body.\(bodyKey)", localeOverride: locale)
-            var originKey: String?
-            if sharedOrigin {
-                if index == items.count - 1 { originKey = "both_addition" }
-            } else if let source = item.source, source != .manualStart {
-                originKey = source == .addition ? "addition" : "menu"
-            }
-            if let originKey {
-                text += " " + L10n.string("torrent.behavior.origin.\(originKey)", localeOverride: locale)
-            }
-            return text
+    let title: String
+    let settings: [Setting]
+    let sharedOrigin: String?
+    let analysis: String?
+    let analysisTitle: String?
+
+    init(presentation: TorrentBehaviorPresentation, locale: LocaleOverride) {
+        func text(_ key: String) -> String {
+            L10n.string("torrent.behavior." + key, localeOverride: locale)
         }
-        if isAnalyzing { paragraphs.append(L10n.string("torrent.behavior.body.analysis", localeOverride: locale)) }
-        return paragraphs
+        let items = presentation.items
+        let shareOrigin = items.count > 1 && items.allSatisfy { $0.source == .addition }
+        title = L10n.string(presentation.titleKey, localeOverride: locale)
+        sharedOrigin = shareOrigin ? text(items.count == 2 ? "origin.both_addition" : "origin.all_addition") : nil
+        settings = items.map { item in
+            let name = item.kind.rawValue + (item.isEnabled ? "" : "_disabled")
+            let activeSeeding = item.kind == .seeding && item.isEnabled && presentation.isSeeding
+            let origin: String? = switch item.source {
+            case .addition: shareOrigin ? nil : text("origin.addition")
+            case .contextMenu: text("origin.menu")
+            case .manualStart, nil: nil
+            }
+            return Setting(title: text("title." + name),
+                           explanation: text(activeSeeding ? "body.seeding_active" : "body." + name),
+                           origin: origin)
+        }
+        analysis = presentation.isAnalyzing ? text("body.analysis") : nil
+        analysisTitle = presentation.isAnalyzing && !items.isEmpty ? text("title.analysis") : nil
     }
 }

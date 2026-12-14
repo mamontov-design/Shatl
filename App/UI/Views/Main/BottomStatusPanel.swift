@@ -459,23 +459,12 @@ private struct BottomStatusIndicator: View {
         }
         #endif
         .accessibilityLabel(copy.title)
-        .accessibilityHint(copy.paragraphs.joined(separator: "\n"))
+        .accessibilityHint((copy.paragraphs + [copy.settings]).joined(separator: "\n"))
         .shatlPopover(isPresented: $isPresented) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: copy.title)
-                    .shatlTypography(Typography.bodyBold)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(copy.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                        Text(verbatim: paragraph)
-                            .shatlTypography(Typography.bodyRegular)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            InfoPopover(title: Text(verbatim: copy.title), compact: true) {
+                InfoPopoverSection(paragraphs: copy.paragraphs.map { Text(verbatim: $0) })
+                InfoPopoverCaption(text: Text(verbatim: copy.settings))
             }
-            .foregroundStyle(Colors.typographyPrimary)
-            .padding(16)
-            .frame(width: InfoPopoverLayout.width, alignment: .leading)
             .onDisappear(perform: popoverDidClose)
         }
     }
@@ -495,22 +484,26 @@ private extension TorrentListStatusPresentation.Kind {
 struct BottomStatusPanelCopy {
     let title: String
     let paragraphs: [String]
+    let settings: String
 
     init(item: TorrentListStatusPresentation.Item, locale: LocaleOverride) {
         func text(_ key: String) -> String { L10n.string("bottom_status." + key, localeOverride: locale) }
         switch item.kind {
         case .downloadLimit, .uploadLimit:
+            let direction = item.kind == .downloadLimit ? "download" : "upload"
             let unit = L10n.string("unit.speed.megabytes_per_second", localeOverride: locale)
             let limit = "\(item.limit?.rawValue ?? 0) \(unit)"
-            title = L10n.format("bottom_status." + (item.kind == .downloadLimit ? "download" : "upload"),
-                                localeOverride: locale, defaultValue: "", limit)
-            paragraphs = [text("limit.shared"), text("limit.settings")]
+            title = L10n.format("bottom_status." + direction, localeOverride: locale, defaultValue: "", limit)
+            paragraphs = [text("limit.shared")]
+            settings = text(direction + ".settings")
         case .automaticQuit:
             title = text("quit.title")
             paragraphs = [text("quit.message")]
+            settings = text("quit.settings")
         case .preventSleep:
             title = text("sleep.title")
             paragraphs = [text("sleep.message"), text("sleep.battery")]
+            settings = text("sleep.settings")
         }
     }
 }

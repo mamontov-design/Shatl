@@ -107,7 +107,12 @@ struct AppearanceSettingsTab: View {
                             }
                         )
                     ) {
-                        NumberChangesInfoPopover()
+                        // The last paragraph tracks the threshold in CardSimplificationLevel.
+                        InfoPopover(titleKey: "settings.appearance.number_changes.popover.title", paragraphKeys: [
+                            "settings.appearance.number_changes.popover.rolling",
+                            "settings.appearance.number_changes.popover.off",
+                            "settings.appearance.number_changes.popover.many"
+                        ])
                     }
                 }
 
@@ -118,7 +123,12 @@ struct AppearanceSettingsTab: View {
                     localizedHelp: "settings.appearance.metrics.info.help",
                     isOn: simplifiedMetricsModeBinding
                 ) {
-                    MetricsPresentationInfoPopover()
+                    InfoPopover(titleKey: "settings.appearance.metrics.popover.title", paragraphKeys: [
+                        "settings.appearance.metrics.popover.precision",
+                        "settings.appearance.metrics.popover.eta",
+                        "settings.appearance.metrics.popover.unchanged",
+                        "settings.appearance.metrics.popover.external_speeds"
+                    ])
                 }
             }
 
@@ -211,7 +221,7 @@ struct AppearanceSettingsTab: View {
 
 }
 
-/// What the speed colours mean: the five levels, fastest first, each named
+/// What the speed colours mean: the levels, fastest first, each named
 /// by the speed it begins at. The badges stand on a plate of their own, as
 /// they stand on a card: on the popover's grey glass the light ones lost
 /// their edges. The plate's 1 pt outline, outside it, and the lines between
@@ -232,22 +242,10 @@ private struct SpeedColorsInfoPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("settings.appearance.speed_colors.popover.title")
-                .shatlTypography(Typography.subheadlineBold)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("settings.appearance.speed_colors.popover.caption")
-                .shatlTypography(Typography.captionRegular)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
+        InfoPopover(title: Text("settings.appearance.speed_colors.popover.title")) {
+            InfoPopoverCaption(text: Text("settings.appearance.speed_colors.popover.caption"))
             legend
         }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
     }
 
     private var legend: some View {
@@ -285,7 +283,7 @@ private struct SpeedColorsInfoPopover: View {
         }
     }
 
-    /// "Начиная с 25 МБ/с", the speed in semibold. The phrase is one string
+    /// "Начиная с 8 МБ/с", the speed in semibold. The phrase is one string
     /// with a place for the speed, which comes first in Japanese.
     private func label(for level: TransferSpeedLevel) -> Text {
         let speed = MetricsFormatter.formatSpeed(level.nominalBytesPerSecond, mode: .detailed, localeOverride: localeOverride)
@@ -324,90 +322,17 @@ private struct MonochromeAppearanceInfoPopover: View {
     let localeOverride: LocaleOverride
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("settings.appearance.monochrome.popover.title")
-                    .shatlTypography(Typography.subheadlineBold)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                popoverText("settings.appearance.monochrome.popover.scope")
-                popoverText("settings.appearance.monochrome.popover.speed_colors")
-                popoverText("settings.appearance.monochrome.popover.graphite")
-            }
-            .padding(.horizontal, InfoPopoverLayout.textInset)
-
-            LinkButton(
+        InfoPopover(title: Text("settings.appearance.monochrome.popover.title")) {
+            InfoPopoverSection(paragraphs: [
+                Text("settings.appearance.monochrome.popover.scope"),
+                Text("settings.appearance.monochrome.popover.speed_colors"),
+                Text("settings.appearance.monochrome.popover.graphite")
+            ])
+            InfoPopoverLink(
                 title: L10n.string("settings.appearance.monochrome.popover.link", localeOverride: localeOverride),
                 url: ExternalLinks.appearanceSettings
             )
-            .onPopover()
         }
-        .padding(.vertical, InfoPopoverLayout.verticalPadding)
-        .padding(.horizontal, InfoPopoverLayout.sidePadding)
-        .frame(width: InfoPopoverLayout.width, alignment: .leading)
-    }
-
-    private func popoverText(_ key: LocalizedStringKey) -> some View {
-        Text(key)
-            .shatlTypography(Typography.bodyRegular)
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// "Анимировать смену чисел": what the animation is, what turning it off
-/// gives, and when the cards leave it out anyway (the third paragraph names
-/// `CardSimplificationLevel.lightest`'s threshold; `CopyPromiseTests`).
-private struct NumberChangesInfoPopover: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("settings.appearance.number_changes.popover.title")
-                .shatlTypography(Typography.subheadlineBold)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            popoverText("settings.appearance.number_changes.popover.rolling")
-            popoverText("settings.appearance.number_changes.popover.off")
-            popoverText("settings.appearance.number_changes.popover.many")
-        }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
-    }
-
-    private func popoverText(_ key: LocalizedStringKey) -> some View {
-        Text(key)
-            .shatlTypography(Typography.bodyRegular)
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct MetricsPresentationInfoPopover: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("settings.appearance.metrics.popover.title")
-                .shatlTypography(Typography.subheadlineBold)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            popoverText("settings.appearance.metrics.popover.precision")
-            popoverText("settings.appearance.metrics.popover.eta")
-            popoverText("settings.appearance.metrics.popover.unchanged")
-            popoverText("settings.appearance.metrics.popover.external_speeds")
-        }
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
-    }
-
-    private func popoverText(_ key: LocalizedStringKey) -> some View {
-        Text(key)
-            .shatlTypography(Typography.bodyRegular)
-            .foregroundStyle(Colors.typographyPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

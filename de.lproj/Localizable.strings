@@ -631,22 +631,23 @@
 
 // Individual download behavior
 "torrent.behavior.title.sequential" = "Sequenzielles Herunterladen";
-"torrent.behavior.title.seeding" = "Seeden nach dem Herunterladen";
-"torrent.behavior.title.removal" = "Download-Karte automatisch entfernen";
-"torrent.behavior.title.multiple" = "Individuelle Einstellungen";
-"torrent.behavior.body.sequential" = "Teile näher am Anfang werden zuerst heruntergeladen.";
-"torrent.behavior.body.seeding" = "Nach Abschluss des Downloads werden die Dateien weiterhin mit anderen Peers geteilt.";
-"torrent.behavior.body.seeding_active" = "Die Dateien dieses Downloads werden mit anderen Peers geteilt.";
-"torrent.behavior.body.removal" = "Nach Abschluss des Downloads wird die Download-Karte automatisch aus der Liste entfernt. Heruntergeladene Dateien bleiben auf dem Datenträger.";
-"torrent.behavior.origin.addition" = "Dieses Verhalten wurde beim Hinzufügen des Downloads gewählt.";
-"torrent.behavior.origin.menu" = "Dieses Verhalten wurde im Kontextmenü der Download-Karte gewählt.";
-"torrent.behavior.origin.both_addition" = "Beide Verhaltensweisen wurden beim Hinzufügen des Downloads gewählt.";
+"torrent.behavior.title.seeding" = "Seeden nach dem Download";
+"torrent.behavior.title.removal" = "Automatisches Entfernen der Karte";
+"torrent.behavior.title.individual" = "Individuelle Einstellungen für „Verhalten“";
+"torrent.behavior.body.sequential" = "Die Teile am Anfang werden zuerst heruntergeladen.";
+"torrent.behavior.body.seeding" = "Nach dem Download werden die Dateien weiterhin mit anderen Teilnehmern geteilt.";
+"torrent.behavior.body.seeding_active" = "Die Dateien dieses Downloads werden mit anderen Teilnehmern geteilt.";
+"torrent.behavior.body.removal" = "Nach dem Download wird die Downloadkarte automatisch aus der Liste entfernt. Die Dateien bleiben auf dem Datenträger.";
+"torrent.behavior.origin.addition" = "Diese Einstellung wurde beim Hinzufügen des Downloads gewählt.";
+"torrent.behavior.origin.menu" = "Diese Einstellung wurde im Kontextmenü der Downloadkarte geändert.";
+"torrent.behavior.origin.both_addition" = "Beide Einstellungen wurden beim Hinzufügen des Downloads gewählt.";
+"torrent.behavior.origin.all_addition" = "Alle Einstellungen wurden beim Hinzufügen des Downloads gewählt.";
 
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "Die App wird beendet, wenn der Download abgeschlossen ist und keine weiteren Downloads mehr laufen. Angehaltene und gespeicherte Downloads werden nicht berücksichtigt. Dateiprüfungen und Fehler verhindern das Beenden.";
 "settings.behavior.quit.seeding" = "Beim Beenden wird die Dateifreigabe gestoppt.";
 "automatic_quit.title" = "Das Herunterladen ist abgeschlossen.";
-"automatic_quit.message" = "In den Verhaltenseinstellungen ist das automatische Beenden aktiviert.";
+"automatic_quit.message" = "Im Bereich „Verhalten“ ist das automatische Beenden aktiviert.";
 "automatic_quit.seeding" = "Die Dateifreigabe wird gestoppt.";
 "automatic_quit.stay" = "In der App bleiben";
 "automatic_quit.countdown.one" = "Die App wird in %lld Sekunde beendet.";
@@ -656,7 +657,6 @@
 
 "torrent.status.analyzing" = "Analyse…";
 "torrent.behavior.title.analysis" = "Download-Analyse";
-"torrent.behavior.title.activity" = "Download-Verhalten";
 "torrent.behavior.body.analysis" = "Bei der Analyse wird die Geschwindigkeit dieses Downloads gemessen. Ist sie dauerhaft höher als die eines aktiven Downloads, nimmt dieser Download dessen Platz ein und der langsamere kehrt in die Warteschlange zurück.";
 
 "settings.behavior.section.during" = "Während des Downloads";
@@ -667,7 +667,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = ".torrent-Datei endgültig löschen";
 
-"settings.behavior.queue.analysis" = "Das Verhalten-Symbol auf einer Downloadkarte zeigt an, wann die Analyse läuft.";
+"settings.behavior.queue.analysis" = "Das Symbol „Verhalten“ auf der Downloadkarte zeigt an, wann die Analyse läuft.";
 
 "settings.behavior.queue.count %@" = "Gleichzeitige Downloads — %@.";
 
@@ -685,17 +685,17 @@
 
 "settings.behavior.queue.unlimited" = "Die Anzahl gleichzeitiger Downloads ist unbegrenzt.";
 
-"torrent.behavior.title.sequential_disabled" = "Ohne sequenziellen Download";
-"torrent.behavior.title.seeding_disabled" = "Keine Freigabe nach dem Download";
-"torrent.behavior.title.removal_disabled" = "Download-Karte behalten";
-"torrent.behavior.body.sequential_disabled" = "Teile werden heruntergeladen, ohne diejenigen am Anfang des Downloads zu bevorzugen.";
+"torrent.behavior.title.sequential_disabled" = "Ohne sequenzielles Herunterladen";
+"torrent.behavior.title.seeding_disabled" = "Kein Seeden nach dem Download";
+"torrent.behavior.title.removal_disabled" = "Karte in der Liste behalten";
+"torrent.behavior.body.sequential_disabled" = "Die Position der Teile hat keinen Einfluss auf ihre Downloadpriorität.";
 "torrent.behavior.body.seeding_disabled" = "Die Dateifreigabe endet, sobald der Download abgeschlossen ist.";
-"torrent.behavior.body.removal_disabled" = "Die Download-Karte bleibt nach dem Download in der Liste.";
+"torrent.behavior.body.removal_disabled" = "Die Downloadkarte bleibt nach dem Download in der Liste.";
 
 // Behavior introduction and Pulsar update
 "behavior_intro.title" = "Passen Sie das Verhalten von Downloads an.";
 "behavior_intro.settings" = "Konfigurieren Sie das Entfernen von .torrent-Dateien, das Seeden nach dem Herunterladen, die automatische Warteschlangenverwaltung und weitere Optionen.";
-"behavior_intro.badge" = "Das Verhalten-Symbol links neben dem Downloadnamen erscheint, wenn Sie eine individuelle Einstellung wählen, die von der allgemeinen Einstellung abweicht.";
+"behavior_intro.badge" = "Das Symbol „Verhalten“ erscheint links neben dem Downloadnamen, wenn Sie eine Einstellung wählen, die von der allgemeinen Einstellung abweicht.";
 "behavior_intro.analysis" = "Bei aktivierter automatischer Warteschlangenverwaltung erscheint das Symbol auch während der Geschwindigkeitsanalyse.";
 "behavior_intro.got_it" = "Verstanden";
 "update_message.1_0_7.title" = "Neu in Shatl 1.0.7 — Pulsar";
@@ -703,7 +703,7 @@
 "update_message.1_0_7.location" = "Alle diese Einstellungen finden Sie im Bereich „Verhalten“.";
 "update_message.1_0_7.configure" = "Verhalten konfigurieren";
 
-"menu.debug.preview_behavior_introduction" = "Einführung zum Verhalten anzeigen";
+"menu.debug.preview_behavior_introduction" = "Einführung für „Verhalten“ anzeigen";
 
 "settings.downloads.rate_limits.title" = "Geschwindigkeitslimits";
 "settings.downloads.rate_limits.download" = "Download";
@@ -732,12 +732,15 @@
 "bottom_status.download" = "Downloadgeschwindigkeit auf %@ begrenzt";
 "bottom_status.upload" = "Uploadgeschwindigkeit auf %@ begrenzt";
 "bottom_status.limit.shared" = "Das Limit gilt für alle Downloads zusammen.";
-"bottom_status.limit.settings" = "Du kannst es unter Einstellungen → Downloads ändern.";
+"bottom_status.download.settings" = "Sie sehen diese Meldung, weil im Bereich „Downloads“ die Downloadgeschwindigkeit begrenzt ist.";
+"bottom_status.upload.settings" = "Sie sehen diese Meldung, weil im Bereich „Downloads“ die Uploadgeschwindigkeit begrenzt ist.";
 "bottom_status.quit.title" = "Automatisches Beenden ist aktiviert";
 "bottom_status.quit.message" = "Die App wird beendet, sobald das Herunterladen abgeschlossen ist. Die Dateifreigabe wird beendet.";
+"bottom_status.quit.settings" = "Sie sehen diese Meldung, weil im Bereich „Verhalten“ die Option „App beenden“ aktiviert ist.";
 "bottom_status.sleep.title" = "Der Mac bleibt wach";
 "bottom_status.sleep.message" = "Beim Herunterladen oder Überprüfen von Dateien wechselt der Mac nicht automatisch in den Ruhezustand.";
 "bottom_status.sleep.battery" = "Auf einem Laptop kann dies den Akkuverbrauch erhöhen.";
+"bottom_status.sleep.settings" = "Sie sehen diese Meldung, weil im Bereich „Verhalten“ die Option „Ruhezustand des Mac erlauben“ deaktiviert ist.";
 
 "automatic_quit.pause_hint" = "Bewegen Sie den Zeiger auf die Taste, um den Countdown anzuhalten.";
 "automatic_quit.resume_hint" = "Bewegen Sie den Zeiger von der Taste weg, um den Countdown fortzusetzen.";
@@ -750,7 +753,7 @@
 "automatic_quit.notification.title" = "Automatisches Beenden";
 "automatic_quit.notification.body" = "Der Download ist abgeschlossen. Die App wurde beendet.";
 "automatic_quit.receipt.title" = "Verhalten";
-"automatic_quit.receipt.body" = "%@ wurde die App nach Abschluss der Downloads automatisch beendet, wie in den Verhaltenseinstellungen festgelegt.";
+"automatic_quit.receipt.body" = "%@ wurde die App nach Abschluss der Downloads automatisch beendet, wie im Bereich „Verhalten“ festgelegt.";
 "automatic_quit.receipt.day.0" = "Heute";
 "automatic_quit.receipt.day.1" = "Gestern";
 "automatic_quit.receipt.day.2" = "Vorgestern";

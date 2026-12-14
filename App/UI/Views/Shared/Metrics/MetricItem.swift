@@ -35,7 +35,6 @@ struct MetricItem: View {
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     var iconColorOverride: Color? = nil
     var isAnalysis = false
-    var usesBehaviorColors = false
     var speedPalette: SpeedMetricPalette? = nil
     var showsSpeedBadge = false
     /// The number and unit hide; a chevron before the icon says so.
@@ -195,7 +194,6 @@ struct MetricItem: View {
     }
 
     private var unitColor: Color {
-        if usesBehaviorColors { return Colors.statusBadgeBehaviorActiveDefault }
         if let cellPalette { return cellPalette.label }
         return isMuted ? Colors.typographySecondary : Colors.typographyTertiary
     }
@@ -215,8 +213,7 @@ struct MetricItem: View {
     }
 
     private var numberColor: Color {
-        if usesBehaviorColors { return Colors.statusTextBehaviorDefault }
-        return isAnalysis ? Colors.typographyTertiary : (cellPalette?.label ?? Colors.typographyPrimary)
+        isAnalysis ? Colors.typographyTertiary : (cellPalette?.label ?? Colors.typographyPrimary)
     }
 
     @ViewBuilder
@@ -246,12 +243,11 @@ struct MetricItem: View {
 }
 
 extension Typography {
-    /// A metric's icon. The tortoise, the hare and the bolt are drawn a size
-    /// smaller, as they are wider and heavier than the figures; the Settings
-    /// legend of speed colours draws them the same way.
+    /// The tortoise and hare are wider and heavier than the figures.
+    /// Draw them a size smaller both here and in the Settings legend.
     static func metricIcon(_ iconName: String) -> TextStyle {
         switch iconName {
-        case "tortoise.fill", "hare.fill", "bolt.fill":
+        case "tortoise.fill", "hare.fill":
             groupSemibold
         default:
             metricSemibold
