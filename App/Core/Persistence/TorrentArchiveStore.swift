@@ -7,11 +7,9 @@ import Foundation
 /// The archive does not depend on the user's original source file.
 actor TorrentArchiveStore {
     nonisolated let directories: DataDirectories
-    private let fileManager: FileManager
 
-    init(directories: DataDirectories, fileManager: FileManager = .default) {
+    init(directories: DataDirectories) {
         self.directories = directories
-        self.fileManager = fileManager
     }
 
     func destinationURL(for torrentID: UUID) throws -> URL {
@@ -29,27 +27,11 @@ actor TorrentArchiveStore {
         directories.archivedTorrentsDirectoryURL.appendingPathComponent(relativePath, isDirectory: false)
     }
 
-    func removeArchive(for torrentID: UUID) async {
-        let url = directories.archivedTorrentsDirectoryURL
-            .appendingPathComponent(relativeArchivePath(for: torrentID), isDirectory: false)
-        if fileManager.fileExists(atPath: url.path) {
-            try? fileManager.removeItem(at: url)
-        }
+    func inspectArchive(for id: UUID, afterLookup: (@Sendable () -> Void)? = nil) -> SessionArtifactInspection {
+        SessionArtifactInspection.inspect(.torrent, in: directories, id: id, afterLookup: afterLookup)
     }
 
-    func cleanupOrphanedArchives(validTorrentIDs: Set<UUID>) async {
-        let validFileNames = Set(validTorrentIDs.map { relativeArchivePath(for: $0) })
-        let directoryURL = directories.archivedTorrentsDirectoryURL
-
-        guard let items = try? fileManager.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil
-        ) else {
-            return
-        }
-
-        for item in items where !validFileNames.contains(item.lastPathComponent) {
-            try? fileManager.removeItem(at: item)
-        }
+    func cleanupOrphanedArchives(validTorrentIDs: Set<UUID>) async -> SessionArtifactInspection {
+        SessionArtifactInspection.inspect(.torrent, in: directories, protecting: validTorrentIDs)
     }
 }

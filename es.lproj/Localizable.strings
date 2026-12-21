@@ -4,6 +4,8 @@
 "common.choose" = "Elegir";
 "common.ok" = "Aceptar";
 "common.cancel" = "Cancelar";
+"folder.picker.failure.title" = "No se ha podido recordar la carpeta seleccionada";
+"folder.picker.failure.message" = "No se ha podido guardar el acceso a esta carpeta. Haz clic en «Reintentar» o cancela la selección y elige otra carpeta.";
 "common.delete" = "Eliminar";
 "common.or" = "O";
 
@@ -49,6 +51,29 @@
 "session.load.unreadable.message" = "La lista de descargas guardada está dañada o no está disponible. Los archivos descargados siguen en el disco. Si inicias con una lista vacía, la lista anterior se eliminará sin posibilidad de recuperarla.";
 "session.load.unsupported.title" = "No se pudo abrir la lista de descargas.";
 "session.load.unsupported.message" = "La lista la guardó otra versión de Shatl. Instala la última versión y la lista se abrirá. Los archivos descargados siguen en el disco. Si inicias con una lista vacía, la lista guardada se eliminará.";
+"session.stop.disk_wait.title" = "La descarga tarda más de lo habitual en detenerse";
+"session.stop.disk_wait.message" = "Es posible que el disco aún no esté listo. Comprueba la conexión o espera un poco más.";
+"session.persistence.unconfirmed.title" = "No se ha podido comprobar si se han guardado los cambios";
+"session.persistence.unconfirmed.message" = "Es posible que no se pueda acceder a la carpeta que contiene la lista de descargas. Haz clic en «Comprobar de nuevo».";
+"session.persistence.quit_dialog.unconfirmed_message" = "Es posible que no se pueda acceder a la carpeta que contiene la lista de descargas. Si sales ahora, algunas descargas podrían volver a su estado anterior la próxima vez que abras la app.";
+"session.persistence.stop_unconfirmed.title" = "No se ha podido comprobar si se ha detenido la descarga";
+"session.persistence.stops_unconfirmed.title" = "No se ha podido comprobar si se han detenido todas las descargas";
+"session.persistence.stop_changed.title" = "Ha cambiado el estado de la descarga";
+"session.persistence.stop_changed.message" = "El estado de la descarga cambió mientras se comprobaba la lista. Revisa la tarjeta de la descarga y, si es necesario, vuelve a pulsar «Detener».";
+"session.persistence.stops_changed.title" = "Ha cambiado el estado de algunas descargas";
+"session.persistence.stops_changed.message" = "Revisa las tarjetas de las descargas y, si es necesario, vuelve a pulsar «Detener».";
+"session.persistence.stop.title" = "La descarga no se ha detenido";
+"session.persistence.stop.named_title" = "No se ha podido detener la descarga «%@»";
+"session.persistence.stops.title.one" = "No se ha podido detener %lld descarga";
+"session.persistence.stops.title.other" = "No se han podido detener %lld descargas";
+"session.persistence.stop.message" = "No se han podido guardar los cambios en la lista de descargas. Comprueba el espacio libre y el acceso a la carpeta que contiene la lista. Después, haz clic en «Comprobar de nuevo» y vuelve a intentar detener la transferencia.";
+"session.persistence.full.title" = "No se ha podido guardar la lista de descargas";
+"session.persistence.full.message" = "No hay espacio suficiente en el disco. Libera espacio y haz clic en «Comprobar de nuevo».";
+"session.persistence.stop_full.message" = "No hay espacio suficiente en el disco para guardar la lista de descargas. Libera espacio y vuelve a detener la descarga.";
+"session.persistence.stops_full.message" = "No hay espacio suficiente en el disco para guardar la lista de descargas. Libera espacio y vuelve a detener estas descargas.";
+"session.persistence.full.named_message" = "No hay espacio suficiente en el disco «%@». Libera espacio y haz clic en «Comprobar de nuevo».";
+"session.persistence.stop_full.named_message" = "No hay espacio suficiente en el disco «%@» para guardar la lista de descargas. Libera espacio y vuelve a detener la descarga.";
+"session.persistence.stops_full.named_message" = "No hay espacio suficiente en el disco «%@» para guardar la lista de descargas. Libera espacio y vuelve a detener estas descargas.";
 "session.persistence.save_failed.title" = "No se pueden guardar los cambios";
 "session.persistence.background_failed.message" = "El disco está lleno o no hay acceso a la carpeta de datos. Libera espacio y pulsa «Comprobar de nuevo».";
 "session.persistence.line.check_again" = "Comprobar de nuevo";
@@ -76,8 +101,6 @@
 "session.persistence.change_folder_failed.message" = "No se pudo guardar el acceso a la carpeta elegida. La descarga conserva su carpeta anterior. Comprueba el espacio libre y los permisos de escritura y pulsa «Descargar en otra carpeta…».";
 
 "onboarding.action.next" = "Siguiente";
-"onboarding.action.not_now" = "Ahora no";
-"onboarding.action.help_development" = "Ayudar a mejorar";
 "onboarding.action.close" = "Cerrar";
 "onboarding.action.settings" = "Ajustes";
 "onboarding.action.get_started" = "Empezar";
@@ -88,8 +111,6 @@
 "onboarding.expanded_card.description.prefix" = "Haz clic en el botón ";
 "onboarding.expanded_card.description.suffix" = " de la esquina superior derecha para ver más datos: seeds, peers, tamaño y subida. Vuelve a hacer clic para contraer la tarjeta.";
 "onboarding.expanded_card.demo_title" = "Así se ve una descarga";
-"onboarding.data.title" = "¿Compartir estadísticas anónimas?";
-"onboarding.data.description" = "Puedes ayudar a entender si Shatl es útil para las personas. Se envía un informe como máximo una vez a la semana.";
 "onboarding.done.title" = "Todo listo.";
 "onboarding.done.description" = "También encontrarás en Ajustes:";
 "onboarding.done.metrics.caption" = "Elige cómo se muestran los números: redondeados o exactos.";
@@ -110,10 +131,12 @@
 "torrent.action.download_to_another_folder" = "Descargar en otra carpeta…";
 "torrent.action.recheck_folder" = "Comprobar de nuevo";
 "torrent.action.checking" = "Comprobando…";
+"torrent.action.retry_stop" = "Volver a detener";
 "torrent.action.retry" = "Reintentar";
 "torrent.action.starting" = "Iniciando…";
 
 "torrent.status.downloading" = "Descargando";
+"torrent.status.stopping" = "Deteniéndose…";
 "torrent.status.stopped" = "Detenida";
 "torrent.status.saved" = "Guardada";
 "torrent.status.seeding" = "Compartiendo";
@@ -150,12 +173,15 @@
 "torrent.error.missing_content.single.named_message" = "El archivo de esta descarga no está en la carpeta «%@»: puede que se haya movido, renombrado o eliminado. Descárgalo de nuevo o quita la descarga de la lista.";
 "torrent.error.missing_content.single.notification" = "Puede que se haya movido, renombrado o eliminado. Puedes volver a descargarlo desde la lista de descargas.";
 "torrent.error.save_path_unavailable.title" = "La carpeta de descarga no está disponible";
+"torrent.error.folder_unconfirmed.message" = "No se ha podido verificar la carpeta de descarga. Es posible que se haya movido o sustituido. Vuelve a comprobar la carpeta o elige otra.";
 "torrent.error.save_path_unavailable.message" = "La carpeta de descarga no está disponible: puede que el disco donde está se haya desconectado o que la carpeta se haya eliminado. Conecta el disco y comprueba de nuevo, o descarga en otra carpeta.";
 "torrent.error.save_path_unavailable.named_message" = "La carpeta «%@» no está disponible: puede que el disco donde está se haya desconectado o que la carpeta se haya eliminado. Conecta el disco y comprueba de nuevo, o descarga en otra carpeta.";
+"torrent.error.save_path_unavailable.volume_message" = "La unidad «%@» no está disponible. Conéctala y haz clic en «Comprobar de nuevo» o descarga en otra carpeta";
 "torrent.error.save_path_unavailable.notification" = "Puede que el disco donde está se haya desconectado. Puedes comprobar la carpeta de nuevo o elegir otra en la lista de descargas.";
 "torrent.error.archive_identity.message" = "No se ha podido confirmar que los datos guardados del torrent correspondan a esta descarga. Quítala de la lista y vuelve a añadir el archivo .torrent o el enlace magnet original.";
 "torrent.error.not_found.title" = "Descarga no disponible";
 "torrent.error.not_found.message" = "Para que una descarga pueda continuar después de reiniciar, los datos de su torrent se guardan en tu Mac. Ya no están, así que esta descarga no puede continuar. Quítala de la lista y vuelve a añadir el archivo .torrent o el enlace magnet.";
+"torrent.error.stop_unconfirmed.message" = "No se ha podido confirmar que se haya detenido la descarga. Es posible que aún se estén transfiriendo datos. Intenta detener la descarga de nuevo.";
 "torrent.error.runtime.title" = "La descarga se ha detenido";
 "torrent.error.runtime.disk_full.message" = "El disco se quedó sin espacio y la descarga se detuvo. Libera espacio y vuelve a iniciarla.";
 "torrent.error.runtime.disk_full.named_message" = "El disco con la carpeta «%@» se quedó sin espacio y la descarga se detuvo. Libera espacio y vuelve a iniciarla.";
@@ -186,21 +212,37 @@
 "remove_dialog.choice.several.title.one" = "¿Eliminar %lld descarga?";
 "remove_dialog.choice.several.title.other" = "¿Eliminar %lld descargas?";
 "remove_dialog.choice.several.message" = "Si las quitas solo de la lista, los archivos descargados se quedarán en el disco. Si las eliminas con los archivos, se borrarán del disco para siempre.";
+"remove_dialog.choice.partial.message" = "Los archivos permanecerán en el disco. Para revisarlos en Finder, abre las carpetas de las descargas antes de quitar las descargas de la lista.";
 "remove_dialog.delete_with_files.several.title.one" = "¿Eliminar %lld descarga con sus archivos?";
 "remove_dialog.delete_with_files.several.title.other" = "¿Eliminar %lld descargas con sus archivos?";
 "remove_dialog.delete_with_files.several.message" = "Las descargas desaparecerán de la lista y sus archivos se borrarán del disco para siempre: no irán a la Papelera.";
 "add_torrent.cancel.title" = "¿Eliminar «%@»?";
 "add_torrent.cancel.message" = "La descarga todavía se está añadiendo. Si la eliminas ahora, dejará de añadirse; para descargarla, tendrás que volver a añadir el archivo .torrent o el enlace magnet.";
 
+"payload_deletion.detach_failed.title" = "No se ha podido confirmar que se haya detenido la descarga";
+"payload_deletion.detach_failed_group.title" = "No se ha podido confirmar que se hayan detenido todas las descargas";
+"payload_deletion.detach_failed.message" = "Se ha quitado la descarga de la lista. La transferencia de datos podría continuar. Sal de Shatl antes de eliminar los archivos.";
+"payload_deletion.detach_failed_group.message" = "Se han quitado las descargas de la lista. La transferencia de datos podría continuar. Sal de Shatl antes de eliminar los archivos.";
+"payload_deletion.checked.message" = "Se ha quitado la descarga de la lista tras la comprobación. Los archivos siguen en el disco. Abre la carpeta manualmente.";
+"payload_deletion.checked_group.message" = "Se han quitado las descargas de la lista tras la comprobación. Los archivos siguen en el disco. Abre la carpeta manualmente.";
 "payload_deletion.files_not_deleted.title" = "Los archivos no se eliminaron";
+"payload_deletion.protected.title" = "Algunos archivos siguen en el disco";
+"payload_deletion.protected.message" = "La descarga se quitó de la lista. Los archivos que otras descargas podrían necesitar se dejaron en su sitio.";
+"payload_deletion.protected_group.message" = "Las descargas se quitaron de la lista. Los archivos que otras descargas podrían necesitar se dejaron en su sitio.";
 "payload_deletion.partial_failure.title.one" = "No se eliminó %lld archivo";
 "payload_deletion.partial_failure.title.other" = "No se eliminaron %lld archivos";
 "payload_deletion.partial_failure.message" = "La descarga se quitó de la lista, pero no hay acceso a estos archivos o se modificaron después de descargarlos. Puedes eliminarlos en Finder.";
-"payload_deletion.cleanup_failure.title" = "Quedaron carpetas vacías";
+"payload_deletion.cleanup_failure.title" = "No se pudo verificar la carpeta de la descarga";
 "payload_deletion.engine_stop_failed.message" = "La descarga se quitó de la lista, pero sus archivos siguen en el disco: no se pudo detener de forma segura antes de eliminarlos. Puedes eliminarlos en Finder.";
 "payload_deletion.unresolved.message" = "La descarga se quitó de la lista, pero sus archivos siguen en el disco: no se pudo saber con certeza qué archivos le pertenecen. Puedes eliminarlos en Finder.";
 "payload_deletion.safety_refused.message" = "La descarga se quitó de la lista, pero sus archivos siguen en el disco: se modificaron después de descargarlos, así que eliminarlos automáticamente no es seguro. Puedes eliminarlos en Finder.";
-"payload_deletion.cleanup_failure.message" = "Los archivos de la descarga se eliminaron, pero quedaron algunas carpetas vacías: no hay acceso a ellas o se modificaron. Puedes eliminarlas en Finder.";
+"payload_deletion.cleanup_failure.message" = "La descarga se eliminó de la lista. Puede que la carpeta haya cambiado o ya no esté accesible. Si no sabes qué archivos pertenecen a la descarga, déjalos donde están.";
+"payload_deletion.verification_failed.message" = "La descarga se eliminó de la lista. No se pudo confirmar que los archivos y la carpeta sigan siendo los mismos. Si tienes dudas, deja los archivos donde están.";
+"payload_deletion.verification_and_removal_failed.message" = "La descarga se eliminó de la lista. No se pudieron verificar algunos archivos ni eliminar otros. Puede que no estén accesibles. Si tienes dudas, deja los archivos donde están.";
+"payload_deletion.several_verification.title" = "Puede que queden archivos en el disco";
+"payload_deletion.several_verification.message" = "Las descargas se eliminaron de la lista. No se pudieron verificar o eliminar todos los archivos. Puede que las carpetas hayan cambiado o ya no estén accesibles. Si no sabes qué archivos pertenecen a estas descargas, déjalos donde están.";
+"payload_deletion.several_folders.title" = "No se pudieron verificar las carpetas de las descargas";
+"payload_deletion.several_folders.message" = "Las descargas se eliminaron de la lista. Puede que las carpetas hayan cambiado o ya no estén accesibles. Si no sabes qué archivos pertenecen a estas descargas, déjalos donde están.";
 "payload_deletion.several.title" = "Algunos archivos no se eliminaron";
 "payload_deletion.several.message" = "Las descargas se quitaron de la lista, pero algunos de sus archivos o carpetas siguen en el disco: no hay acceso a ellos, se modificaron después de descargarlos o una descarga no se pudo detener de forma segura. Puedes eliminarlos en Finder.";
 
@@ -310,6 +352,8 @@
 "add_torrent.error.duplicate.named_message" = "La descarga «%@» ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: cierra esta ventana y búscala en la lista.";
 "add_torrent.error.duplicate.in_list.message" = "Esta descarga ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: haz clic en «Mostrar en la lista» para ir a ella.";
 "add_torrent.error.duplicate.in_list.named_message" = "La descarga «%@» ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: haz clic en «Mostrar en la lista» para ir a ella.";
+"add_torrent.error.list_save.title" = "No se pudo guardar la descarga en la lista";
+"add_torrent.error.list_save.message" = "Comprueba que haya espacio libre y que tengas permiso para escribir en la carpeta que contiene la lista de descargas. Luego haz clic en «Reintentar».";
 "add_torrent.error.archive.message" = "No se pudo guardar el archivo .torrent de esta descarga. Comprueba que haya espacio libre en el disco y que tengas permiso de escritura en la carpeta de datos. Luego vuelve a guardarlo.";
 "add_torrent.error.generic.title" = "No se pudo preparar la descarga.";
 "add_torrent.error.generic.title.several" = "No se pudo preparar «%@».";
@@ -340,36 +384,16 @@
 "menu.debug.runtime_error.files_missing" = "Faltan archivos";
 "menu.debug.runtime_error.other" = "Error interno";
 
-"settings.data.section" = "Estadísticas de uso";
-"settings.data.help_development" = "Enviar estadísticas anónimas";
-"settings.data.sent_data" = "Datos que se enviarán";
-"settings.data.sent_data.description" = "Puedes ver qué contiene el informe";
-"settings.data.sent_data.show" = "Mostrar";
-"settings.data.status.never_sent.enabled" = "Aún no se ha enviado ningún informe.";
-"settings.data.status.never_sent.disabled" = "No se ha enviado ningún informe: el envío está desactivado.";
-"settings.data.status.sent_today.enabled" = "Último informe enviado hoy.";
-"settings.data.status.sent_today.disabled" = "Último informe enviado hoy. El envío está desactivado.";
-"settings.data.status.sent_yesterday.enabled" = "Último informe enviado ayer.";
-"settings.data.status.sent_yesterday.disabled" = "Último informe enviado ayer. El envío está desactivado.";
-"settings.data.status.sent_two_days_ago.enabled" = "Último informe enviado anteayer.";
-"settings.data.status.sent_two_days_ago.disabled" = "Último informe enviado anteayer. El envío está desactivado.";
-"settings.data.status.sent_earlier.enabled" = "Último informe enviado %@ (%@).";
-"settings.data.status.sent_earlier.disabled" = "Último informe enviado %@ (%@). El envío está desactivado.";
+"settings.data.retirement.title" = "Ya no se recopilan estadísticas de inicio.";
+"settings.data.retirement.message" = "Gracias a tu apoyo, está claro que Shatl ha encontrado su público. Ya no hace falta recopilar estadísticas de inicio.";
+"settings.data.retirement.thanks" = "Si permitiste el envío de estadísticas, ¡muchas gracias!";
+"settings.data.retirement.deleted" = "Todos los informes recibidos anteriormente se eliminaron del servidor el %@.";
+"settings.data.retirement.hide" = "Ocultar la sección «Datos»";
 "settings.data.status.age.week" = "hace una semana";
 "settings.data.status.age.month" = "hace un mes";
 "settings.data.status.age.half_year" = "hace medio año";
 "settings.data.status.age.year" = "hace un año";
 "settings.data.status.age.year_and_half" = "hace un año y medio";
-"settings.data.collects.title" = "Se envía:";
-"settings.data.collects.launch_count" = "Número de inicios";
-"settings.data.collects.app_version" = "Versión de la app";
-"settings.data.collects.interface_language" = "Idioma de la interfaz";
-"settings.data.does_not_collect.title" = "No se envía:";
-"settings.data.does_not_collect.torrents_and_links" = "Torrents y enlaces";
-"settings.data.does_not_collect.file_names_and_paths" = "Rutas de archivos";
-"settings.data.does_not_collect.file_contents" = "Contenido de archivos";
-"settings.data.caption" = "Las estadísticas muestran cuántas personas usan Shatl; esto ayuda a decidir si vale la pena seguir manteniendo la app y publicando actualizaciones.";
-"settings.data.caption.technical" = "El informe también incluye un identificador aleatorio de instalación y la semana del informe: con ellos, los informes semanales se combinan en estadísticas generales.";
 
 "settings.downloads.performance.section" = "Modo de rendimiento";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -535,6 +559,17 @@
 "settings.behavior.remove_torrent.permanently" = "Permanentemente";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "Se conservó el archivo «%@»";
+"original_removal.kept.count.one" = "Se conservó %d archivo";
+"original_removal.kept.count.few" = "Se conservaron %d archivos";
+"original_removal.kept.count.many" = "Se conservaron %d archivos";
+"original_removal.kept.count.other" = "Se conservaron %d archivos";
+"original_removal.kept.otherDownload.one" = "Se añadió la descarga. Otra descarga necesita este archivo.";
+"original_removal.kept.otherDownload.several" = "Se añadieron las descargas. Otras descargas necesitan estos archivos.";
+"original_removal.kept.addedDownload.one" = "Se añadió la descarga. La nueva descarga necesita este archivo.";
+"original_removal.kept.addedDownload.several" = "Se añadieron las descargas. Las nuevas descargas necesitan estos archivos.";
+"original_removal.kept.unconfirmedRemoval.one" = "Se añadió la descarga. No se pudo comprobar si se puede eliminar este archivo sin perder datos.";
+"original_removal.kept.unconfirmedRemoval.several" = "Se añadieron las descargas. No se pudo comprobar si se pueden eliminar estos archivos sin perder datos.";
 "original_removal.title.trash.one" = "No se pudo mover el archivo .torrent a la papelera";
 "original_removal.title.trash.several" = "No se pudieron mover los archivos .torrent a la papelera";
 "original_removal.title.permanently.one" = "No se pudo eliminar el archivo .torrent";

@@ -47,6 +47,29 @@ final class TorrentListSightTests: XCTestCase {
         XCTAssertEqual(underToolbar.origin(following: tall), 47)
     }
 
+    @MainActor
+    func testCardFramesSurviveWindowClosureButNotFilteringOrRemoval() {
+        let first = UUID(), second = UUID()
+        let frame = CGRect(x: 8, y: 8, width: 424, height: 91)
+        var frames = TorrentListCardFrames()
+        frames.set(frame, for: first)
+        frames.updateList([first, second])
+        frames.set(frame.offsetBy(dx: 0, dy: 99), for: second)
+        for _ in 0..<3 {
+            frames.didDisappear(first)
+            frames.didDisappear(second)
+            XCTAssertEqual(frames.viewport(top: 0, bottom: 150, direction: 0)?.visible, [first, second])
+        }
+        frames.updateList([second])
+        XCTAssertEqual(frames.viewport(top: 0, bottom: 150, direction: 0)?.visible, [second])
+        frames.set(frame, for: first)
+        frames.didDisappear(first)
+        XCTAssertEqual(frames.viewport(top: 0, bottom: 150, direction: 0)?.visible, [second])
+        frames.didDisappear(second)
+        frames.updateList([])
+        XCTAssertNil(frames.viewport(top: 0, bottom: 150, direction: 0))
+    }
+
     func testListNeverLeavesItsEnds() {
         XCTAssertEqual(sight(origin: 100).clamped(-40), 0)
         XCTAssertEqual(sight(origin: 100).clamped(900), 360)
@@ -132,6 +155,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         }
     }
 
+    @MainActor
     private struct HostedList {
         let store: AppStore
         let records: [TorrentRecord]
@@ -152,6 +176,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
     private func makeList(
         cards: Int = 8,
         bottomPadding: CGFloat = BottomChipLayout.standardListBottomPadding,
+        usesViewport: Bool = false,
         dockSpeedBadges: DockSpeedBadgeController? = nil
     ) async throws -> HostedList {
         let records = (0..<cards).map { index in
@@ -166,7 +191,17 @@ final class TorrentListScrollFollowTests: XCTestCase {
         let size = NSSize(width: 440, height: 440)
         let padding = BottomPadding(bottomPadding)
         let hosting = NSHostingView(
-            rootView: PaddedList(padding: padding)
+            rootView: Group {
+                if usesViewport {
+                    TorrentListViewport(summaryVisibility: bundle.store.torrentTransferSummary.visibility,
+                                        searchText: "", onRemoveSelected: {})
+                        .overlay(alignment: .bottom) {
+                            BottomStatusPanel(model: bundle.store.torrentListStatus, isListVisible: true, locale: .system)
+                        }
+                } else {
+                    PaddedList(padding: padding)
+                }
+            }
                 .environment(\.dockSpeedBadgeController, dockSpeedBadges)
                 .environmentObject(bundle.store)
                 .frame(width: size.width, height: size.height)
@@ -260,6 +295,41 @@ final class TorrentListScrollFollowTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(150))
             XCTAssertTrue(transactions.contains { $0.0 == expanded && $0.1 },
                           "The observer must deliver the changed expansion state in an animated transaction")
+        }
+    }
+
+    func testReopeningAtTheSameSizeKeepsVisibleRowsAndAnimatesFirstCollapse() async throws {
+        let list = try await makeList(cards: 14, bottomPadding: BottomChipLayout.modernListBottomPadding)
+        defer { list.window.close() }
+        let conductor = list.store.rowUpdateConductor
+        XCTAssertTrue(list.window.occlusionState.contains(.visible))
+        let id = try XCTUnwrap(conductor.motionViewport?()?.visible.first)
+        for expanded in [false, true] {
+            if expanded {
+                list.store.toggleExpanded(for: id)
+                try await Task.sleep(for: .seconds(1))
+            }
+            let visible = try XCTUnwrap(conductor.motionViewport?()?.visible)
+            XCTAssertTrue(visible.contains(id))
+            let before = list.end
+            list.window.close()
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertNil(conductor.motionViewport?())
+            list.window.orderFrontRegardless()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(conductor.motionViewport?()?.visible, visible)
+            XCTAssertEqual(list.end, before, accuracy: 1)
+            if expanded {
+                list.store.toggleExpanded(for: id)
+                var heights: [CGFloat] = []
+                let start = CACurrentMediaTime()
+                while CACurrentMediaTime() - start < 0.8 {
+                    heights.append(list.end)
+                    try await Task.sleep(for: .milliseconds(8))
+                }
+                let after = list.end
+                XCTAssertTrue(heights.contains { $0 > after + 2 && $0 < before - 2 })
+            }
         }
     }
 
@@ -431,6 +501,32 @@ final class TorrentListScrollFollowTests: XCTestCase {
         XCTAssertLessThan(list.offset, before - 60, "The list has come down by the card that left")
     }
 
+    func testRemovingSelectedExpandedLastCardGlidesWhenAllRemainingCardsFit() async throws {
+        let list = try await makeList(cards: 5)
+        defer { list.window.close() }
+        let id = try XCTUnwrap(list.records.last?.id)
+        XCTAssertTrue(list.store.clickTorrent(id: id, .plain, visibleTorrentIDs: list.store.torrentRowIDs))
+        list.store.toggleExpanded(for: id)
+        try await Task.sleep(for: .seconds(Motion.cardLayoutDuration * 2 + 0.2))
+        try await scrollToEnd(list)
+        let before = list.offset
+        XCTAssertGreaterThan(before, 90)
+
+        // Observe before the command. AppKit can clamp the clip before
+        // removeTorrent returns, too early for polling after the await.
+        let moves = Moves(of: list.scroll)
+        defer { moves.stop() }
+        await list.store.removeTorrent(id: id, policy: .removeFromListOnly)
+        try await Task.sleep(for: .seconds(1))
+
+        XCTAssertEqual(list.store.torrents.count, 4)
+        XCTAssertEqual(list.end, 0, accuracy: 1)
+        XCTAssertEqual(list.offset, 0, accuracy: 1)
+        let positions = [before] + moves.all.map(\.offset) + [list.offset]
+        let largestStep = zip(positions, positions.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+        XCTAssertLessThan(largestStep, before * 0.6, "The old scroll range must survive the first layout")
+    }
+
     /// A list barely taller than its window, at its end, and a card leaves
     /// its middle: what is left fits the window. The list went to its top
     /// in one frame in the owner's window; it glides there.
@@ -449,6 +545,35 @@ final class TorrentListScrollFollowTests: XCTestCase {
         XCTAssertLessThan(longestJump(in: samples), 15, "The list came to its top in a glide")
         let early = try XCTUnwrap(samples.last { $0.time < 0.08 })
         XCTAssertGreaterThan(early.offset, before - 25, "The list has barely set off")
+    }
+
+    func testCentralStatusPanelDoesNotMoveTheEndWithOrWithoutSpeedChips() async throws {
+        let list = try await makeList(usesViewport: true)
+        defer { list.window.close() }
+        let panel = list.store.torrentListStatus
+        let originalEnd = list.end
+        for hasChips in [false, true] {
+            list.store.torrentTransferSummary.visibility.update(hasChips: hasChips)
+            try await Task.sleep(for: .milliseconds(700))
+            try await scrollToEnd(list)
+            let end = list.end
+            if #available(macOS 27.0, *), hasChips {
+                let extra = BottomChipLayout.modernListBottomPadding - BottomChipLayout.standardListBottomPadding
+                XCTAssertEqual(end, originalEnd + extra, accuracy: 1)
+            } else {
+                XCTAssertEqual(end, originalEnd, accuracy: 1)
+            }
+            let moves = Moves(of: list.scroll)
+            defer { moves.stop() }
+            for visible in [true, false] {
+                panel.sleepChanged(visible)
+                XCTAssertEqual(panel.visibility.isVisible, visible)
+                try await Task.sleep(for: .milliseconds(700))
+                XCTAssertEqual(list.end, end, accuracy: 1)
+                XCTAssertEqual(list.offset, end, accuracy: 1)
+            }
+            XCTAssertTrue(moves.all.allSatisfy { abs($0.offset - end) < 1 })
+        }
     }
 
     /// The speed chips go, and the room under the last card goes with them.
@@ -486,6 +611,21 @@ final class TorrentListScrollFollowTests: XCTestCase {
         XCTAssertEqual(list.offset, list.end, accuracy: 1, "The list stands at its new end")
         XCTAssertEqual(list.offset, before + gained, accuracy: 1)
         XCTAssertLessThan(longestJump(in: samples), 15, "The list went down in a glide")
+    }
+
+    func testShrinkingPaddingDuringEndTrackingReleasesTemporaryRoom() async throws {
+        let list = try await makeList(cards: 14)
+        defer { list.window.close() }
+        try await scrollToEnd(list)
+        let originalEnd = list.end
+        list.padding.value = BottomChipLayout.modernListBottomPadding
+        // Reverse on the first layout that contains the new padding.
+        let grew = await waitForCondition(timeoutNanoseconds: 2_000_000_000) { list.end > originalEnd + 1 }
+        XCTAssertTrue(grew)
+        list.padding.value = BottomChipLayout.standardListBottomPadding
+        try await Task.sleep(for: .seconds(Motion.mainContentModeDuration + 1.6))
+        XCTAssertEqual(list.end, originalEnd, accuracy: 1)
+        XCTAssertEqual(list.offset, originalEnd, accuracy: 1)
     }
 
     /// A list at its top stays there when the chips come, and one scrolled
@@ -617,6 +757,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
 /// recording, October 2026).
 @MainActor
 final class TorrentListScrollUnderTheBarTests: XCTestCase {
+    @MainActor
     private struct MainWindow {
         let store: AppStore
         let records: [TorrentRecord]

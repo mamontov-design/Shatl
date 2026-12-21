@@ -28,9 +28,10 @@ final class SpeedDisplayLocationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let storage = PreferencesStore(userDefaults: defaults)
         for location in SpeedDisplayLocation.allCases {
-            var preferences = Preferences.defaultValue
+            let previous = storage.load()
+            var preferences = previous
             preferences.speedDisplayLocation = location
-            storage.save(preferences)
+            XCTAssertTrue(storage.save(preferences, replacing: previous))
             XCTAssertEqual(storage.load(), preferences)
         }
     }

@@ -1,0 +1,80 @@
+{
+  "revision": "c59880b35b70b3eff5521dd70abcb83786740502",
+  "tree": "5bb90f0db36d2b9cfaa0aaa5535d69def454be91",
+  "archive": "091cf29a137ffcbae54d6be92b4e93b18acff5f303496d2c7b106704eeb00a53",
+  "sparkle": {
+    "revision": "6276ba2b404829d139c45ff98427cf90e2efc59b",
+    "archive": "b83e37436774556ed055e0244b297ef2c790e0737393bf65bf495fcbba6eed65"
+  },
+  "sources": {
+    "App/Integrations/Notifications/MacNotificationAuthorizationRequester.swift": {
+      "after": "704d93bd407b163397d26cb01e8a183fdd2a9fcc9efdcde124a5537328470d4c",
+      "before": "81a837f30641e89f4e8796644f9d6e5d55d523a621e9c86ff0a954fe6e3a90a1",
+      "mode": "100644"
+    },
+    "App/Integrations/Notifications/MacTorrentUserEventNotifier.swift": {
+      "after": "856fe91290c37d1a03c93d858eae142ed3cf7408780d1f51e0b0305e70ceefdf",
+      "before": "bfefc6a1293cb5559079ac98fc095f26cc7b1acaf3cbaf657c2cf0ff03ac647e",
+      "mode": "100644"
+    },
+    "App/Integrations/UpdateController.swift": {
+      "after": "d1ae7bffde5eb15b9239a9618325e5545b148b32b246929df98526679af3450f",
+      "before": "8f1dbb749ced853cd7fcce3599281c10a7924e10862e7a60e974c5980e4df7f3",
+      "mode": "100644"
+    },
+    "App/Lifecycle/ApplicationDelegate.swift": {
+      "after": "133901702963f4a7467b283ee077a4af3918c5198fb5b4f42c926db17539ae55",
+      "before": "6cbdddc1e2c2ebe935044995373c6f61f88d8746c63600398bd45a632e7077f2",
+      "mode": "100644"
+    },
+    "App/Startup/DesktopApplication.swift": {
+      "after": "426b2e1852b7331ebc3dd5d3bd77cb5bc3d8918e1ba75d52bccc2a530f4070a7",
+      "before": "947ad38b245b24a701433e274344bbb5873ffd79376be05c3abbc29becc2ce1d",
+      "mode": "100644"
+    },
+    "App/Startup/RuntimeEnvironment.swift": {
+      "after": "998afe4ec6ed1212f9bc762ce8e15820da253b48063ae2975a5ced82fb8fef48",
+      "before": "19c5f616dc5795ed34a37a2e54c281479279af8f399cd01dddeac23b54b3b8f1",
+      "mode": "100644"
+    },
+    "App/UI/Views/Main/MainWindowView.swift": {
+      "after": "5a457554f43e478062dbe5aaad051f2b5b641f8687e45f4b039ce2260dbbbd2f",
+      "before": "6d72c124cf5b220461d1dce2adfec8d5cb9efc9c36eedccd06184e165836aba8",
+      "mode": "100644"
+    }
+  },
+  "tools": {
+    "Docs/Development/TestingGuide.md": "f30ed58b60de1202f8642d9dcd4ba739a32d0b98074376bf9acf1c5a09c09ff4",
+    "Scripts/Diagnostics/HostedXCTest/CandidateIsolationTests.swift.in": "4628d1ef929d6a7a65daa778e18e48d7af5377a9fa6d6d232f8bde72b686c932",
+    "Scripts/Diagnostics/HostedXCTest/CandidateObserver.swift.in": "890245e583ab1cdeae162189a6a8a145b74a5e74689cfaab969de8131dd5a2c3",
+    "Scripts/Diagnostics/HostedXCTest/HostObserver.swift.in": "d61bdce958f169451f5535fbc0cd592ec88c84c5c7a39db9e19fca7702cabb4a",
+    "Scripts/Diagnostics/HostedXCTest/HostedIsolationTests.swift.in": "b3042464e1d91da3770e2f0855b27a5fff1aea7216d43977feab1c28061bdb20",
+    "Scripts/Diagnostics/HostedXCTest/baseline.json": "a931b4748fdd267e3157abc166a478a7f7ad65e504de7651af436c839e656667",
+    "Scripts/Diagnostics/HostedXCTest/candidate.py": "7a7d7abbad5b09c23e7afabc25e5c513897840dfd821d5abeefa03794063811a",
+    "Scripts/Diagnostics/HostedXCTest/hosted_xctest.py": "60f56bbfe48548ac7f3b0ad832ad57a09c8671ac97bf17e5889aff1f17b1b45b",
+    "Scripts/Diagnostics/HostedXCTest/prepare_host.py": "1e679fdcebefc0adae0d6888f142cf9ac12dd8b75a1b720b3f2848163ff26fb6",
+    "Scripts/Diagnostics/HostedXCTest/self_test.py": "f0b76c56c365b24e573113b5247058e8fd19807eb8a0af4065e48be5e8a44915",
+    "Scripts/Diagnostics/HostedXCTest/verify_product.py": "7ec0959db8504155a5d10d01cb78d1b51915fef703a7614f98ff3c239fa4fe48",
+    "Scripts/Diagnostics/HostedXCTest/verify_results.py": "6b65fff92db4633f69d875ca0c81ec1381c2d4ef6e9dcc91dd12a523d5567ab5",
+    "Scripts/release-check.sh": "a1223f20ee7211e58874d2d1f06aa1649769657f850376f2be1cdbcf2b15ea1a"
+  },
+  "fragments": {
+    "APPEAR": "2809aac7bfa77862042efb4aac364a6c99533898da55557f8e580e4d7714b6c0",
+    "AUTH": "e8f6129248a11305baea08f60383878421a8f11d82dfb9648238b2539bd2fbfb",
+    "AUTO": "620e56e848b833c1b66c634f715d2da1162fe8db4f6e4e70f0858c4879ed50d4",
+    "BADGE": "a5ce26bda06e0a4f19b79f4d9d3a5acc5f068c2fa5211fcf56a93fb051347f0e",
+    "CHECK": "9d049f6a9c22681bb906af1a95fc042c6f9451ce79b85ba59d2d2c98dd06b885",
+    "INITIAL_FLAG": "05330b3c21053bbebdc808e68b772637908891fc80b6f73a1affd402ba2e17a6",
+    "INSTALL": "175cdf83951f1e73c7f40070315974c98e21a143e7ca11a7bfc2d40e7ac49241",
+    "NOTIFIER": "0f25d5e2727c3e770bdfc2cc906795fc46a79d14af7b350b0da5340ed0102dbb",
+    "PRESENTATION": "3d7631d71600eac7e44d88f980d9f3dc42ccfe583074b182264e97c88a39e715",
+    "RECOVER": "b819cc9c46e37dfc0fe0f228746b75fb67675edf0a53efbef952eb01c4917411",
+    "REGISTER": "e20ba3dd68d75d83521dbe97faa5ebf2e4df73cde3413daf100a121a1cc09c18",
+    "RUNTIME_INPUT": "e20ba3dd68d75d83521dbe97faa5ebf2e4df73cde3413daf100a121a1cc09c18",
+    "SERVICES": "91cb178a55b4f1afb548c975d563515372d46a4f074775c7f4aa0270cd94a1fb",
+    "UPDATER": "c0d7d2158ce2c3d1a0fff1b4a424180f3275e9a45d7e14ed14a8cb73d8f51703",
+    "WINDOW": "9bab98c95bcca4991ce6b9573fa28508e28bb9d3a5c9ff0e0677cb21100f67e5"
+  },
+  "prepared": "7dbdd5ed3391c3b379f1a5f64e95c70bd961961ecdfb686b16b17060dd05a691",
+  "normalized": "8d85dc576e90eda9d2f8bd69933c32ec52aad58c5f6bfab2ee91714882d97465"
+}

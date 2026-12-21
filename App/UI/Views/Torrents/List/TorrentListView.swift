@@ -58,6 +58,9 @@ struct TorrentListView: View {
         // The list scrolls to a download when asked, for "Show in List" in
         // the add window.
         ScrollViewReader { scrollProxy in
+            let ids = visibleTorrentIDs
+            let minimumHeight = roomWhileContentShrinks == 0
+                ? scrollDriver.minimumHeightWhileRemoving(remainingCount: ids.count) : 0
             ScrollView {
                 VStack(spacing: 8) {
                     if showsUpdateMessage {
@@ -66,7 +69,7 @@ struct TorrentListView: View {
                             .zIndex(1)
                     }
 
-                    ForEach(visibleTorrentIDs, id: \.self) { torrentID in
+                    ForEach(ids, id: \.self) { torrentID in
                         if let rowModel = store.torrentRowPresentationModel(for: torrentID) {
                             TorrentRowPresentationObserver(model: rowModel) { row in
                                 TorrentCardView(
@@ -135,6 +138,7 @@ struct TorrentListView: View {
                                     onCollapse: { store.collapseExpanded(for: torrentID) },
                                     onRecheckFolder: { store.recheckUnavailableFolder(id: torrentID) },
                                     onRetry: { store.retryAfterRuntimeError(id: torrentID) },
+                                    onRetryStop: { store.retryStop(id: torrentID, retry: $0) },
                                     resolveSavedSpaceStatus: {
                                         await store.savedDownloadSpaceStatus(for: torrentID)
                                     },
@@ -153,7 +157,7 @@ struct TorrentListView: View {
                                         scrollDriver.cardFrames.set(frame, for: torrentID)
                                         scrollSpeedometer.onViewportAvailable?()
                                     }
-                                    .onDisappear { scrollDriver.cardFrames.set(nil, for: torrentID) }
+                                    .onDisappear { scrollDriver.cardFrames.didDisappear(torrentID) }
                                 if store.expandedTorrentID == torrentID {
                                     ExpandingCardFrameReader(
                                         space: Self.contentSpace,
@@ -182,12 +186,16 @@ struct TorrentListView: View {
                 .padding(.horizontal, Self.horizontalContentPadding)
                 .padding(.bottom, bottomContentPadding)
                 .animation(Motion.mainContentMode, value: bottomContentPadding)
-                .animation(Motion.cardListMutation, value: visibleTorrentIDs)
+                .animation(Motion.cardListMutation, value: ids)
                 .animation(Motion.cardListMutation, value: showsUpdateMessage)
                 // Added and taken away in one step, never animated: it only
                 // holds the content's height while the content shrinks.
                 .padding(.bottom, roomWhileContentShrinks)
                 .animation(nil, value: roomWhileContentShrinks)
+                // AppKit can clamp the clip to a shorter document before
+                // onChange installs the room. Hold the first layout too.
+                .frame(minHeight: minimumHeight, alignment: .top)
+                .animation(nil, value: minimumHeight)
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
@@ -239,6 +247,9 @@ struct TorrentListView: View {
                 return .handled
             }
             .onDeleteCommand {
+                // A disabled ⌥⌘⌫ must never fall through to plain Delete.
+                if let event = NSApp.currentEvent, event.type == .keyDown,
+                   event.modifierFlags.contains([.command, .option]) { return }
                 guard store.isToolbarRemoveEnabled else { return }
                 onRemoveSelected()
             }
@@ -297,9 +308,11 @@ struct TorrentListView: View {
                     keepListInPlaceWhileContentShrinks(over: Motion.cardListMutationDuration)
                 }
             }
-            .onChange(of: visibleTorrentIDs) { oldVisibleTorrentIDs, newVisibleTorrentIDs in
+            .onChange(of: ids, initial: true) { oldVisibleTorrentIDs, newVisibleTorrentIDs in
+                let removed = scrollDriver.cardFrames.updateList(Set(newVisibleTorrentIDs))
+                guard oldVisibleTorrentIDs != newVisibleTorrentIDs else { return }
                 store.clearHiddenSelection(visibleTorrentIDs: newVisibleTorrentIDs)
-                if !Set(oldVisibleTorrentIDs).isSubset(of: newVisibleTorrentIDs) {
+                if removed {
                     keepListInPlaceWhileContentShrinks(over: Motion.cardListMutationDuration)
                 }
             }

@@ -8,6 +8,7 @@ nonisolated struct SessionRestoreResult: Sendable {
     var persistentIssues: [UUID: TorrentPersistentIssue]
     var fallbackStatusesByID: [UUID: TorrentStatus]
     var rejectedArchiveIDs: Set<UUID>
+    var duplicateIDs: Set<UUID> = []
 }
 
 /// Restores the engine in the background and returns a normalized
@@ -30,13 +31,20 @@ actor SessionRestoreCoordinator {
         self.fileManager = fileManager
     }
 
-    func restore(records: [TorrentRecord]) async -> SessionRestoreResult {
+    func restore(
+        records: [TorrentRecord],
+        claim: (@MainActor @Sendable (TorrentRecord) async -> Bool)? = nil
+    ) async -> SessionRestoreResult {
+        var duplicateIDs = Set<UUID>()
         var snapshots: [EngineTorrentSnapshot] = []
         var rejectedArchiveIDs: Set<UUID> = []
         var persistentIssues: [UUID: TorrentPersistentIssue] = [:]
         var fallbackStatusesByID: [UUID: TorrentStatus] = [:]
 
+        // A decided quit cancels the owning bootstrap task. In particular, a
+        // shutdown error from an in-flight call is not a change of user intent.
         for record in records {
+            guard !Task.isCancelled else { break }
             // Already completed and awaiting list removal. Never restart its
             // engine handle (even if the last saved snapshot said seeding).
             guard !record.isAutomaticRemovalPending else { continue }
@@ -51,24 +59,29 @@ actor SessionRestoreCoordinator {
                 continue
             }
 
-            guard let saveURL = await bookmarkStore.resolveURL(
-                for: record.bookmarkID,
-                fallbackPath: record.canonicalSavePath
-            ) else {
-                let issue = TorrentPersistentIssue(
+            func rejectFolder(_ result: BookmarkStore.Destination) {
+                persistentIssues[record.id] = TorrentPersistentIssue(
                     kind: .savePathUnavailable,
                     detectedAt: Date(),
                     statusBeforeIssue: baseStatus,
-                    debugReason: "Не удалось разрешить bookmark или canonical path."
+                    debugReason: "Не удалось разрешить bookmark или canonical path.",
+                    folderIdentityUnconfirmed: result.unconfirmed ? true : nil
                 )
-                persistentIssues[record.id] = issue
+            }
+            let destination = await bookmarkStore.checkedDestination(for: record)
+            guard !Task.isCancelled else { break }
+            guard let saveURL = destination.url else {
+                rejectFolder(destination)
                 continue
             }
 
             let archiveURL = await archiveStore.resolveArchiveURL(
                 relativePath: archiveStore.relativeArchivePath(for: record.id)
             )
-            guard fileManager.fileExists(atPath: archiveURL.path) else {
+            guard !Task.isCancelled else { break }
+            let hasArchive = fileManager.fileExists(atPath: archiveURL.path)
+            guard !Task.isCancelled else { break }
+            guard hasArchive else {
                 if baseStatus.isActive, restoredIssue == nil {
                     fallbackStatusesByID[record.id] = record.progress >= 1.0 ? .completed : .stopped
                 }
@@ -97,7 +110,8 @@ actor SessionRestoreCoordinator {
                 sequentialDownload: record.sequentialDownload,
                 shouldStart: true,
                 usesResumeData: !record.hasUnstartedQueuePayload,
-                expectsCompletedSelection: record.expectsCompletedSelection
+                expectsCompletedSelection: record.expectsCompletedSelection,
+                firstFolder: destination.firstFolder.map { FirstStartFolder(chosenPath: record.canonicalSavePath, identity: $0) }
             )
 
             if let restoredIssue {
@@ -105,11 +119,33 @@ actor SessionRestoreCoordinator {
             }
 
             do {
+                guard !Task.isCancelled else { break }
+                if let claim {
+                    guard await claim(record), !Task.isCancelled else { continue }
+                }
+                if let firstFolder = destination.firstFolder {
+                    let check = await bookmarkStore.revalidate(firstFolder, for: record)
+                    guard !Task.isCancelled else { break }
+                    guard check.url != nil else {
+                        rejectFolder(check)
+                        continue
+                    }
+                }
                 let restoredSnapshots = try await engine.restoreSession([restoreEntry])
+                guard !Task.isCancelled else { break }
                 snapshots.append(contentsOf: restoredSnapshots)
+            } catch let rejection as FirstFolderRejection {
+                guard !Task.isCancelled else { break }
+                rejectFolder(.init(unconfirmed: rejection == .unconfirmed))
             } catch let error as TorrentEngineError where error.kind == .archiveIdentityMismatch {
+                guard !Task.isCancelled else { break }
                 rejectedArchiveIDs.insert(record.id)
             } catch {
+                guard !Task.isCancelled else { break }
+                if claim != nil, (error as? TorrentEngineError)?.kind == .duplicateTorrent {
+                    // Keep the existing per-row fallback. No ownership was acquired.
+                    duplicateIDs.insert(record.id)
+                }
                 fallbackStatusesByID[record.id] = record.progress >= 1.0 ? .completed : .stopped
             }
         }
@@ -118,7 +154,8 @@ actor SessionRestoreCoordinator {
             snapshots: snapshots,
             persistentIssues: persistentIssues,
             fallbackStatusesByID: fallbackStatusesByID,
-            rejectedArchiveIDs: rejectedArchiveIDs
+            rejectedArchiveIDs: rejectedArchiveIDs,
+            duplicateIDs: duplicateIDs
         )
     }
 }

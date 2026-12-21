@@ -6,15 +6,31 @@ import Sparkle
 
 @MainActor
 final class UpdateController: ObservableObject {
+    enum Configuration {
+        case inert
+        case active
+        case preview
+    }
+
     @Published private(set) var canCheckForUpdates: Bool
     @Published private(set) var automaticallyChecksForUpdates: Bool
     @Published private(set) var automaticallyInstallsUpdates: Bool
     @Published private(set) var allowsAutomaticUpdates: Bool
 
-    private let standardUpdaterController: SPUStandardUpdaterController
+    private let standardUpdaterController: SPUStandardUpdaterController?
     private var cancellables: Set<AnyCancellable> = []
 
-    init(startingUpdater: Bool = true) {
+    init(configuration: Configuration) {
+        // Even an unstarted Sparkle controller reads settings and supports commands.
+        guard configuration != .inert else {
+            self.standardUpdaterController = nil
+            canCheckForUpdates = false
+            automaticallyChecksForUpdates = false
+            automaticallyInstallsUpdates = false
+            allowsAutomaticUpdates = false
+            return
+        }
+
         let standardUpdaterController = SPUStandardUpdaterController(
             startingUpdater: false,
             updaterDelegate: nil,
@@ -56,18 +72,19 @@ final class UpdateController: ObservableObject {
             }
             .store(in: &cancellables)
 
-        if startingUpdater {
+        if configuration == .active {
             standardUpdaterController.startUpdater()
         }
     }
 
     func checkForUpdates() {
-        guard canCheckForUpdates else { return }
+        guard let standardUpdaterController, canCheckForUpdates else { return }
         standardUpdaterController.checkForUpdates(nil)
     }
 
     func setAutomaticallyChecksForUpdates(_ isEnabled: Bool) {
-        guard standardUpdaterController.updater.automaticallyChecksForUpdates != isEnabled else {
+        guard let standardUpdaterController,
+              standardUpdaterController.updater.automaticallyChecksForUpdates != isEnabled else {
             return
         }
 
@@ -75,8 +92,7 @@ final class UpdateController: ObservableObject {
     }
 
     func setAutomaticallyInstallsUpdates(_ isEnabled: Bool) {
-        let updater = standardUpdaterController.updater
-        guard updater.allowsAutomaticUpdates else { return }
+        guard let updater = standardUpdaterController?.updater, updater.allowsAutomaticUpdates else { return }
         guard updater.automaticallyDownloadsUpdates != isEnabled else { return }
 
         updater.automaticallyDownloadsUpdates = isEnabled

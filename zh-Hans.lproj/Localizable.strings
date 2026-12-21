@@ -4,6 +4,8 @@
 "common.choose" = "选择";
 "common.ok" = "好";
 "common.cancel" = "取消";
+"folder.picker.failure.title" = "无法记住所选文件夹";
+"folder.picker.failure.message" = "无法保存此文件夹的访问权限。请点按“重试”，或取消选择并选取其他文件夹。";
 "common.delete" = "删除";
 "common.or" = "或";
 
@@ -47,6 +49,28 @@
 "session.load.unreadable.message" = "已保存的下载列表已损坏或无法访问。已下载的文件仍在磁盘上。如果以空列表开始，之前的列表将被永久删除。";
 "session.load.unsupported.title" = "无法打开下载列表。";
 "session.load.unsupported.message" = "该列表由其他版本的 Shatl 保存。安装最新版本后即可打开列表。已下载的文件仍在磁盘上。如果以空列表开始，已保存的列表将被删除。";
+"session.stop.disk_wait.title" = "停止所需的时间比平时长";
+"session.stop.disk_wait.message" = "磁盘可能尚未就绪。请检查连接或再等一会儿。";
+"session.persistence.unconfirmed.title" = "无法确认更改是否已保存";
+"session.persistence.unconfirmed.message" = "可能无法访问保存下载列表的文件夹。请点按“再次检查”。";
+"session.persistence.quit_dialog.unconfirmed_message" = "可能无法访问保存下载列表的文件夹。如果现在退出，部分下载可能会在下次打开 App 时恢复到之前的状态。";
+"session.persistence.stop_unconfirmed.title" = "无法确认下载是否已停止";
+"session.persistence.stops_unconfirmed.title" = "无法确认所有下载是否均已停止";
+"session.persistence.stop_changed.title" = "下载状态已更改";
+"session.persistence.stop_changed.message" = "检查列表时，下载状态发生了变化。请查看下载卡片，必要时再次点按“停止”。";
+"session.persistence.stops_changed.title" = "部分下载的状态已更改";
+"session.persistence.stops_changed.message" = "请查看下载卡片，必要时再次点按“停止”。";
+"session.persistence.stop.title" = "下载未停止";
+"session.persistence.stop.named_title" = "无法停止下载“%@”";
+"session.persistence.stops.title.other" = "无法停止 %lld 个下载";
+"session.persistence.stop.message" = "无法保存下载列表的更改。请检查可用空间和下载列表所在文件夹的访问权限。然后点按“再次检查”并再次尝试停止下载。";
+"session.persistence.full.title" = "无法保存下载列表";
+"session.persistence.full.message" = "磁盘上的可用空间不足。请释放空间，然后点按“再次检查”。";
+"session.persistence.stop_full.message" = "磁盘上的空间不足，无法保存下载列表。请释放空间，然后再次停止下载。";
+"session.persistence.stops_full.message" = "磁盘上的空间不足，无法保存下载列表。请释放空间，然后再次停止这些下载。";
+"session.persistence.full.named_message" = "磁盘“%@”上的可用空间不足。请释放空间，然后点按“再次检查”。";
+"session.persistence.stop_full.named_message" = "磁盘“%@”上的空间不足，无法保存下载列表。请释放空间，然后再次停止下载。";
+"session.persistence.stops_full.named_message" = "磁盘“%@”上的空间不足，无法保存下载列表。请释放空间，然后再次停止这些下载。";
 "session.persistence.save_failed.title" = "无法保存更改";
 "session.persistence.background_failed.message" = "磁盘已满或无法访问数据文件夹。请释放空间，然后点按“再次检查”。";
 "session.persistence.line.check_again" = "再次检查";
@@ -74,8 +98,6 @@
 "session.persistence.change_folder_failed.message" = "无法保存所选文件夹的访问权限。下载仍使用原来的文件夹。请检查磁盘可用空间和写入权限，然后点按“下载到其他文件夹…”。";
 
 "onboarding.action.next" = "下一步";
-"onboarding.action.not_now" = "暂不";
-"onboarding.action.help_development" = "帮助改进";
 "onboarding.action.close" = "关闭";
 "onboarding.action.settings" = "设置";
 "onboarding.action.get_started" = "开始使用";
@@ -86,8 +108,6 @@
 "onboarding.expanded_card.description.prefix" = "点击右上角的";
 "onboarding.expanded_card.description.suffix" = "按钮，查看更多数据：种子、节点、大小和上传。再次点击即可收起卡片。";
 "onboarding.expanded_card.demo_title" = "下载的显示效果";
-"onboarding.data.title" = "分享匿名统计？";
-"onboarding.data.description" = "你可以帮助了解 Shatl 对用户是否有用。报告每周最多发送一次。";
 "onboarding.done.title" = "全部就绪。";
 "onboarding.done.description" = "还可在“设置”中调整：";
 "onboarding.done.metrics.caption" = "可选择数字的显示方式：取整或精确。";
@@ -108,10 +128,12 @@
 "torrent.action.download_to_another_folder" = "下载到其他文件夹…";
 "torrent.action.recheck_folder" = "再次检查";
 "torrent.action.checking" = "正在检查…";
+"torrent.action.retry_stop" = "再次停止";
 "torrent.action.retry" = "重试";
 "torrent.action.starting" = "正在开始…";
 
 "torrent.status.downloading" = "下载中";
+"torrent.status.stopping" = "正在停止…";
 "torrent.status.stopped" = "已停止";
 "torrent.status.saved" = "已保存";
 "torrent.status.seeding" = "做种中";
@@ -148,12 +170,15 @@
 "torrent.error.missing_content.single.named_message" = "“%@”文件夹中没有此下载的文件，可能已被移动、重命名或删除。请重新下载，或将此下载从列表中移除。";
 "torrent.error.missing_content.single.notification" = "该文件可能已被移动、重命名或删除。可以在下载列表中重新下载。";
 "torrent.error.save_path_unavailable.title" = "下载文件夹不可用";
+"torrent.error.folder_unconfirmed.message" = "无法确认下载文件夹。它可能已被移动或替换。请重新检查该文件夹或选择其他文件夹。";
 "torrent.error.save_path_unavailable.message" = "下载文件夹不可用：所在磁盘可能已断开连接，或文件夹已被删除。请连接磁盘后再次检查，或下载到其他文件夹。";
 "torrent.error.save_path_unavailable.named_message" = "“%@”文件夹不可用：所在磁盘可能已断开连接，或文件夹已被删除。请连接磁盘后再次检查，或下载到其他文件夹。";
+"torrent.error.save_path_unavailable.volume_message" = "无法使用驱动器“%@”。请连接驱动器并点按“再次检查”，或下载到其他文件夹";
 "torrent.error.save_path_unavailable.notification" = "所在磁盘可能已断开连接。可以在下载列表中再次检查此文件夹，或选择其他文件夹。";
 "torrent.error.archive_identity.message" = "无法确认已保存的 Torrent 信息是否属于此下载。请将此下载从列表中移除，然后重新添加原来的 .torrent 文件或 magnet 链接。";
 "torrent.error.not_found.title" = "下载不可用";
 "torrent.error.not_found.message" = "为了在重新启动后继续下载，其 Torrent 信息保存在你的 Mac 上。这些信息已丢失，因此无法继续此下载。请将它从列表中移除，然后重新添加 .torrent 文件或 magnet 链接。";
+"torrent.error.stop_unconfirmed.message" = "无法确认下载是否已停止。数据可能仍在传输。请尝试再次停止下载。";
 "torrent.error.runtime.title" = "下载已停止";
 "torrent.error.runtime.disk_full.message" = "磁盘空间已满，下载已停止。请释放空间后重试。";
 "torrent.error.runtime.disk_full.named_message" = "“%@”文件夹所在的磁盘空间已满，下载已停止。请释放空间后重试。";
@@ -183,19 +208,35 @@
 "remove_dialog.delete_with_files.message" = "此下载将从列表中消失，其文件将从磁盘中永久删除，不会移到废纸篓。";
 "remove_dialog.choice.several.title.other" = "删除 %lld 个下载？";
 "remove_dialog.choice.several.message" = "如果仅从列表中移除，已下载的文件会保留在磁盘上。如果连同文件一起删除，这些文件将从磁盘中永久删除。";
+"remove_dialog.choice.partial.message" = "文件将保留在磁盘上。如要在 Finder 中检查这些文件，请先打开各个下载项目的文件夹，再从列表中移除下载项目。";
 "remove_dialog.delete_with_files.several.title.other" = "连同文件删除 %lld 个下载？";
 "remove_dialog.delete_with_files.several.message" = "这些下载将从列表中消失，其文件将从磁盘中永久删除，不会移到废纸篓。";
 "add_torrent.cancel.title" = "删除“%@”？";
 "add_torrent.cancel.message" = "此下载仍在添加中。如果现在删除，添加将停止；若要下载，需要重新添加 .torrent 文件或 magnet 链接。";
 
+"payload_deletion.detach_failed.title" = "无法确认下载是否已停止";
+"payload_deletion.detach_failed_group.title" = "无法确认所有下载是否已停止";
+"payload_deletion.detach_failed.message" = "已从列表移除此下载项目。数据传输可能仍在继续。删除文件前，请先退出 Shatl。";
+"payload_deletion.detach_failed_group.message" = "已从列表移除这些下载项目。数据传输可能仍在继续。删除文件前，请先退出 Shatl。";
+"payload_deletion.checked.message" = "验证后，已从列表移除此下载项目。文件仍保留在磁盘上。请手动打开文件夹。";
+"payload_deletion.checked_group.message" = "验证后，已从列表移除这些下载项目。文件仍保留在磁盘上。请手动打开文件夹。";
 "payload_deletion.files_not_deleted.title" = "文件未删除";
+"payload_deletion.protected.title" = "部分文件仍保留在磁盘上";
+"payload_deletion.protected.message" = "已从列表中移除此下载。其他下载可能需要的文件已保留在原位。";
+"payload_deletion.protected_group.message" = "已从列表中移除这些下载。其他下载可能需要的文件已保留在原位。";
 "payload_deletion.partial_failure.title.other" = "%lld 个文件未被删除";
 "payload_deletion.partial_failure.message" = "此下载已从列表中移除，但无法访问这些文件，或它们在下载后已被更改。你可以在 Finder 中删除它们。";
-"payload_deletion.cleanup_failure.title" = "留下了空文件夹";
+"payload_deletion.cleanup_failure.title" = "无法验证下载文件夹";
 "payload_deletion.engine_stop_failed.message" = "此下载已从列表中移除，但其文件仍在磁盘上：删除前无法安全地停止它。你可以在 Finder 中删除它们。";
 "payload_deletion.unresolved.message" = "此下载已从列表中移除，但其文件仍在磁盘上：无法确定哪些文件属于它。你可以在 Finder 中删除它们。";
 "payload_deletion.safety_refused.message" = "此下载已从列表中移除，但其文件仍在磁盘上：它们在下载后已被更改，自动删除并不安全。你可以在 Finder 中删除它们。";
-"payload_deletion.cleanup_failure.message" = "此下载的文件已删除，但留下了几个空文件夹：无法访问它们或它们已被更改。你可以在 Finder 中删除它们。";
+"payload_deletion.cleanup_failure.message" = "已从列表中移除此下载。文件夹可能已更改或无法访问。如果不确定哪些文件属于此下载，请将它们保留在原位。";
+"payload_deletion.verification_failed.message" = "已从列表中移除此下载。无法确认文件和文件夹是否保持原样。如有疑问，请将文件保留在原位。";
+"payload_deletion.verification_and_removal_failed.message" = "已从列表中移除此下载。部分文件无法验证，另一些文件无法删除。可能无法访问这些文件。如有疑问，请将文件保留在原位。";
+"payload_deletion.several_verification.title" = "磁盘上可能仍有文件";
+"payload_deletion.several_verification.message" = "已从列表中移除这些下载。部分文件无法验证或删除。文件夹可能已更改或无法访问。如果不确定哪些文件属于这些下载，请将它们保留在原位。";
+"payload_deletion.several_folders.title" = "无法验证多个下载的文件夹";
+"payload_deletion.several_folders.message" = "已从列表中移除这些下载。文件夹可能已更改或无法访问。如果不确定哪些文件属于这些下载，请将它们保留在原位。";
 "payload_deletion.several.title" = "部分文件未删除";
 "payload_deletion.several.message" = "这些下载已从列表中移除，但其部分文件或文件夹仍在磁盘上：无法访问它们、它们在下载后已被更改，或某个下载无法安全地停止。你可以在 Finder 中删除它们。";
 
@@ -302,6 +343,8 @@
 "add_torrent.error.duplicate.named_message" = "下载“%@”已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，请关闭此窗口并在列表中找到该下载。";
 "add_torrent.error.duplicate.in_list.message" = "此下载已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，点按“在列表中显示”即可前往该下载。";
 "add_torrent.error.duplicate.in_list.named_message" = "下载“%@”已在列表中。这个文件或链接可能之前已经打开过。无需再次添加，点按“在列表中显示”即可前往该下载。";
+"add_torrent.error.list_save.title" = "无法将下载保存到列表";
+"add_torrent.error.list_save.message" = "请检查可用空间，并确认你有包含下载列表的文件夹的写入权限。然后点按“重试”。";
 "add_torrent.error.archive.message" = "无法保存此下载的 .torrent 文件。请确认磁盘有足够的可用空间，并且你有数据文件夹的写入权限，然后重新保存。";
 "add_torrent.error.generic.title" = "无法准备下载。";
 "add_torrent.error.generic.title.several" = "无法准备“%@”。";
@@ -332,36 +375,16 @@
 "menu.debug.runtime_error.files_missing" = "文件丢失";
 "menu.debug.runtime_error.other" = "内部错误";
 
-"settings.data.section" = "使用统计";
-"settings.data.help_development" = "发送匿名统计数据";
-"settings.data.sent_data" = "将发送的数据";
-"settings.data.sent_data.description" = "可以查看报告包含的内容";
-"settings.data.sent_data.show" = "显示";
-"settings.data.status.never_sent.enabled" = "尚未发送过报告。";
-"settings.data.status.never_sent.disabled" = "未发送报告：发送已关闭。";
-"settings.data.status.sent_today.enabled" = "最近一次报告于今天发送。";
-"settings.data.status.sent_today.disabled" = "最近一次报告于今天发送。 发送已关闭。";
-"settings.data.status.sent_yesterday.enabled" = "最近一次报告于昨天发送。";
-"settings.data.status.sent_yesterday.disabled" = "最近一次报告于昨天发送。 发送已关闭。";
-"settings.data.status.sent_two_days_ago.enabled" = "最近一次报告于前天发送。";
-"settings.data.status.sent_two_days_ago.disabled" = "最近一次报告于前天发送。 发送已关闭。";
-"settings.data.status.sent_earlier.enabled" = "最近一次报告于 %@（%@）发送。";
-"settings.data.status.sent_earlier.disabled" = "最近一次报告于 %@（%@）发送。 发送已关闭。";
+"settings.data.retirement.title" = "不再收集启动统计数据。";
+"settings.data.retirement.message" = "得益于您的支持，Shatl 已经有了自己的用户群。现在无需再收集启动统计数据。";
+"settings.data.retirement.thanks" = "如果您曾允许发送统计数据，非常感谢您的支持！";
+"settings.data.retirement.deleted" = "此前收到的所有报告均已于%@从服务器删除。";
+"settings.data.retirement.hide" = "隐藏“数据”标签页";
 "settings.data.status.age.week" = "一周前";
 "settings.data.status.age.month" = "一个月前";
 "settings.data.status.age.half_year" = "半年前";
 "settings.data.status.age.year" = "一年前";
 "settings.data.status.age.year_and_half" = "一年半前";
-"settings.data.collects.title" = "会发送：";
-"settings.data.collects.launch_count" = "启动次数";
-"settings.data.collects.app_version" = "App 版本";
-"settings.data.collects.interface_language" = "界面语言";
-"settings.data.does_not_collect.title" = "不会发送：";
-"settings.data.does_not_collect.torrents_and_links" = "Torrent 和链接";
-"settings.data.does_not_collect.file_names_and_paths" = "文件名和路径";
-"settings.data.does_not_collect.file_contents" = "文件内容";
-"settings.data.caption" = "统计数据显示有多少人在使用 Shatl，这有助于决定是否继续维护此 App 并发布更新。";
-"settings.data.caption.technical" = "报告还包含随机的安装标识符和报告周，用于将每周报告汇总为整体统计数据。";
 
 "settings.downloads.performance.section" = "性能模式";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -527,6 +550,17 @@
 "settings.behavior.remove_torrent.permanently" = "永久删除";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "已保留文件“%@”";
+"original_removal.kept.count.one" = "已保留 %d 个文件";
+"original_removal.kept.count.few" = "已保留 %d 个文件";
+"original_removal.kept.count.many" = "已保留 %d 个文件";
+"original_removal.kept.count.other" = "已保留 %d 个文件";
+"original_removal.kept.otherDownload.one" = "已添加下载。其他下载需要此文件。";
+"original_removal.kept.otherDownload.several" = "已添加下载。其他下载需要这些文件。";
+"original_removal.kept.addedDownload.one" = "已添加下载。新添加的下载需要此文件。";
+"original_removal.kept.addedDownload.several" = "已添加下载。新添加的下载需要这些文件。";
+"original_removal.kept.unconfirmedRemoval.one" = "已添加下载。无法确认删除此文件是否会导致数据丢失。";
+"original_removal.kept.unconfirmedRemoval.several" = "已添加下载。无法确认删除这些文件是否会导致数据丢失。";
 "original_removal.title.trash.one" = "无法将 .torrent 文件移到废纸篓";
 "original_removal.title.trash.several" = "无法将 .torrent 文件移到废纸篓";
 "original_removal.title.permanently.one" = "无法删除 .torrent 文件";

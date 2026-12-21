@@ -4,6 +4,8 @@
 "common.choose" = "選択";
 "common.ok" = "OK";
 "common.cancel" = "キャンセル";
+"folder.picker.failure.title" = "選択したフォルダを記憶できませんでした";
+"folder.picker.failure.message" = "このフォルダへのアクセス権を保存できませんでした。「再試行」をクリックするか、選択をキャンセルして別のフォルダを選んでください。";
 "common.delete" = "削除";
 "common.or" = "または";
 
@@ -47,6 +49,28 @@
 "session.load.unreadable.message" = "保存されたダウンロードリストが破損しているか、利用できません。ダウンロードしたファイルはディスクに残っています。空のリストで開始すると、以前のリストは削除され、元に戻せません。";
 "session.load.unsupported.title" = "ダウンロードリストを開けませんでした。";
 "session.load.unsupported.message" = "このリストは別のバージョンのShatlで保存されました。最新バージョンをインストールすると、リストが開きます。ダウンロードしたファイルはディスクに残っています。空のリストで開始すると、保存されたリストは削除されます。";
+"session.stop.disk_wait.title" = "停止に通常よりも時間がかかっています";
+"session.stop.disk_wait.message" = "ディスクの準備ができていない可能性があります。接続を確認するか、もう少しお待ちください。";
+"session.persistence.unconfirmed.title" = "変更が保存されたかどうかを確認できませんでした";
+"session.persistence.unconfirmed.message" = "ダウンロードリストが保存されているフォルダにアクセスできない可能性があります。「再確認」をクリックしてください。";
+"session.persistence.quit_dialog.unconfirmed_message" = "ダウンロードリストが保存されているフォルダにアクセスできない可能性があります。今すぐ終了すると、次回の起動時に一部のダウンロードが以前の状態に戻ることがあります。";
+"session.persistence.stop_unconfirmed.title" = "ダウンロードが停止したかどうかを確認できませんでした";
+"session.persistence.stops_unconfirmed.title" = "すべてのダウンロードが停止したかどうかを確認できませんでした";
+"session.persistence.stop_changed.title" = "ダウンロードの状態が変わりました";
+"session.persistence.stop_changed.message" = "リストの確認中にダウンロードの状態が変わりました。ダウンロードのカードを確認し、必要に応じてもう一度「停止」をクリックしてください。";
+"session.persistence.stops_changed.title" = "一部のダウンロードの状態が変わりました";
+"session.persistence.stops_changed.message" = "ダウンロードのカードを確認し、必要に応じてもう一度「停止」をクリックしてください。";
+"session.persistence.stop.title" = "ダウンロードは停止していません";
+"session.persistence.stop.named_title" = "ダウンロード「%@」を停止できませんでした";
+"session.persistence.stops.title.other" = "%lld件のダウンロードを停止できませんでした";
+"session.persistence.stop.message" = "ダウンロードリストの変更を保存できませんでした。空き容量とリストの保存先フォルダへのアクセス権を確認してください。その後、「再確認」をクリックして、もう一度停止してください。";
+"session.persistence.full.title" = "ダウンロードリストを保存できませんでした";
+"session.persistence.full.message" = "ディスクの空き容量が不足しています。空き容量を増やしてから「再確認」をクリックしてください。";
+"session.persistence.stop_full.message" = "ディスクにダウンロードリストを保存するための空き容量がありません。空き容量を増やしてから、もう一度ダウンロードを停止してください。";
+"session.persistence.stops_full.message" = "ディスクにダウンロードリストを保存するための空き容量がありません。空き容量を増やしてから、もう一度これらのダウンロードを停止してください。";
+"session.persistence.full.named_message" = "ディスク「%@」の空き容量が不足しています。空き容量を増やしてから「再確認」をクリックしてください。";
+"session.persistence.stop_full.named_message" = "ディスク「%@」にダウンロードリストを保存するための空き容量がありません。空き容量を増やしてから、もう一度ダウンロードを停止してください。";
+"session.persistence.stops_full.named_message" = "ディスク「%@」にダウンロードリストを保存するための空き容量がありません。空き容量を増やしてから、もう一度これらのダウンロードを停止してください。";
 "session.persistence.save_failed.title" = "変更を保存できません";
 "session.persistence.background_failed.message" = "ディスクがいっぱいか、データフォルダにアクセスできません。空き容量を確保して「再確認」をクリックしてください。";
 "session.persistence.line.check_again" = "再確認";
@@ -74,8 +98,6 @@
 "session.persistence.change_folder_failed.message" = "選択したフォルダへのアクセス権を保存できませんでした。ダウンロード先は以前のフォルダのままです。ディスクの空き容量と書き込み権限を確認してから、「別のフォルダにダウンロード…」をクリックしてください。";
 
 "onboarding.action.next" = "次へ";
-"onboarding.action.not_now" = "今はしない";
-"onboarding.action.help_development" = "改善に協力";
 "onboarding.action.close" = "閉じる";
 "onboarding.action.settings" = "設定";
 "onboarding.action.get_started" = "始める";
@@ -86,8 +108,6 @@
 "onboarding.expanded_card.description.prefix" = "右上の";
 "onboarding.expanded_card.description.suffix" = "ボタンをクリックすると、シード、ピア、サイズ、アップロードなどのデータを確認できます。もう一度クリックすると、カードを折りたためます。";
 "onboarding.expanded_card.demo_title" = "ダウンロードの表示例";
-"onboarding.data.title" = "匿名統計を共有しますか？";
-"onboarding.data.description" = "Shatlがユーザーに役立っているかを把握するために協力できます。レポートの送信は週1回までです。";
 "onboarding.done.title" = "準備完了。";
 "onboarding.done.description" = "設定では次の項目も変更できます：";
 "onboarding.done.metrics.caption" = "数値の表示を、概数か正確な値から選べます。";
@@ -108,10 +128,12 @@
 "torrent.action.download_to_another_folder" = "別のフォルダにダウンロード…";
 "torrent.action.recheck_folder" = "再確認";
 "torrent.action.checking" = "確認中…";
+"torrent.action.retry_stop" = "もう一度停止";
 "torrent.action.retry" = "再試行";
 "torrent.action.starting" = "開始中…";
 
 "torrent.status.downloading" = "ダウンロード中";
+"torrent.status.stopping" = "停止処理中…";
 "torrent.status.stopped" = "停止中";
 "torrent.status.saved" = "保存済み";
 "torrent.status.seeding" = "シード中";
@@ -148,12 +170,15 @@
 "torrent.error.missing_content.single.named_message" = "「%@」フォルダにこのダウンロードのファイルがありません。移動、名前の変更、または削除された可能性があります。再ダウンロードするか、リストから削除してください。";
 "torrent.error.missing_content.single.notification" = "移動、名前の変更、または削除された可能性があります。ダウンロードリストから再ダウンロードできます。";
 "torrent.error.save_path_unavailable.title" = "ダウンロードフォルダを利用できません";
+"torrent.error.folder_unconfirmed.message" = "ダウンロードフォルダを確認できませんでした。移動または置き換えられた可能性があります。フォルダをもう一度確認するか、別のフォルダを選択してください。";
 "torrent.error.save_path_unavailable.message" = "ダウンロードフォルダを利用できません。フォルダのあるディスクが取り外されたか、フォルダが削除された可能性があります。ディスクを接続して再確認するか、別のフォルダにダウンロードしてください。";
 "torrent.error.save_path_unavailable.named_message" = "「%@」フォルダを利用できません。フォルダのあるディスクが取り外されたか、フォルダが削除された可能性があります。ディスクを接続して再確認するか、別のフォルダにダウンロードしてください。";
+"torrent.error.save_path_unavailable.volume_message" = "ドライブ「%@」を利用できません。ドライブを接続して「再確認」をクリックするか、別のフォルダにダウンロードしてください";
 "torrent.error.save_path_unavailable.notification" = "フォルダのあるディスクが取り外された可能性があります。ダウンロードリストで、フォルダを再確認するか別のフォルダを選択できます。";
 "torrent.error.archive_identity.message" = "保存されているTorrentの情報がこのダウンロードのものか確認できません。ダウンロードをリストから削除し、元の.torrentファイルまたはmagnetリンクをもう一度追加してください。";
 "torrent.error.not_found.title" = "ダウンロードを利用できません";
 "torrent.error.not_found.message" = "再起動後もダウンロードを続けられるように、そのTorrentの情報はMacに保存されています。この情報が見つからないため、ダウンロードを続けられません。リストから削除し、.torrentファイルまたはmagnetリンクをもう一度追加してください。";
+"torrent.error.stop_unconfirmed.message" = "ダウンロードの停止を確認できませんでした。データの転送が続いている可能性があります。もう一度ダウンロードを停止してください。";
 "torrent.error.runtime.title" = "ダウンロードが停止しました";
 "torrent.error.runtime.disk_full.message" = "ディスクの空き容量がなくなったため、ダウンロードが停止しました。空き容量を増やしてから、再試行してください。";
 "torrent.error.runtime.disk_full.named_message" = "「%@」フォルダのあるディスクの空き容量がなくなったため、ダウンロードが停止しました。空き容量を増やしてから、再試行してください。";
@@ -183,19 +208,35 @@
 "remove_dialog.delete_with_files.message" = "ダウンロードはリストから消え、そのファイルはディスクから完全に削除されます。ゴミ箱には移動しません。";
 "remove_dialog.choice.several.title.other" = "%lld件のダウンロードを削除しますか？";
 "remove_dialog.choice.several.message" = "リストからのみ削除すると、ダウンロードしたファイルはディスクに残ります。ファイルごと削除すると、ディスクから完全に削除されます。";
+"remove_dialog.choice.partial.message" = "ファイルはディスクに残ります。Finderで確認するには、リストから取り除く前に各ダウンロードの保存先フォルダを開いてください。";
 "remove_dialog.delete_with_files.several.title.other" = "%lld件のダウンロードをファイルごと削除しますか？";
 "remove_dialog.delete_with_files.several.message" = "ダウンロードはリストから消え、それらのファイルはディスクから完全に削除されます。ゴミ箱には移動しません。";
 "add_torrent.cancel.title" = "「%@」を削除しますか？";
 "add_torrent.cancel.message" = "このダウンロードはまだ追加中です。今削除すると追加は中止されます。ダウンロードするには、.torrentファイルまたはmagnetリンクをもう一度追加する必要があります。";
 
+"payload_deletion.detach_failed.title" = "ダウンロードの停止を確認できませんでした";
+"payload_deletion.detach_failed_group.title" = "すべてのダウンロードの停止を確認できませんでした";
+"payload_deletion.detach_failed.message" = "ダウンロードをリストから削除しました。データ転送が続いている可能性があります。ファイルを削除する前にShatlを終了してください。";
+"payload_deletion.detach_failed_group.message" = "ダウンロードをリストから削除しました。データ転送が続いている可能性があります。ファイルを削除する前にShatlを終了してください。";
+"payload_deletion.checked.message" = "確認後、ダウンロードをリストから削除しました。ファイルはディスクに残っています。フォルダを手動で開いてください。";
+"payload_deletion.checked_group.message" = "確認後、ダウンロードをリストから削除しました。ファイルはディスクに残っています。フォルダを手動で開いてください。";
 "payload_deletion.files_not_deleted.title" = "ファイルは削除されませんでした";
+"payload_deletion.protected.title" = "一部のファイルがディスクに残っています";
+"payload_deletion.protected.message" = "ダウンロードをリストから削除しました。ほかのダウンロードで必要になる可能性があるファイルは、そのまま残しました。";
+"payload_deletion.protected_group.message" = "複数のダウンロードをリストから削除しました。ほかのダウンロードで必要になる可能性があるファイルは、そのまま残しました。";
 "payload_deletion.partial_failure.title.other" = "%lld個のファイルを削除できませんでした";
 "payload_deletion.partial_failure.message" = "ダウンロードはリストから削除されましたが、これらのファイルにアクセスできないか、ダウンロード後に変更されています。Finderで削除できます。";
-"payload_deletion.cleanup_failure.title" = "空のフォルダが残りました";
+"payload_deletion.cleanup_failure.title" = "ダウンロードのフォルダを確認できませんでした";
 "payload_deletion.engine_stop_failed.message" = "ダウンロードはリストから削除されましたが、ファイルはディスクに残っています。削除前に安全に停止できませんでした。Finderで削除できます。";
 "payload_deletion.unresolved.message" = "ダウンロードはリストから削除されましたが、ファイルはディスクに残っています。どのファイルが属しているかを正確に特定できませんでした。Finderで削除できます。";
 "payload_deletion.safety_refused.message" = "ダウンロードはリストから削除されましたが、ファイルはディスクに残っています。ダウンロード後に変更されているため、自動で削除するのは安全ではありません。Finderで削除できます。";
-"payload_deletion.cleanup_failure.message" = "ダウンロードのファイルは削除されましたが、いくつかの空のフォルダが残りました。アクセスできないか、変更されています。Finderで削除できます。";
+"payload_deletion.cleanup_failure.message" = "ダウンロードをリストから削除しました。フォルダが変更されたか、アクセスできなくなった可能性があります。どのファイルがこのダウンロードに含まれるか不明な場合は、そのままにしてください。";
+"payload_deletion.verification_failed.message" = "ダウンロードをリストから削除しました。ファイルとフォルダが元のままかどうかを確認できませんでした。ご不明な場合は、ファイルをそのままにしてください。";
+"payload_deletion.verification_and_removal_failed.message" = "ダウンロードをリストから削除しました。確認できないファイルと削除できないファイルがありました。アクセスできない可能性があります。ご不明な場合は、ファイルをそのままにしてください。";
+"payload_deletion.several_verification.title" = "ディスクにファイルが残っている可能性があります";
+"payload_deletion.several_verification.message" = "複数のダウンロードをリストから削除しました。一部のファイルを確認または削除できませんでした。フォルダが変更されたか、アクセスできなくなった可能性があります。どのファイルがこれらのダウンロードに含まれるか不明な場合は、そのままにしてください。";
+"payload_deletion.several_folders.title" = "複数のダウンロードのフォルダを確認できませんでした";
+"payload_deletion.several_folders.message" = "複数のダウンロードをリストから削除しました。フォルダが変更されたか、アクセスできなくなった可能性があります。どのファイルがこれらのダウンロードに含まれるか不明な場合は、そのままにしてください。";
 "payload_deletion.several.title" = "一部のファイルは削除されませんでした";
 "payload_deletion.several.message" = "ダウンロードはリストから削除されましたが、一部のファイルまたはフォルダがディスクに残っています。アクセスできないか、ダウンロード後に変更されたか、ダウンロードを安全に停止できませんでした。Finderで削除できます。";
 
@@ -302,6 +343,8 @@
 "add_torrent.error.duplicate.named_message" = "ダウンロード「%@」はすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。このウインドウを閉じ、リストでダウンロードを探してください。";
 "add_torrent.error.duplicate.in_list.message" = "このダウンロードはすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。「リストで表示」をクリックすると、そのダウンロードに移動します。";
 "add_torrent.error.duplicate.in_list.named_message" = "ダウンロード「%@」はすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。「リストで表示」をクリックすると、そのダウンロードに移動します。";
+"add_torrent.error.list_save.title" = "ダウンロードをリストに保存できませんでした";
+"add_torrent.error.list_save.message" = "空き容量とダウンロードリストを保存するフォルダへの書き込み権限を確認してから、「再試行」をクリックしてください。";
 "add_torrent.error.archive.message" = "このダウンロードの .torrent ファイルを保存できませんでした。ディスクの空き容量とデータフォルダへの書き込み権限を確認してから、もう一度保存してください。";
 "add_torrent.error.generic.title" = "ダウンロードを準備できませんでした。";
 "add_torrent.error.generic.title.several" = "「%@」を準備できませんでした。";
@@ -332,36 +375,16 @@
 "menu.debug.runtime_error.files_missing" = "ファイルが見つからない";
 "menu.debug.runtime_error.other" = "内部エラー";
 
-"settings.data.section" = "使用統計";
-"settings.data.help_development" = "匿名の統計情報を送信";
-"settings.data.sent_data" = "送信されるデータ";
-"settings.data.sent_data.description" = "レポートの内容を確認できます";
-"settings.data.sent_data.show" = "表示";
-"settings.data.status.never_sent.enabled" = "まだレポートは送信されていません。";
-"settings.data.status.never_sent.disabled" = "レポートは送信されていません。送信はオフです。";
-"settings.data.status.sent_today.enabled" = "最後のレポートは今日送信されました。";
-"settings.data.status.sent_today.disabled" = "最後のレポートは今日送信されました。 送信はオフです。";
-"settings.data.status.sent_yesterday.enabled" = "最後のレポートは昨日送信されました。";
-"settings.data.status.sent_yesterday.disabled" = "最後のレポートは昨日送信されました。 送信はオフです。";
-"settings.data.status.sent_two_days_ago.enabled" = "最後のレポートは一昨日送信されました。";
-"settings.data.status.sent_two_days_ago.disabled" = "最後のレポートは一昨日送信されました。 送信はオフです。";
-"settings.data.status.sent_earlier.enabled" = "最後のレポートは%@（%@）に送信されました。";
-"settings.data.status.sent_earlier.disabled" = "最後のレポートは%@（%@）に送信されました。 送信はオフです。";
+"settings.data.retirement.title" = "起動統計の収集を終了しました。";
+"settings.data.retirement.message" = "皆様のご支援により、Shatlを使ってくださる方がいることがわかりました。起動統計を収集する必要はなくなりました。";
+"settings.data.retirement.thanks" = "統計の送信を許可してくださった皆様、本当にありがとうございました！";
+"settings.data.retirement.deleted" = "これまでに受信したレポートはすべて%@にサーバから削除されました。";
+"settings.data.retirement.hide" = "「データ」タブを非表示にする";
 "settings.data.status.age.week" = "1週間前";
 "settings.data.status.age.month" = "1か月前";
 "settings.data.status.age.half_year" = "半年前";
 "settings.data.status.age.year" = "1年前";
 "settings.data.status.age.year_and_half" = "1年半前";
-"settings.data.collects.title" = "送信されるもの：";
-"settings.data.collects.launch_count" = "起動回数";
-"settings.data.collects.app_version" = "アプリのバージョン";
-"settings.data.collects.interface_language" = "インターフェイスの言語";
-"settings.data.does_not_collect.title" = "送信されないもの：";
-"settings.data.does_not_collect.torrents_and_links" = "Torrentとリンク";
-"settings.data.does_not_collect.file_names_and_paths" = "ファイル名とパス";
-"settings.data.does_not_collect.file_contents" = "ファイルの内容";
-"settings.data.caption" = "統計情報から、Shatlを使っている人数がわかります。アプリのサポートやアップデートを続けるかどうかの判断に役立ちます。";
-"settings.data.caption.technical" = "レポートには、ランダムなインストールIDとレポート対象の週も含まれます。これらは毎週のレポートを全体の統計にまとめるために使われます。";
 
 "settings.downloads.performance.section" = "パフォーマンスモード";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -527,6 +550,17 @@
 "settings.behavior.remove_torrent.permanently" = "完全に削除";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "ファイル「%@」をそのまま残しました";
+"original_removal.kept.count.one" = "%d個のファイルをそのまま残しました";
+"original_removal.kept.count.few" = "%d個のファイルをそのまま残しました";
+"original_removal.kept.count.many" = "%d個のファイルをそのまま残しました";
+"original_removal.kept.count.other" = "%d個のファイルをそのまま残しました";
+"original_removal.kept.otherDownload.one" = "ダウンロードを追加しました。このファイルは別のダウンロードに必要です。";
+"original_removal.kept.otherDownload.several" = "ダウンロードを追加しました。これらのファイルは別のダウンロードに必要です。";
+"original_removal.kept.addedDownload.one" = "ダウンロードを追加しました。このファイルは追加したダウンロードに必要です。";
+"original_removal.kept.addedDownload.several" = "ダウンロードを追加しました。これらのファイルは追加したダウンロードに必要です。";
+"original_removal.kept.unconfirmedRemoval.one" = "ダウンロードを追加しました。このファイルを削除してもデータが失われないことを確認できませんでした。";
+"original_removal.kept.unconfirmedRemoval.several" = "ダウンロードを追加しました。これらのファイルを削除してもデータが失われないことを確認できませんでした。";
 "original_removal.title.trash.one" = ".torrentファイルをゴミ箱に移動できませんでした";
 "original_removal.title.trash.several" = ".torrentファイルをゴミ箱に移動できませんでした";
 "original_removal.title.permanently.one" = ".torrentファイルを削除できませんでした";

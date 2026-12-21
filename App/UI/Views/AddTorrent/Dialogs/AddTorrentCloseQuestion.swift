@@ -40,6 +40,7 @@ enum AddTorrentCloseQuestion {
         window: NSWindow?,
         whenQuitting: Bool = false
     ) -> Bool {
+        guard store.addTorrentReview.consumeAnswer(loss) else { return false }
         switch answer {
         case .goBack:
             return false
@@ -49,7 +50,7 @@ enum AddTorrentCloseQuestion {
         case .close:
             if whenQuitting {
                 // Keep the review intact if saving the session later cancels quit.
-                return store.addTorrentReview.items.allSatisfy { loss.itemIDs.contains($0.id) }
+                return store.approveDraftDiscardForQuit(loss)
             }
             window?.makeFirstResponder(nil)
             return store.closeReviewedDrafts(loss, savingToList: false)

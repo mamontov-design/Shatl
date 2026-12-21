@@ -25,6 +25,14 @@
 Общие сведения о продукте находятся в `App/ExternalLinks.swift` и
 `App/ThirdPartyComponent.swift`. Они не требуют папки Support.
 
+В Pulsar проверка служебных копий, закладок и данных возобновления находится в
+[`SessionArtifactInspection.swift`](../../App/Core/Persistence/SessionArtifactInspection.swift).
+Проверку скачанных файлов перед удалением выполняют службы в
+[`App/Core/Filesystem/Payload`](../../App/Core/Filesystem/Payload).
+В [`Scripts/Diagnostics`](../../Scripts/Diagnostics) рядом с программой
+конкретного опыта хранятся её шаблоны и эталонные данные.
+Назначение и границы этих проверок описаны в [руководстве по тестированию](TestingGuide.md#diagnostic-snapshots).
+
 В Core сохраняем группировку по ответственности. Не собираем все модели в общую
 папку Models: `Addition/Models` и `Torrents/Models` принадлежат разным областям.
 Названия Models и Diagnostics могут повторяться у разных владельцев.

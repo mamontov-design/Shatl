@@ -17,7 +17,9 @@ final class AppPreferencesStoreTests: XCTestCase {
 
         let store = PreferencesStore(userDefaults: defaults)
 
-        XCTAssertEqual(store.load(), .defaultValue)
+        let loaded = store.load()
+        XCTAssertEqual(loaded, .defaultValue)
+        XCTAssertFalse(loaded.showsUsageStatisticsNotice)
 
         defaults.removePersistentDomain(forName: suiteName)
     }
@@ -46,10 +48,6 @@ final class AppPreferencesStoreTests: XCTestCase {
         preferences.performanceProfile = .maximum
         preferences.metricsMode = .detailed
         preferences.colorizesDownloadSpeed = true
-        preferences.sendsAnonymousUsageStatistics = true
-        preferences.hasAnsweredUsageStatisticsOnboarding = true
-        preferences.lastUsageStatisticsSentAt = Date(timeIntervalSince1970: 1_780_000_000)
-        preferences.lastUsageStatisticsSentWeek = "2026-W22"
         preferences.hasCompletedOnboarding = true
         preferences.preferredBrandMark = .logomark
 
@@ -60,34 +58,102 @@ final class AppPreferencesStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    func testLegacyTelemetryPreferencesKeepSendDateWithoutReportedWeek() throws {
-        var preferences = Preferences.defaultValue
-        preferences.sendsAnonymousUsageStatistics = true
-        preferences.hasAnsweredUsageStatisticsOnboarding = true
-        preferences.lastUsageStatisticsSentAt = Date(timeIntervalSince1970: 1_780_000_000)
-        preferences.lastUsageStatisticsSentWeek = "2026-W21"
-        let data = try JSONEncoder().encode(preferences)
-        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNotNil(legacy.removeValue(forKey: "lastUsageStatisticsSentWeek"))
-
-        let decoded = try JSONDecoder().decode(
-            Preferences.self, from: JSONSerialization.data(withJSONObject: legacy)
-        )
-
-        XCTAssertNil(decoded.lastUsageStatisticsSentWeek)
-        XCTAssertEqual(decoded.lastUsageStatisticsSentAt, preferences.lastUsageStatisticsSentAt)
-        XCTAssertTrue(decoded.canSendAnonymousUsageStatistics)
+    func testLegacyUsageFieldsAreRemovedOnceAndTheNoticeStaysHidden() throws {
+        let suite = "AppPreferencesStoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "mamontov.design.shatl.app-preferences"
+        let old = Data(#"""
+        {"launchAtLogin":false,"launchMinimized":false,"isLoggingEnabled":false,
+         "defaultDownloadPath":"/synthetic","defaultDownloadBookmarkData":"AQID",
+         "alwaysStopAfterDownload":false,"theme":"system","metricsMode":"simplified",
+         "hasCompletedOnboarding":true,"localeOverride":"fr","downloadQueueLimit":7,
+         "sendsAnonymousUsageStatistics":true,"hasAnsweredUsageStatisticsOnboarding":true,
+         "lastUsageStatisticsSentAt":100,"lastUsageStatisticsSentWeek":"2026-W22",
+         "nested":{"theme":"keep","number":123456789123456789123456789123456789123456789}}
+        """#.utf8)
+        defaults.set(old, forKey: key)
+        let owner = PreferencesStore(userDefaults: defaults)
+        let other = PreferencesStore(userDefaults: defaults)
+        let initial = owner.load()
+        let stale = other.load()
+        XCTAssertTrue(initial.showsUsageStatisticsNotice)
+        XCTAssertEqual(defaults.data(forKey: key), old)
+        XCTAssertTrue(owner.migrateUsageStatistics(from: initial))
+        var hidden = initial
+        hidden.showsUsageStatisticsNotice = false
+        XCTAssertTrue(owner.save(hidden, replacing: initial))
+        var late = stale
+        late.theme = .light
+        XCTAssertFalse(other.save(late, replacing: stale))
+        var edited = hidden
+        edited.theme = .dark
+        edited.metricsMode = .detailed
+        edited.downloadRateLimit = .ten
+        edited.defaultDownloadBookmarkData = nil
+        XCTAssertTrue(owner.save(edited, replacing: hidden))
+        let stored = try XCTUnwrap(defaults.data(forKey: key))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: stored) as? [String: Any])
+        XCTAssertNil(object["defaultDownloadBookmarkData"])
+        XCTAssertEqual(object["downloadQueueLimit"] as? Int, 7)
+        XCTAssertTrue(String(decoding: stored, as: UTF8.self).contains("123456789123456789123456789123456789123456789"))
+        for field in Preferences.RetiredUsageKey.allCases { XCTAssertNil(object[field.rawValue]) }
+        let reader = PreferencesStore(userDefaults: defaults)
+        XCTAssertEqual(reader.load(), edited)
+        XCTAssertTrue(reader.migrateUsageStatistics(from: edited))
+        XCTAssertEqual(defaults.data(forKey: key), stored)
     }
 
-    func testAnonymousUsageStatisticsRequiresOptInAndAnsweredOnboarding() {
-        var preferences = Preferences.defaultValue
-        XCTAssertFalse(preferences.canSendAnonymousUsageStatistics)
+    func testLegacyNullUsageFieldsPreserveTheRestOfTheProfile() throws {
+        let suite = "AppPreferencesStoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "mamontov.design.shatl.app-preferences"
+        var original = Preferences.defaultValue
+        original.hasCompletedOnboarding = true
+        original.downloadQueueLimit = 10
+        let encoded = try JSONEncoder().encode(original)
+        var value = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        value.removeValue(forKey: "showsUsageStatisticsNotice")
+        let fields = [
+            "sendsAnonymousUsageStatistics", "hasAnsweredUsageStatisticsOnboarding",
+            "lastUsageStatisticsSentAt", "lastUsageStatisticsSentWeek",
+        ]
+        for field in fields { value[field] = NSNull() }
+        defaults.set(try JSONSerialization.data(withJSONObject: value), forKey: key)
+        let store = PreferencesStore(userDefaults: defaults)
+        let before = store.load()
+        XCTAssertFalse(store.readFailed)
+        XCTAssertTrue(before.hasCompletedOnboarding)
+        XCTAssertEqual(before.downloadQueueLimit, 10)
+        XCTAssertTrue(before.showsUsageStatisticsNotice)
+        XCTAssertTrue(store.migrateUsageStatistics(from: before))
+        let data = try XCTUnwrap(defaults.data(forKey: key))
+        let after = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for field in fields { XCTAssertNil(after[field]) }
+        XCTAssertEqual(PreferencesStore(userDefaults: defaults).load(), before)
+    }
 
-        preferences.sendsAnonymousUsageStatistics = true
-        XCTAssertFalse(preferences.canSendAnonymousUsageStatistics)
-
-        preferences.hasAnsweredUsageStatisticsOnboarding = true
-        XCTAssertTrue(preferences.canSendAnonymousUsageStatistics)
+    func testUnreadablePreferencesAreNotReplacedByDefaults() throws {
+        let suite = "AppPreferencesStoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "mamontov.design.shatl.app-preferences"
+        for value in [Data("{".utf8) as Any, "wrong type"] {
+            defaults.set(value, forKey: key)
+            let store = PreferencesStore(userDefaults: defaults)
+            let fallback = store.load()
+            var edited = fallback
+            edited.theme = .dark
+            XCTAssertFalse(store.save(edited, replacing: fallback))
+            XCTAssertFalse(store.migrateUsageStatistics(from: fallback))
+            XCTAssertEqual(defaults.object(forKey: key) as? NSObject, value as? NSObject)
+            defaults.removeObject(forKey: key)
+            _ = store.load()
+            XCTAssertTrue(store.readFailed)
+            XCTAssertFalse(store.save(edited, replacing: fallback))
+            XCTAssertNil(defaults.object(forKey: key))
+        }
     }
 
     /// Turning the monochrome appearance on takes the speed colours off. They
@@ -213,9 +279,6 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertNil(preferences.defaultDownloadBookmarkData)
         XCTAssertEqual(preferences.performanceProfile, .balanced)
         XCTAssertFalse(preferences.usesUnrestrictedPerformanceMode)
-        XCTAssertFalse(preferences.sendsAnonymousUsageStatistics)
-        XCTAssertFalse(preferences.hasAnsweredUsageStatisticsOnboarding)
-        XCTAssertNil(preferences.lastUsageStatisticsSentAt)
         XCTAssertFalse(preferences.hasCompletedOnboarding)
         XCTAssertEqual(preferences.preferredBrandMark, .wordmark)
 
@@ -261,9 +324,6 @@ final class AppPreferencesStoreTests: XCTestCase {
         XCTAssertFalse(preferences.isCardLayoutDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.isDownloadTasterDiagnosticsLoggingEnabled)
         XCTAssertFalse(preferences.usesUnrestrictedPerformanceMode)
-        XCTAssertFalse(preferences.sendsAnonymousUsageStatistics)
-        XCTAssertFalse(preferences.hasAnsweredUsageStatisticsOnboarding)
-        XCTAssertNil(preferences.lastUsageStatisticsSentAt)
         XCTAssertFalse(preferences.hasCompletedOnboarding)
         XCTAssertEqual(preferences.preferredBrandMark, .wordmark)
 

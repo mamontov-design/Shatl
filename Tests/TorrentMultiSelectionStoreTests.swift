@@ -4,6 +4,7 @@
 import CryptoKit
 import Foundation
 import SwiftUI
+import Synchronization
 import XCTest
 @testable import Shatl
 
@@ -224,11 +225,18 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let shared: URL
         let onlyFirst: URL
         let onlySecond: URL
+        var files: [URL] { [shared, onlyFirst, onlySecond] }
     }
 
+    private enum DeferredOwner { case saved, neverStarted }
+
     private func sharedDownloads(secondStatus: TorrentStatus = .completed, queued: Bool = false,
-                                 engine: FakeTorrentEngine = FakeTorrentEngine()) async throws -> SharedDownloads {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                                 deferred: DeferredOwner? = nil,
+                                 fileSystem: SecureTorrentPayloadFileSystem = .init(),
+                                 engine: FakeTorrentEngine = FakeTorrentEngine(),
+                                 writer: ControllableSessionDataWriter = .init()) async throws -> SharedDownloads {
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let save = root.appendingPathComponent("Downloads", isDirectory: true)
         try FileManager.default.createDirectory(at: save, withIntermediateDirectories: true)
@@ -254,13 +262,22 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
             second.runtimeErrorState = ErrorCatalog.torrentActionError(for: TorrentEngineError(kind: .engineFailure))
         }
         if queued { second.downloadQueueOrder = 1 }
+        if let deferred {
+            second.status = .stopped
+            second.progress = 0
+            second.lastKnownProgress = 0
+            second.isSavedForLater = deferred == .saved
+            second.hasUnstartedQueuePayload = deferred == .neverStarted
+        }
         // Both archives list the same paths. Their selections overlap only at index zero.
         await engine.setInspectContents(files.enumerated().map { index, file in
             TorrentContentFileDescriptor(relativePath: file.lastPathComponent,
                                          sizeBytes: Int64(file.lastPathComponent.utf8.count), fileIndex: index)
         })
-        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: [first, second])
-        await bundle.sessionStore.replaceAllRecordsForTesting(from: [first, second])
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), payloadFileSystem: fileSystem,
+                                         rootURL: root, torrents: [first, second], sessionWriteData: writer.write)
+        let initial = await bundle.sessionStore.replaceAllRecordsForTesting(from: [first, second])
+        XCTAssertEqual(initial, .saved)
         for record in [first, second] {
             let archive = try await bundle.archiveStore.destinationURL(for: record.id)
             try Data(record.originalName.utf8).write(to: archive)
@@ -290,80 +307,424 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertTrue(owners.retained(for: laterDeletion).isEmpty)
     }
 
+    func testDetachRetryKeepsTemporarySurvivorsUntilEveryReaderHasFinished() {
+        var ownership = TorrentRemovalOwnership()
+        let pending = makeTestRecord()
+        let unrelated = makeTestRecord()
+        let first = ownership.begin(keeping: [], deletingFiles: true)
+        let second = ownership.begin(keeping: [], deletingFiles: true)
+
+        // The pending addition has no card. Both operations captured it from
+        // undetachedRemovedRecords before the engine confirmed its retry.
+        let survivors = [pending.id: pending]
+        ownership.retainProtectionSources(survivors, for: first)
+        ownership.retainProtectionSources(survivors, for: second)
+        XCTAssertEqual(ownership.releasableArtifacts(among: [pending.id, unrelated.id]), [unrelated.id])
+        ownership.end(first, keeping: [])
+        XCTAssertTrue(ownership.releasableArtifacts(among: []).isEmpty)
+        ownership.end(second, keeping: [])
+        XCTAssertEqual(ownership.releasableArtifacts(among: []), [pending.id])
+        XCTAssertTrue(ownership.releasableArtifacts(among: []).isEmpty)
+    }
+
+    func testStagedPathReadersOutliveRollbackButDoNotBlockAnotherDestination() async throws {
+        let record = makeTestRecord()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        try bundle.directories.ensureSessionDirectories()
+        let session = bundle.sessionStore
+        let bookmarks = bundle.bookmarkStore
+        let reserved = await session.reserveDestinationBookmark(for: record)
+        let staged = try XCTUnwrap(reserved).id
+        try await bookmarks.stageDestination(for: staged, url: bundle.rootURL, bookmarkData: nil)
+
+        var owners = TorrentRemovalOwnership()
+        let first = owners.begin(keeping: [], deletingFiles: true)
+        let last = owners.begin(keeping: [], deletingFiles: true)
+        owners.retainProtectionSources([record.id: record], stagedKeys: [staged], for: first)
+        owners.retainProtectionSources([record.id: record], stagedKeys: [staged], for: last)
+        let discard = await session.discardReservedDestinationBookmark(staged, retainingAccess: owners.usesBookmark(staged))
+        XCTAssertEqual(discard?.stoppedAccess, false)
+        XCTAssertTrue(owners.releasableBookmarks(adding: .staged(staged)).isEmpty)
+        let late = await bookmarks.resolveFreshURL(for: staged, fallbackPath: bundle.rootURL.path)
+        XCTAssertNil(late)
+        let again = await session.reserveDestinationBookmark(for: record)
+        let replacement = try XCTUnwrap(again).id
+        XCTAssertNotEqual(replacement, staged)
+        try await bookmarks.stageDestination(for: replacement, url: bundle.rootURL, bookmarkData: nil)
+
+        owners.end(first, keeping: [])
+        XCTAssertTrue(owners.releasableBookmarks().isEmpty)
+        let stillActive = await bookmarks.hasActiveAccess(for: staged)
+        XCTAssertTrue(stillActive)
+        owners.end(last, keeping: [])
+        XCTAssertEqual(owners.releasableBookmarks(), [.staged(staged)])
+        let stopped = await bookmarks.releaseRetiredAccess(for: staged)
+        let repeated = await bookmarks.releaseRetiredAccess(for: staged)
+        XCTAssertTrue(stopped)
+        XCTAssertFalse(repeated)
+        XCTAssertTrue(owners.releasableBookmarks().isEmpty)
+
+        // A late release cannot close an active replacement.
+        let refused = await bookmarks.releaseRetiredAccess(for: replacement)
+        XCTAssertFalse(refused)
+        let live = await bookmarks.hasActiveAccess(for: replacement)
+        XCTAssertTrue(live)
+        let final = await session.discardReservedDestinationBookmark(replacement)
+        XCTAssertEqual(final?.stoppedAccess, true)
+    }
+
+    func testLastReaderCanFinishWhileTheTemporaryBookmarkIsRetiring() async throws {
+        @MainActor final class Reader {
+            var owners = TorrentRemovalOwnership()
+            var finished = false
+        }
+        let record = makeTestRecord()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        try bundle.directories.ensureSessionDirectories()
+        let session = bundle.sessionStore
+        let bookmarks = bundle.bookmarkStore
+        let reserved = await session.reserveDestinationBookmark(for: record)
+        let key = try XCTUnwrap(reserved).id
+        try await bookmarks.stageDestination(for: key, url: bundle.rootURL, bookmarkData: nil)
+        let reader = Reader()
+        let request = reader.owners.begin(keeping: [], deletingFiles: true)
+        reader.owners.retainProtectionSources([:], stagedKeys: [key], for: request)
+        await session.beforeNextRetirement {
+            let held = await session.hasArtifactReservation(for: key)
+            let active = await bookmarks.hasActiveAccess(for: key)
+            XCTAssertTrue(held)
+            XCTAssertTrue(active)
+            await MainActor.run {
+                reader.owners.end(request, keeping: [])
+                XCTAssertTrue(reader.owners.releasableBookmarks().isEmpty)
+                reader.finished = true
+            }
+        }
+        let inUse = reader.owners.usesBookmark(key)
+        XCTAssertTrue(inUse)
+        let result = await session.discardReservedDestinationBookmark(key, retainingAccess: inUse)
+        XCTAssertTrue(reader.finished)
+        XCTAssertEqual(result?.stoppedAccess, false)
+        let held = await session.hasArtifactReservation(for: key)
+        XCTAssertFalse(held)
+        XCTAssertEqual(reader.owners.releasableBookmarks(adding: .staged(key)), [.staged(key)])
+        let stopped = await bookmarks.releaseRetiredAccess(for: key)
+        let repeated = await bookmarks.releaseRetiredAccess(for: key)
+        XCTAssertTrue(stopped)
+        XCTAssertFalse(repeated)
+        XCTAssertTrue(reader.owners.releasableBookmarks().isEmpty)
+    }
+
+    func testPreviousDestinationOutlivesBothReaderSnapshotsEvenAfterTheRetainedRecordChanges() {
+        let original = makeTestRecord()
+        var moved = original
+        moved.destinationBookmarkID = UUID()
+        var owners = TorrentRemovalOwnership()
+        let first = owners.begin(keeping: [], deletingFiles: true)
+        let second = owners.begin(keeping: [], deletingFiles: true)
+        for reader in [first, second] {
+            owners.retainProtectionSources([original.id: original], for: reader)
+        }
+        XCTAssertTrue(owners.releasableBookmarks(adding: .replaced(original.bookmarkID)).isEmpty)
+
+        // A later list-only removal merges its new record into both owners.
+        // Their in-flight reads still refer to the previous bookmark.
+        let listOnly = owners.begin(keeping: [moved], deletingFiles: false)
+        XCTAssertEqual(owners.retained(for: second)[original.id]?.bookmarkID, moved.bookmarkID)
+        owners.end(listOnly, keeping: [moved])
+        owners.end(first, keeping: [])
+        XCTAssertTrue(owners.usesBookmark(original.bookmarkID))
+        XCTAssertTrue(owners.releasableBookmarks().isEmpty)
+        XCTAssertTrue(owners.releasableArtifacts(among: [moved.id]).isEmpty)
+        owners.end(second, keeping: [])
+        XCTAssertEqual(owners.releasableBookmarks(), [.replaced(original.bookmarkID)])
+        XCTAssertEqual(owners.releasableArtifacts(among: []), [moved.id])
+        XCTAssertTrue(owners.releasableBookmarks().isEmpty)
+        XCTAssertTrue(owners.releasableArtifacts(among: []).isEmpty)
+    }
+
+    func testSuccessfulFolderChangeKeepsPreviousBookmarkUntilAnOverlappingInspectionEnds() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let previous = root.appendingPathComponent("Previous", isDirectory: true)
+        let next = root.appendingPathComponent("Next", isDirectory: true)
+        let other = root.appendingPathComponent("Other", isDirectory: true)
+        let name = "test-file.bin"
+        for folder in [previous, next, other] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(folder.lastPathComponent.utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let key = UUID()
+        var moved = makeTestRecord(
+            infoHash: "moving", savePath: previous.path, selectedFileRelativePaths: [name], status: .error,
+            persistentIssue: .init(kind: .savePathUnavailable, detectedAt: .now,
+                                   statusBeforeIssue: .downloading, debugReason: nil)
+        )
+        moved.destinationBookmarkID = key
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                         torrents: [moved])
+        let store = bundle.store
+        let session = bundle.sessionStore
+        let bookmarks = bundle.bookmarkStore
+        let id = moved.id
+        addTeardownBlock {
+            let finished = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+                !store.transitioningTorrentIDs.contains(id)
+            }
+            XCTAssertTrue(finished)
+            _ = await bookmarks.retireBookmark(for: key)
+            if let current = await store.torrentRecord(for: id)?.bookmarkID {
+                _ = await bookmarks.retireBookmark(for: current)
+            }
+        }
+        let initial = await session.flush()
+        XCTAssertEqual(initial, .saved)
+        let archive = try await bundle.archiveStore.destinationURL(for: id)
+        try Data("archive".utf8).write(to: archive)
+        let oldFile = bundle.directories.bookmarksDirectoryURL.appendingPathComponent("\(key.uuidString).bookmark")
+        try await bookmarks.stageDestination(for: key, url: previous, bookmarkData: nil)
+        let before = try RestoreArtifactSample(oldFile)
+
+        // Checking an unrelated original still reads the old destination after the card moves.
+        let source = other.appendingPathComponent("source.torrent")
+        try Data("source".utf8).write(to: source)
+        let beforeSource = try RestoreArtifactSample(source)
+        var draft = AddTorrentDraft(
+            source: .init(kind: .torrentFile, rawValue: source.path),
+            removesOriginalTorrent: true, originalRemovalMode: .permanently, originalName: "Source", infoHash: "source",
+            suggestedSavePath: other.path, alias: "", stopAfterDownload: false,
+            files: [.init(name: name, sizeBytes: 5, fileIndex: 0, isSelected: true)], reviewState: .ready, errorState: nil)
+        draft.originalTorrentSource = try XCTUnwrap(OriginalTorrentSource.capture(draft.source))
+        await engine.setPreparedArchive(beforeSource.data, for: draft.id)
+        await engine.suspendNextInspection(at: archive.path)
+        addTeardownBlock { await engine.resumeInspection() }
+        store.currentAddTorrentDraft = draft
+        store.saveDraftToList(byChoice: true)
+        let inspecting = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+        guard inspecting else { return XCTFail("The original check did not reach the prior destination") }
+        store.redownloadTorrent(id: id, toSaveLocation: next, bookmarkData: nil)
+        let published = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            !store.transitioningTorrentIDs.contains(id)
+        }
+        guard published else { return XCTFail("Move did not publish while inspection was suspended") }
+        let current = try XCTUnwrap(store.torrentRecord(for: id)?.destinationBookmarkID)
+        XCTAssertNotEqual(current, key)
+        let held = await session.hasArtifactReservation(for: key)
+        let active = await bookmarks.hasActiveAccess(for: key)
+        let oldLookup = await bookmarks.resolveURL(for: key, fallbackPath: next.path)
+        XCTAssertTrue(held)
+        XCTAssertTrue(active)
+        XCTAssertEqual(oldLookup?.resolvingSymlinksInPath().path, previous.resolvingSymlinksInPath().path)
+        await engine.resumeInspection()
+        let released = await waitForAsyncCondition { await !session.hasArtifactReservation(for: key) }
+        XCTAssertTrue(released)
+        XCTAssertEqual(try RestoreArtifactSample(source), beforeSource)
+
+        let heldAfter = await session.hasArtifactReservation(for: key)
+        let activeAfter = await bookmarks.hasActiveAccess(for: key)
+        let late = await bookmarks.resolveURL(for: key, fallbackPath: previous.path)
+        let newAccess = await bookmarks.hasActiveAccess(for: current)
+        XCTAssertFalse(heldAfter)
+        XCTAssertFalse(activeAfter)
+        XCTAssertNil(late)
+        XCTAssertTrue(newAccess)
+        XCTAssertEqual(try RestoreArtifactSample(oldFile), before)
+        XCTAssertEqual(try Data(contentsOf: previous.appendingPathComponent(name)), Data("Previous".utf8))
+        XCTAssertEqual(try Data(contentsOf: next.appendingPathComponent(name)), Data("Next".utf8))
+        XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent(name)), Data("Other".utf8))
+    }
+
+    private func removePayload(_ records: [TorrentRecord], in bundle: TestStoreBundle,
+                               deleting files: [URL], keeping neighbors: [URL]) async throws {
+        let retained = try neighbors.map(RestoreArtifactSample.init)
+        let selected = try files.map(RestoreArtifactSample.init)
+        let prepared = await bundle.store.preparedTestFolder(for: records)
+        let request = try XCTUnwrap(prepared)
+        await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+        for sample in selected {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: sample.url.path), sample.url.lastPathComponent)
+        }
+        XCTAssertEqual(try neighbors.map(RestoreArtifactSample.init), retained)
+    }
+
+    private func assertProtectedWarning(in store: AppStore, group: Bool = false) throws {
+        let alerts = store.mainWindowAlerts
+        let shown = try XCTUnwrap(alerts.present())
+        let alert = try XCTUnwrap(shown.warning)
+        let locale = store.preferences.localeOverride
+        XCTAssertEqual(alert.title, L10n.string("payload_deletion.protected.title", localeOverride: locale))
+        let key = group ? "payload_deletion.protected_group.message" : "payload_deletion.protected.message"
+        XCTAssertEqual(alert.message, L10n.string(key, localeOverride: locale))
+        alerts.respond(to: shown.id, with: .ok)
+        XCTAssertNil(alerts.present())
+    }
+
     func testRemovingOneOwnerKeepsSharedFileAndRemainingRecord() async throws {
         let downloads = try await sharedDownloads()
         let bundle = downloads.bundle
-        await bundle.store.removeTorrent(id: downloads.first.id, policy: .removeFromListAndDeleteFiles)
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.onlyFirst.path))
-        XCTAssertEqual(try Data(contentsOf: downloads.shared), Data("shared.bin".utf8))
-        XCTAssertEqual(try Data(contentsOf: downloads.onlySecond), Data("second.bin".utf8))
+        try await removePayload([downloads.first], in: bundle, deleting: [downloads.onlyFirst],
+                                keeping: [downloads.shared, downloads.onlySecond])
+        try assertProtectedWarning(in: bundle.store)
         XCTAssertEqual(bundle.store.torrents.map(\.id), [downloads.second.id])
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [downloads.second.id])
         XCTAssertEqual(snapshot?.torrents.first?.selectedFileRelativePaths, ["shared.bin", "second.bin"])
     }
 
+    func testRemovingBothOwnersDeletesSharedEntryOnceInEitherOrderAndKeepsNeighbors() async throws {
+        for reverse in [false, true] {
+            let attempted = Mutex<[String]>([])
+            let fileSystem = SecureTorrentPayloadFileSystem { event in
+                if case .willDeleteFile(let path) = event { attempted.withLock { $0.append(path) } }
+            }
+            let writer = ControllableSessionDataWriter()
+            let downloads = try await sharedDownloads(fileSystem: fileSystem, writer: writer)
+            let bundle = downloads.bundle
+            var owners = [downloads.first, downloads.second]
+            if reverse { owners.reverse() }
+            let folder = downloads.shared.deletingLastPathComponent()
+            let neighbors = [".DS_Store", "._shared.bin", "notes"].map { folder.appendingPathComponent($0) }
+            for file in neighbors { try Data(file.lastPathComponent.utf8).write(to: file) }
+            let prepared = await bundle.store.preparedTestFolder(for: owners)
+            let request = try XCTUnwrap(prepared)
+            request.cancel()
+            await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+            XCTAssertTrue(attempted.withLock { $0.isEmpty })
+            XCTAssertEqual(bundle.store.torrents.map(\.id), [downloads.first.id, downloads.second.id])
+            let cancelled = await bundle.sessionStore.load().snapshot
+            XCTAssertEqual(cancelled?.torrents.map(\.torrentID), [downloads.first.id, downloads.second.id])
+            let initialWrites = writer.writeCount
+            try await removePayload(owners, in: bundle, deleting: downloads.files, keeping: neighbors)
+            XCTAssertEqual(attempted.withLock { $0.sorted() }, downloads.files.map(\.lastPathComponent).sorted())
+            XCTAssertEqual(writer.writeCount, initialWrites + 1)
+            XCTAssertNil(bundle.store.payloadDeletionAlert)
+            XCTAssertTrue(bundle.store.torrents.isEmpty)
+            let snapshot = await bundle.sessionStore.load().snapshot
+            XCTAssertEqual(snapshot?.torrents.count, 0)
+        }
+    }
+
+    // Exercise shared-entry protection directly, independently of list removal.
+    func testPayloadServiceProtectsAnotherOwnersSharedFile() async throws {
+        let downloads = try await sharedDownloads()
+        let service = downloads.bundle.payloadDeletionService
+        guard case .deleted(let result) = await service.deletePayload(for: downloads.first, protecting: [downloads.second])
+        else { return XCTFail("Expected the exclusive file to be removed") }
+        XCTAssertEqual(result.protectedManagedFileCount, 1)
+        XCTAssertEqual(result.deletedManagedFileCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.onlyFirst.path))
+        XCTAssertEqual(try Data(contentsOf: downloads.shared), Data("shared.bin".utf8))
+        XCTAssertEqual(try Data(contentsOf: downloads.onlySecond), Data("second.bin".utf8))
+    }
+
     func testRemovingBothOwnersWithFilesDeletesSharedAndExclusiveFiles() async throws {
         let downloads = try await sharedDownloads()
-        let bundle = downloads.bundle
-        await bundle.store.removeTorrents(ids: [downloads.first.id, downloads.second.id], policy: .removeFromListAndDeleteFiles)
-
-        for file in [downloads.shared, downloads.onlyFirst, downloads.onlySecond] {
+        let service = downloads.bundle.payloadDeletionService
+        let owners = [downloads.first, downloads.second]
+        let batch = await service.protection(for: [], pendingFiles: [], admitted: owners)
+        var deleted = 0
+        for owner in owners {
+            guard case .deleted(let result) = await service.deletePayload(for: owner, protection: batch)
+            else { return XCTFail("Expected the shared batch to succeed") }
+            deleted += result.deletedManagedFileCount
+        }
+        XCTAssertEqual(deleted, 3)
+        for file in downloads.files {
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
         }
-        XCTAssertNil(bundle.store.payloadDeletionAlert)
-        XCTAssertTrue(bundle.store.torrents.isEmpty)
-        let snapshot = await bundle.sessionStore.load().snapshot
-        XCTAssertEqual(snapshot?.torrents.count, 0)
     }
 
     func testBatchWithListOnlyOwnerKeepsItsSharedAndExclusiveFiles() async throws {
         let downloads = try await sharedDownloads(secondStatus: .error)
         let bundle = downloads.bundle
-        // Both cards leave the list. Only the healthy card is allowed to delete its files.
-        await bundle.store.removeTorrents(ids: [downloads.first.id, downloads.second.id], policy: .removeFromListAndDeleteFiles)
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.onlyFirst.path))
-        XCTAssertEqual(try Data(contentsOf: downloads.shared), Data("shared.bin".utf8))
-        XCTAssertEqual(try Data(contentsOf: downloads.onlySecond), Data("second.bin".utf8))
+        let before = try downloads.files.map(RestoreArtifactSample.init)
+        let owners = [downloads.first, downloads.second]
+        let request = await bundle.store.preparedTestFolder(for: owners)
+        XCTAssertNil(request)
+        request?.cancel()
+        await bundle.store.removeTorrents(ids: owners.map(\.id), policy: .removeFromListOnly)
+        XCTAssertEqual(try downloads.files.map(RestoreArtifactSample.init), before)
         XCTAssertTrue(bundle.store.torrents.isEmpty)
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.count, 0)
     }
 
+    func testMixedRemovalKeepsFilesOfSavedAndNeverStartedOwnersInEitherOrder() async throws {
+        for deferred in [DeferredOwner.saved, .neverStarted] {
+            for reverse in [false, true] {
+                let downloads = try await sharedDownloads(deferred: deferred)
+                let bundle = downloads.bundle
+                var owners = [downloads.first, downloads.second]
+                if reverse { owners.reverse() }
+                bundle.store.selectAllTorrents(visibleTorrentIDs: owners.map(\.id))
+                XCTAssertTrue(bundle.store.canRemoveSelectionWithFiles)
+                XCTAssertFalse(bundle.store.canRemoveWithFiles(for: downloads.second.id))
+                try await removePayload(owners, in: bundle, deleting: [downloads.onlyFirst],
+                                        keeping: [downloads.shared, downloads.onlySecond])
+                XCTAssertTrue(bundle.store.torrents.isEmpty)
+                XCTAssertEqual(bundle.store.selectedTorrentCount, 0)
+                let snapshot = await bundle.sessionStore.load().snapshot
+                XCTAssertEqual(snapshot?.torrents.count, 0)
+                try assertProtectedWarning(in: bundle.store, group: true)
+            }
+        }
+    }
+
     func testParkedPartialDownloadKeepsItsSharedFileWhenAnotherOwnerIsRemoved() async throws {
         let downloads = try await sharedDownloads(secondStatus: .stopped, queued: true)
         let bundle = downloads.bundle
-        await bundle.store.removeTorrent(id: downloads.first.id, policy: .removeFromListAndDeleteFiles)
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.onlyFirst.path))
-        XCTAssertEqual(try Data(contentsOf: downloads.shared), Data("shared.bin".utf8))
+        try await removePayload([downloads.first], in: bundle, deleting: [downloads.onlyFirst],
+                                keeping: [downloads.shared, downloads.onlySecond])
+        try assertProtectedWarning(in: bundle.store)
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [downloads.second.id])
+        XCTAssertEqual(snapshot?.torrents.first?.downloadQueueOrder, downloads.second.downloadQueueOrder)
+        XCTAssertEqual(snapshot?.torrents.first?.progress, 0.5)
     }
 
-    func testFailedSecondDetachKeepsSharedFileDuringBatchDeletion() async throws {
+    func testFailedSecondDetachKeepsItsFilesEvenAfterTheDetachRetry() async throws {
         let engine = FakeTorrentEngine()
         let downloads = try await sharedDownloads(secondStatus: .seeding, engine: engine)
-        await engine.setHandleActive(true, for: downloads.second.id)
-        await engine.failNextDetachKeepingHandle(id: downloads.second.id)
-
-        await downloads.bundle.store.removeTorrents(ids: [downloads.first.id, downloads.second.id], policy: .removeFromListAndDeleteFiles)
-
+        let session = downloads.bundle.sessionStore
+        let id = downloads.second.id
+        await engine.setHandleActive(true, for: id)
+        await engine.setPersistentlyFailingDetach(id: id)
+        addTeardownBlock { await engine.setPersistentlyFailingDetach(id: nil) }
+        let retained = [downloads.shared, downloads.onlySecond]
+        let before = try retained.map(RestoreArtifactSample.init)
+        try await removePayload([downloads.first, downloads.second], in: downloads.bundle,
+                                deleting: [downloads.onlyFirst], keeping: retained)
         let removed = await engine.recordedRemoveCalls()
-        XCTAssertEqual(removed.map(\.id), [downloads.first.id, downloads.second.id])
-        XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.onlyFirst.path))
-        XCTAssertEqual(try Data(contentsOf: downloads.shared), Data("shared.bin".utf8))
-        XCTAssertEqual(try Data(contentsOf: downloads.onlySecond), Data("second.bin".utf8))
-        XCTAssertNotNil(downloads.bundle.store.payloadDeletionAlert)
-        let snapshot = await downloads.bundle.sessionStore.load().snapshot
+        XCTAssertEqual(Set(removed.prefix(2).map(\.id)), [downloads.first.id, id])
+        let store = downloads.bundle.store
+        XCTAssertTrue(store.torrents.isEmpty)
+        let warning = try XCTUnwrap(store.payloadDeletionAlert)
+        XCTAssertEqual(warning.title, L10n.string("payload_deletion.detach_failed_group.title",
+                                                 localeOverride: store.preferences.localeOverride))
+        XCTAssertNil(warning.revealURL)
+        let held = await session.hasArtifactReservation(for: id)
+        XCTAssertTrue(held)
+        try Data([42]).write(to: downloads.onlyFirst)
+        await engine.setPersistentlyFailingDetach(id: nil)
+        let released = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            await !session.hasArtifactReservation(for: id)
+        }
+        XCTAssertTrue(released)
+        XCTAssertEqual(try retained.map(RestoreArtifactSample.init), before)
+        XCTAssertEqual(try Data(contentsOf: downloads.onlyFirst), Data([42]))
+        let groups = await engine.payloadDetachGroups
+        XCTAssertEqual(groups.count, 1)
+        let snapshot = await session.load().snapshot
         XCTAssertEqual(snapshot?.torrents.count, 0)
     }
 
     func testFailedRedownloadCommitAndDetachProtectBothDestinations() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let original = root.appendingPathComponent("Original", isDirectory: true)
         let replacement = root.appendingPathComponent("Replacement", isDirectory: true)
         let folders = [original, replacement]
@@ -374,7 +735,7 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         }
         let owner = makeTestRecord(
             originalName: "Retrying", savePath: original.path, selectedFileRelativePaths: ["shared.bin"],
-            status: .error, persistentIssue: .init(kind: .savePathUnavailable, detectedAt: Date(),
+            totalFileCount: 2, status: .error, persistentIssue: .init(kind: .savePathUnavailable, detectedAt: Date(),
                                                    statusBeforeIssue: .downloading, debugReason: "Folder was unavailable")
         )
         let deleting = folders.map { folder in
@@ -387,12 +748,19 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let writer = ControllableSessionDataWriter()
         let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: records,
                                          sessionWriteData: writer.write)
+        let bookmarks = bundle.bookmarkStore
+        addTeardownBlock {
+            await engine.setPersistentlyFailingDetach(id: nil)
+            _ = await bookmarks.retireBookmark(for: owner.bookmarkID)
+        }
         await engine.setInspectContents([.init(relativePath: "shared.bin", sizeBytes: 10, fileIndex: 0),
                                          .init(relativePath: "exclusive.bin", sizeBytes: 6, fileIndex: 1)])
         await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
         let archive = try await bundle.archiveStore.destinationURL(for: owner.id)
         try Data("archive".utf8).write(to: archive)
         await bundle.bookmarkStore.saveBookmark(for: owner.id, url: original)
+        let accepted = await bundle.bookmarkStore.resolveURL(for: owner.bookmarkID, fallbackPath: replacement.path)
+        XCTAssertEqual(accepted?.resolvingSymlinksInPath().path, original.resolvingSymlinksInPath().path)
         await engine.setPersistentlyFailingDetach(id: owner.id)
         writer.failNextWrite()
         bundle.store.redownloadTorrent(id: owner.id, toSaveLocation: replacement, bookmarkData: nil)
@@ -401,14 +769,14 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         }
         XCTAssertTrue(rolledBack)
         let started = await engine.recordedRestoreSessionEntries()
-        XCTAssertEqual(started.last?.suggestedSavePath, replacement.path)
+        let startedPath = try XCTUnwrap(started.last?.suggestedSavePath)
+        XCTAssertEqual(URL(fileURLWithPath: startedPath).resolvingSymlinksInPath().path,
+                       replacement.resolvingSymlinksInPath().path)
 
-        await bundle.store.removeTorrents(ids: deleting.map(\.id), policy: .removeFromListAndDeleteFiles)
-
-        for folder in folders {
-            XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("shared.bin")), Data(folder.lastPathComponent.utf8))
-            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("exclusive.bin").path))
-        }
+        try await removePayload(deleting, in: bundle,
+                                deleting: folders.map { $0.appendingPathComponent("exclusive.bin") },
+                                keeping: folders.map { $0.appendingPathComponent("shared.bin") })
+        XCTAssertNotNil(bundle.store.payloadDeletionAlert)
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [owner.id])
         XCTAssertEqual(snapshot?.torrents.first?.attemptID, owner.attemptID)
@@ -419,16 +787,36 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let heldNames = try FileManager.default.contentsOfDirectory(atPath: bookmarkFolder.path)
         XCTAssertTrue(heldNames.contains(originalName))
         XCTAssertEqual(heldNames.count, 2)
+        let stagedName = try XCTUnwrap(heldNames.first { $0 != originalName })
+        let staged = try XCTUnwrap(UUID(uuidString: (stagedName as NSString).deletingPathExtension))
+        let urls = heldNames.map { bookmarkFolder.appendingPathComponent($0) }
+        let before = try urls.map(RestoreArtifactSample.init)
+        let session = bundle.sessionStore
+        for id in [owner.bookmarkID, staged] {
+            let active = await bookmarks.hasActiveAccess(for: id)
+            XCTAssertTrue(active)
+        }
+        let held = await session.hasArtifactReservation(for: staged)
+        XCTAssertTrue(held)
 
         await engine.setPersistentlyFailingDetach(id: nil)
         let released = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
-            (try? FileManager.default.contentsOfDirectory(atPath: bookmarkFolder.path)) == [originalName]
+            await !session.hasArtifactReservation(for: staged)
         }
-        XCTAssertTrue(released, "Only the committed destination keeps its bookmark after detach")
+        XCTAssertTrue(released)
+        let originalActive = await bookmarks.hasActiveAccess(for: owner.bookmarkID)
+        let stagedActive = await bookmarks.hasActiveAccess(for: staged)
+        let retired = await bookmarks.isRetired(staged)
+        XCTAssertTrue(originalActive)
+        XCTAssertFalse(stagedActive)
+        XCTAssertTrue(retired)
+        XCTAssertEqual(try urls.map(RestoreArtifactSample.init), before)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: bookmarkFolder.path)), Set(heldNames))
     }
 
-    func testRemovingOwnerWaitsForConfirmedAdditionUsingTheSameFile() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    func testRemovingOwnerDuringConfirmedAdditionKeepsTheSharedFile() async throws {
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent("Downloads", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -441,9 +829,14 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: [owner])
         await bundle.sessionStore.replaceAllRecordsForTesting(from: [owner])
+        await bundle.bookmarkStore.saveBookmark(for: owner.bookmarkID, url: folder)
         let size = Int64(bytes.count)
         await engine.setInspectContents([.init(relativePath: file.lastPathComponent, sizeBytes: size, fileIndex: 0)])
+        // Preparing a question must not reserve the destination against a new addition.
+        let prepared = await bundle.store.preparedTestFolder(for: [owner])
+        let request = try XCTUnwrap(prepared)
         await engine.setAddSuspended(true)
+        addTeardownBlock { await engine.setAddSuspended(false) }
         let newHash = String(repeating: "2", count: 40)
         bundle.store.presentedModal = .addTorrentReview
         bundle.store.currentAddTorrentDraft = AddTorrentDraft(
@@ -456,26 +849,23 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         bundle.store.confirmDraft()
         let adding = await waitForAsyncCondition { await engine.addCallCount() == 1 }
         guard adding else {
+            request.cancel()
             await engine.setAddSuspended(false)
             return XCTFail("The confirmed addition did not reach the engine")
         }
 
-        let removal = Task { await bundle.store.removeTorrent(id: owner.id, policy: .removeFromListAndDeleteFiles) }
-        let requested = await waitForCondition {
-            bundle.store.transitioningTorrentIDs.contains(owner.id) || bundle.store.torrents.isEmpty
+        // The in-flight addition holds the folder. Removal must wait, then see the new owner.
+        let removal = Task {
+            await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
         }
-        XCTAssertTrue(requested)
-        // The command has arrived while addTorrent is still suspended. Neither the
-        // durable removal nor the engine detach may get ahead of that addition.
-        let detachedEarly = await waitForAsyncCondition(timeoutNanoseconds: 200_000_000) {
-            await engine.recordedRemoveCalls().contains { $0.id == owner.id }
-        }
-        XCTAssertFalse(detachedEarly)
-        XCTAssertEqual(bundle.store.torrents.map(\.id), [owner.id])
-        let beforeRelease = try? JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
-        XCTAssertEqual(beforeRelease?.torrents.map(\.torrentID), [owner.id])
+        let removing = await waitForCondition { bundle.store.transitioningTorrentIDs.contains(owner.id) }
+        XCTAssertTrue(removing)
+        XCTAssertNotNil(bundle.store.torrentRecord(for: owner.id))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
         await engine.setAddSuspended(false)
         await removal.value
+        XCTAssertNil(bundle.store.torrentRecord(for: owner.id))
+        XCTAssertNotNil(bundle.store.payloadDeletionAlert)
 
         let committed = await waitForCondition { bundle.store.torrents.map(\.infoHash) == [newHash] }
         XCTAssertTrue(committed)
@@ -487,7 +877,8 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
     }
 
     func testRemovingOneOfTwoArchivedTorrentsKeepsSharedFileInBundle() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let save = root.appendingPathComponent("Downloads", isDirectory: true)
         let payload = save.appendingPathComponent("bundle", isDirectory: true)
@@ -528,11 +919,11 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root, torrents: [first, second])
         await bundle.sessionStore.replaceAllRecordsForTesting(from: [first, second])
 
-        await bundle.store.removeTorrent(id: first.id, policy: .removeFromListAndDeleteFiles)
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: payload.appendingPathComponent("first.bin").path))
-        XCTAssertEqual(try Data(contentsOf: payload.appendingPathComponent("shared.bin")), shared)
-        XCTAssertEqual(try Data(contentsOf: payload.appendingPathComponent("second.bin")), Data("second.bin".utf8))
+        await bundle.bookmarkStore.saveBookmark(for: first.bookmarkID, url: save)
+        await bundle.bookmarkStore.saveBookmark(for: second.bookmarkID, url: save)
+        try await removePayload([first], in: bundle, deleting: [payload.appendingPathComponent("first.bin")],
+                                keeping: [payload.appendingPathComponent("shared.bin"), payload.appendingPathComponent("second.bin")])
+        try assertProtectedWarning(in: bundle.store)
         XCTAssertEqual(bundle.store.torrents.map(\.id), [second.id])
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [second.id])
@@ -571,18 +962,17 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertEqual(writer.writeCount, writesBeforeRemoval + 1)
     }
 
-    func testFailedBatchSaveKeepsTheListAndSkipsCleanup() async {
-        let records = (0..<2).map { _ in makeTestRecord(status: .stopped) }
+    func testFailedBatchSaveKeepsTheListAndSkipsCleanup() async throws {
         let engine = FakeTorrentEngine()
         let writer = ControllableSessionDataWriter()
-        let bundle = makeTestStoreBundle(engine: engine, torrents: records, sessionWriteData: writer.write)
-        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
-        writer.failNextWrite()
+        let downloads = try await sharedDownloads(engine: engine, writer: writer)
+        let bundle = downloads.bundle
+        let records = [downloads.first, downloads.second]
         let ids = records.map(\.id)
         bundle.store.selectAllTorrents(visibleTorrentIDs: ids)
-
-        await bundle.store.removeTorrents(ids: ids, policy: .removeFromListAndDeleteFiles)
+        writer.failNextWrite()
+        try await removePayload(records, in: bundle, deleting: [], keeping: downloads.files)
+        XCTAssertNotNil(bundle.store.sessionPersistenceIssue)
 
         XCTAssertEqual(bundle.store.torrents.map(\.id), ids)
         XCTAssertEqual(bundle.store.selectedTorrentCount, ids.count)
@@ -593,60 +983,93 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), ids)
     }
 
-    /// Unsafe or partial deletion stays visible: one message for all the
-    /// downloads, and Finder can show what each of them left.
-    func testFilesLeftBySeveralDownloadsAreReportedOnce() async throws {
-        var saveRoots: [URL] = []
-        var records: [TorrentRecord] = []
-        for index in 0..<2 {
-            let saveRoot = FileManager.default.temporaryDirectory
-                .appendingPathComponent("RemoveSeveral-\(index)-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: saveRoot, withIntermediateDirectories: true)
-            try Data("payload".utf8).write(
-                to: saveRoot.appendingPathComponent("Movie.mkv", isDirectory: false),
-                options: .atomic
-            )
-            saveRoots.append(saveRoot)
-            // No file paths: which files belong to the download cannot be told.
-            records.append(
-                makeTestRecord(
-                    originalName: "Download \(index)",
-                    savePath: saveRoot.path,
-                    selectedFileIndices: [0],
-                    selectedFileRelativePaths: [],
-                    selectedFileCount: 1,
-                    totalFileCount: 1,
-                    status: .completed,
-                    progress: 1
-                )
-            )
-        }
-
-        let bundle = makeBundle(records)
-        let store = bundle.store
-        addTeardownBlock {
-            saveRoots.forEach { try? FileManager.default.removeItem(at: $0) }
-        }
-        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
-        for (record, saveRoot) in zip(records, saveRoots) {
-            await bundle.bookmarkStore.saveBookmark(for: record.id, url: saveRoot)
-        }
-
-        await store.removeTorrents(ids: records.map(\.id), policy: .removeFromListAndDeleteFiles)
-
-        XCTAssertTrue(store.torrents.isEmpty)
-        let alert = try XCTUnwrap(store.payloadDeletionAlert)
-        XCTAssertEqual(
-            alert.title,
-            L10n.string("payload_deletion.several.title", localeOverride: store.preferences.localeOverride)
+    func testSelectiveRemovalPreservesTheOther117FilesAndTwoContestedSelections() async throws {
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = (0..<120).map { folder.appendingPathComponent("file-\($0).bin") }
+        for (index, file) in files.enumerated() { try Data([UInt8(index)]).write(to: file) }
+        let independent = 99, shared = 7, changed = 42
+        let indices = [independent, shared, changed]
+        let removing = makeTestRecord(
+            infoHash: "removing", savePath: folder.path, selectedFileIndices: indices,
+            selectedFileRelativePaths: indices.map { files[$0].lastPathComponent },
+            selectedFileCount: indices.count, totalFileCount: files.count, status: .stopped, progress: 0
         )
-        XCTAssertNotNil(alert.revealURL)
-        XCTAssertEqual(alert.additionalRevealURLs.count, 1)
-        for saveRoot in saveRoots {
-            XCTAssertTrue(
-                FileManager.default.fileExists(atPath: saveRoot.appendingPathComponent("Movie.mkv").path)
-            )
+        let other = makeTestRecord(
+            infoHash: "other", savePath: folder.path, selectedFileIndices: [shared],
+            selectedFileRelativePaths: [files[shared].lastPathComponent], totalFileCount: files.count,
+            status: .downloading
+        )
+        let engine = FakeTorrentEngine()
+        await engine.setInspectContents(files.enumerated().map { index, file in
+            TorrentContentFileDescriptor(relativePath: file.lastPathComponent, sizeBytes: 8, fileIndex: index)
+        })
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                         torrents: [removing, other])
+        let initial = await bundle.sessionStore.replaceAllRecordsForTesting(from: [removing, other])
+        XCTAssertEqual(initial, .saved)
+        for record in [removing, other] {
+            let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+            try Data("archive".utf8).write(to: archive)
+            await bundle.bookmarkStore.saveBookmark(for: record.bookmarkID, url: folder)
         }
+        let before = try files.map(RestoreArtifactSample.init)
+        let prepared = await bundle.store.preparedTestFolder(for: [removing])
+        let request = try XCTUnwrap(prepared)
+        XCTAssertEqual(try files.map(RestoreArtifactSample.init), before)
+        // Same bytes under a new inode. The other two selected files have not changed.
+        try before[changed].data.write(to: files[changed], options: .atomic)
+        let replacement = try RestoreArtifactSample(files[changed])
+        XCTAssertNotEqual(before[changed].inode, replacement.inode)
+        await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files[independent].path))
+        for index in files.indices where index != independent {
+            XCTAssertEqual(try RestoreArtifactSample(files[index]), index == changed ? replacement : before[index])
+        }
+        XCTAssertEqual(bundle.store.torrents.map(\.id), [other.id])
+        let snapshot = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(snapshot?.torrents.map(\.torrentID), [other.id])
+        let calls = await engine.recordedRemoveCalls()
+        XCTAssertEqual(calls.map(\.id), [removing.id])
+        let alerts = bundle.store.mainWindowAlerts
+        let alert = try XCTUnwrap(alerts.present())
+        XCTAssertNotNil(alert.warning)
+        alerts.respond(to: alert.id, with: .ok)
+        XCTAssertNil(alerts.present())
+    }
+
+    func testDifferentSaveFoldersAllowOneBatchRemovalWithoutTouchingNeighbors() async throws {
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = ["First", "Second"].map { root.appendingPathComponent($0, isDirectory: true) }
+        let files = folders.map { $0.appendingPathComponent("Movie.mkv") }
+        let records = try zip(folders, files).map { folder, file in
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(folder.lastPathComponent.utf8).write(to: file)
+            return makeTestRecord(infoHash: folder.lastPathComponent, savePath: folder.path,
+                                  selectedFileRelativePaths: [file.lastPathComponent], status: .completed, progress: 1)
+        }
+        let bundle = makeBundle(records)
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        for (record, folder) in zip(records, folders) {
+            await bundle.bookmarkStore.saveBookmark(for: record.bookmarkID, url: folder)
+            let single = await bundle.store.preparedTestFolder(for: [record])
+            XCTAssertNotNil(single)
+            single?.cancel()
+        }
+        let neighbors = folders.map { $0.appendingPathComponent("Movie.srt") }
+        for file in neighbors { try Data(file.path.utf8).write(to: file) }
+        bundle.store.selectAllTorrents(visibleTorrentIDs: records.map(\.id))
+        XCTAssertTrue(bundle.store.canRemoveSelectionWithFiles)
+        try await removePayload(records, in: bundle, deleting: files, keeping: neighbors)
+        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        let snapshot = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(snapshot?.torrents.count, 0)
     }
 
     /// The count and the hint stay on one line in the narrowest window,

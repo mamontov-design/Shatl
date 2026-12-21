@@ -67,6 +67,7 @@ private enum TorrentCardOutlineState: Equatable {
 private enum TorrentStatusBadgeLook: Equatable {
     case downloading
     case downloadingIdle
+    case probeIdle
     case behavior
     case saved
     case paused
@@ -82,13 +83,14 @@ private enum TorrentStatusBadgeLook: Equatable {
             return switch self {
             case .downloading, .seeding, .behavior: .monochromaticFilled
             case .error: .monochromaticError
-            case .downloadingIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
+            case .downloadingIdle, .probeIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
             case .saved: .monochromaticSaved
             }
         }
         return switch self {
         case .downloading: .downloading
         case .behavior: .behavior
+        case .probeIdle: .probeIdle
         case .downloadingIdle: .downloadingStalled
         case .saved: .saved
         case .paused: .paused
@@ -100,8 +102,8 @@ private enum TorrentStatusBadgeLook: Equatable {
     }
 }
 
-/// A removed view can keep its old percentage through its exit transition.
-/// Keep reading the live content until opacity reaches zero, then release it.
+/// Keep the background responsive to changes of status until the fade ends.
+/// The symbol and label are drawn once, above all background layers.
 struct TorrentStatusBadgeOverlay: DynamicProperty {
     private enum Phase: Equatable {
         case hidden, shown, fading(UUID)
@@ -177,6 +179,7 @@ struct TorrentCardView: View, Equatable {
     var onRecheckFolder: () -> Void = {}
     /// Stops and starts a download the engine stopped with an error.
     var onRetry: () -> Void = {}
+    var onRetryStop: (TorrentRowErrorState.StopRetry) -> Void = { _ in }
     /// Asks the disk whether a saved download can start now, for its "i".
     var resolveSavedSpaceStatus: @Sendable () async -> SavedDownloadSpaceStatus? = { nil }
     var presentationMode: TorrentCardPresentationMode = .normal
@@ -198,7 +201,8 @@ struct TorrentCardView: View, Equatable {
     @State private var expandButtonHoverIntent = TorrentCardHoverIntent()
     @State private var isStatusBadgeHovered = false
     @State private var statusBadgeHoverIntent = TorrentCardHoverIntent()
-    @State private var canOpenPrimaryItem = false
+    @State private var openableNavigationKey: String?
+    @State private var navigationRequest: UInt = 0
     @State private var canRevealInFinder = false
     @State private var isSavedInfoPresented = false
     /// What the disk last said about a saved download, shown by its "i".
@@ -286,23 +290,11 @@ struct TorrentCardView: View, Equatable {
         .animation(Motion.cardState, value: row.isSelected)
         .animation(Motion.cardState, value: row.errorState != nil)
         .overlay {
-            // A saved download is outlined with dashes. The two outlines
-            // cross-fade, as a stroke cannot turn into dashes by itself.
-            ZStack {
-                RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous)
-                    .strokeBorder(cardOutlineColor, lineWidth: cardOutlineLineWidth)
-                    .opacity(row.isSavedForLater ? 0 : 1)
-                RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        cardOutlineColor,
-                        style: StrokeStyle(lineWidth: cardOutlineLineWidth, dash: [4, 2])
-                    )
-                    .opacity(row.isSavedForLater ? 1 : 0)
-            }
-            .allowsHitTesting(false)
-            .animation(Motion.cardState, value: cardOutlineState)
-            .animation(Motion.cardState, value: isOutlineHovered)
-            .animation(Motion.cardState, value: row.isSavedForLater)
+            RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous)
+                .strokeBorder(cardOutlineColor, lineWidth: cardOutlineLineWidth)
+                .allowsHitTesting(false)
+                .animation(Motion.cardState, value: cardOutlineState)
+                .animation(Motion.cardState, value: isOutlineHovered)
         }
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
@@ -418,7 +410,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "arrow.up.forward")
                 }
             }
-            .disabled(!canOpenPrimaryItem)
+            .disabled(openableNavigationKey != row.navigationAvailabilityKey)
 
             Button(action: onRevealInFinder) {
                 Label {
@@ -1053,56 +1045,47 @@ struct TorrentCardView: View, Equatable {
 
     private var progressGroupContent: some View {
         let look = badgeLook
-        let probing = row.showsSpeedProbe && look == .behavior
-        let base: TorrentStatusBadgeLook = probing ? .downloadingIdle : look
-        let content = TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
-            .padding(6)
+        let transferring = row.showsSpeedProbe && look == .behavior
+        let neutralProbe = row.usesMonochromeAppearance || usesSystemAccent
         let palette = badgePalette(usesSystemAccent: usesSystemAccent)
-        let resting = probing ? base.palette(monochrome: row.usesMonochromeAppearance) : palette
+        let base = transferring ? TorrentStatusBadgeLook.probeIdle.palette(monochrome: neutralProbe) : palette
 
-        return badgeFace(content, palette: resting, look: base, hovered: false)
-            .overlay {
-                probeOverlay.layer(active: probing) {
-                    let behavior = TorrentStatusBadgeLook.behavior.palette(
-                        monochrome: row.usesMonochromeAppearance || usesSystemAccent
-                    )
-                    badgeFace(content, palette: behavior, look: .behavior, hovered: false)
-                        .background(backgroundColor)
-                }
-            }
-            .overlay {
-                hoverOverlay.layer(active: usesHoverStatusPalette) {
-                    // The pointer may stay put while the transfer starts or stalls.
-                    // Animate the switch on a container that survives both faces.
-                    ZStack {
-                        if row.isIdle, let outline = palette.outline {
-                            // A second copy would darken the edges of the symbol and digits.
-                            if progressGroupBackgroundColorOverride == nil {
-                                progressGroupShape.strokeBorder(outline.hover, lineWidth: 1)
-                            }
-                        } else {
-                            badgeFace(content, palette: palette, look: look, hovered: true)
+        // A second copy darkens the antialiased edges, even with identical colours.
+        // Keep the same foreground for both the percentage and the one-line badge.
+        return TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
+            .padding(6)
+            .foregroundStyle(progressGroupForegroundColorOverride ?? palette.text)
+            .background {
+                badgeBackground(palette: base, look: look, hovered: false)
+                    .overlay {
+                        probeOverlay.layer(active: transferring) {
+                            badgeBackground(
+                                palette: TorrentStatusBadgeLook.behavior.palette(monochrome: neutralProbe),
+                                look: .behavior, hovered: false
+                            )
                         }
                     }
-                    .animation(Motion.cardState, value: row.isIdle)
-                }
+                    .overlay {
+                        hoverOverlay.layer(active: usesHoverStatusPalette) {
+                            badgeBackground(palette: palette, look: look, hovered: true)
+                        }
+                    }
             }
             .clipShape(progressGroupShape)
             .frame(height: MetricLayout.containerHeight)
+            .animation(Motion.cardState, value: look)
             .animation(Motion.cardState, value: row.usesMonochromeAppearance)
             .animation(Motion.cardState, value: usesSystemAccent)
     }
 
-    private func badgeFace(
-        _ content: some View, palette: StatusBadgePalette, look: TorrentStatusBadgeLook, hovered: Bool
+    private func badgeBackground(
+        palette: StatusBadgePalette, look: TorrentStatusBadgeLook, hovered: Bool
     ) -> some View {
         func tone(_ pair: StatusBadgePalette.Tone) -> Color {
             hovered ? pair.hover : pair.rest
         }
 
-        return content
-            .foregroundStyle(progressGroupForegroundColorOverride ?? tone(palette.text))
-            .background(progressGroupBackgroundColorOverride ?? tone(palette.fill))
+        return (progressGroupBackgroundColorOverride ?? tone(palette.fill))
             .overlay {
                 if progressGroupBackgroundColorOverride == nil, let outline = palette.outline {
                     progressGroupShape
@@ -1111,7 +1094,6 @@ struct TorrentCardView: View, Equatable {
                         .transition(.opacity)
                 }
             }
-            .animation(Motion.cardState, value: look)
     }
 
     private var progressGroupShape: RoundedRectangle {
@@ -1140,7 +1122,9 @@ struct TorrentCardView: View, Equatable {
     }
 
     func badgePalette(usesSystemAccent: Bool) -> StatusBadgePalette {
-        badgeLook.palette(monochrome: row.usesMonochromeAppearance || (badgeLook == .behavior && usesSystemAccent))
+        let look = badgeLook
+        let neutral = row.usesMonochromeAppearance || (usesSystemAccent && (look == .behavior || look == .probeIdle))
+        return look.palette(monochrome: neutral)
     }
 
     private var badgeLook: TorrentStatusBadgeLook {
@@ -1148,7 +1132,13 @@ struct TorrentCardView: View, Equatable {
         if row.isSavedForLater {
             return .saved
         }
-        if row.showsSpeedProbe { return .behavior }
+        if row.showsSpeedProbe {
+            // The probe's only metric carries the live rate before formatting,
+            // without the idle grace used by ordinary downloads.
+            guard let speed = row.compactTransferMetricSet?.items.first,
+                  speed.id == "download-speed", let rate = speed.numericValue, rate > 0 else { return .probeIdle }
+            return .behavior
+        }
         if row.isWaitingInDownloadQueue { return .downloadingIdle }
         switch statusKind {
         case .downloading:
@@ -1411,7 +1401,7 @@ struct TorrentCardView: View, Equatable {
 
     /// The actions an error card shows as buttons.
     private static func cardActionCount(in errorState: TorrentRowErrorState) -> Int {
-        let shown: [TorrentErrorState.RecoveryOption] = [.recheckFolder, .retry, .redownload, .chooseAnotherFolder, .removeFromList]
+        let shown: [TorrentErrorState.RecoveryOption] = [.recheckFolder, .retryStop, .retry, .redownload, .chooseAnotherFolder, .removeFromList]
         return shown.filter(errorState.recoveryOptions.contains).count
     }
 
@@ -1432,6 +1422,16 @@ struct TorrentCardView: View, Equatable {
                             isBusy: row.isRecovering,
                             role: .borderedNeutral,
                             action: onRecheckFolder
+                        )
+                    }
+
+                    if let retry = errorState.stopRetry {
+                        ShatlButton(
+                            title: L10n.string("torrent.action.retry_stop", localeOverride: row.localeOverride),
+                            busyTitle: L10n.string("torrent.status.stopping", localeOverride: row.localeOverride),
+                            isBusy: row.isRecovering,
+                            role: .borderedNeutral,
+                            action: { onRetryStop(retry) }
                         )
                     }
 
@@ -1526,26 +1526,20 @@ struct TorrentCardView: View, Equatable {
 
     @MainActor
     private func refreshNavigationAvailability() async {
-        guard presentationMode == .normal else {
-            canOpenPrimaryItem = false
+        // The menu and the row can ask concurrently, even for the same key.
+        guard !Task.isCancelled else { return }
+        navigationRequest &+= 1
+        let request = navigationRequest
+        guard presentationMode == .normal, row.errorState == nil, !row.isPendingAddition else {
+            openableNavigationKey = nil
             canRevealInFinder = false
             return
         }
 
-        guard row.errorState == nil, !row.isPendingAddition else {
-            canOpenPrimaryItem = false
-            canRevealInFinder = false
-            return
-        }
-
-        guard let location = await resolvePrimaryLocation() else {
-            canOpenPrimaryItem = false
-            canRevealInFinder = false
-            return
-        }
-
-        canOpenPrimaryItem = location.openItemURL != nil
-        canRevealInFinder = true
+        let location = await resolvePrimaryLocation()
+        guard !Task.isCancelled, navigationRequest == request else { return }
+        openableNavigationKey = location?.openItemURL != nil ? row.navigationAvailabilityKey : nil
+        canRevealInFinder = location != nil
     }
 
 }

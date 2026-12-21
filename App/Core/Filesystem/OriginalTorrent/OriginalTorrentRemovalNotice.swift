@@ -6,13 +6,30 @@ nonisolated struct OriginalTorrentRemovalNotice: Identifiable, Equatable {
     let id = UUID()
     let mode: OriginalTorrentRemovalMode
     var failures: [OriginalTorrentRemovalFailure]
+    var keptReason: OriginalTorrentRemovalReason? {
+        guard let reason = failures.first?.reason, reason.keepsOriginal else { return nil }
+        return reason
+    }
+
     var revealURL: URL? { failures.count == 1 ? failures.first?.url : nil }
 
     func title(locale: LocaleOverride) -> String {
-        L10n.string("original_removal.title.\(mode.rawValue).\(failures.count == 1 ? "one" : "several")", localeOverride: locale)
+        if keptReason != nil {
+            if let url = revealURL {
+                return L10n.format("original_removal.kept.title", localeOverride: locale, defaultValue: "%@",
+                                   ErrorCatalog.shortenedTorrentName(url.lastPathComponent))
+            }
+            let key = L10n.pluralKey("original_removal.kept.count", count: failures.count, localeOverride: locale)
+            return L10n.format(key, localeOverride: locale, defaultValue: "%d", failures.count)
+        }
+        return L10n.string("original_removal.title.\(mode.rawValue).\(failures.count == 1 ? "one" : "several")", localeOverride: locale)
     }
 
     func message(locale: LocaleOverride) -> String {
+        if let keptReason {
+            let amount = failures.count == 1 ? "one" : "several"
+            return L10n.string("original_removal.kept.\(keptReason.rawValue).\(amount)", localeOverride: locale)
+        }
         if let failure = failures.first, failures.count == 1 {
             return L10n.format("original_removal.single.\(failure.reason.rawValue)", localeOverride: locale,
                                defaultValue: "%@", ErrorCatalog.shortenedTorrentName(failure.url.lastPathComponent))

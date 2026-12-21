@@ -57,8 +57,10 @@ actor DiskIssueDetector {
         await evaluate(records: records)
     }
 
-    func validateAfterUserAction(for record: TorrentRecord) async -> DiskIssueValidationResult {
-        await evaluateRecord(for: record)
+    func validateAfterUserAction(
+        for record: TorrentRecord, diskRead: StopDiskRead? = nil
+    ) async -> DiskIssueValidationResult {
+        await evaluateRecord(for: record, diskRead: diskRead)
     }
 
     /// Migrate the list and its footprint together while the original ordinals
@@ -101,10 +103,7 @@ actor DiskIssueDetector {
     }
 
     func captureCurrentFootprint(for record: TorrentRecord) async -> MaterializedSelectionFootprint? {
-        guard let saveURL = await bookmarkStore.resolveURL(
-            for: record.bookmarkID,
-            fallbackPath: record.canonicalSavePath
-        ) else {
+        guard let saveURL = await bookmarkStore.destination(for: record) else {
             return nil
         }
 
@@ -130,6 +129,8 @@ actor DiskIssueDetector {
         var rejectedArchiveIDs: Set<UUID> = []
 
         for record in records {
+            // Resolving the next destination can refresh a bookmark on disk.
+            guard !Task.isCancelled else { break }
             checkedTorrentIDs.append(record.id)
 
             let result = await evaluateRecord(for: record)
@@ -151,7 +152,9 @@ actor DiskIssueDetector {
         )
     }
 
-    private func evaluateRecord(for record: TorrentRecord) async -> DiskIssueValidationResult {
+    private func evaluateRecord(
+        for record: TorrentRecord, diskRead: StopDiskRead? = nil
+    ) async -> DiskIssueValidationResult {
         let statusBeforeIssue = record.persistentIssue?.statusBeforeIssue ?? record.status
         // Before the first successful start, an existing filename can belong to
         // somebody else. An empty mask also replaces any stale preflight footprint.
@@ -159,17 +162,16 @@ actor DiskIssueDetector {
             ? MaterializedSelectionFootprint.empty(selectedFileCount: record.selectedFileIndices.count)
             : record.materializedSelectionFootprint
 
-        guard let saveURL = await bookmarkStore.resolveURL(
-            for: record.bookmarkID,
-            fallbackPath: record.canonicalSavePath
-        ), !record.hasUnstartedQueuePayload
+        let destination = await bookmarkStore.checkedDestination(for: record, diskRead: diskRead)
+        guard let saveURL = destination.url, !record.hasUnstartedQueuePayload
                 || (try? saveURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             return DiskIssueValidationResult(
                 issue: TorrentPersistentIssue(
                     kind: .savePathUnavailable,
                     detectedAt: Date(),
                     statusBeforeIssue: statusBeforeIssue,
-                    debugReason: "Не удалось получить доступ к папке сохранения."
+                    debugReason: "Не удалось получить доступ к папке сохранения.",
+                    folderIdentityUnconfirmed: destination.unconfirmed ? true : nil
                 ),
                 footprint: knownFootprint
             )
@@ -195,7 +197,8 @@ actor DiskIssueDetector {
                 record.materializedSelectionFootprint?.containsOrdinal(file.selectedOrdinal) == true ? file.selectedOrdinal : nil
             })
         )
-        let currentFootprint = diskFootprint(for: trackedFiles, selectionCount: selectionCount, saveURL: saveURL)
+        let currentFootprint = diskFootprint(for: trackedFiles, selectionCount: selectionCount,
+                                             saveURL: saveURL, diskRead: diskRead)
         let expectedFootprint = expectedMaterializedFootprint(
             for: record,
             trackedFiles: trackedFiles,
@@ -270,13 +273,17 @@ actor DiskIssueDetector {
     private func diskFootprint(
         for trackedFiles: [TrackedSelectedFile],
         selectionCount: Int,
-        saveURL: URL
+        saveURL: URL,
+        diskRead: StopDiskRead? = nil
     ) -> MaterializedSelectionFootprint {
         var materializedOrdinals: Set<Int> = []
 
         for trackedFile in trackedFiles {
             let fileURL = saveURL.appendingPathComponent(trackedFile.relativePath, isDirectory: false)
-            if fileManager.fileExists(atPath: fileURL.path) {
+            let path = fileURL.path
+            let exists = diskRead?.observe { fileManager.fileExists(atPath: path) }
+                ?? fileManager.fileExists(atPath: path)
+            if exists {
                 materializedOrdinals.insert(trackedFile.selectedOrdinal)
             }
         }

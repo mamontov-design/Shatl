@@ -27,6 +27,7 @@ unsupported session must remain blocked rather than be rewritten or reset.
 ## Contents
 
 - [Download cards and selection](#download-cards-and-selection)
+- [Session saves](#session-saves)
 - [Metrics and transfer limits](#metrics-and-transfer-limits)
 - [Dock and menu bar](#dock-and-menu-bar)
 - [Settings and shared controls](#settings-and-shared-controls)
@@ -42,6 +43,26 @@ unsupported session must remain blocked rather than be rewritten or reset.
 
 Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis badges,
 [metrics](#metrics-and-transfer-limits) for plates, and [automatic actions](#automatic-actions-and-lifecycle) for pending removal.
+
+- Stop from the toolbar, row commands or menu bar owns a specific download
+  attempt. `AppStore.StopFeedback` schedules one shared wakeup for the next
+  outstanding deadline. Keep the current status for the first 300 ms, then
+  show “Stopping…” in the status line through `TorrentRowInputs`. Show the
+  final status when the transfer confirms the detach. Cancelling a waiting
+  place only needs its saved result. The inline message takes over from the
+  temporary title when the installed list is unknown.
+  If the detach failed after the Stop was saved, `TorrentCardView` offers
+  one retry for that handle. Keep the card out of selection, reserve the
+  occupied queue slot and never turn this retry into Start. Preserve Stop
+  across recovery of a missing folder. See [session saves](#session-saves).
+  If Stop precedes the next poll during rechecking of a finished card,
+  read the held handle once when no verdict is cached. Only accept a
+  ready verdict for the current card, attachment, attempt and check.
+  This read neither starts a transfer nor waits for the check to finish.
+- Closing a retained window can deliver disappearance without subsequent
+  geometry changes. Keep frames for cards still in the list. Drop them on
+  removal or filtering and keep motion paused while hidden. Returning at
+  the same size must restore updates without a resize or a new timer.
 
 - Download card (`TorrentCardView`): the list (`TorrentListView`), and the
   demo card (`TorrentCardPreviewView`) in Settings → Display and in the
@@ -117,19 +138,19 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   transaction: contentTransition(.identity) keeps the letters immediate while
   preserving the animated movement following the badge.
   Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
-  avoiding symbol replacement between these presentations. Waiting keeps an outline;
-  analysis overlays the filled Behavior badge on the waiting badge. The base
-  sets the width, both layers share the immediate percentage and the outer
-  continuous 8 pt clip. Use cardState for opacity and progressGroupResize
-  for width. Both show the queued title; starting/ending
-  a probe must not replace the text or trigger a status transition. A new card first
-  appears with its actual status after the session commit.
+  avoiding symbol replacement between these presentations. The waiting
+  badge has a purple outline. Starting a probe turns the outline, symbol
+  and text teal. Fill the badge only while the current probe reports a
+  positive download rate. Read the existing numeric download-speed metric
+  supplied by AppStore before rounding. The grace period used by ordinary
+  transfers does not apply. Keep the queued title throughout the probe.
+  A new card first appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
   so sibling cards move with the changing height; the initial state is unanimated.
-  Q04: probes and pending removal use the Behavior fill and text tokens,
-  including hover. System accent or monochrome gives both a neutral filled
-  status badge. Real errors stay red.
+  A probe uses the Behavior palette. Monochrome and system accent use
+  neutral probe tones with the same outline and fill distinction. Pending
+  removal keeps its filled badge. Real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
 
 - Status badges (`StatusBadgePalette`): the card's badge, on one line
@@ -137,21 +158,16 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
   to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
-  descriptions. A resting pointer (80 ms) or selection adds a composited
-  hover face. For idle downloads and idle seeding (`row.isIdle`), that face
-  draws only the hover outline. Keep the symbol and percentage on the base
-  alone so their antialiased edges stay unchanged. Keep the hover container
-  mounted across changes in activity. Fade between the outline and the
-  full face with cardState even if the pointer or selection stays put.
-  Queue waiting shares the idle download palette but retains its full hover face.
-  `TorrentStatusBadgeOverlay` manages the probe and hover faces
-  independently under a single clip. The base alone determines layout and
-  accessibility. Animate opacity with cardState (200 ms) and width with
-  progressGroupResize (320 ms). Replace the percentage immediately, even
-  when a new digit initially reaches the moving edge. Keep both symbol and
-  percentage live through fade-out. Release the face at animation completion
-  only if its exit ID still matches. Re-entry supersedes an obsolete exit.
-  Do not retain an invisible hover copy through ordinary percentage changes.
+  descriptions. A resting pointer (80 ms) or selection highlights the
+  background and stroke. Render one live foreground for text and symbol.
+  Hover must leave the color and antialiased edges of both intact, including
+  during a status change. `TorrentStatusBadgeOverlay` drives independent
+  background fades for probe activity and hover under one 8 pt clip.
+  Use cardState (200 ms) for opacity and progressGroupResize (320 ms) for
+  width. Keep the current percentage visible during the transition. Release
+  the fading background only when its exit ID still matches.
+  A saved card has an ordinary continuous border. Only its bookmark badge
+  has a dashed stroke.
   See `StatusBadgePaletteTests` for the mounted layer and palette checks.
 
 - Selection mark (`SelectionMark`): the download card and the option
@@ -167,14 +183,17 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   bar moves in steps (`TorrentProgressBarSteps`), speed icons change level
   with hysteresis (`TransferSpeedLevel`) and change it quietly, a badge
   loses its fill for "Простаивает" only after a spell without speed and
-  takes it back on held speed (`TransferActivity`), never second by second,
+  takes it back on held speed (`TransferActivity`) or immediately when
+  a downloading record makes forward progress in the same attempt.
+  A speed sample alone still needs the usual sustained activity. Then
   the speed set comes and goes with that fill, keeping its last speed and
   time left through the spell (`TransferSpeedLevels.shownDownload`: a
   second of zero, common with many downloads, made it leave and come back
   on several cards each second, about a third of a core with 26), and
   metric shadows sit under the plate so changing digits leave the blur alone.
   A status badge is filled only while the download works ("Скачивается",
-  "Проверяется", "Раздаётся") or shows a probe or pending automatic removal.
+  "Проверяется", "Раздаётся"), the probe has a positive rate, or automatic
+  removal is pending.
   One that stands, has finished ("Скачана") or
   failed ("Ошибка") wears an outline without a fill, and the error's
   outline stays red in the monochrome appearance (`StatusBadgePaletteTests`).
@@ -243,11 +262,16 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   independently caches the content frames for visibility queries.
   A card that expands partly out of sight is brought into sight along the
   curve it grows by, from the frame it begins to grow in, never in one step
-  before it. Content that shrinks under a list scrolled down pushes it there
-  in one frame, so room is kept under the content while cards leave or the
-  room under the speed chips goes with them, until the driver says the list
-  stands at its new end. When the chips come under a list at its end, the
+  before it. When the number of IDs falls, `minimumHeightWhileRemoving`
+  holds the previous content height at the first layout. This keeps AppKit
+  from clamping the clip before the driver sees the removal. The usual
+  spring and temporary room then carry the viewport to the new end, even
+  when all remaining cards fit. When the side chips appear at the end, the
   driver takes it down to the new end, so the last card stays clear of them.
+  If the padding shrinks during that move, register one cleanup for the
+  temporary room. Keep it when the target changes again. Finishing the move,
+  interrupting it or reaching the existing deadline releases the room once.
+  The cleanup uses the existing driver and adds no timer or frame callback.
 
 - In Debug and Release the list attaches `TorrentRowUpdateConductor` to
   the AppKit clip through `TorrentListScrollSpeedometer` and
@@ -299,8 +323,11 @@ Run in Xcode and direct Debug launches use the live session by default.
 For an isolated run, first select Debug as the scheme's Run configuration,
 then enable `SHATL_PERFORMANCE_BENCH=1`. Release ignores that variable and
 opens the live session. The isolated UI test runner retains its separate
-storage and preferences. XCTest and previews
-take precedence. The bench enters a separate SwiftUI App before acquiring
+storage and preferences. Debug validates explicit test paths and settings
+together before taking the live lock. An incomplete pair or unavailable
+private domain ends the test launch. Reusing a runner UUID with a different
+root selects a separate domain. See [launch mode tests](../../Tests/ShatlLaunchModeTests.swift).
+XCTest and previews take precedence. The bench enters a separate SwiftUI App before acquiring
 the live lock or assembling the live runtime. Its separate window is explicitly
 presented on each launch, independently of live window restoration. It uses the real
 TorrentListViewport, TorrentListView, cards, transfer chips and conductor.
@@ -531,6 +558,10 @@ when changing shared formats or rolling numbers.
   low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
+  For live download and upload rates in detailed mode, `formatWindowSpeed`
+  uses “<10 КБ/с” with the localized unit for 1–9,999 B/s. Apply this to
+  compact and expanded rows and to totals after summing the raw rates.
+  Keep zero, higher values and the Settings speed legend unchanged.
   Dock and menu bar always use simplified values, independently of the
   window's setting; both use faint leading bullets to fill three digit cells; only the menu bar shows empty speeds.
   Their shared model observes every runtime tick but publishes numeric changes
@@ -548,6 +579,10 @@ when changing shared formats or rolling numbers.
   colours, the speed-colour legend in Settings (derived from the code), and
   the descriptions of Figma's `speed/badge/*` tokens, which name the
   thresholds.
+  In the dark appearance the four active speed badges use `goldDark6`,
+  `amberDark6`, `orangeDark6` and `redDark6`. The tortoise uses `goldDark10`.
+  The legend lists the four cases of `TransferSpeedLevel`. The palette
+  still defines a colour for the bolt, which has no level of its own.
 
 - Transfer rate sliders (`TransferRateSliders`, Settings → Downloads):
   two independent saved choices 2/5/10/15 MiB/s or unlimited, default unlimited.
@@ -602,8 +637,8 @@ when changing shared formats or rolling numbers.
   before removeDuplicates, so countdown seconds never redraw the panel.
   `BottomStatusPanel` has an Equatable parent boundary and observes only this
   model; it has no AppStore subscription, runtime timer or periodic polling.
-  The viewport observes a separate deduplicated visibility flag, so changing a
-  limit value does not invalidate scroll clearance or the list.
+  The central panel overlays the list. Toggling it does not change the
+  viewport, padding or scroll position. It may cover part of the last card.
   Circle buttons always lay out at 24 × 24 pt inside a fixed expanded canvas.
   Their real slots form a fixed HStack at expanded positions. Render-only
   translation supplies the compact displacement and reaches identity when
@@ -663,8 +698,9 @@ when changing shared formats or rolling numbers.
   Indicator buttons use a private label-only ButtonStyle: hover colors are
   explicit, with no native pressed dimming or scaling. Button actions and
   keyboard activation remain native.
-  Panel insets match the side chips: 6 pt on macOS 27, 12 pt on macOS 26. The
-  list reserves the maximum expanded height, independently of hover. Side-chip
+  Panel insets match the side chips (6 pt on macOS 27, 12 pt on macOS 26).
+  Only the side speed chips participate in bottom clearance under the
+  existing rules for each system version. Side-chip
   rows keep a fixed height even when empty, so their centered scale/opacity
   transition no longer also moves vertically through geometryGroup.
   Tests cover semantic deduplication, real store events and lease state,
@@ -678,7 +714,10 @@ when changing shared formats or rolling numbers.
   50 new a second, TCP before uTP) also holds each torrent to 120
   connections (`LTConnectionsPerTorrent`), which libtorrent takes per
   torrent: as each is added or restored and on every switch of profile
-  (`OrbitConnectionsTests`).
+  (`OrbitConnectionsTests`). `LTCompleteProfileSettings` fills missing
+  keys owned by another profile with libtorrent defaults. A switch must
+  reproduce a fresh start with the target profile. Leave unrelated settings
+  alone and keep the open file budget, port preference and rate limits.
 
 ## Dock and menu bar
 
@@ -802,6 +841,11 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
   choices debounce parent-toggle changes by 500 ms, without delaying the saved
   preference; leaving cancels pending updates and reopening uses current state.
 
+- Onboarding has three steps. Welcome leads to the expanded card and then
+  directly to Done. Finishing releases held opens. A failed preference write
+  cannot reopen onboarding on every window change during the same launch.
+  Opening the guide again in Debug remains explicit.
+
 - Setting names reused elsewhere: the onboarding's last step names Settings
   sections by the same keys (`settings.appearance.metrics.section`,
   `settings.downloads.performance.section`).
@@ -829,10 +873,22 @@ updates on disappearance and reset from saved preferences on appearance.
 Also read [cards and scrolling](#download-cards-and-selection), [add-window disk estimates](#add-window-and-download-choices),
 and [automatic actions](#automatic-actions-and-lifecycle) before changing queue integration in AppStore.
 
+- Keep the participants of a withdrawn queue proposal together. A confirmed
+  proposal can already be on disk when a newer measurement cancels it.
+  `AppStore.QueueCorrection` retains those rows as preconditions and reads
+  the current attempts for the correction. A failed correction still holds
+  admission. Check Again and final save must account for the whole proposal.
+  Never detach or confirm a winner on a partial correction. See
+  [session saves](#session-saves) and
+  [DownloadQueueStoreTests](../../Tests/DownloadQueueStoreTests.swift).
+
 - Settings → Behavior enables the download queue and adaptive taster v23 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
+  If setting a probe cap reports a missing handle, record that probe's
+  error and let the same queue loop consider the next action. Keep
+  the existing stop and save guards. Do not retry a missing handle.
   A restored seed finishes verification outside the download limit. If the engine
   finds missing pieces, its verified progress and ordinary queue rules apply.
   Keep probes ephemeral and their original queue ranks durable. A search can use
@@ -896,7 +952,10 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
 - When a download finishes and continues seeding, the bridge requests its
   resume data asynchronously. It writes the completed piece map atomically
   for that attachment. A failed write preserves the preceding checkpoint
-  and can be retried while the torrent continues seeding.
+  and can be retried while the torrent continues seeding. Use a saved
+  piece map only when the torrent matches and its nonempty save path
+  equals the current normalized destination. Otherwise let the engine
+  check local data using the existing invalid-checkpoint path.
 
 - When one analysis badge left, AppKit remeasured the scrolling document to
   update the main window's size constraints. Only one card changed, and the
@@ -1037,10 +1096,20 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   filename sorting, strict file queue, streaming deadlines or auto_managed.
   Open also permits an incomplete sequential torrent with exactly one total
   and selected file, only while its payload exists and is not a directory.
+  Before the first start, a saved or waiting item can reveal its confirmed
+  folder only. Open stays off even if a namesake file exists. Recheck the
+  attempt, selection, path and bookmark of each result before handing the
+  final group to Finder. Discard stale results individually.
   The locator remains the source of truth and is called again on the action.
-  Card navigation refreshes on the first positive progress, state changes and
-  menu appearance, not on every runtime tick. A single selected file from a
-  multi-file torrent does not qualify.
+  Even for sequential downloads a previous 100% cannot authorize Open during
+  a recheck or after an interrupted check saved as stopped. A confirmed full
+  Stop is completed. A verified partial file can use the usual sequential rule.
+  The card and selected menu use the same navigation key on record replacement, including
+  Stop and parking outside engine polls. Revoke Open immediately and recheck
+  the record after asynchronous lookup. Keep Show in Finder available. Refresh
+  sequential availability on the first positive progress, state changes and
+  menu appearance. A single selected file from a multi-file torrent does not
+  qualify. Ordinary progress ticks do not trigger new filesystem lookups.
 
 - Closing an edited single add draft asks through the same native window guard
   for Cancel, Escape, the close button and Command-W. Never dismiss the modal
@@ -1051,6 +1120,36 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   Command-W and Command-Q act on the review items captured when the question
   appeared. Save uses the ready drafts and choices shown then. A later arrival
   stays in review and keeps the app open.
+
+- In Settings and Review the shared DownloadFolderPicker keeps the old
+  choice until access to the new folder can be recorded. Retry uses the
+  same URL. Cancel leaves the previous choice intact. See
+  [SettingsParameter](../../App/UI/Views/Shared/Parameters/SettingsParameter.swift)
+  and [add queue tests](../../Tests/AddTorrentQueueTests.swift).
+- When the engine refuses a changed folder, save the error card. If the
+  list write also fails, retain the prepared draft and selection for the
+  original action. While readback is pending, only check that write.
+  A confirmed installation consumes the draft without another start.
+
+- Keep a draft and its selection when the session cannot store the folder
+  grant. Retry repeats that specific action, including the distinction
+  between an explicit Save to List and deferral for lack of space. Check the
+  pending session write again after measuring capacity. A second failure
+  owns a new retry identity. Preserve the original torrent file on this path.
+  Keep a failed archive export distinct from a failed bookmark write.
+  [AddTorrentQueueTests](../../Tests/AddTorrentQueueTests.swift) exercises
+  failure during export, repeated Retry and a concurrent uncertain save.
+
+- Save to List during close or quit owns each promised review item until
+  acceptance. Keep accepted rows. Refused rows retain their choices and
+  original order. Restore only the affected draft, with Retry for an archive
+  or confirmed list write failure. An ambiguous write must first use the
+  existing readback. A new open or a returned draft cancels the current
+  non-system quit. A previous answer cannot discard a later failed attempt.
+  For returned drafts, Next, Previous and Escape preserve the selected files.
+  Bind message actions to the displayed item, draft and failure IDs, including
+  the period while the old message is still visible. The separate close
+  question owns the discard decision. System shutdown adds no new dialog.
 
 - The main window’s AppKit and SwiftUI drop handlers share the parsed offer for
   each drag pasteboard revision. The add window uses the same parser. Both check
@@ -1094,34 +1193,135 @@ cards is 4 pt. The add review settings column uses 8 pt vertical stack spacing.
 
 The repository-wide deletion and durable-state invariants stay in [AGENTS.md](../../AGENTS.md#invariants).
 Also read [add-window controls](#add-window-and-download-choices) and [automatic actions](#automatic-actions-and-lifecycle).
-Original-file cleanup, removal of completed cards and payload deletion are distinct operations.
+Manual removal from the list preserves the payload. The separate **Delete
+with files** command permanently removes eligible selected files. Original
+torrent cleanup during addition and automatic removal of a completed card
+have their own rules. Neither authorizes deleting downloaded files.
 
-- Restored manual-removal behavior: commit list membership removal first, retain
-  hashes during cleanup, remove the cards, then ask the engine to detach and
-  perform verified payload deletion when requested. There is no durable manual
-  removal operation or deletion-manifest recovery coordinator in this baseline.
-  The empty-list/duplicate-add conflict and long HFS+ close/Trash waits remain
-  unresolved. A closed app window is not proof of completed kernel file cleanup;
-  the observed kernel lock chain and missing post-reboot reports are documented
-  in the [archived handoff](#elara-rollback). Redownload to another folder
-  still leaves the previous attempt's files. These are known deficiencies, not
-  requirements to reproduce in a new implementation.
+- [TorrentSelectionActions](../../App/UI/Views/Torrents/Selection/TorrentSelectionActions.swift)
+  binds one question to the initiating window, selection generation and
+  records. Check the selection, attempts, chosen files and destinations
+  again after asynchronous work. Changing away and back invalidates the
+  question. A busy member cannot join later. A partial group offers only
+  removal from the list or cancellation. A complete group may span folders.
+  Saved and never-started rows may leave the list in a mixed group, but
+  their files remain protected. An error row only supports list removal.
+- Delete and the toolbar show the choice with list removal as the safe
+  default when a file action is available. Both menus and ⌥⌘⌫ use the direct
+  confirmation. It warns that files bypass the Trash. Return and Escape
+  cancel that confirmation. A click on Delete or ⌘⌫ confirms. A response
+  can be consumed once. Never repeat it after a cancellation or restart.
+  Keep filesystem access out of menu validation and the per-card tick.
+- Before the question, [AppStore](../../App/Core/State/AppStore.swift)
+  obtains writer identities and a plan from the
+  [payload service](../../App/Core/Filesystem/Payload/TorrentPayloadDeletionService.swift).
+  [BookmarkStore](../../App/Core/Persistence/BookmarkStore.swift) pins the
+  destination. A legitimate path-only download may have no bookmark.
+  A missing required grant or an unreadable grant cannot be replaced by
+  the stored path. Capture the selected entries and their ancestors before
+  confirmation. Do not take exclusive access while asking. Recheck after
+  the reply and after acquiring all intersecting folders.
+- [SessionStore](../../App/Core/Persistence/Session/SessionStore.swift)
+  checks the expected records at admission. Commit membership once for
+  the whole group. A failed write preserves the cards and transfers.
+  A readback may confirm a list change, but cannot authorize file removal.
+  Publish the committed change before detaching. Keep the hashes, access
+  grants and overlapping owners reserved through the file action.
+  See [session persistence tests](../../Tests/SessionPersistenceIssueTests.swift)
+  and [group tests](../../Tests/TorrentMultiSelectionStoreTests.swift).
+- Wait for the matching writers to release the files. Disappearance from
+  the engine list alone is insufficient. Retain the files of any unconfirmed
+  member, including entries shared with another member. A writer without
+  a known destination can block the batch. Match the attempt and attachment
+  through release. The engine need not report per-file byte counts for
+  deletion. Never request deletion from
+  libtorrent. List-only removal and automatic removal need no file action.
+- The [filesystem service](../../App/Core/Filesystem/Payload/SecureTorrentPayloadFileSystem.swift)
+  acts on individual verified names relative to pinned directories. Protect
+  surviving owners, open originals, pending additions and both possible
+  destinations of an unresolved move. Recheck regular-file type, device,
+  inode, link count, ancestors and applicable size limits. Retain replaced
+  entries and files first observed after confirmation began. An open reader,
+  changes of timestamps or metadata and writes within the size limit do
+  not prevent deletion of the same object. In-place edits by another app
+  can therefore be deleted. Remove only verified subdirectories emptied
+  by the operation. If removing one of those directories fails
+  because only Finder's regular, single-link `.DS_Store` remains, check
+  ownership, remove that entry and retry the empty directory once.
+  A name selected as payload by any member of the group is ineligible
+  for this cleanup. Keep directories with any other entry. Never remove
+  a save root, sweep hidden files, or recurse through a folder. Stop issuing actions on quit. An earlier
+  replacement with identical observable properties and a change between
+  the final check and unlink remain possible. See the
+  [archived handoff](#elara-rollback) for the previous implementation.
+- On success no further window opens. Publish at most one warning for a
+  group before allowing automatic quit. Separate files protected for other
+  uses from verification or deletion failures. Unconfirmed transfer
+  shutdown takes priority. Do not offer Finder for that warning. Recheck
+  available folders on an explicit Finder action. A warning never initiates
+  another deletion. See [session saves](#session-saves) for the independent
+  rule for original torrent files after an addition.
 
-- Removing downloads with files protects the selected paths of the downloads that
-  stay, including stopped and queued records. A batch first detaches its engine
-  handles. A record removed only from the list, or one whose detach failed,
-  retains its files when they coincide with those of another batch member.
-  A concurrent list-only request keeps its bookmark and archive available
-  until overlapping removal requests have finished. After a detach failure,
-  the archive and bookmark remain available until the engine confirms the retry.
-  Destination changes and
-  confirmed additions wait for deletions at the same or a nested save folder.
-  If the selected files of another download cannot be established, files in
-  its possible save folder are kept and the existing deletion alert reports them.
-  The filesystem service still checks every candidate before unlinking and
-  preserves shared directories during sidecar cleanup. The regression tests
-  in [TorrentMultiSelectionStoreTests](../../Tests/TorrentMultiSelectionStoreTests.swift)
-  check the surviving bytes, session record and archived torrent.
+- [AppStore](../../App/Core/State/AppStore.swift) queues each removal's finished
+  warning once, in readiness order. Keep the verified group wording and Finder
+  destinations together. A success leaves earlier warnings intact. The
+  [main window](../../App/UI/Views/Main/MainWindowView.swift) presents one NSAlert
+  at a time. Input validation takes priority only between presentations.
+  OK and a fresh Escape acknowledge only the visible warning. Finder uses
+  that warning's destinations once and leaves focus with Finder. If Shatl
+  stays active, recheck after 800 ms for that presentation only. The next
+  warning still requires the main window to be key and available. Hiding or
+  closing the window invalidates its presentation while retaining the result.
+  The queue lives in memory for this process. See
+  [removal dialog tests](../../Tests/TorrentRemovalDialogTests.swift).
+
+- After acceptance, [SessionStore](../../App/Core/Persistence/Session/SessionStore.swift)
+  inspects the direct children of Torrents, Bookmarks and ResumeData. The
+  [inspection](../../App/Core/Persistence/SessionArtifactInspection.swift)
+  covers at most 512 entries per directory. More entries or a failed lookup
+  make the report incomplete. An accepted session can continue after a
+  partial inspection. A blocked session, an overlapping pass or a pending
+  quit stops this bootstrap path. The first report after an explicit reset
+  remains available through the next pass. Saving progress has no pass.
+  The scan never removes entries, opens a bookmark target or revokes access.
+  The membership snapshot protects names and cannot prove ownership of files.
+  [SessionStoreTests](../../Tests/SessionStoreTests.swift) and
+  [AppStoreTests](../../Tests/AppStoreTests.swift) cover these boundaries.
+
+- [AppStore](../../App/Core/State/AppStore.swift) keeps a pending confirmation's
+  task and place while SessionStore checks the proposed UUID against records,
+  actual destination keys, in-flight operations and exact filenames. A known
+  collision gets a different UUID before export or engine admission. A lookup
+  error is recorded separately and the existing writers handle their own
+  failures. A free name at inspection time cannot guarantee exclusive
+  publication. A draft without bookmark data leaves the name untouched.
+  Cancellation follows the original request even after an ID change.
+  While additions overlap, SessionAddOrder resolves earlier provisional IDs
+  in both the in-memory list and the snapshot. Confirmation order survives
+  both write orders and a cold read. This does not assign a queue rank.
+  Termination waits for the same task through release of the prepared draft.
+
+- During cold restore, cancellation stops the next disk inspection and
+  prevents a queued normalization from entering the writer after cancellation
+  is observed. Do not discard the result of a write already handed off.
+  Keep ordinary saves, including an explicit Stop, independent of this rule.
+
+- Cancelling an attached addition transfers its reservation to the detach
+  path. A failed detach leaves it there for the retry. A removal checking
+  other downloads' files holds the records it uses through the end of the
+  request, including pending rollbacks. If it also uses paths from a staged
+  destination, the last reader releases access even if the reservation
+  ended earlier. Recheck readers after the retirement reply. Finalization
+  consumes a reservation once.
+  [BookmarkStore](../../App/Core/Persistence/BookmarkStore.swift) returns
+  only the retired key's active access and blocks late readers of that key
+  in the current process. The archive, bookmark and checkpoint stay on disk
+  even after a successful detach. Their identity and the end of all native
+  writes cannot be proven by that reply. Retained files may contain private
+  metadata and count as recovery evidence if the session snapshot goes missing.
+  [BookmarkStoreTests](../../Tests/BookmarkStoreTests.swift) and
+  [TorrentMultiSelectionStoreTests](../../Tests/TorrentMultiSelectionStoreTests.swift)
+  check the scope and overlap rules.
 
 - The UUID locates an archived `.torrent`. The saved info hashes identify the
   download it belongs to. New records store the full v1 and/or v2 hashes.
@@ -1158,11 +1358,10 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 - Restore, file inspection and the queue's tracker lookup use the metadata
   object that passed the check. Redownload verifies the archive before
   replacing its attempt and stores the full identity with the new destination.
-  A confirmed mismatch also blocks payload deletion from the saved manifest.
-  If the archive is missing or unreadable, deletion can use a saved selection
-  previously verified to contain only payload. For an older, unverified list,
-  keep the files on disk until the archive can establish ownership. Show in Finder
-  can still reveal the download folder.
+  The payload service refuses a confirmed archive mismatch. When the archive
+  is missing, only a previously verified selection with consistent indices
+  and relative paths can support deletion. List-only removal always preserves
+  files. Show in Finder can still reveal a confirmed download folder.
   The local regressions in
   [LibtorrentEngineResumeDataTests](../../Tests/LibtorrentEngineResumeDataTests.swift)
   swap two archives and cover v1, v2, hybrid and legacy checkpoints.
@@ -1181,16 +1380,53 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   [DiskIssueDetectorTests](../../Tests/DiskIssueDetectorTests.swift) covers an archive
   that becomes available after startup.
 
+- Save to List can hold a choice while the destination is offline. For new
+  deferred entries with a bookmark, bind the digest of the saved bytes to
+  the session record until first admission. Missing or changed data cannot
+  fall back to the text path. Before first admission a stale bookmark may
+  resolve to a different directory at the old path even when the two
+  resolved URLs agree. Preserve the grant and require a fresh folder choice.
+  A recheck never silently refreshes it. Legacy direct paths remain readable.
+  Check the directory identity after a suspended claim or a retry as well
+  as before first admission. Pass the chosen path and resolved device and inode
+  through the engine boundary. The bridge checks them immediately before
+  adding a new transfer. A later replacement inside libtorrent is outside
+  the guarantee. A first start cannot adopt a handle based only on its ID.
+  Keep the old restore path for an already started record. On a mismatch, keep the selection as a saved item with
+  the folder recovery actions and leave its source torrent in place. Keep
+  offline volume wording for an unavailable mount root (`/Volumes/Name`)
+  and folder wording for a nested directory. A previously stopped download
+  still waits for Start after a successful recheck.
+  Two conflicting roots can both protect another download's files, without
+  authorizing writes to either one. An unverifiable required bookmark can
+  also veto deletion outside the named root.
+  [TorrentPayloadLocatorTests](../../Tests/TorrentPayloadLocatorTests.swift),
+  [TorrentPayloadDeletionServiceTests](../../Tests/TorrentPayloadDeletionServiceTests.swift)
+  and [AppStoreTests](../../Tests/AppStoreTests.swift) cover first admission,
+  lookup and overlapping deletion.
+
 - When the user chooses another folder for a download, verify that its macOS
   bookmark reopens the chosen directory. Reserve and save a fresh bookmark
   before starting the engine or changing the saved path. Commit the path and
   bookmark ID in the same session write. Immediate starts, queued starts and
   saved downloads on a full disk follow this order. A full disk keeps the
   download saved with its current attempt and resume data. A failed write
-  leaves the previous destination available. Only a successful commit retires
-  the previous bookmark. After an interruption, session reconciliation keeps
-  the bookmark referenced by the accepted snapshot. Legacy sessions resolve
+  leaves the previous destination available. A successful commit reserves
+  the previous key until AppStore publishes the new destination and all
+  overlapping deletion snapshots finish reading the old one. Only then can
+  finalizeReplacedBookmark retire its access. Both files survive. After an interruption,
+  the accepted snapshot determines the key to use. Legacy sessions resolve
   the bookmark named after the download until the first folder change.
+  [DownloadQueuePolicyTests](../../Tests/DownloadQueuePolicyTests.swift)
+  checks the committed key and a separate fallback with no stored bookmark.
+
+- One unresolved exception remains for fastresume. A successful
+  `commitAttemptTransition` that actually changes `attemptID` still calls
+  [removeResumeData](../../App/Core/Persistence/ResumeDataStore.swift).
+  Two attempts share the same filename. Reusing the old map can restore
+  the wrong attempt. The legacy removal can also delete a substituted
+  directory recursively. Keep it confined to this call until the reader,
+  the writer and attempt compatibility are addressed together.
 
 - Original-file identity and cleanup:
   OriginalTorrentSource captures identity, timestamps and
@@ -1203,9 +1439,32 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
   protected files, containing folders, and both; changed sources take priority.
   System immutable flags are access restrictions, not Finder checkbox advice.
   Notices count files once per cause and give protection advice once per batch.
-  Notices aggregate remaining files by mode, retain the added download,
-  stay until Close and precede Halo. Finder is available for one remaining file.
-  Tests inject a temporary trash destination; they never clean the user's Trash.
+  Notices keep the added download, stay until Close and precede Halo.
+  Finder is available for one remaining file. Tests inject a temporary
+  Trash destination.
+
+- The original can itself be part of a download, including the one being
+  added. AddTorrentReviewModel registers each file before joining the
+  sequential read queue. AppStore takes over the claim before the review
+  releases it. Closing a draft drops that claim independently of any
+  presentation copy. After the commit, release the shared destination and
+  prepared draft before waiting for exclusive access to the original.
+  Protect records, bookmarks and archives from confirmation through the
+  last overlapping check, even if someone removes the owning download
+  from the list while the new addition is still being committed.
+  Reuse the payload locator and filesystem protection for existing and
+  incoming owners, including a second commit during inspection. Check
+  folder identity, other readers and the archived bytes before cleanup.
+  On an unresolved conflict keep the file without an automatic retry.
+
+- Group kept originals separately by removal mode and cause (another
+  download, the newly added download or uncertain ownership). A known
+  owner takes priority over advice about an earlier file change. A kept
+  file must never carry manual deletion advice from an ordinary failure.
+  Both Close and Finder act only on the group the button displayed.
+  A later failure can change the group before the click is delivered.
+  See [automatic actions](#automatic-actions-and-lifecycle) for a completion
+  during this check.
 
 - Original-file removal trace is opt-in per diagnostic Debug bundle via
   ShatlOriginalRemovalDiagnostics in Info.plist, not a persisted user preference.
@@ -1219,6 +1478,40 @@ Original-file cleanup, removal of completed cards and payload deletion are disti
 
 Also read [queue](#queue-and-adaptive-taster), [cards](#download-cards-and-selection),
 and [messages](#messages-and-brand-marks) where the operation affects them.
+
+- A handle can finish before the first card appears or while a group rule
+  is being saved. The engine attaches the attempt and observation order to
+  its samples. AppStore retains an early terminal sample until the matching
+  row is accepted, discards it on rejection and ignores older replies.
+  Resolve a group member against its latest sample, including unchanged
+  members, and persist changed statuses before releasing the transition.
+  A locally verified selection can show 100% and honor the seeding choice
+  without triggering an automatic removal, completion notification or quit.
+  Apply the same rule to a completion held by Stop. Only a confirmed transfer
+  can trigger these effects when checking goes directly to completion.
+  If the first successful response after manual Start is already completed,
+  detach the owned sleeping handle without waiting for another poll.
+  For a fresh v1 add, require a piece accepted after local verification and
+  payload beyond redundant bytes. Padding can skew the failed-byte count.
+  Do not reuse a previous download timestamp as proof after a restart.
+  A downloading sample can already read 100% while the last block awaits
+  verification. Preserve evidence of a real transfer on the subsequent
+  completion of the same attempt. A manual Stop can consume that completion
+  once and must never initiate automatic quit.
+
+- `AutomaticRemovalCoordinator` holds the affected attempt and its current
+  step while a Stop or its save is unresolved. Recheck eligibility before
+  removal and preserve a card whose Stop failed. Unrelated timers keep their
+  deadlines. `AutomaticQuitCoordinator` can reconsider a real completion of
+  another transfer after a check. Stop and Hide alone cannot start a quit.
+  During original-file cleanup, defer a genuine completion until the check
+  finishes. A kept-original warning cancels this exit and releases the
+  completion notification once, even with the main window closed. Dismissing
+  the warning cannot revive it. Successful cleanup follows the usual rules.
+  During a manual quit, `TerminationFlow` waits for accepted work. When
+  installation is uncertain, `TerminationAlertPresenter` offers a read,
+  cancellation or exit without another save. A known failure retains the
+  existing retry-save action. No new list commands begin during preparation.
 
 - Before SwiftUI starts, a live process must acquire the data folder’s
   `Shatl.lock`. A second copy hands its launch to the owner, or waits for a
@@ -1250,6 +1543,10 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   no downloads (including idle), checks, queued downloads or errors remain.
   Stopped/saved downloads and seeding do not block it. Pending completed-card
   cleanup or a removal in progress delays an eligible exit until cleanup finishes.
+  Track accepted removal requests before their first suspension. Publish a
+  warning and cancel automatic quit before releasing the cleanup barrier.
+  Any unacknowledged warning blocks automatic quit, including its final check.
+  Acknowledging it cannot rearm a past completion. Manual quit is unchanged.
   Startup, an empty list, stopping, manual removal and the final engine poll
   during manual/system termination cannot arm an exit on their own.
   Open windows get a cancellable ten-second countdown,
@@ -1301,8 +1598,8 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   it. MainWindowView shows LineMessageBar when its window is visible, below higher
   priority persistence/restore/removal/selection notices, including an empty list.
   “Got it” acknowledges that ID; hidden launches and reopening preserve it.
-  RelativeDateFormatter shares calendar-day/age formatting with telemetry, without
-  exact time. Visibility/day changes refresh the date; no polling is introduced.
+  RelativeDateFormatter owns the calendar-day and age labels without an exact
+  time. Visibility and day changes refresh the date without polling.
 
 - Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
   preferences. Only when off, downloading/checking records without errors or
@@ -1330,6 +1627,78 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   commands skip them. Persistence failures keep the card and restore ordinary
   actions through the existing persistence notice. Tests inject the waiting clock.
 
+## Session saves
+
+[AppStore](../../App/Core/State/AppStore.swift) and
+[SessionStore](../../App/Core/Persistence/Session/SessionStore.swift) share
+one atomically replaced `Session/session.json` for all downloads. Only the
+store owns the accepted bytes. Keep the application on a single write mode
+throughout the session. The conditional `SessionWrites` path still needs
+verified ownership of the fastresume destination before live adoption.
+
+- Apply each Stop to its own attempt on the current list. A group can have
+  both saved and refused members. Keep unrelated changes and report only the
+  outstanding failures. A delayed sample must reacquire live rows and respect
+  transitions. A terminal sample for a stopping transfer must not detach the
+  same handle twice.
+- When Stop is accepted, capture the latest progress for that attachment
+  before closing it to further replies. Ordinary progress can advance the
+  stored maximum. Only a matching restore check can lower it. If the check
+  still requires bytes, a rounded 100% does not allow opening the file.
+  If queuing the repair fails, keep the matching verdict available to
+  Stop during the five-second retry delay. A new check discards it.
+  A later correction belongs to the exact stopped row and has its own
+  readback. Its failure leaves Stop in force. If a neighbor's save awaits
+  readback, retain the correction without writing. A successful retry
+  must include the correction for any unchanged stopped row.
+- Stop and runtime error recovery invalidate outstanding active polls
+  and tracked probe limit replies for that handle, even if the attempt
+  ID stays the same. After a failed detach, an error retry can reuse the
+  handle. Discard old samples just before reusing that handle. A poll of
+  a new handle can contain its only completion while the initial restore
+  reply is still in transit. Keep that poll.
+  Preserve samples for other downloads. The taster needs a complete poll
+  to judge missing participants. Retrying an unconfirmed Stop only
+  detaches the handle and never starts a transfer.
+- On an installation error, verify the directory identity and compare exact
+  old and proposed bytes before reopening writes. Unknown content keeps
+  writes closed. A read confirms the original command once and never repeats
+  it. Only explicit empty-list recovery can verify its own pending reset.
+  Protect failed initial loads as required by [AGENTS.md](../../AGENTS.md#invariants).
+- `MainWindowView` shows one inline message with Check Again and Hide. Hiding
+  preserves the check. `AutomaticQuitCoordinator` remembers a real close
+  even if SwiftUI replaces the reader or a countdown is cancelled.
+  The first key event after close (including an already key window on
+  attachment) can trigger one quiet read. Mere activation, hiding and
+  minimizing do not count as reopening.
+  A new Stop can share that read and proceed if its targets still match.
+  Do not carry that command across a failed read into a later check.
+  Revalidate each independent Stop. Keep normal speed and progress changes.
+  Skip changed targets and stop the others. An active skipped target gets
+  one Hide-only notice after the group finishes. Already stopped or
+  completed items need no notice. A storage failure takes precedence.
+  This notice never blocks writes, starts a storage check, or cancels
+  automatic quit after a genuine completion. An unresolved save still
+  prevents automatic quit. Keep queue exchanges and other dependent
+  changes atomic.
+  A background read may temporarily replace a known Stop refusal. Restore
+  only refusals that still refer to active or waiting attempts and were
+  not already dismissed. Never repeat the command. Attribute a full disk
+  only to an operation that actually received that error.
+  A new irreversible command needs a fresh action. Browsing, selection,
+  search and manual quit remain available. A busy check lasts at least one
+  second. Announce a changed result once, and a repeated failure after an
+  explicit check.
+- Report confirmed session capacity errors for the volume holding the list.
+  Keep errors about download payload space in the card or add window. A
+  storage error on the list does not pause all transfers. A one-minute
+  delay can show a disk message only while a confirmed disk read is pending.
+  It never decides the result of the Stop.
+
+See [cards](#download-cards-and-selection), [queue](#queue-and-adaptive-taster),
+[removal](#original-files-and-payload-deletion) and
+[lifecycle](#automatic-actions-and-lifecycle).
+
 ## Messages and brand marks
 
 Also read [colors and motion](#colors-and-motion); screens own the outer stage transition.
@@ -1356,7 +1725,8 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
 - Message block (`MessageBlockPrimary` in
   `App/UI/Views/Shared/Messages/MessageBlockPrimary.swift`): session
   loading and recovery, both empty searches, the drop screen, the 1.0.6
-  update message, the add window's messages and its summary. Callers supply
+  update message, the launch statistics notice in Settings → Data, and the
+  add window's messages and summary. Callers supply
   content, actions, tone and width. The block owns the layout and motion:
   the native symbol replacement runs first in a fixed-height cell. A
   departing progress bar fades before the text changes. On successful
@@ -1433,6 +1803,12 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
 
 ## Colors and motion
 
+For the [status badge](#download-cards-and-selection), dark-mode seeding
+text uses `mauveDarkA11` both while transferring and while idle. Completed
+downloads use `slateDark11`. Keep one foreground layer for the icon and text
+during hover and selection. The separate [speed palette](#metrics-and-transfer-limits)
+controls the speed indicator.
+
 Also read the relevant component section before changing a shared token or animation.
 
 - Colours follow Figma. `Palette` (`App/UI/Styles/Palette.swift`)
@@ -1469,19 +1845,30 @@ Original-file tracing has additional restrictions in [original files](#original-
   escaping, levels and synchronous flush choices unchanged. Release creates no
   transition diagnostics object or watchdogs.
 
-- Usage statistics (`UsageTelemetryPayload`): `DataCollectionInfo` in
-  Settings → Data and in the onboarding's statistics step, the inspectable
-  payload, README "Privacy", the privacy policy on the site, the Privacy
-  Manifest. Any change to what is sent goes into all of them.
-  Only a current, uncancelled request may record success while consent remains enabled.
-  Store the response date and the acknowledged payload's week together; the local
-  `lastUsageStatisticsSentWeek` preference controls weekly suppression, including
-  responses across midnight and relaunches. Older preferences without that field
-  retain their date-based fallback. The outgoing payload and endpoint are unchanged.
-  `UsageTelemetryRuntimeCoordinator` owns sending and the weekly monitor; its weak
-  host reads current preferences from AppStore and records success through the
-  existing preference transaction. Consent changes remain in AppStore. The local
-  coordinator, persisted telemetry files and HTTP sender retain their existing roles.
+- From 1.0.7 there is no launch counter, report generator, weekly monitor or
+  reporting endpoint. The app's privacy manifest declares no collected data.
+  Keep the disk capacity and UserDefaults access reasons. The README and
+  both versions of the site policy distinguish older clients.
+
+- Only the live owner of the normal profile migrates the four legacy settings.
+  `PreferencesStore` preserves unrelated fields, including unknown data, checks
+  for a changed source before writing and reads the result back. Do not replace
+  an unreadable profile with defaults. A test suite stays separate. Reading a
+  language in a secondary process cannot start migration.
+
+- `LegacyUsageFiles` checks two exact names in the private Telemetry folder,
+  independent of the old answer and the state of the notice. Check the profile
+  lock, ownership, identity, links, contents and previous encoding. Leave busy
+  or unrecognized entries in place and check again on a later launch. The
+  cleanup never creates or enumerates the directory. Retain it for direct
+  upgrades to 1.0.8. A local check says nothing about server-side erasure.
+
+- Only upgraded Release profiles see the Data tab. It shows the same thanks
+  for either old choice. Center the checkmark, message and button in
+  `SettingsPageLayout.viewportHeight` to keep the window height stable
+  when switching tabs. A successful Hide selects Downloads and persists
+  across launches. Do not show the deletion sentence until an actual server
+  deletion day is confirmed. Treat the day as a calendar date in every locale.
 
 - Third-party code: `THIRD-PARTY-NOTICES.md`, `Vendor/Licenses` and
   `ThirdPartyComponent` (`ThirdPartyLicensesTests`).

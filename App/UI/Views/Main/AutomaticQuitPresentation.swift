@@ -7,6 +7,7 @@ struct AutomaticQuitPresentation: ViewModifier {
     @ObservedObject var coordinator: AutomaticQuitCoordinator
     let locale: LocaleOverride
     var onCancel: (() -> Void)? = nil
+    var onReopen: (() -> Void)? = nil
     @State private var displayedCountdown = AutomaticQuitCoordinator.Countdown()
     @State private var showsMessage = false
     @State private var displayedSeconds = 10
@@ -56,7 +57,7 @@ struct AutomaticQuitPresentation: ViewModifier {
                     coordinator.presentationDidAppear(id: id)
                 }
             }
-            .background { AutomaticQuitWindowReader(coordinator: coordinator).frame(width: 0, height: 0) }
+            .background { AutomaticQuitWindowReader(coordinator: coordinator, onReopen: onReopen).frame(width: 0, height: 0) }
     }
 
     private func message(seconds: Int) -> some View {
@@ -115,18 +116,27 @@ struct AutomaticQuitPresentation: ViewModifier {
 /// Closed with the red button differs from covered, hidden or miniaturized.
 private struct AutomaticQuitWindowReader: NSViewRepresentable {
     let coordinator: AutomaticQuitCoordinator
+    let onReopen: (() -> Void)?
     func makeNSView(context: Context) -> WindowReader {
         let view = WindowReader()
-        view.onHidden = { [weak coordinator] in coordinator?.resumeAfterWindowHidden() }
-        coordinator.isWindowOpen = { [weak view] in !(view?.wasClosed ?? false) }
+        view.coordinator = coordinator
+        view.onReopen = onReopen
         return view
     }
-    func updateNSView(_ nsView: WindowReader, context: Context) {}
+    func updateNSView(_ nsView: WindowReader, context: Context) {
+        nsView.coordinator = coordinator
+        nsView.onReopen = onReopen
+    }
 
     final class WindowReader: NSView {
-        var wasClosed = false
-        var onHidden: (() -> Void)?
+        weak var coordinator: AutomaticQuitCoordinator?
+        var onReopen: (() -> Void)?
         private var observers: [NSObjectProtocol] = []
+
+        private func becameKey() {
+            coordinator?.mainWindowBecameKey(onReopen: onReopen)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
@@ -134,21 +144,20 @@ private struct AutomaticQuitWindowReader: NSViewRepresentable {
             guard let window else { return }
             observers = [
                 NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.wasClosed = true
-                        self?.onHidden?()
-                    }
+                    MainActor.assumeIsolated { self?.coordinator?.mainWindowWillClose() }
                 },
                 NotificationCenter.default.addObserver(forName: NSWindow.didMiniaturizeNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.onHidden?() }
+                    MainActor.assumeIsolated { self?.coordinator?.resumeAfterWindowHidden() }
                 },
                 NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.onHidden?() }
+                    MainActor.assumeIsolated { self?.coordinator?.resumeAfterWindowHidden() }
                 },
                 NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.wasClosed = false }
+                    MainActor.assumeIsolated { self?.becameKey() }
                 }
             ]
+            // The replacement view may attach after the window became key.
+            if window.isKeyWindow { becameKey() }
         }
         isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }

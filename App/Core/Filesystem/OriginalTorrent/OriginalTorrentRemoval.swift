@@ -11,6 +11,11 @@ nonisolated enum OriginalTorrentRemovalMode: String, Codable, Sendable, CaseIter
 nonisolated enum OriginalTorrentRemovalReason: String, Sendable, CaseIterable {
     case access, readOnly, changed, unverifiable, unknown
     case fileLocked, folderLocked, fileAndFolderLocked
+    case otherDownload, addedDownload, unconfirmedRemoval
+
+    var keepsOriginal: Bool {
+        self == .otherDownload || self == .addedDownload || self == .unconfirmedRemoval
+    }
 }
 
 /// Lives only with the draft/addition. Never persisted or reconstructed after launch.
@@ -54,7 +59,7 @@ nonisolated final class OriginalTorrentSource: @unchecked Sendable, Equatable {
 
     deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-    static func capture(_ source: AddTorrentSource) -> OriginalTorrentSource? {
+    static func fileURL(_ source: AddTorrentSource) -> URL? {
         guard source.kind != .magnet else { return nil }
         let url: URL
         if let opened = source.openedFileURL {
@@ -64,8 +69,13 @@ nonisolated final class OriginalTorrentSource: @unchecked Sendable, Equatable {
             url = parsed.standardizedFileURL
         } else {
             guard source.rawValue.hasPrefix("/") else { return nil }
-            url = URL(fileURLWithPath: source.rawValue).standardizedFileURL
+            url = URL(fileURLWithPath: source.rawValue, isDirectory: false).standardizedFileURL
         }
+        return url
+    }
+
+    static func capture(_ source: AddTorrentSource) -> OriginalTorrentSource? {
+        guard let url = fileURL(source) else { return nil }
         let captured = OriginalTorrentSource(url: url)
         captured.trace.log("source.opened", ["kind": source.kind.rawValue])
         return captured
@@ -138,7 +148,18 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
         _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
-    func remove(_ source: OriginalTorrentSource, mode: OriginalTorrentRemovalMode) -> OriginalTorrentRemovalFailure? {
+    /// One coordinator per request, used by one worker. Only cancel crosses
+    /// threads. NSFileCoordinator explicitly permits this while waiting.
+    final class Request: @unchecked Sendable {
+        fileprivate let coordinator = NSFileCoordinator()
+        func cancel() { coordinator.cancel() }
+    }
+
+    func remove(
+        _ source: OriginalTorrentSource, mode: OriginalTorrentRemovalMode,
+        request: Request = Request(),
+        retention: () -> OriginalTorrentRemovalReason? = { nil }
+    ) -> OriginalTorrentRemovalFailure? {
         source.trace.log("remove.begin", ["mode": mode.rawValue])
         let root = protectedRoot.resolvingSymlinksInPath().standardizedFileURL.path
         let resolved = source.url.resolvingSymlinksInPath().standardizedFileURL.path
@@ -148,7 +169,10 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
         }
         var reason: OriginalTorrentRemovalReason?
         var coordinationError: NSError?
-        NSFileCoordinator().coordinate(writingItemAt: source.url, options: .forDeleting, error: &coordinationError) { url in
+        guard !Task.isCancelled else {
+            return .init(url: source.url, mode: mode, reason: .unconfirmedRemoval)
+        }
+        request.coordinator.coordinate(writingItemAt: source.url, options: .forDeleting, error: &coordinationError) { url in
             source.trace.log("coordinate.enter")
             if let parentIdentity = source.parentIdentity,
                OriginalTorrentSource.identity(at: source.parentURL, trace: source.trace) != parentIdentity {
@@ -189,13 +213,20 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
                     reason = .changed
                     return
                 }
+                if let conflict = retention() {
+                    reason = conflict
+                    return
+                }
                 // Recheck the name immediately before the destructive operation.
                 var verifiedFile = stat(), verifiedParent = stat()
                 guard lstat(url.path, &verifiedFile) == 0,
                       lstat(source.parentURL.path, &verifiedParent) == 0 else {
                     throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
                 }
-                guard "\(verifiedFile.st_dev):\(verifiedFile.st_ino)" == expected.identity,
+                guard verifiedFile.st_nlink == 1,
+                      url.lastPathComponent == source.url.lastPathComponent,
+                      "\(verifiedFile.st_ctimespec.tv_sec):\(verifiedFile.st_ctimespec.tv_nsec)" == observed.changed,
+                      "\(verifiedFile.st_dev):\(verifiedFile.st_ino)" == expected.identity,
                       "\(verifiedParent.st_dev):\(verifiedParent.st_ino)" == parentIdentity else {
                     source.trace.log("source.finalIdentityMismatch")
                     reason = .changed
@@ -210,6 +241,10 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
                     source.trace.log("source.protected", ["reason": protection.rawValue])
                     return
                 }
+                guard !Task.isCancelled else {
+                    reason = .unconfirmedRemoval
+                    return
+                }
                 source.trace.log("operation.begin", ["mode": mode.rawValue])
                 switch mode {
                 case .trash: try trash(url)
@@ -218,7 +253,11 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
                     guard parent >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
                     defer { close(parent) }
                     var entry = stat()
-                    guard fstatat(parent, url.lastPathComponent, &entry, AT_SYMLINK_NOFOLLOW) == 0,
+                    var directory = stat()
+                    guard fstat(parent, &directory) == 0,
+                          "\(directory.st_dev):\(directory.st_ino)" == parentIdentity,
+                          fstatat(parent, url.lastPathComponent, &entry, AT_SYMLINK_NOFOLLOW) == 0,
+                          entry.st_nlink == 1,
                           "\(entry.st_dev):\(entry.st_ino)" == expected.identity,
                           entry.st_mode & S_IFMT == S_IFREG else {
                         reason = .changed
@@ -236,7 +275,7 @@ nonisolated struct OriginalTorrentRemovalService: Sendable {
         }
         if let coordinationError {
             source.trace.error("coordinate.failed", coordinationError)
-            reason = Self.reason(for: coordinationError)
+            reason = Task.isCancelled ? .unconfirmedRemoval : Self.reason(for: coordinationError)
         }
         source.trace.log("remove.end", ["reason": reason?.rawValue ?? "none"])
         return reason.map { .init(url: source.url, mode: mode, reason: $0) }

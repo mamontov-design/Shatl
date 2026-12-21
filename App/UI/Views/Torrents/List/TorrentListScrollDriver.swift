@@ -77,6 +77,28 @@ struct TorrentListCardFrames {
     private var ordered: [(key: UUID, value: CGRect)] = []
     private var dirty = false
 
+    // Closing a retained window also sends onDisappear. SwiftUI need not
+    // report unchanged geometry when it returns. Only a change in list
+    // membership (including search) retires a card's measurements.
+    private var listedIDs: Set<UUID> = []
+    var listedCount: Int { listedIDs.count }
+
+    @discardableResult
+    mutating func updateList(_ ids: Set<UUID>) -> Bool {
+        var removed = false
+        for id in listedIDs where !ids.contains(id) {
+            set(nil, for: id)
+            removed = true
+        }
+        listedIDs = ids
+        return removed
+    }
+
+    mutating func didDisappear(_ id: UUID) {
+        // A departing card can report a final frame during its transition.
+        if !listedIDs.contains(id) { set(nil, for: id) }
+    }
+
     mutating func set(_ frame: CGRect?, for id: UUID) {
         guard frames[id] != frame else { return }
         frames[id] = frame
@@ -276,8 +298,6 @@ final class TorrentListScrollDriver {
         /// the room is not laid out, and the end worked out from the old
         /// height less the new room comes out at the list's very top.
         var contentHeightBeforeRoom: CGFloat?
-        /// Called once the list has arrived, or has given way.
-        var onEnd: [() -> Void] = []
     }
 
     /// The list stays on its goal this long after everything has come to
@@ -288,6 +308,8 @@ final class TorrentListScrollDriver {
     private static let patience: TimeInterval = 1.2
 
     private var steering: Steering?
+    // The temporary room belongs to the list across changes of the scroll target.
+    private var releaseTemporaryRoom: (() -> Void)?
     private var steeringDeadline: DispatchWorkItem?
     private var liveScrollObservation: NSObjectProtocol?
     private let ticker = TorrentListScrollTicker()
@@ -309,8 +331,7 @@ final class TorrentListScrollDriver {
         toTheEndWithout room: CGFloat,
         keepingToTheEnd: Bool = false,
         duration: TimeInterval,
-        in reach: Reach,
-        onEnd: (() -> Void)? = nil
+        in reach: Reach
     ) {
         let now = CACurrentMediaTime()
         let sight = sight(of: reach)
@@ -328,13 +349,9 @@ final class TorrentListScrollDriver {
             next.position = steering.position + (sight.origin - steering.lastSetOrigin)
             next.velocity = steering.velocity
             next.lastFrame = steering.lastFrame
-            next.onEnd = steering.onEnd
             next.contentHeightBeforeRoom = steering.contentHeightBeforeRoom
         } else {
             next.contentHeightBeforeRoom = sight.contentHeight
-        }
-        if let onEnd {
-            next.onEnd.append(onEnd)
         }
         steering = next
 
@@ -440,6 +457,8 @@ final class TorrentListScrollDriver {
     private func endSteering(takingTheListToItsGoal: Bool) {
         guard let steering else { return }
         self.steering = nil
+        let release = releaseTemporaryRoom
+        releaseTemporaryRoom = nil
         steeringDeadline?.cancel()
         steeringDeadline = nil
         if let liveScrollObservation {
@@ -450,9 +469,7 @@ final class TorrentListScrollDriver {
         if takingTheListToItsGoal, let reach, let stand = stand(for: steering, in: sight(of: reach)) {
             set(stand, in: reach)
         }
-        for action in steering.onEnd {
-            action()
-        }
+        release?()
         if following != nil {
             startFollowingFromHere()
         }
@@ -649,6 +666,14 @@ final class TorrentListScrollDriver {
 
     // MARK: Cards that leave
 
+    /// Preserve the scroll range until the list acknowledges the removal.
+    /// Ordinary redraws and additions need no AppKit measurements.
+    func minimumHeightWhileRemoving(remainingCount: Int) -> CGFloat {
+        guard remainingCount < cardFrames.listedCount,
+              let position, position.isScrolled else { return 0 }
+        return position.contentHeight
+    }
+
     /// Takes the list down to where it belongs after cards have left.
     ///
     /// The content loses a leaving card's height at once, in one frame, and
@@ -669,8 +694,8 @@ final class TorrentListScrollDriver {
         stopFollowing()
         // One call when the list has settled is enough, however many cards
         // have left on the way.
-        let isSettlingAlready = steering != nil
-        steer(toTheEndWithout: room, duration: duration, in: reach, onEnd: isSettlingAlready ? nil : onSettled)
+        if releaseTemporaryRoom == nil { releaseTemporaryRoom = onSettled }
+        steer(toTheEndWithout: room, duration: duration, in: reach)
     }
 
     /// Content grows under a list that stands at its end: the speed chips

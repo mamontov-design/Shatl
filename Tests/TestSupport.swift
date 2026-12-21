@@ -1,8 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Darwin
 import Foundation
+import Synchronization
 @testable import Shatl
+
+// Foundation can shorten a resolved macOS temporary path back to an
+// alias. Positive deletion fixtures need an actual directory at every hop.
+// Resolve only an existing test root, before adding any entries under test.
+nonisolated func physicalTestDirectory(_ root: URL) throws -> URL {
+    guard let path = root.withUnsafeFileSystemRepresentation({ name in
+        name.flatMap { Darwin.realpath($0, nil) }
+    }) else { throw CocoaError(.fileReadUnknown) }
+    defer { Darwin.free(path) }
+    return URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
+}
+
+// Low-level engine fixtures bypass the add sheet and already own a synthetic directory.
+extension TorrentEngine {
+    func addTorrent(using draft: AddTorrentDraft, recordID: UUID, attemptID: UUID) async throws -> TorrentRecord {
+        let url = URL(fileURLWithPath: draft.suggestedSavePath, isDirectory: true)
+        guard let folder = BookmarkStore.FolderIdentity(url) else { throw FirstFolderRejection.unavailable }
+        return try await addTorrent(using: draft, recordID: recordID, attemptID: attemptID,
+                                    firstFolder: .init(chosenPath: draft.suggestedSavePath, identity: folder))
+    }
+}
 
 struct RemovedTorrentCall: Sendable, Equatable {
     var id: UUID
@@ -16,9 +39,22 @@ struct StopAfterDownloadChange: Sendable, Equatable {
 actor FakeTorrentEngine {
     private var stopAfterDownloadChanges: [StopAfterDownloadChange] = []
     private var stopAfterDownloadSnapshot: EngineTorrentSnapshot?
+    private var heldRuleID: UUID?
+    private var ruleContinuation: CheckedContinuation<Void, Never>?
+
+    func holdSeedingChange(for id: UUID?) {
+        heldRuleID = id
+        if id == nil {
+            ruleContinuation?.resume()
+            ruleContinuation = nil
+        }
+    }
 
     func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? {
         stopAfterDownloadChanges.append(.init(id: id, enabled: enabled))
+        if heldRuleID == id {
+            await withCheckedContinuation { ruleContinuation = $0 }
+        }
         return stopAfterDownloadSnapshot?.id == id ? stopAfterDownloadSnapshot : nil
     }
 
@@ -34,6 +70,7 @@ actor FakeTorrentEngine {
     private var addCallCountValue = 0
     private var addError: TorrentEngineError?
     private var suspendsAdd = false
+    private var addedAttempts: [UUID: UUID] = [:]
     private var addContinuation: CheckedContinuation<Void, Never>?
     private var prepareSources: [AddTorrentSource] = []
     private var suspendsPrepare = false
@@ -46,6 +83,8 @@ actor FakeTorrentEngine {
     private var prepareErrorsBySource: [String: TorrentEngineError] = [:]
     private var infoHashesBySource: [String: String] = [:]
     private var removeCallsValue: [RemovedTorrentCall] = []
+    private var suspendsNextRemove = false
+    private var heldRemovals: [CheckedContinuation<Void, Never>] = []
     private var removeError: TorrentEngineError?
     private enum DetachFailure: Equatable {
         case next
@@ -62,6 +101,8 @@ actor FakeTorrentEngine {
         TorrentContentFileDescriptor(relativePath: "test-file.bin", sizeBytes: 1_024, fileIndex: 0),
     ]
     private var inspectCallCountValue = 0
+    private var pendingInspectionPath: String?
+    private var inspectionContinuation: CheckedContinuation<Void, Never>?
     private var shutdownCallCountValue = 0
     private var hangsOnShutdown = false
     private var restoreDelayNanoseconds: UInt64 = 0
@@ -76,6 +117,8 @@ actor FakeTorrentEngine {
     private var restoreSessionErrors: [TorrentEngineError] = []
     private var activeTorrentIDs: Set<UUID> = []
     private var queuedActiveSnapshots: [[EngineTorrentSnapshot]] = []
+    private var suspendActiveReply = false
+    private var activeReply: CheckedContinuation<Void, Never>?
     private var appliedPerformanceSettingsValue: [EnginePerformanceSettings] = []
     private var portMappingStatusValue: EnginePortMappingStatus?
     private var suspendsPortMappingRead = false
@@ -83,8 +126,37 @@ actor FakeTorrentEngine {
     private var restartPortMappingCheckCountValue = 0
     private var checkpointedTorrentIDsValue: [UUID] = []
 
+    private var rejectsNextBoot = false
+    private var heldRemoveIDs: Set<UUID> = []
+    private var heldRemovalsByID: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var suspendsNextCheckpoint = false
+    private var checkpointHold: CheckedContinuation<Void, Never>?
+    private var unrequestedCheckpoint: UUID?
+
+    func rejectNextBoot() { rejectsNextBoot = true }
+    func holdRemove(for id: UUID) { heldRemoveIDs.insert(id) }
+    func heldRemoveIDsForTesting() -> Set<UUID> { Set(heldRemovalsByID.keys) }
+    func releaseRemove(for id: UUID) {
+        heldRemoveIDs.remove(id)
+        heldRemovalsByID.removeValue(forKey: id)?.resume()
+    }
+    func holdNextCheckpoint() { suspendsNextCheckpoint = true }
+    func hasHeldCheckpoint() -> Bool { checkpointHold != nil }
+    func releaseCheckpoint() {
+        suspendsNextCheckpoint = false
+        let continuation = checkpointHold
+        checkpointHold = nil
+        continuation?.resume()
+    }
+
+    func appendUnrequestedCheckpoint(_ id: UUID) { unrequestedCheckpoint = id }
+
     func boot() async throws {
         bootCallCountValue += 1
+        if rejectsNextBoot {
+            rejectsNextBoot = false
+            throw TorrentEngineError(kind: .engineFailure)
+        }
     }
 
     private var performanceApplyDelay: Duration = .zero
@@ -160,9 +232,22 @@ actor FakeTorrentEngine {
     }
 
     func inspectTorrentLayout(at torrentFilePath: String, expecting identity: TorrentArchiveExpectation) async throws -> TorrentFileLayout {
-        _ = torrentFilePath
         inspectCallCountValue += 1
+        if pendingInspectionPath == torrentFilePath {
+            pendingInspectionPath = nil
+            await withCheckedContinuation { inspectionContinuation = $0 }
+        }
         return .init(files: inspectContentsValue, paddingIndices: [])
+    }
+
+    func suspendNextInspection(at path: String) { pendingInspectionPath = path }
+
+    func hasSuspendedInspection() -> Bool { inspectionContinuation != nil }
+
+    func resumeInspection() {
+        pendingInspectionPath = nil
+        inspectionContinuation?.resume()
+        inspectionContinuation = nil
     }
 
     func inspectCallCount() -> Int {
@@ -185,13 +270,47 @@ actor FakeTorrentEngine {
         hangsOnShutdown = hangs
     }
 
+    // Local-file cleanup requires exactly the bytes the prepared draft exported.
+    private var preparedArchives: [UUID: Data] = [:]
+
+    func setPreparedArchive(_ data: Data, for draftID: UUID) {
+        preparedArchives[draftID] = data
+    }
+
+    private var exportFailures: [UUID: TorrentEngineError.Kind] = [:]
+    private var exportHolds: Set<UUID> = []
+    private var exportWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private(set) var archiveExports: [UUID] = []
+    private(set) var draftReleases: [UUID] = []
+
+    func planExport(_ id: UUID, failure: TorrentEngineError.Kind? = nil, hold: Bool = false) {
+        exportFailures[id] = failure
+        if hold { exportHolds.insert(id) }
+    }
+
+    func isExportWaiting(_ id: UUID) -> Bool { exportWaiters[id] != nil }
+
+    func resumeExport(_ id: UUID) {
+        exportHolds.remove(id)
+        exportWaiters.removeValue(forKey: id)?.resume()
+    }
+
     func exportPreparedTorrent(draftID: UUID, to destinationPath: String) async throws {
+        archiveExports.append(draftID)
+        if exportHolds.contains(draftID) {
+            await withCheckedContinuation { exportWaiters[draftID] = $0 }
+        }
+        if let failure = exportFailures.removeValue(forKey: draftID) {
+            throw TorrentEngineError(kind: failure)
+        }
         try requirePreparedDraft(draftID)
-        let data = Data("dummy torrent".utf8)
+        let data = preparedArchives[draftID] ?? Data("dummy torrent".utf8)
         try data.write(to: URL(fileURLWithPath: destinationPath), options: .atomic)
     }
 
     func releasePreparedDraft(id draftID: UUID) async {
+        draftReleases.append(draftID)
+        preparedArchives[draftID] = nil
         heldPreparedDraftIDsValue.remove(draftID)
     }
 
@@ -201,12 +320,24 @@ actor FakeTorrentEngine {
         throw TorrentEngineError(kind: .draftPreparationLost, debugReason: "draft \(draftID) released")
     }
 
+    private func checkFirstFolder(_ folder: FirstStartFolder) throws {
+        let chosen = URL(fileURLWithPath: folder.chosenPath, isDirectory: true)
+        guard folder.identity.matches(chosen), folder.identity.matches(folder.identity.url) else {
+            if BookmarkStore.FolderIdentity(chosen) != nil || BookmarkStore.FolderIdentity(folder.identity.url) != nil {
+                throw FirstFolderRejection.unconfirmed
+            }
+            throw FirstFolderRejection.unavailable
+        }
+    }
+
     func addTorrent(
         using draft: AddTorrentDraft,
         recordID: UUID,
-        attemptID: UUID
+        attemptID: UUID,
+        firstFolder: FirstStartFolder
     ) async throws -> TorrentRecord {
         addCallCountValue += 1
+        addedAttempts[recordID] = attemptID
 
         if suspendsAdd {
             await withCheckedContinuation { continuation in
@@ -219,6 +350,7 @@ actor FakeTorrentEngine {
             throw addError
         }
 
+        try checkFirstFolder(firstFolder)
         activeTorrentIDs.insert(recordID)
         var record = makeTestRecord(
             id: recordID,
@@ -261,6 +393,10 @@ actor FakeTorrentEngine {
             throw TorrentEngineError(kind: .previousInstanceClosing)
         }
         for entry in attachable {
+            if let folder = entry.firstFolder { try checkFirstFolder(folder) }
+        }
+        for entry in attachable {
+            addedAttempts[entry.torrentID] = nil
             activeTorrentIDs.insert(entry.torrentID)
         }
 
@@ -337,7 +473,16 @@ actor FakeTorrentEngine {
 
     func checkpointTorrents(ids: [UUID]) async -> [EngineResumeCheckpointResult] {
         checkpointedTorrentIDsValue.append(contentsOf: ids)
-        return ids.map {
+        if suspendsNextCheckpoint {
+            suspendsNextCheckpoint = false
+            await withCheckedContinuation { checkpointHold = $0 }
+        }
+        var extra: [EngineResumeCheckpointResult] = []
+        if let unrequestedCheckpoint {
+            extra.append(.init(id: unrequestedCheckpoint, status: .saved))
+            self.unrequestedCheckpoint = nil
+        }
+        return extra + ids.map {
             EngineResumeCheckpointResult(
                 id: $0,
                 status: activeTorrentIDs.contains($0) ? .saved : .notFound
@@ -345,14 +490,44 @@ actor FakeTorrentEngine {
         }
     }
 
+    // A synthetic handle owns no disk writer. Never certify a failed detach.
+    private(set) var payloadDetachGroups: [[UUID]] = []
+
+    func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter] { [:] }
+
+    func detachPayloadWriters(
+        for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter]
+    ) async -> EnginePayloadRelease {
+        payloadDetachGroups.append(records.map(\.id))
+        var detached = Set<UUID>()
+        for record in records {
+            do {
+                try await removeTorrent(id: record.id)
+                detached.insert(record.id)
+            } catch {
+                continue
+            }
+        }
+        let released = detached.subtracting(closingIDs).subtracting(activeTorrentIDs)
+        return EnginePayloadRelease(detached: detached, released: released)
+    }
+
     func removeTorrent(id: UUID) async throws {
         removeCallsValue.append(RemovedTorrentCall(id: id))
+        if heldRemoveIDs.remove(id) != nil {
+            await withCheckedContinuation { heldRemovalsByID[id] = $0 }
+        }
+        if suspendsNextRemove {
+            suspendsNextRemove = false
+            await withCheckedContinuation { heldRemovals.append($0) }
+        }
         if detachFailure == .persistent(id) { throw TorrentEngineError(kind: .engineFailure) }
         if detachFailure == .next || detachFailure == .torrent(id) {
             detachFailure = nil
             throw TorrentEngineError(kind: .engineFailure)
         }
         activeTorrentIDs.remove(id)
+        addedAttempts[id] = nil
 
         if removeDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: removeDelayNanoseconds)
@@ -361,6 +536,16 @@ actor FakeTorrentEngine {
         if let removeError {
             throw removeError
         }
+    }
+
+    func holdOnePoll() { suspendActiveReply = true }
+    func hasPoll() -> Bool { activeReply != nil }
+
+    func releasePoll() {
+        suspendActiveReply = false
+        let reply = activeReply
+        activeReply = nil
+        reply?.resume()
     }
 
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot] {
@@ -379,13 +564,25 @@ actor FakeTorrentEngine {
         }
 
         queuedActiveSnapshots.removeFirst()
+        if suspendActiveReply {
+            suspendActiveReply = false
+            await withCheckedContinuation { activeReply = $0 }
+        }
         return nextSnapshots
     }
 
-    func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot] {
-        _ = records
-        return []
+    private var reconciledSnapshot: EngineTorrentSnapshot?
+
+    func setReconciledSnapshot(_ snapshot: EngineTorrentSnapshot) {
+        reconciledSnapshot = snapshot
     }
+
+    func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot] {
+        guard let snapshot = reconciledSnapshot, records.contains(where: { $0.id == snapshot.id }) else { return [] }
+        return [snapshot]
+    }
+
+    func addedAttempt(for id: UUID) -> UUID? { addedAttempts[id] }
 
     func addCallCount() async -> Int {
         addCallCountValue
@@ -505,6 +702,15 @@ actor FakeTorrentEngine {
         removeCallsValue
     }
 
+    func setNextRemoveSuspended(_ suspended: Bool) {
+        suspendsNextRemove = suspended
+        if !suspended {
+            let held = heldRemovals
+            heldRemovals.removeAll()
+            for removal in held { removal.resume() }
+        }
+    }
+
     func setRemoveError(_ error: TorrentEngineError?) async {
         removeError = error
     }
@@ -527,6 +733,17 @@ actor FakeTorrentEngine {
 
     func closingTorrentIDs() async -> Set<UUID> {
         closingIDs
+    }
+
+    // This second observation can disagree with the detach receipt.
+    private var unresolvedWriters: Set<UUID>? = []
+
+    func setUnresolvedPayloadWriterIDs(_ ids: Set<UUID>?) {
+        unresolvedWriters = ids
+    }
+
+    func unresolvedPayloadWriterIDs() async -> Set<UUID>? {
+        unresolvedWriters?.union(closingIDs)
     }
 
     func becomeClosingOnNextRestore(id: UUID) {
@@ -721,6 +938,66 @@ final class FakeDiskSpaceReader: DiskSpaceReading, @unchecked Sendable {
     }
 }
 
+/// A surviving name alone would miss replacement with identical bytes.
+nonisolated struct RestoreArtifactSample: Equatable {
+    let url: URL
+    let device: UInt64
+    let inode: UInt64
+    let links: UInt64
+    let data: Data
+
+    init(_ url: URL) throws {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let device = attributes[.systemNumber] as? NSNumber,
+              let inode = attributes[.systemFileNumber] as? NSNumber,
+              let links = attributes[.referenceCount] as? NSNumber else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.url = url
+        self.device = device.uint64Value
+        self.inode = inode.uint64Value
+        self.links = links.uint64Value
+        data = try Data(contentsOf: url)
+    }
+}
+
+/// The old E2 oracle is immutable. These tests compare the new proposal,
+/// physical installation and readback at the chosen writer call separately.
+nonisolated final class SessionInstallationWriter: Sendable {
+    enum Failure: Sendable { case before, after }
+
+    struct Attempt: Sendable {
+        let input: RestoreArtifactSample?
+        let proposed: Data
+        let installed: RestoreArtifactSample?
+        let onMainThread: Bool
+    }
+
+    private let failures: [Int: Failure]
+    private let history = Mutex<[Attempt]>([])
+    var attempts: [Attempt] { history.withLock { $0 } }
+
+    init(_ failures: [Int: Failure] = [:]) {
+        self.failures = failures
+    }
+
+    func write(_ data: Data, to url: URL) throws {
+        let number = history.withLock { $0.count + 1 }
+        let failure = failures[number]
+        let input = FileManager.default.fileExists(atPath: url.path) ? try RestoreArtifactSample(url) : nil
+        let main = Thread.isMainThread
+        if failure == .before {
+            history.withLock { $0.append(Attempt(input: input, proposed: data, installed: nil, onMainThread: main)) }
+            throw POSIXError(.ENOSPC)
+        }
+        try data.write(to: url, options: .atomic)
+        let installed = try RestoreArtifactSample(url)
+        history.withLock { $0.append(Attempt(input: input, proposed: data, installed: installed, onMainThread: main)) }
+        if failure == .after { throw POSIXError(.EIO) }
+    }
+}
+
 struct TestStoreBundle {
     var rootURL: URL
     var directories: DataDirectories
@@ -739,15 +1016,16 @@ struct TestStoreBundle {
 func makeTestStoreBundle(
     engine: any TorrentEngine,
     router: ExternalOpenRouter,
+    payloadFileSystem: SecureTorrentPayloadFileSystem = .init(),
+    originalRemovalService: OriginalTorrentRemovalService? = nil,
     rootURL: URL = FileManager.default.temporaryDirectory
         .appendingPathComponent("ShatlTests-\(UUID().uuidString)", isDirectory: true),
     torrents: [TorrentRecord] = [],
+    preferencesStore: PreferencesStore? = nil,
     preferences: Preferences? = nil,
     queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,
-    usageTelemetryCoordinator: UsageTelemetryLocalCoordinator? = nil,
-    usageTelemetrySender: (any UsageTelemetrySending)? = nil,
     physicalNetworkMonitor: (any PhysicalNetworkMonitoring)? = nil,
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
@@ -760,7 +1038,6 @@ func makeTestStoreBundle(
         try data.write(to: url, options: .atomic)
     },
     progressSaveInterval: Duration = .seconds(30),
-    usageTelemetryWeekCheckInterval: Duration = .seconds(3600),
     /// Off, cards show new numbers at once, so a test reads them right
     /// after the snapshot; see `TorrentRowUpdateConductor`.
     spreadsCardNumbers: Bool = false
@@ -793,7 +1070,8 @@ func makeTestStoreBundle(
         bookmarkStore: bookmarkStore
     )
     let payloadDeletionService = TorrentPayloadDeletionService(
-        payloadLocator: payloadLocator
+        payloadLocator: payloadLocator,
+        secureFileSystem: payloadFileSystem
     )
     let diskIssueDetector = DiskIssueDetector(
         engine: engine,
@@ -802,6 +1080,7 @@ func makeTestStoreBundle(
     )
     let store = AppStore(
         engine: engine,
+        preferencesStore: preferencesStore,
         queueJournal: queueJournal,
         sessionStore: sessionStore,
         torrentArchiveStore: archiveStore,
@@ -810,11 +1089,10 @@ func makeTestStoreBundle(
         diskIssueDetector: diskIssueDetector,
         torrentPayloadLocator: payloadLocator,
         torrentPayloadDeletionService: payloadDeletionService,
+        originalRemovalService: originalRemovalService,
         externalOpenRouter: router,
         userEventNotifier: userEventNotifier,
         userEventBadgeDisplay: userEventBadgeDisplay,
-        usageTelemetryCoordinator: usageTelemetryCoordinator,
-        usageTelemetrySender: usageTelemetrySender,
         physicalNetworkMonitor: physicalNetworkMonitor,
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
@@ -823,7 +1101,6 @@ func makeTestStoreBundle(
         preferences: preferences,
         hasLoadedInitialSession: sessionStoreStartupMode == .alreadyInitialized,
         progressSaveInterval: progressSaveInterval,
-        usageTelemetryWeekCheckInterval: usageTelemetryWeekCheckInterval,
         rowUpdateConductor: TorrentRowUpdateConductor(spreadsNumbers: spreadsCardNumbers)
     )
 
@@ -846,12 +1123,11 @@ func makeTestStoreBundle(
 func makeTestStoreBundle(
     engine: FakeTorrentEngine,
     torrents: [TorrentRecord] = [],
+    preferencesStore: PreferencesStore? = nil,
     preferences: Preferences? = nil,
     queueJournal: DownloadQueueJournal? = nil,
     userEventNotifier: (any TorrentUserEventNotifying)? = nil,
     userEventBadgeDisplay: (any TorrentUserEventBadgeDisplaying)? = nil,
-    usageTelemetryCoordinator: UsageTelemetryLocalCoordinator? = nil,
-    usageTelemetrySender: (any UsageTelemetrySending)? = nil,
     physicalNetworkMonitor: (any PhysicalNetworkMonitoring)? = nil,
     idleSleepController: IdleSleepController? = nil,
     automaticRemovalCoordinator: AutomaticRemovalCoordinator? = nil,
@@ -864,7 +1140,6 @@ func makeTestStoreBundle(
         try data.write(to: url, options: .atomic)
     },
     progressSaveInterval: Duration = .seconds(30),
-    usageTelemetryWeekCheckInterval: Duration = .seconds(3600),
     /// Off, cards show new numbers at once, so a test reads them right
     /// after the snapshot; see `TorrentRowUpdateConductor`.
     spreadsCardNumbers: Bool = false
@@ -873,12 +1148,11 @@ func makeTestStoreBundle(
         engine: engine,
         router: ExternalOpenRouter(),
         torrents: torrents,
+        preferencesStore: preferencesStore,
         preferences: preferences,
         queueJournal: queueJournal,
         userEventNotifier: userEventNotifier,
         userEventBadgeDisplay: userEventBadgeDisplay,
-        usageTelemetryCoordinator: usageTelemetryCoordinator,
-        usageTelemetrySender: usageTelemetrySender,
         physicalNetworkMonitor: physicalNetworkMonitor,
         idleSleepController: idleSleepController,
         automaticRemovalCoordinator: automaticRemovalCoordinator,
@@ -887,9 +1161,16 @@ func makeTestStoreBundle(
         sessionReadData: sessionReadData,
         sessionWriteData: sessionWriteData,
         progressSaveInterval: progressSaveInterval,
-        usageTelemetryWeekCheckInterval: usageTelemetryWeekCheckInterval,
         spreadsCardNumbers: spreadsCardNumbers
     )
+}
+
+extension AppStore {
+    // Use only for tests that need an authorized request or its absence.
+    func preparedTestFolder(for records: [TorrentRecord]) async -> FolderRemoval? {
+        guard case let .ready(request) = await prepareFolderRemoval(for: records) else { return nil }
+        return request
+    }
 }
 
 @MainActor

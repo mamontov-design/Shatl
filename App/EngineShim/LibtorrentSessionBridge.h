@@ -53,6 +53,15 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 
 @end
 
+/// Ephemeral proof of an already approved first destination. Never persisted.
+@interface LTFirstFolder : NSObject
+- (instancetype)initWithChosenPath:(NSString *)chosenPath
+                      resolvedPath:(NSString *)resolvedPath
+                            device:(int32_t)device
+                             inode:(uint64_t)inode;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 /// Full protocol hashes from metainfo, or the identity source available in an older session.
 @interface LTArchiveIdentity : NSObject
 @property (nonatomic, readonly, nullable) NSString *v1;
@@ -128,6 +137,10 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 @property (nonatomic, readonly) long long uploadSpeedBytesPerSecond;
 @property (nonatomic, readonly) long long downloadPayloadBytes;
 @property (nonatomic, readonly) long long downloadPayloadBytesPerSecond;
+/// Evidence of payload for a finished selection. New v1 transfers without resume also require a transition from downloading to finished.
+/// The counters do not identify which pieces made the selection complete.
+@property (nonatomic, readonly) BOOL hasUsefulDownloadPayload;
+/// Selected bytes left. Zero is measured, -1 means inconsistent counters.
 @property (nonatomic, readonly) long long selectedRemainingBytes;
 /// libtorrent reports -1 when a tracker count is unavailable, and 0 for a known zero.
 @property (nonatomic, readonly) NSInteger trackerSeeds;
@@ -367,6 +380,10 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 - (void)finishQueueTrackerHintForToken:(NSString *)token;
 
 #if DEBUG
+/// Samples settings which only one of the stock profiles writes explicitly.
+- (BOOL)matchesFreshPerformanceProfile:(LTPerformanceProfile)profile
+    NS_SWIFT_NAME(matchesFreshProfile(_:));
+
 /// Reads the actual engine flag for integration tests; nil for an unknown torrent.
 - (nullable NSNumber *)sequentialDownloadForTorrentWithIdentifier:(NSString *)recordIdentifier;
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier;
@@ -459,6 +476,17 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                       attemptIdentifier:(NSString *)attemptIdentifier
                                                   error:(NSError * _Nullable * _Nullable)error;
 
+- (nullable LTAddedTorrent *)addTorrentWithSourceKind:(NSString *)sourceKind
+                                      draftIdentifier:(NSString *)draftIdentifier
+                                    suggestedSavePath:(NSString *)suggestedSavePath
+                                     stopAfterDownload:(BOOL)stopAfterDownload
+                                    sequentialDownload:(BOOL)sequentialDownload
+                                    selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                       recordIdentifier:(NSString *)recordIdentifier
+                                      attemptIdentifier:(NSString *)attemptIdentifier
+                                            firstFolder:(nullable LTFirstFolder *)firstFolder
+                                                  error:(NSError * _Nullable * _Nullable)error;
+
 - (BOOL)exportPreparedTorrentWithDraftIdentifier:(NSString *)draftIdentifier
                                  destinationPath:(NSString *)destinationPath
                                            error:(NSError * _Nullable * _Nullable)error;
@@ -518,6 +546,21 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                            expectsCompletedSelection:(BOOL)expectsCompletedSelection
                                                               error:(NSError * _Nullable * _Nullable)error;
 
+- (nullable LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                                  archiveIdentity:(nullable LTArchiveIdentity *)archiveIdentity
+                                              directPeers:(NSArray<NSString *> *)directPeers
+                                                suggestedSavePath:(NSString *)suggestedSavePath
+                                                 stopAfterDownload:(BOOL)stopAfterDownload
+                                                sequentialDownload:(BOOL)sequentialDownload
+                                                selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                                   recordIdentifier:(NSString *)recordIdentifier
+                                                        shouldStart:(BOOL)shouldStart
+                                                     usesResumeData:(BOOL)usesResumeData
+                                                 probeDownloadLimit:(int)probeDownloadLimit
+                                           expectsCompletedSelection:(BOOL)expectsCompletedSelection
+                                                        firstFolder:(nullable LTFirstFolder *)firstFolder
+                                                              error:(NSError * _Nullable * _Nullable)error;
+
 /// Returns the current snapshot, applying auto-stop if completion raced the change.
 - (nullable LTTorrentSnapshot *)setStopAfterDownload:(BOOL)enabled
                                      forIdentifier:(NSString *)recordIdentifier;
@@ -540,6 +583,16 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// never to libtorrent.
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable * _Nullable)error;
+
+/// Submit without waiting for a fast-resume checkpoint after list commit.
+- (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
+                                   error:(NSError * _Nullable * _Nullable)error;
+/// Drains the shared alert queue even while active polling is suspended.
+/// nil means that the session can no longer provide evidence.
+- (nullable NSArray<NSString *> *)unreleasedPayloadIdentifiers;
+/// No final close receipt yet, including active attachments. A closed
+/// transfer with a known write error need not hold another owner's files.
+- (nullable NSArray<NSString *> *)unresolvedPayloadWriterIdentifiers;
 
 /// Record identifiers whose detached handle is still alive inside this session.
 - (NSArray<NSString *> *)closingTorrentIdentifiers;

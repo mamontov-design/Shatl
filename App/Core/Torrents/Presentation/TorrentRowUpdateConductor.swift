@@ -138,10 +138,9 @@ final class TorrentRowUpdateConductor {
         let recorder = PerformanceBenchRecorder.current
         let options = scrollPhase == .settling ? benchResumeOptions?() ?? .normal : .normal
         #endif
-        var published = 0
         enum Position { case visible, ahead, background }
-        func publish(_ id: UUID, at position: Position) {
-            guard let entry = waiting.removeValue(forKey: id), let model = entry.model else { return }
+        func publish(_ id: UUID, at position: Position) -> Int {
+            guard let entry = waiting.removeValue(forKey: id), let model = entry.model else { return 0 }
             let animated = position == .visible
             #if DEBUG
             if let recorder {
@@ -162,7 +161,7 @@ final class TorrentRowUpdateConductor {
             #else
             model.updateNumbers(entry.state, animated: animated)
             #endif
-            published += 1
+            return 1
         }
         let pending = view.visible.filter { waiting[$0] != nil }.sorted {
             (waiting[$0]?.changedAt ?? time) < (waiting[$1]?.changedAt ?? time)
@@ -170,10 +169,11 @@ final class TorrentRowUpdateConductor {
         let visibleCount = view.visible.count { arrangedIDs.contains($0) }
         let capacity = scrollPhase == .idle
             ? (visibleCount + Self.beatsPerSecond - 1) / Self.beatsPerSecond : 1
+        var published = 0
         for id in pending.prefix(capacity) {
-            publish(id, at: .visible)
+            published += publish(id, at: .visible)
         }
-        if direction != 0, let id = view.ahead { publish(id, at: .ahead) }
+        if direction != 0, let id = view.ahead { published += publish(id, at: .ahead) }
         // Pause the five-second rotation throughout scrolling and cooldown.
         // Resume at the same slice without catching up on missed beats.
         if scrollPhase == .idle, !backgroundOrder.isEmpty {
@@ -183,7 +183,7 @@ final class TorrentRowUpdateConductor {
             backgroundCursor = (backgroundCursor + 1) % period
             let end = backgroundCursor == 0 ? count : backgroundCursor * count / period
             for id in backgroundOrder[first..<end] where !view.visible.contains(id) {
-                publish(id, at: .background)
+                published += publish(id, at: .background)
             }
         }
         if published > 0 {

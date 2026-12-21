@@ -53,7 +53,9 @@ nonisolated enum DownloadQueuePolicy {
     /// A pure reconciliation for launch or a lower limit. The caller commits the
     /// result before starting or detaching handles. Previously waiting records
     /// stay parked until a normal admission succeeds.
-    static func normalizedForRestore(_ records: [TorrentRecord], limit: Int?, liveProbeID: UUID? = nil) -> [TorrentRecord] {
+    static func normalizedForRestore(
+        _ records: [TorrentRecord], limit: Int?, liveProbeID: UUID? = nil, sessionCount: Int? = nil
+    ) -> [TorrentRecord] {
         var result = records
         for index in result.indices {
             // After a crash the probe returns to its original rank before any handle is restored.
@@ -86,7 +88,10 @@ nonisolated enum DownloadQueuePolicy {
 
         // Repair extreme persisted ranks at launch, even if no download needs
         // parking yet. This leaves room at either end for later user actions.
-        let orderMargin = Int64(records.count) + 1
+        // The cold writer can pass just the unissued candidates. Preserve
+        // the same headroom as if every row had participated in the sort.
+        let count = max(records.count, sessionCount ?? 0)
+        let orderMargin = count == .max ? Int64.max : Int64(count) + 1
         if result.contains(where: { record in
             guard let order = record.downloadQueueOrder else { return false }
             return order >= Int64.max - orderMargin || order <= Int64.min + orderMargin

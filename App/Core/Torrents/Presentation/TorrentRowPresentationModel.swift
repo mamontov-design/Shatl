@@ -22,7 +22,7 @@ final class FoldedDownloadSpeed {
 
     var formattedSpeed: String? {
         guard let reading else { return nil }
-        return MetricsFormatter.formatSpeed(reading.bytesPerSecond, mode: reading.mode, localeOverride: reading.localeOverride)
+        return MetricsFormatter.formatWindowSpeed(reading.bytesPerSecond, mode: reading.mode, localeOverride: reading.localeOverride)
     }
 
     func displayItem(_ item: MetricItemPresentation, isFolded: Bool) -> MetricItemPresentation {

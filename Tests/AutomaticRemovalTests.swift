@@ -4,20 +4,50 @@ import XCTest
 @testable import Shatl
 
 private actor RemovalGate {
-    var continuation: CheckedContinuation<Void, Never>?
-    var entered = false
-    func wait() async { entered = true; await withCheckedContinuation { continuation = $0 } }
-    func release() { continuation?.resume(); continuation = nil }
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    private(set) var entries = 0
+    var entered: Bool { entries > 0 }
+
+    func wait() async {
+        entries += 1
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func release() {
+        if !continuations.isEmpty { continuations.removeFirst().resume() }
+    }
 }
 
 @MainActor
 private final class RemovalHostProbe: AutomaticRemovalHost {
     var events: [String] = []
+    var busy: Set<UUID> = []
+    var transitionChecks = 0
+    var transitioningTorrentIDs: Set<UUID> {
+        transitionChecks += 1
+        return busy
+    }
+    var saved: [AutomaticRemovalTarget] = []
+    var saveCancellations: [Bool] = []
+    var removed: [AutomaticRemovalTarget] = []
+    var saveGate: RemovalGate?
+    var expires = false
     var saveSucceeds = true
     var removalSucceeds = true
-    func persistAutomaticRemoval(id: UUID) async -> Bool { events.append("save"); return saveSucceeds }
-    func finishAutomaticRemoval(id: UUID) async -> Bool { events.append("remove"); return removalSucceeds }
-    func automaticRemovalFailed(id: UUID) { events.append("failure") }
+    func persistAutomaticRemoval(_ target: AutomaticRemovalTarget) async -> SessionSaveOutcome? {
+        events.append("save")
+        saved.append(target)
+        await saveGate?.wait()
+        saveCancellations.append(Task.isCancelled)
+        if expires { return nil }
+        return saveSucceeds ? .saved : .failed
+    }
+    func finishAutomaticRemoval(_ target: AutomaticRemovalTarget) async -> SessionSaveOutcome? {
+        events.append("remove")
+        removed.append(target)
+        return removalSucceeds ? .saved : .failed
+    }
+    func automaticRemovalFailed(_ target: AutomaticRemovalTarget) { events.append("failure") }
 }
 
 @MainActor
@@ -70,6 +100,101 @@ final class AutomaticRemovalTests: XCTestCase {
         coordinator.synchronize(records: [record], suspended: false)
         _ = await waitForCondition { host.events.count == 2 }
         XCTAssertEqual(host.events, ["save", "failure"])
+    }
+
+    func testSecondCompletionOnSameCardGetsItsOwnFullWait() async {
+        let gate = RemovalGate()
+        let host = RemovalHostProbe()
+        let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
+        coordinator.host = host
+        var first = makeTestRecord(status: .completed, progress: 1)
+        first.removesAfterDownload = true
+        AutomaticRemovalCoordinator.markCompletion(&first)
+        coordinator.synchronize(records: [first], suspended: false)
+        let started = await waitForAsyncCondition { await gate.entries == 1 }
+        XCTAssertTrue(started)
+
+        var second = first
+        second.attemptID = UUID()
+        for _ in 0..<3 { coordinator.synchronize(records: [second], suspended: false) }
+        let restarted = await waitForAsyncCondition { await gate.entries == 2 }
+        XCTAssertTrue(restarted)
+        XCTAssertEqual(host.saved, [AutomaticRemovalTarget(first), AutomaticRemovalTarget(second)])
+        await gate.release()
+        await Task.yield()
+        XCTAssertEqual(host.events, ["save", "save"])
+        await gate.release()
+        let finished = await waitForCondition { !host.removed.isEmpty }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(host.removed, [AutomaticRemovalTarget(second)])
+        XCTAssertEqual(host.events, ["save", "save", "remove"])
+    }
+
+    func testCancelledSaveCannotStartWaitOrClearAnotherAttempt() async {
+        for succeeds in [false, true] {
+            let gate = RemovalGate()
+            let host = RemovalHostProbe()
+            host.saveSucceeds = succeeds
+            host.saveGate = gate
+            let coordinator = AutomaticRemovalCoordinator(wait: { XCTFail("Cancelled before waiting") })
+            coordinator.host = host
+            var record = makeTestRecord(status: .seeding, progress: 1)
+            record.removesAfterDownload = true
+            AutomaticRemovalCoordinator.markCompletion(&record)
+            coordinator.synchronize(records: [record], suspended: false)
+            coordinator.synchronize(records: [], suspended: false)
+            coordinator.synchronize(records: [record], suspended: false)
+            let started = await waitForAsyncCondition { await gate.entered }
+            XCTAssertTrue(started)
+            record.attemptID = UUID()
+            record.isAutomaticRemovalPending = false
+            coordinator.synchronize(records: [record], suspended: false)
+            await gate.release()
+            let returned = await waitForCondition { !host.saveCancellations.isEmpty }
+            XCTAssertTrue(returned)
+            XCTAssertEqual(host.saveCancellations, [true])
+            XCTAssertEqual(host.events, ["save"])
+        }
+    }
+
+    func testBusyTransitionResumesOnlyItsOwnPendingStep() async {
+        for interruptedSave in [false, true] {
+            let gate = RemovalGate()
+            let host = RemovalHostProbe()
+            let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
+            coordinator.host = host
+            var record = makeTestRecord(status: .completed, progress: 1)
+            record.removesAfterDownload = true
+            AutomaticRemovalCoordinator.markCompletion(&record)
+            host.busy.insert(record.id)
+            host.expires = interruptedSave
+            coordinator.synchronize(records: [record], suspended: false)
+            if !interruptedSave {
+                let waiting = await waitForAsyncCondition { await gate.entered }
+                XCTAssertTrue(waiting)
+                await gate.release()
+            }
+            let deferred = await waitForCondition { host.transitionChecks >= 2 }
+            XCTAssertTrue(deferred)
+            for _ in 0..<3 { coordinator.synchronize(records: [record], suspended: false) }
+            coordinator.transitionsChanged([UUID()])
+            XCTAssertEqual(host.events, ["save"])
+            host.expires = false
+            host.busy.remove(record.id)
+            coordinator.transitionsChanged([record.id])
+            coordinator.transitionsChanged([record.id])
+            if interruptedSave {
+                let waiting = await waitForAsyncCondition { await gate.entered }
+                XCTAssertTrue(waiting)
+                await gate.release()
+            }
+            let finished = await waitForCondition { !host.removed.isEmpty }
+            XCTAssertTrue(finished)
+            let waits = await gate.entries
+            XCTAssertEqual(waits, 1)
+            XCTAssertEqual(host.events, interruptedSave ? ["save", "save", "remove"] : ["save", "remove"])
+            XCTAssertEqual(host.removed, [AutomaticRemovalTarget(record)])
+        }
     }
 
     func testCompletionPolicyExcludesStoppedSavedErrorsAndOldCompletedRecords() {
@@ -190,12 +315,13 @@ final class AutomaticRemovalTests: XCTestCase {
     func testPendingRemovalPersistsBlocksActionsAndLeavesPayloadOnDisk() async throws {
         let gate = RemovalGate()
         let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), automaticRemovalCoordinator: coordinator)
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine, automaticRemovalCoordinator: coordinator)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         try FileManager.default.createDirectory(at: bundle.rootURL, withIntermediateDirectories: true)
         let payload = bundle.rootURL.appendingPathComponent("keep.bin")
         try Data("payload".utf8).write(to: payload)
-        var record = makeTestRecord(savePath: bundle.rootURL.path)
+        var record = makeTestRecord(savePath: bundle.rootURL.path, selectedFileRelativePaths: ["keep.bin"])
         record.removesAfterDownload = true
         record.stopAfterDownload = true
         _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
@@ -210,7 +336,12 @@ final class AutomaticRemovalTests: XCTestCase {
         XCTAssertFalse(row.canRemoveFromList)
         XCTAssertFalse(bundle.store.isToolbarRemoveEnabled)
         XCTAssertFalse(bundle.store.isToolbarStartStopEnabled)
-        await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles)
+        let pending = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        guard case .interrupted = await bundle.store.prepareFolderRemoval(for: [pending]) else {
+            await gate.release()
+            return XCTFail("Automatic removal must block manual file deletion")
+        }
+        await bundle.store.removeTorrent(id: record.id, policy: .removeFromListOnly)
         XCTAssertEqual(bundle.store.torrents.count, 1)
         let changed = await bundle.store.setStopAfterDownload(false, for: record.id)
         XCTAssertFalse(changed)
@@ -221,6 +352,9 @@ final class AutomaticRemovalTests: XCTestCase {
         let removed = await waitForCondition { bundle.store.torrents.isEmpty }
         XCTAssertTrue(removed)
         XCTAssertEqual(try Data(contentsOf: payload), Data("payload".utf8))
+        let groups = await engine.payloadDetachGroups
+        XCTAssertTrue(groups.isEmpty)
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
         guard case let .loaded(after) = await bundle.sessionStore.load() else { return XCTFail("No session") }
         XCTAssertTrue(after.torrents.isEmpty)
     }
@@ -280,6 +414,142 @@ final class AutomaticRemovalTests: XCTestCase {
         XCTAssertTrue(removed)
         XCTAssertEqual(try Data(contentsOf: payload), Data("keep".utf8))
         _ = await next.store.prepareForTermination()
+    }
+
+    func testPriorRemovalAndLateFinishLeaveNewFolderItsOwnDelay() async throws {
+        for queued in [false, true] {
+            let gate = RemovalGate()
+            let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
+            var prefs = Preferences.defaultValue
+            prefs.downloadQueueEnabled = queued
+            let engine = FakeTorrentEngine()
+            await engine.setInspectContents([.init(relativePath: "sample.bin", sizeBytes: 1, fileIndex: 0)])
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let folder = root.appendingPathComponent("New", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var old = makeTestRecord(savePath: root.appendingPathComponent("Offline").path,
+                                     selectedFileRelativePaths: ["sample.bin"], status: .error, progress: 1,
+                                     stopAfterDownload: true, persistentIssue: .init(
+                                        kind: .savePathUnavailable, detectedAt: Date(),
+                                        statusBeforeIssue: .completed, debugReason: "Offline"))
+            old.removesAfterDownload = true
+            let prior = AutomaticRemovalTarget(old)
+            let id = old.id
+            let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                             torrents: [old], preferences: prefs, automaticRemovalCoordinator: coordinator)
+            let archive = try await bundle.archiveStore.destinationURL(for: id)
+            try Data("sample".utf8).write(to: archive)
+            let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [old])
+            XCTAssertEqual(saved, .saved)
+            let store = bundle.store
+            store.redownloadTorrent(id: id, toSaveLocation: folder, bookmarkData: nil)
+            let started = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+                let current = store.torrentRecord(for: id)
+                return current?.status == .downloading && current?.attemptID != old.attemptID
+                    && !store.transitioningTorrentIDs.contains(id)
+            }
+            guard started else { return XCTFail("New attempt did not start. Queue enabled \(queued)") }
+            let current = try XCTUnwrap(store.torrentRecord(for: id))
+            XCTAssertEqual(URL(fileURLWithPath: current.canonicalSavePath).resolvingSymlinksInPath().path,
+                           folder.resolvingSymlinksInPath().path)
+            var final = EngineTorrentSnapshot(id: id, status: .completed, progress: 1, metrics: current.metrics, errorState: nil)
+            final.observation = 1
+            final.transferEvidence = .init(attemptID: old.attemptID, receivedPayload: true)
+            store.applySnapshotsForTesting([final])
+            let stale = await store.finishAutomaticRemoval(prior)
+            XCTAssertNil(stale)
+            let previousWaits = await gate.entries
+            XCTAssertEqual(previousWaits, 0)
+            XCTAssertEqual(store.torrentRecord(for: id)?.status, .downloading)
+            XCTAssertEqual(store.torrentRecord(for: id)?.isAutomaticRemovalPending, false)
+            let file = folder.appendingPathComponent("sample.bin")
+            try Data([42]).write(to: file)
+            final.observation = 2
+            final.transferEvidence = .init(attemptID: current.attemptID, receivedPayload: true)
+            store.applySnapshotsForTesting([final])
+            let waiting = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) { await gate.entered }
+            guard waiting else { return XCTFail("New attempt skipped its removal delay") }
+            let waits = await gate.entries
+            XCTAssertEqual(waits, 1)
+            XCTAssertEqual(store.torrentRecord(for: id)?.isAutomaticRemovalPending, true)
+            let again = await store.finishAutomaticRemoval(prior)
+            XCTAssertNil(again)
+            XCTAssertEqual(store.torrentRecord(for: id)?.attemptID, current.attemptID)
+            await gate.release()
+            let removed = await waitForCondition(timeoutNanoseconds: 3_000_000_000) { store.torrentRecord(for: id) == nil }
+            XCTAssertTrue(removed)
+            XCTAssertEqual(try Data(contentsOf: file), Data([42]))
+            await store.finishTermination()
+        }
+    }
+
+    func testRedownloadSurvivesRestoredRemovalDelay() async throws {
+        try await verifyRestoredRedownload(queueEnabled: false)
+    }
+
+    func testQueuedRedownloadSurvivesRestoredRemovalDelay() async throws {
+        try await verifyRestoredRedownload(queueEnabled: true)
+    }
+
+    private func verifyRestoredRedownload(queueEnabled: Bool) async throws {
+        let prior = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: prior.rootURL) }
+        let folder = prior.rootURL.appendingPathComponent("Payload", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sample.bin")
+        try Data([42]).write(to: file)
+        var original = makeTestRecord(savePath: folder.path, selectedFileRelativePaths: ["sample.bin"],
+                                      status: .completed, progress: 1, stopAfterDownload: true)
+        original.removesAfterDownload = true
+        AutomaticRemovalCoordinator.markCompletion(&original)
+        let id = original.id
+        let archive = try await prior.archiveStore.destinationURL(for: id)
+        let archiveBytes = Data("synthetic archive".utf8)
+        try archiveBytes.write(to: archive)
+        await prior.bookmarkStore.saveBookmark(for: id, url: folder)
+        let saved = await prior.sessionStore.replaceAllRecordsForTesting(from: [original])
+        XCTAssertEqual(saved, .saved)
+        try FileManager.default.removeItem(at: file)
+
+        let engine = FakeTorrentEngine()
+        await engine.setInspectContents([.init(relativePath: "sample.bin", sizeBytes: 1, fileIndex: 0)])
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = queueEnabled
+        let coordinator = AutomaticRemovalCoordinator(wait: { XCTFail("Old intent reached a new attempt") })
+        let fresh = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: prior.rootURL,
+                                        preferences: preferences, automaticRemovalCoordinator: coordinator,
+                                        sessionStoreStartupMode: .requiresInitialLoad)
+        let store = fresh.store
+        store.bootstrapRuntimeState()
+        let missing = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            store.hasLoadedInitialSession && !store.isRestoringSession
+                && store.torrentRecord(for: id)?.persistentIssue?.kind == .missingContent
+        }
+        XCTAssertTrue(missing)
+        store.redownloadTorrent(id: id)
+        let restarted = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            !store.transitioningTorrentIDs.contains(id) && store.torrentRecord(for: id)?.errorState == nil
+                && store.torrentRecord(for: id)?.attemptID != original.attemptID
+        }
+        XCTAssertTrue(restarted)
+        let current = try XCTUnwrap(store.torrentRecord(for: id))
+        XCTAssertNotEqual(current.attemptID, original.attemptID)
+        XCTAssertEqual(current.progress, 0)
+        XCTAssertTrue(current.removesAfterDownload)
+        XCTAssertFalse(current.isAutomaticRemovalPending)
+        let stale = AutomaticRemovalTarget(original)
+        let result = await store.finishAutomaticRemoval(stale)
+        XCTAssertNil(result)
+        store.automaticRemovalFailed(stale)
+        XCTAssertEqual(store.torrentRecord(for: id)?.attemptID, current.attemptID)
+        let bytes = try Data(contentsOf: fresh.directories.sessionSnapshotURL)
+        let session = try JSONDecoder().decode(SessionSnapshot.self, from: bytes)
+        XCTAssertEqual(session.torrents.map(\.attemptID), [current.attemptID])
+        XCTAssertEqual(session.torrents.first?.automaticRemovalPending, false)
+        XCTAssertEqual(session.torrents.first?.removesAfterDownload, true)
+        XCTAssertEqual(try Data(contentsOf: archive), archiveBytes)
+        await store.finishTermination()
     }
 
     func testMixedSelectionRemovalSkipsPendingCardAndSeedingCannotOverrideRule() async throws {

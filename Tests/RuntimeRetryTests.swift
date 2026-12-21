@@ -44,6 +44,147 @@ final class RuntimeRetryTests: XCTestCase {
         return Fixture(bundle: bundle, engine: engine, record: record, folderURL: folderURL)
     }
 
+    private func makeStopFixture(missingFolder: Bool = false, seeding: Bool = false) async throws -> Fixture {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ShatlStop-\(UUID().uuidString)", isDirectory: true)
+        let record = makeTestRecord(savePath: root.path, status: seeding ? .seeding : .downloading,
+                                    progress: seeding ? 1 : 0.4)
+        let engine = FakeTorrentEngine()
+        await engine.setHandleActive(true, for: record.id)
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = false
+        preferences.localeOverride = .russian
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [record], preferences: preferences)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: bundle.rootURL)
+        }
+        let initial = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(initial, .saved)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive, options: .atomic)
+        let fixture = Fixture(bundle: bundle, engine: engine, record: record, folderURL: root)
+        if !missingFolder { try restoreTestPayload(fixture) }
+        return fixture
+    }
+
+    private func restoreTestPayload(_ fixture: Fixture) throws {
+        try FileManager.default.createDirectory(at: fixture.folderURL, withIntermediateDirectories: true)
+        try Data(count: 1_024).write(to: fixture.folderURL.appendingPathComponent("test-file.bin"))
+    }
+
+    func testStopFailureRepeatsOnlyTheDetachAndNeverRestartsTheTransfer() async throws {
+        let fixture = try await makeStopFixture()
+        let store = fixture.bundle.store, engine = fixture.engine, id = fixture.record.id
+        let url = fixture.bundle.directories.sessionSnapshotURL
+        await engine.failNextDetachKeepingHandle(id: id)
+        store.selectTorrent(id: id)
+        store.stopSelectedTorrent()
+        await waitForRetry(fixture)
+        let bytes = try Data(contentsOf: url)
+        XCTAssertEqual(try JSONDecoder().decode(SessionSnapshot.self, from: bytes).torrents.first?.status, .stopped)
+        let row = try XCTUnwrap(store.rowState(for: id))
+        let retry = try XCTUnwrap(row.errorState?.stopRetry)
+        XCTAssertEqual(row.errorState?.recoveryOptions, [.retryStop])
+        XCTAssertEqual(row.errorState?.message, L10n.string("torrent.error.stop_unconfirmed.message", localeOverride: .russian))
+        XCTAssertFalse(row.canToggleRunningState)
+        XCTAssertFalse(row.canRemoveWithFiles)
+        XCTAssertFalse(row.isRecovering)
+        XCTAssertNil(store.selectedTorrentID)
+        store.startTorrent(id: id)
+        store.retryAfterRuntimeError(id: id)
+        store.retryStop(id: id, retry: .init(attempt: UUID(), failure: retry.failure))
+        store.retryStop(id: id, retry: .init(attempt: retry.attempt, failure: UUID()))
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+
+        await engine.failNextDetachKeepingHandle(id: id)
+        let start = ContinuousClock.now
+        store.retryStop(id: id, retry: retry)
+        store.retryStop(id: id, retry: retry)
+        XCTAssertTrue(store.rowState(for: id)?.isRecovering == true)
+        await waitForRetry(fixture)
+        XCTAssertTrue(ContinuousClock.now - start >= AppStore.recoveryMinimumDuration)
+        XCTAssertEqual(store.rowState(for: id)?.errorState?.stopRetry, retry)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+
+        await engine.setNextRemoveSuspended(true)
+        store.retryStop(id: id, retry: retry)
+        let invoked = await waitForAsyncCondition { await engine.recordedRemoveCalls().count == 3 }
+        try? await Task.sleep(for: .milliseconds(1_050))
+        let stillBusy = store.rowState(for: id)?.isRecovering
+        await engine.setNextRemoveSuspended(false)
+        XCTAssertTrue(invoked)
+        XCTAssertEqual(stillBusy, true)
+        await waitForRetry(fixture)
+        store.retryStop(id: id, retry: retry)
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+        XCTAssertNil(store.rowState(for: id)?.errorState)
+        XCTAssertTrue(store.canToggleRunningState(for: id))
+        XCTAssertEqual(store.torrentRecord(for: id)?.status, .stopped)
+        let calls = await engine.recordedRemoveCalls()
+        XCTAssertEqual(calls.map(\.id), [id, id, id])
+        let starts = await engine.recordedRestoreSessionEntries()
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+    }
+
+    func testStopWhileFolderIsMissingSurvivesRecoveryAndAnotherDetachFailure() async throws {
+        for seeding in [false, true] {
+            let fixture = try await makeStopFixture(missingFolder: true, seeding: seeding)
+            let store = fixture.bundle.store, engine = fixture.engine, id = fixture.record.id
+            let url = fixture.bundle.directories.sessionSnapshotURL
+            let expected: TorrentStatus = seeding ? .completed : .stopped
+            await engine.failNextDetachKeepingHandle(id: id)
+            store.stopTorrent(id: id)
+            await waitForRetry(fixture)
+            let pending = try XCTUnwrap(store.torrentRecord(for: id))
+            XCTAssertEqual(pending.persistentIssue?.kind, .savePathUnavailable)
+            XCTAssertEqual(pending.persistentIssue?.statusBeforeIssue, expected)
+            XCTAssertEqual(pending.errorState?.recoveryOptions, [.retryStop])
+            let saved = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: url))
+            XCTAssertEqual(saved.torrents.first?.persistentIssue?.statusBeforeIssue, expected)
+            try restoreTestPayload(fixture)
+            store.recheckUnavailableFolder(id: id)
+            store.redownloadTorrent(id: id, toSaveLocation: fixture.folderURL, bookmarkData: nil)
+            XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+            let retry = try XCTUnwrap(store.rowState(for: id)?.errorState?.stopRetry)
+            await engine.setRemoveError(TorrentEngineError(kind: .torrentNotFound))
+            store.retryStop(id: id, retry: retry)
+            await waitForRetry(fixture)
+            XCTAssertEqual(store.rowState(for: id)?.errorState?.kind, .savePathUnavailable)
+            XCTAssertNil(store.rowState(for: id)?.errorState?.stopRetry)
+            store.recheckUnavailableFolder(id: id)
+            await waitForRetry(fixture)
+            XCTAssertNil(store.rowState(for: id)?.errorState)
+            XCTAssertEqual(store.torrentRecord(for: id)?.status, expected)
+            let restored = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: url))
+            XCTAssertEqual(restored.torrents.first?.status, expected)
+            XCTAssertNil(restored.torrents.first?.persistentIssue)
+            let starts = await engine.recordedRestoreSessionEntries()
+            XCTAssertTrue(starts.isEmpty)
+        }
+    }
+
+    func testRowWaitsForEngineConfirmationBeforeShowingFinalStop() async throws {
+        let fixture = try await makeStopFixture()
+        let store = fixture.bundle.store, engine = fixture.engine, id = fixture.record.id
+        await engine.setNextRemoveSuspended(true)
+        let previous = store.rowState(for: id)?.statusTitle
+        store.stopTorrent(id: id)
+        XCTAssertEqual(store.rowState(for: id)?.statusTitle, previous)
+        let stopping = L10n.string("torrent.status.stopping", localeOverride: .russian)
+        let reached = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            store.torrentRecord(for: id)?.status == .stopped && store.rowState(for: id)?.statusTitle == stopping
+        }
+        XCTAssertTrue(reached)
+        XCTAssertFalse(store.showsDelayedStopDiskWait)
+        XCTAssertFalse(store.canToggleRunningState(for: id))
+        await engine.setNextRemoveSuspended(false)
+        await waitForRetry(fixture)
+        XCTAssertEqual(store.rowState(for: id)?.statusTitle, TorrentStatus.stopped.localizedTitle(localeOverride: .russian))
+        XCTAssertTrue(store.canToggleRunningState(for: id))
+    }
+
     private func waitForRetry(_ fixture: Fixture) async {
         _ = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
             !fixture.bundle.store.transitioningTorrentIDs.contains(fixture.record.id)
@@ -81,6 +222,123 @@ final class RuntimeRetryTests: XCTestCase {
         XCTAssertEqual(entries.first?.attemptID, fixture.record.attemptID)
         XCTAssertEqual(entries.first?.shouldStart, true)
         XCTAssertGreaterThanOrEqual(record.progress, 0.4)
+    }
+
+    func testRuntimeRetryIgnoresTheOldErrorAfterRestoringOrReusingTheHandle() async throws {
+        for reuse in [false, true] {
+            let f = try await makeFixture()
+            let store = f.bundle.store, engine = f.engine, id = f.record.id
+            addTeardownBlock {
+                await engine.setNextRestoreSuspended(false)
+                await engine.releasePoll()
+            }
+            let old = EngineTorrentSnapshot(id: id, status: .error, progress: 0.4,
+                                            metrics: f.record.metrics, errorState: f.record.runtimeErrorState)
+            var fresh = EngineTorrentSnapshot(id: id, status: .downloading, progress: 0.5,
+                                              metrics: f.record.metrics, errorState: nil)
+            if reuse {
+                // The old handle still exists after a failed detach. A poll
+                // can begin while the retry is establishing ownership.
+                await engine.failNextDetachKeepingHandle(id: id)
+                await engine.setRestoreSessionErrors([TorrentEngineError(kind: .duplicateTorrent)])
+                await engine.setNextRestoreSuspended(true)
+                store.retryAfterRuntimeError(id: id)
+                let restoring = await waitForAsyncCondition { await engine.restoreSessionCallCount() == 1 }
+                XCTAssertTrue(restoring)
+            } else {
+                await engine.setRestoreSnapshot(fresh, for: id)
+            }
+            await engine.enqueueActiveSnapshots([old])
+            await engine.holdOnePoll()
+            let previous = Task { await store.refreshActiveSnapshotsForTesting() }
+            let held = await waitForAsyncCondition { await engine.hasPoll() }
+            XCTAssertTrue(held)
+            if reuse {
+                await engine.enqueueActiveSnapshots([fresh])
+                await engine.setNextRestoreSuspended(false)
+            } else {
+                store.retryAfterRuntimeError(id: id)
+            }
+            await waitForRetry(f)
+            XCTAssertFalse(store.transitioningTorrentIDs.contains(id))
+            let removes = await engine.recordedRemoveCalls()
+            let restores = await engine.recordedRestoreSessionEntries()
+            let starts = await engine.startedTorrentIDs
+            XCTAssertEqual(removes.map(\.id), [id])
+            XCTAssertEqual(restores.map(\.attemptID), [f.record.attemptID])
+            XCTAssertEqual(starts, reuse ? [id] : [])
+            XCTAssertEqual(store.torrentRecord(for: id)?.status, .downloading)
+            XCTAssertNil(store.torrentRecord(for: id)?.errorState)
+            if reuse {
+                await engine.enqueueActiveSnapshots([fresh])
+                await store.refreshActiveSnapshotsForTesting()
+            }
+            XCTAssertEqual(store.torrentRecord(for: id)?.progress, 0.5)
+            await engine.releasePoll()
+            await previous.value
+            XCTAssertEqual(store.torrentRecord(for: id)?.status, .downloading)
+            XCTAssertEqual(store.torrentRecord(for: id)?.progress, 0.5)
+            XCTAssertNil(store.torrentRecord(for: id)?.errorState)
+
+            fresh.progress = 0.625
+            await engine.enqueueActiveSnapshots([fresh])
+            await store.refreshActiveSnapshotsForTesting()
+            XCTAssertEqual(store.torrentRecord(for: id)?.status, .downloading)
+            XCTAssertEqual(store.torrentRecord(for: id)?.progress, 0.625)
+            XCTAssertNil(store.torrentRecord(for: id)?.errorState)
+            let quit = await store.prepareSessionForQuit(rechecking: false)
+            XCTAssertEqual(quit, .ready)
+            await store.finishTermination()
+            let data = try Data(contentsOf: f.bundle.directories.sessionSnapshotURL)
+            let saved = try JSONDecoder().decode(SessionSnapshot.self, from: data).torrents
+            XCTAssertEqual(saved.map(\.status), [.downloading])
+            XCTAssertEqual(saved.map(\.progress), [0.625])
+        }
+    }
+
+    func testRuntimeRetryAcceptsSingleCompletionFromNewHandle() async throws {
+        let f = try await makeFixture()
+        let store = f.bundle.store, engine = f.engine, id = f.record.id
+        addTeardownBlock {
+            await engine.setNextRestoreSuspended(false)
+            await engine.releasePoll()
+        }
+        let first = EngineTorrentSnapshot(id: id, status: .downloading, progress: 0.5,
+                                          metrics: f.record.metrics, errorState: nil)
+        await engine.setRestoreSnapshot(first, for: id)
+        await engine.setNextRestoreSuspended(true)
+        store.retryAfterRuntimeError(id: id)
+        let restoring = await waitForAsyncCondition { await engine.restoreSessionCallCount() == 1 }
+        XCTAssertTrue(restoring)
+        let removed = await engine.recordedRemoveCalls()
+        XCTAssertEqual(removed.map(\.id), [id])
+
+        // Removal succeeded. The replacement can finish while its initial
+        // snapshot is on the way back. The bridge reports completion once.
+        await engine.setHandleActive(true, for: id)
+        let complete = EngineTorrentSnapshot(id: id, status: .completed, progress: 1,
+                                             metrics: f.record.metrics, errorState: nil)
+        await engine.enqueueActiveSnapshots([complete])
+        await engine.holdOnePoll()
+        let poll = Task { await store.refreshActiveSnapshotsForTesting() }
+        let held = await waitForAsyncCondition { await engine.hasPoll() }
+        XCTAssertTrue(held)
+        await engine.setNextRestoreSuspended(false)
+        await waitForRetry(f)
+        XCTAssertEqual(store.torrentRecord(for: id)?.status, .downloading)
+        XCTAssertEqual(store.torrentRecord(for: id)?.progress, 0.5)
+        await engine.releasePoll()
+        await poll.value
+        await store.refreshActiveSnapshotsForTesting()
+        XCTAssertEqual(store.torrentRecord(for: id)?.status, .completed)
+        XCTAssertEqual(store.torrentRecord(for: id)?.progress, 1)
+        let quit = await store.prepareSessionForQuit(rechecking: false)
+        XCTAssertEqual(quit, .ready)
+        await store.finishTermination()
+        let data = try Data(contentsOf: f.bundle.directories.sessionSnapshotURL)
+        let saved = try JSONDecoder().decode(SessionSnapshot.self, from: data).torrents
+        XCTAssertEqual(saved.map(\.status), [.completed])
+        XCTAssertEqual(saved.map(\.progress), [1])
     }
 
     /// A Stop the engine refuses does not block the Start after it.

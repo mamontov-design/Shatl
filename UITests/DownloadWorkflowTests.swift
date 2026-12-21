@@ -47,14 +47,18 @@ final class DownloadWorkflowTests: XCTestCase {
         app.launchEnvironment = ["SHATL_TEST_STORAGE_ROOT": root.path,
                                  "SHATL_TEST_USER_DEFAULTS_SUITE": Self.isolatedID + "." + id]
         // Returning users have completed onboarding and have a saved session; fresh users have neither.
-        let preferences: [String: Any] = [
+        var preferences: [String: Any] = [
             "launchAtLogin": false, "launchMinimized": false, "isLoggingEnabled": false,
             "defaultDownloadPath": downloadDirectory.path, "alwaysStopAfterDownload": true,
             "theme": "system", "metricsMode": "simplified", "localeOverride": "en",
             "hasCompletedOnboarding": returningUser, "skipsUpdateMessage107": true,
-            "sendsAnonymousUsageStatistics": false, "hasAnsweredUsageStatisticsOnboarding": true,
             "opensRouterPortAutomatically": false
         ]
+        // A legacy key, even when false, marks an upgrade in 1.0.7.
+        if returningUser {
+            preferences["sendsAnonymousUsageStatistics"] = false
+            preferences["hasAnsweredUsageStatisticsOnboarding"] = true
+        }
         // NSArgumentDomain accepts property-list data. It precedes the per-test suite
         // in this process, leaving the real file-sharing consent free to persist on disk.
         let data = try JSONSerialization.data(withJSONObject: preferences)

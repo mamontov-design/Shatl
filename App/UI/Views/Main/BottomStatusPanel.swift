@@ -19,7 +19,6 @@ enum BottomStatusPanelLayout {
         if #available(macOS 27.0, *) { return BottomChipLayout.modernEdgePadding }
         return BottomChipLayout.legacyEdgePadding
     }
-    static var listBottomPadding: CGFloat { edgePadding + height + BottomChipLayout.cardGap }
     static func width(count: Int, expanded: Bool) -> CGFloat {
         guard count > 0 else { return 0 }
         return width(count: count, progress: expanded ? 1 : 0)

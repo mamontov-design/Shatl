@@ -49,6 +49,15 @@ settings, and follow progress without unnecessary visual noise.
 Shatl is built on [libtorrent](https://www.libtorrent.org/) and restores your
 session between launches, including downloads that need attention.
 
+### Removing a download in 1.0.7
+
+Choose **Remove from List** to keep the downloaded files. **Delete with Files**
+permanently deletes the selected files after confirmation, bypassing the Trash.
+If you edited a downloaded file in place, choose **Remove from List** to keep
+your edits. Shatl leaves files needed by other downloads in place and reports
+any incomplete removal. Removing a completed download automatically keeps its
+files.
+
 ## Download
 
 Download the disk image from the
@@ -101,19 +110,27 @@ Scripts/build-libtorrent.sh
 
 Before adding or reorganizing code, read the
 [source placement and naming guide](Docs/Development/NamingGuide.md).
+The [behavior guide](Docs/Development/BehaviorGuide.md) describes how the
+app saves sessions, checks download locations and removes files.
+Review the [test isolation notes](Docs/Development/TestingGuide.md) before
+running tests. The shared scheme runs Debug with the usual app profile.
+Building the app does not require launching it or running the test host.
 The standalone sequential-download diagnostic has its own
 [recorded results and instructions](Scripts/Diagnostics/SequentialDownload/SequentialDownloadResults.md).
 
 ## Privacy
 
-Anonymous usage statistics are opt-in. When enabled, Shatl sends at most one
-report per week containing a random install identifier, the week, the number of
-launches that week, the app version, and the interface language. It does not
-send torrent contents, file names, paths, or magnet links, and the payload can
-be inspected from the app before it is sent.
+Starting with version 1.0.7, Shatl no longer collects or sends launch statistics.
+On upgrade, it removes the old statistics settings and checks its own support
+folder for the installation ID and the last report. It retries cleanup on later
+launches if a file is unavailable. Files it cannot identify are left in place.
 
-Release builds contain no logging code; diagnostic logs exist only in
-development builds.
+Earlier versions offered optional weekly reports with a random installation ID,
+the reporting week, the launch count at the time of the report, the app version
+and the interface language. Reports excluded torrent contents, names, paths and
+magnet links. Updating the app does not erase reports already sent to the server.
+
+Diagnostic file logging is disabled in release builds.
 
 ## License and responsible use
 

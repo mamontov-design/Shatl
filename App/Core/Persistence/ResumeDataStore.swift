@@ -18,6 +18,12 @@ actor ResumeDataStore {
         "\(torrentID.uuidString).fastresume"
     }
 
+    func inspectResumeData(for id: UUID, afterLookup: (@Sendable () -> Void)? = nil) -> SessionArtifactInspection {
+        SessionArtifactInspection.inspect(.fastresume, in: directories, id: id, afterLookup: afterLookup)
+    }
+
+    // Legacy attempt switch only. Both attempts still share one address (#11).
+    // Do not use this path for reconciliation, cancellation or card removal.
     func removeResumeData(for torrentID: UUID) async {
         let url = directories.resumeDataDirectoryURL
             .appendingPathComponent(relativeResumeDataPath(for: torrentID), isDirectory: false)
@@ -26,19 +32,7 @@ actor ResumeDataStore {
         }
     }
 
-    func cleanupOrphanedResumeData(validTorrentIDs: Set<UUID>) async {
-        let validFileNames = Set(validTorrentIDs.map { relativeResumeDataPath(for: $0) })
-        let directoryURL = directories.resumeDataDirectoryURL
-
-        guard let items = try? fileManager.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil
-        ) else {
-            return
-        }
-
-        for item in items where !validFileNames.contains(item.lastPathComponent) {
-            try? fileManager.removeItem(at: item)
-        }
+    func cleanupOrphanedResumeData(validTorrentIDs: Set<UUID>) async -> SessionArtifactInspection {
+        SessionArtifactInspection.inspect(.fastresume, in: directories, protecting: validTorrentIDs)
     }
 }

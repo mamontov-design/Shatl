@@ -87,6 +87,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                 let bundle = makeTestStoreBundle(engine: engine)
                 defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
                 let store = bundle.store
+                store.preferences.defaultDownloadPath = file.deletingLastPathComponent().path
                 store.preferences.removesOriginalTorrent = inheritedRemoval
                 store.preferences.originalTorrentRemovalMode = .permanently
                 store.continueFromTorrentFile(at: file.path)
@@ -96,6 +97,8 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                 await engine.setPrepareSuspended(false)
                 let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
                 XCTAssertTrue(ready)
+                let preparedID = try XCTUnwrap(store.currentAddTorrentDraft?.id)
+                await engine.setPreparedArchive(try Data(contentsOf: file), for: preparedID)
                 XCTAssertEqual(store.currentAddTorrentDraft?.removesOriginalTorrent, inheritedRemoval)
                 XCTAssertEqual(store.currentAddTorrentDraft?.originalRemovalMode, .permanently)
                 if !inheritedRemoval { store.updateDraftRemovesOriginalTorrent(true) }
@@ -284,12 +287,16 @@ final class OriginalTorrentRemovalTests: XCTestCase {
 
     func testSavedDownloadRemovesSourceOnlyAfterDurableCommit() async throws {
         let (_, file, source) = try temporarySource()
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         bundle.store.preferences.removesOriginalTorrent = true
         bundle.store.preferences.originalTorrentRemovalMode = .permanently
         var prepared = draft(path: file.path)
         prepared.originalTorrentSource = source
+        prepared.suggestedSavePath = file.deletingLastPathComponent().path
+        await engine.setPreparedArchive(try Data(contentsOf: file), for: prepared.id)
+        await engine.setInspectContents([.init(relativePath: "payload", sizeBytes: 10, fileIndex: 0)])
         bundle.store.currentAddTorrentDraft = prepared
         bundle.store.saveDraftToList(byChoice: true)
         let removed = await waitForCondition { !FileManager.default.fileExists(atPath: file.path) }
@@ -331,13 +338,16 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         bundle.store.preferences.originalTorrentRemovalMode = .permanently
         var prepared = draft(path: file.path)
         prepared.originalTorrentSource = source
+        prepared.suggestedSavePath = file.deletingLastPathComponent().path
+        await engine.setPreparedArchive(try Data(contentsOf: file), for: prepared.id)
+        await engine.setInspectContents([.init(relativePath: "payload", sizeBytes: 10, fileIndex: 0)])
         bundle.store.currentAddTorrentDraft = prepared
         bundle.store.confirmDraft()
         bundle.store.preferences.removesOriginalTorrent = false
         bundle.store.preferences.originalTorrentRemovalMode = .trash
-        try Data("changed".utf8).write(to: file)
         let adding = await waitForAsyncCondition { await engine.addCallCount() == 1 }
         XCTAssertTrue(adding)
+        try Data("changed".utf8).write(to: file)
         await engine.setAddSuspended(false)
         let noticed = await waitForCondition { !bundle.store.originalTorrentRemovalNotices.isEmpty }
         XCTAssertTrue(noticed)
@@ -345,6 +355,398 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.first?.mode, .permanently)
         XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.first?.failures.first?.reason, .changed)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testChangedOriginalNeededByAnotherDownloadHasNoManualRemovalAdvice() async throws {
+        let (folder, file, source) = try temporarySource()
+        let owner = makeTestRecord(infoHash: "collection", savePath: folder.path,
+                                   selectedFileRelativePaths: [file.lastPathComponent], status: .seeding, progress: 1)
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [owner])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var prepared = draft(path: file.path)
+        prepared.originalTorrentSource = source
+        prepared.suggestedSavePath = folder.path
+        await engine.setInspectContents([.init(relativePath: "payload", sizeBytes: 10, fileIndex: 0)])
+        await engine.setPreparedArchive(try Data(contentsOf: file), for: prepared.id)
+        bundle.store.currentAddTorrentDraft = prepared
+        let replacement = Data("replacement".utf8)
+        try replacement.write(to: file, options: .atomic)
+        bundle.store.saveDraftToList(byChoice: true)
+        let noticed = await waitForCondition { !bundle.store.originalTorrentRemovalNotices.isEmpty }
+        XCTAssertTrue(noticed)
+        XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.first?.keptReason, .otherDownload)
+        XCTAssertEqual(try Data(contentsOf: file), replacement)
+        XCTAssertEqual(bundle.store.torrents.count, 2)
+    }
+
+    func testOtherCommitDuringInspectionDoesNotPreventRemovalOfFreeOriginals() async throws {
+        let (folder, first, _) = try temporarySource()
+        let second = folder.appendingPathComponent("second.torrent")
+        try Data("second torrent".utf8).write(to: second)
+        // Use sibling roots so the second commit can run during the first inspection.
+        let destination = folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let owner = makeTestRecord(infoHash: "old", savePath: folder.path,
+                                   selectedFileRelativePaths: ["payload"], status: .stopped)
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [owner])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let archive = try await bundle.archiveStore.destinationURL(for: owner.id)
+        try Data("old torrent".utf8).write(to: archive)
+        await engine.setInspectContents([.init(relativePath: "payload", sizeBytes: 10, fileIndex: 0)])
+        await engine.suspendNextInspection(at: archive.path)
+        func add(_ file: URL) async throws {
+            var prepared = draft(path: file.path)
+            prepared.originalTorrentSource = try XCTUnwrap(OriginalTorrentSource.capture(prepared.source))
+            prepared.suggestedSavePath = destination.path
+            await engine.setPreparedArchive(try Data(contentsOf: file), for: prepared.id)
+            bundle.store.currentAddTorrentDraft = prepared
+            bundle.store.saveDraftToList(byChoice: true)
+        }
+        try await add(first)
+        let suspended = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+        XCTAssertTrue(suspended)
+        try await add(second)
+        let committed = await waitForCondition { bundle.store.torrents.count == 3 }
+        await engine.resumeInspection()
+        XCTAssertTrue(committed)
+        let removed = await waitForCondition {
+            [first, second].allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }
+        }
+        XCTAssertTrue(removed)
+        XCTAssertTrue(bundle.store.originalTorrentRemovalNotices.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: archive), Data("old torrent".utf8))
+    }
+
+    #if DEBUG
+    func testListOnlyRemovalDuringAdditionStillProtectsTheSourceAndReleasesReservations() async throws {
+        for failing in [false, true] {
+            let (folder, file, source) = try temporarySource()
+            let bytes = try Data(contentsOf: file)
+            let owner = makeTestRecord(infoHash: "collection", savePath: folder.path,
+                                       selectedFileRelativePaths: [file.lastPathComponent], status: .stopped)
+            let engine = FakeTorrentEngine()
+            let bundle = makeTestStoreBundle(engine: engine, torrents: [owner])
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: store.torrents)
+            var prepared = draft(path: file.path)
+            prepared.suggestedSavePath = folder.path
+            prepared.originalTorrentSource = source
+            await engine.setPreparedArchive(bytes, for: prepared.id)
+            await engine.setInspectContents([.init(relativePath: "payload", sizeBytes: 10, fileIndex: 0)])
+            await engine.setAddSuspended(true)
+            store.currentAddTorrentDraft = prepared
+            store.confirmDraft()
+            let started = await waitForAsyncCondition { await engine.addCallCount() == 1 }
+            XCTAssertTrue(started)
+            await store.removeTorrent(id: owner.id, policy: .removeFromListOnly)
+            XCTAssertFalse(store.torrents.contains { $0.id == owner.id })
+            let held = await bundle.sessionStore.hasArtifactReservation(for: owner.id)
+            XCTAssertTrue(held)
+            if failing { await engine.setAddError(.init(kind: .engineFailure, debugReason: "abort B")) }
+            await engine.setAddSuspended(false)
+            let finished = await waitForAsyncCondition {
+                !(await bundle.sessionStore.hasArtifactReservation(for: owner.id))
+            }
+            XCTAssertTrue(finished)
+            if !failing {
+                let reachedCleanup = await waitForCondition {
+                    !store.originalTorrentRemovalNotices.isEmpty || !FileManager.default.fileExists(atPath: file.path)
+                }
+                XCTAssertTrue(reachedCleanup)
+                XCTAssertEqual(store.originalTorrentRemovalNotices.first?.keptReason, .otherDownload)
+            } else {
+                XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+            }
+            XCTAssertEqual(store.torrents.count, failing ? 0 : 1)
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+        }
+    }
+    #endif
+
+    func testClosingAnOldNoticeCannotDismissAChangedGroup() throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let first = bundle.rootURL.appendingPathComponent("A.torrent")
+        let second = bundle.rootURL.appendingPathComponent("B.torrent")
+        store.recordOriginalTorrentRemovalFailure(.init(url: first, mode: .trash, reason: .otherDownload))
+        let shown = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+        store.recordOriginalTorrentRemovalFailure(.init(url: second, mode: .trash, reason: .otherDownload))
+        let updated = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+        store.dismissOriginalTorrentRemovalNotice(shown)
+        XCTAssertEqual(store.originalTorrentRemovalNotices, [updated])
+        store.dismissOriginalTorrentRemovalNotice(updated)
+        XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+    }
+
+    func testOriginalNeededByAnotherDownloadSurvivesBothModesAndFreeNeighbourIsRemoved() async throws {
+        for mode in OriginalTorrentRemovalMode.allCases {
+            for save in [true, false] {
+                for owned in [true, false] {
+                    let (folder, file, _) = try temporarySource()
+                    let bytes = try Data(contentsOf: file)
+                    let neighbour = folder.appendingPathComponent("neighbour.torrent")
+                    try bytes.write(to: neighbour)
+                    let owner = makeTestRecord(
+                        infoHash: "owner", savePath: folder.path,
+                        selectedFileRelativePaths: [owned ? file.lastPathComponent : neighbour.lastPathComponent],
+                        status: .seeding, progress: 1
+                    )
+                    let trash = folder.appendingPathComponent("test-trash")
+                    let service = OriginalTorrentRemovalService(protectedRoot: folder.appendingPathComponent("private")) {
+                        try FileManager.default.moveItem(at: $0, to: trash)
+                    }
+                    let engine = FakeTorrentEngine()
+                    let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(),
+                                                     originalRemovalService: service, torrents: [owner])
+                    defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+                    let store = bundle.store
+                    store.preferences.defaultDownloadPath = folder.path
+                    store.preferences.removesOriginalTorrent = true
+                    store.preferences.originalTorrentRemovalMode = mode
+                    store.continueFromTorrentFile(at: file.path)
+                    let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
+                    XCTAssertTrue(ready)
+                    let draft = try XCTUnwrap(store.currentAddTorrentDraft)
+                    await engine.setPreparedArchive(bytes, for: draft.id)
+                    if save { store.saveDraftToList(byChoice: true) } else { store.confirmDraft() }
+                    let finished = await waitForCondition {
+                        !store.originalTorrentRemovalNotices.isEmpty || !FileManager.default.fileExists(atPath: file.path)
+                    }
+                    XCTAssertTrue(finished)
+                    XCTAssertEqual(store.torrents.count, 2)
+                    let added = try XCTUnwrap(store.torrents.first { $0.id != owner.id })
+                    let snapshot = try JSONDecoder().decode(SessionSnapshot.self,
+                                                            from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+                    XCTAssertEqual(Set(snapshot.torrents.map(\.torrentID)), [added.id, owner.id])
+                    let archive = try await bundle.archiveStore.destinationURL(for: added.id)
+                    XCTAssertEqual(try Data(contentsOf: archive), bytes)
+                    XCTAssertEqual(try Data(contentsOf: neighbour), bytes)
+                    if owned {
+                        let notice = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+                        XCTAssertEqual(notice.keptReason, .otherDownload)
+                        XCTAssertEqual(notice.mode, mode)
+                        XCTAssertEqual(notice.revealURL?.resolvingSymlinksInPath(), file.resolvingSymlinksInPath())
+                        XCTAssertEqual(try Data(contentsOf: file), bytes)
+                        store.dismissOriginalTorrentRemovalNotice(notice)
+                        XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+                        XCTAssertEqual(try Data(contentsOf: file), bytes)
+                    } else {
+                        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+                        XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+                    }
+                    if mode == .trash && !owned {
+                        XCTAssertEqual(try Data(contentsOf: trash), bytes)
+                    } else {
+                        XCTAssertFalse(FileManager.default.fileExists(atPath: trash.path))
+                    }
+                }
+            }
+        }
+    }
+
+    func testSelfOwnershipMissingManifestAndDifferentArchiveNeverRemoveOriginal() async throws {
+        enum Scenario { case sameFile, unknownSelection, differentArchive }
+        for scenario in [Scenario.sameFile, .unknownSelection, .differentArchive] {
+            let (folder, file, source) = try temporarySource()
+            let bytes = try Data(contentsOf: file)
+            let engine = FakeTorrentEngine()
+            let isSelf = scenario == .sameFile
+            let owner = makeTestRecord(infoHash: "old", savePath: folder.path, status: .stopped)
+            let bundle = makeTestStoreBundle(engine: engine, torrents: scenario == .unknownSelection ? [owner] : [])
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            var prepared = draft(path: file.path)
+            prepared.originalTorrentSource = source
+            prepared.suggestedSavePath = folder.path
+            if isSelf { prepared.files[0].name = file.lastPathComponent }
+            await engine.setInspectContents([.init(relativePath: prepared.files[0].name, sizeBytes: 10, fileIndex: 0)])
+            if scenario != .differentArchive { await engine.setPreparedArchive(bytes, for: prepared.id) }
+            bundle.store.currentAddTorrentDraft = prepared
+            bundle.store.saveDraftToList(byChoice: true)
+            let noticed = await waitForCondition { !bundle.store.originalTorrentRemovalNotices.isEmpty }
+            XCTAssertTrue(noticed)
+            XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.first?.keptReason,
+                           isSelf ? .addedDownload : .unconfirmedRemoval)
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+        }
+    }
+
+    func testKeptFilesHaveTheirOwnNoticeAndNeverSuggestManualDeletion() throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let first = bundle.rootURL.appendingPathComponent("B.torrent")
+        let other = bundle.rootURL.appendingPathComponent("C.torrent")
+        store.recordOriginalTorrentRemovalFailure(.init(url: first, mode: .trash, reason: .unverifiable))
+        store.recordOriginalTorrentRemovalFailure(.init(url: other, mode: .trash, reason: .access))
+        store.recordOriginalTorrentRemovalFailure(.init(url: first, mode: .trash, reason: .otherDownload))
+        store.recordOriginalTorrentRemovalFailure(.init(url: first, mode: .trash, reason: .changed))
+        XCTAssertEqual(store.originalTorrentRemovalNotices.count, 2)
+        let ordinary = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+        XCTAssertEqual(ordinary.revealURL, other)
+        store.dismissOriginalTorrentRemovalNotice(ordinary)
+        let notice = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+        XCTAssertEqual(notice.revealURL, first)
+        for locale in LocaleOverride.allCases {
+            XCTAssertTrue(notice.title(locale: locale).contains("B.torrent"))
+            XCTAssertEqual(notice.message(locale: locale),
+                           L10n.string("original_removal.kept.otherDownload.one", localeOverride: locale))
+        }
+        for index in 2...21 {
+            let url = bundle.rootURL.appendingPathComponent("\(index).torrent")
+            store.recordOriginalTorrentRemovalFailure(.init(url: url, mode: .trash, reason: .otherDownload))
+        }
+        store.recordOriginalTorrentRemovalFailure(.init(url: bundle.rootURL.appendingPathComponent("D.torrent"),
+                                                       mode: .trash, reason: .unconfirmedRemoval))
+        let many = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+        XCTAssertEqual(many.id, notice.id)
+        XCTAssertNil(many.revealURL)
+        XCTAssertEqual(store.originalTorrentRemovalNotices.count, 2)
+        let title = many.title(locale: .russian).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        XCTAssertEqual(title, "21 файл оставлен на месте")
+        XCTAssertEqual(many.message(locale: .russian),
+                       L10n.string("original_removal.kept.otherDownload.several", localeOverride: .russian))
+    }
+
+    func testSavingABatchRemovesBothFreeOriginalsInASharedFolder() async throws {
+        for mode in OriginalTorrentRemovalMode.allCases {
+            let (folder, first, _) = try temporarySource()
+            let second = folder.appendingPathComponent("other.torrent")
+            try Data("second".utf8).write(to: second)
+            let engine = FakeTorrentEngine()
+            await engine.setNamesDraftsBySource(true)
+            await engine.setRequiresPreparedDrafts(true)
+            let service = OriginalTorrentRemovalService(protectedRoot: folder.appendingPathComponent("private")) {
+                try FileManager.default.moveItem(at: $0, to: $0.appendingPathExtension("trashed"))
+            }
+            let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), originalRemovalService: service)
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            store.preferences.defaultDownloadPath = folder.path
+            store.preferences.removesOriginalTorrent = true
+            store.preferences.originalTorrentRemovalMode = mode
+            for file in [first, second] { store.continueFromTorrentFile(at: file.path) }
+            let ready = await waitForCondition { store.addTorrentReview.closingLoss?.savableDrafts.count == 2 }
+            XCTAssertTrue(ready)
+            let loss = try XCTUnwrap(store.addTorrentReview.closingLoss)
+            for draft in loss.savableDrafts {
+                let file = try XCTUnwrap(draft.originalTorrentSource?.url)
+                await engine.setPreparedArchive(try Data(contentsOf: file), for: draft.id)
+            }
+            XCTAssertTrue(store.closeReviewedDrafts(loss, savingToList: true))
+            store.addTorrentReviewWindowDidClose()
+            let removed = await waitForCondition {
+                [first, second].allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }
+            }
+            XCTAssertTrue(removed)
+            XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+            let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+            XCTAssertEqual(Set(snapshot.torrents.map(\.torrentID)), Set(store.torrents.map(\.id)))
+            XCTAssertEqual(store.torrents.count, 2)
+            for file in [first, second] {
+                XCTAssertEqual(FileManager.default.fileExists(atPath: file.appendingPathExtension("trashed").path), mode == .trash)
+            }
+        }
+    }
+
+    func testWaitingOriginalIsRegisteredBeforeItsReadAndDismissalDropsTheClaim() async throws {
+        let (_, first, _) = try temporarySource()
+        let (_, second, _) = try temporarySource()
+        let engine = FakeTorrentEngine()
+        await engine.setPrepareSuspended(true)
+        await engine.setNamesDraftsBySource(true)
+        let access = TorrentPayloadAccess()
+        let review = AddTorrentReviewModel(engine: engine, payloadAccess: access)
+        for file in [first, second] {
+            review.enqueue(.init(kind: .torrentFile, rawValue: file.path), suggestedSavePath: file.deletingLastPathComponent().path,
+                           stopAfterDownload: false, alias: "", savePathBookmarkData: nil)
+        }
+        let firstStarted = await waitForAsyncCondition { await engine.recordedPrepareSources().count == 1 }
+        XCTAssertTrue(firstStarted)
+        XCTAssertEqual(Set(access.originalURLs().map { $0.resolvingSymlinksInPath() }),
+                       Set([first, second].map { $0.resolvingSymlinksInPath() }))
+        await engine.setPrepareSuspended(false)
+        let ready = await waitForCondition { review.items.count == 2 && review.items.allSatisfy { $0.draft.reviewState == .ready } }
+        XCTAssertTrue(ready)
+        let snapshot = review.draft
+        XCTAssertFalse(review.skipCurrent())
+        XCTAssertEqual(access.originalURLs().map { $0.resolvingSymlinksInPath() }, [second.resolvingSymlinksInPath()])
+        review.dismiss()
+        XCTAssertTrue(access.originalURLs().isEmpty)
+        XCTAssertNotNil(snapshot?.originalTorrentSource)
+    }
+
+    func testCompletionWaitsForOriginalAndOnlyFreeCleanupPermitsAutomaticQuit() async throws {
+        for kept in [true, false] {
+            for closed in [true, false] {
+                let (folder, file, _) = try temporarySource()
+                let engine = FakeTorrentEngine()
+                let notifier = SpyTorrentUserEventNotifier()
+                let owner = makeTestRecord(infoHash: "older", savePath: folder.path,
+                                           selectedFileRelativePaths: [kept ? file.lastPathComponent : "other.bin"],
+                                           status: .stopped)
+                let last = makeTestRecord(infoHash: "last", savePath: folder.path,
+                                          selectedFileRelativePaths: ["test-file.bin"])
+                let bundle = makeTestStoreBundle(engine: engine, torrents: [owner, last], userEventNotifier: notifier)
+                defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+                let archive = try await bundle.archiveStore.destinationURL(for: last.id)
+                try Data("last".utf8).write(to: archive)
+                await engine.suspendNextInspection(at: archive.path)
+                let store = bundle.store
+                let destination = folder.appendingPathComponent("added", isDirectory: true)
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+                store.preferences.defaultDownloadPath = destination.path
+                store.preferences.removesOriginalTorrent = true
+                store.preferences.originalTorrentRemovalMode = .permanently
+                store.preferences.quitsAfterDownloads = true
+                var requests = 0
+                store.automaticQuit.requestQuit = { requests += 1 }
+                store.continueFromTorrentFile(at: file.path)
+                let ready = await waitForCondition { store.currentAddTorrentDraft?.reviewState == .ready }
+                XCTAssertTrue(ready)
+                let draft = try XCTUnwrap(store.currentAddTorrentDraft)
+                await engine.setPreparedArchive(try Data(contentsOf: file), for: draft.id)
+                store.saveDraftToList(byChoice: true)
+                store.addTorrentReviewWindowDidClose()
+                let inspecting = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+                XCTAssertTrue(inspecting)
+                if closed { store.automaticQuit.mainWindowWillClose() }
+                store.applySnapshotsForTesting([.init(id: last.id, status: .completed, progress: 1,
+                                                       metrics: last.metrics, errorState: nil)])
+                XCTAssertTrue(store.automaticQuit.shouldDeferCompletionNotification)
+                XCTAssertNil(store.automaticQuit.presentationID)
+                XCTAssertEqual(requests, 0)
+                XCTAssertTrue(notifier.notifications.isEmpty)
+                await engine.resumeInspection()
+                let finished = await waitForCondition {
+                    !notifier.notifications.isEmpty || requests > 0 || store.automaticQuit.presentationID != nil
+                }
+                XCTAssertTrue(finished)
+                XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), kept)
+                if kept {
+                    let notice = try XCTUnwrap(store.originalTorrentRemovalNotices.first)
+                    XCTAssertEqual(notice.keptReason, .otherDownload)
+                    store.dismissOriginalTorrentRemovalNotice(notice)
+                    XCTAssertFalse(store.canFinishAutomaticQuit())
+                    XCTAssertFalse(store.automaticQuit.shouldDeferCompletionNotification)
+                    XCTAssertNil(store.automaticQuit.presentationID)
+                    XCTAssertEqual(requests, 0)
+                    XCTAssertEqual(notifier.notifications, [
+                        .downloadCompleted(torrentID: last.id, torrentTitle: last.displayName, localeOverride: .system)
+                    ])
+                } else {
+                    XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
+                    XCTAssertTrue(notifier.notifications.isEmpty)
+                    XCTAssertEqual(requests, closed ? 1 : 0)
+                    XCTAssertEqual(store.automaticQuit.presentationID == nil, closed)
+                    store.automaticQuit.cancel()
+                }
+            }
+        }
     }
 
     func testNoticeAggregatesReasonsAndFinderOnlyForOneRemainingFile() throws {
@@ -364,7 +766,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         XCTAssertTrue(message.contains("1 file"))
         bundle.store.recordOriginalTorrentRemovalFailure(.init(url: first.url, mode: .permanently, reason: .readOnly))
         XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.count, 2)
-        bundle.store.dismissOriginalTorrentRemovalNotice(id: notice.id)
+        bundle.store.dismissOriginalTorrentRemovalNotice(notice)
         XCTAssertEqual(bundle.store.originalTorrentRemovalNotices.first?.mode, .permanently)
     }
 
@@ -390,7 +792,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         bundle.store.addTorrentReview.prepare(.init(kind: .externalOpen, rawValue: file.path),
-            suggestedSavePath: NSTemporaryDirectory(), stopAfterDownload: false, alias: "", savePathBookmarkData: nil)
+            suggestedSavePath: file.deletingLastPathComponent().path, stopAfterDownload: false, alias: "", savePathBookmarkData: nil)
         let ready = await waitForCondition { bundle.store.currentAddTorrentDraft?.reviewState == .ready }
         XCTAssertTrue(ready)
         XCTAssertNotNil(bundle.store.currentAddTorrentDraft?.originalTorrentSource?.fingerprint)
@@ -479,7 +881,10 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                         let failures = (0..<count).map { OriginalTorrentRemovalFailure(
                             url: URL(fileURLWithPath: "/tmp/\($0).torrent"), mode: mode, reason: reason) }
                         let notice = OriginalTorrentRemovalNotice(mode: mode, failures: failures)
-                        XCTAssertFalse(notice.title(locale: locale).contains("original_removal."))
+                        let title = notice.title(locale: locale)
+                        XCTAssertFalse(title.contains("original_removal."))
+                        XCTAssertFalse(title.contains("%@"))
+                        XCTAssertFalse(title.contains("%d"))
                         let message = notice.message(locale: locale)
                         XCTAssertFalse(message.contains("original_removal."))
                         XCTAssertFalse(message.contains("%@"))
@@ -493,7 +898,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
     private func draft(path: String) -> AddTorrentDraft {
         AddTorrentDraft(source: .init(kind: .torrentFile, rawValue: path),
             removesOriginalTorrent: true, originalRemovalMode: .permanently, originalName: "Source", infoHash: UUID().uuidString,
-            suggestedSavePath: NSTemporaryDirectory(), alias: "", stopAfterDownload: false,
+            suggestedSavePath: URL(fileURLWithPath: path).deletingLastPathComponent().path, alias: "", stopAfterDownload: false,
             files: [.init(name: "payload", sizeBytes: 10, fileIndex: 0, isSelected: true)], reviewState: .ready, errorState: nil)
     }
 }

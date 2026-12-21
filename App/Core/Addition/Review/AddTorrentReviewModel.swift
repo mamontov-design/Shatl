@@ -43,6 +43,11 @@ protocol AddTorrentReviewHost: AnyObject {
 final class AddTorrentReviewModel: ObservableObject {
     struct Item: Identifiable, Equatable {
         let id: UUID
+        let arrival: Int
+        // A new failure cannot be dismissed by the answer to an older question.
+        var failedSaveID: UUID?
+        // Only Retry may replay the command whose access write failed.
+        var needsAccessRetry = false
         var draft: AddTorrentDraft {
             didSet {
                 // Another draft — the one read, or a message — is where its
@@ -60,8 +65,9 @@ final class AddTorrentReviewModel: ObservableObject {
         /// The draft as it came, before anything was changed here.
         private(set) var arrived: AddTorrentDraft
 
-        init(id: UUID, draft: AddTorrentDraft, duplicateID: UUID? = nil) {
+        init(id: UUID, arrival: Int, draft: AddTorrentDraft, duplicateID: UUID? = nil) {
             self.id = id
+            self.arrival = arrival
             self.draft = draft
             self.duplicateID = duplicateID
             arrived = draft
@@ -91,12 +97,21 @@ final class AddTorrentReviewModel: ObservableObject {
         var savableDrafts: [AddTorrentDraft]
         /// Some of them still wait for a link's file list, and cannot be saved.
         var includesWaitingLinks: Bool
+        var questionID = UUID()
+        var promised: [Item] = []
+        var failedSaveIDs: Set<UUID> = []
     }
 
     weak var host: (any AddTorrentReviewHost)?
 
     /// The downloads waiting for a decision, in the order they came.
     private(set) var items: [Item] = []
+    private var nextArrival = 0
+
+    private func newItem(id: UUID, draft: AddTorrentDraft, duplicateID: UUID? = nil) -> Item {
+        defer { nextArrival += 1 }
+        return Item(id: id, arrival: nextArrival, draft: draft, duplicateID: duplicateID)
+    }
     private(set) var currentIndex = 0
     /// Two downloads or more have been in the window since it opened. It
     /// keeps its title, arrows and count until it closes, down to the last
@@ -110,7 +125,10 @@ final class AddTorrentReviewModel: ObservableObject {
     /// the engine. A magnet link waits for peers on its own.
     private var lastFilePreparation: Task<Void, Never>?
 
-    init(engine: any TorrentEngine) {
+    private let payloadAccess: TorrentPayloadAccess
+
+    init(engine: any TorrentEngine, payloadAccess: TorrentPayloadAccess = TorrentPayloadAccess()) {
+        self.payloadAccess = payloadAccess
         self.engine = engine
     }
 
@@ -122,7 +140,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
     // MARK: - What the window shows
 
-    private var currentItem: Item? {
+    var currentItem: Item? {
         items.indices.contains(currentIndex) ? items[currentIndex] : nil
     }
 
@@ -138,12 +156,16 @@ final class AddTorrentReviewModel: ObservableObject {
             if let currentItem {
                 setDraft(newValue, forItem: currentItem.id)
             } else {
-                publish { items = [Item(id: UUID(), draft: newValue)] }
+                publish { items = [newItem(id: UUID(), draft: newValue)] }
             }
         }
     }
 
     var currentItemID: UUID? { currentItem?.id }
+    var currentFailedSave: Item? {
+        guard let currentItem, currentItem.failedSaveID != nil else { return nil }
+        return currentItem
+    }
     var metadataProgress: Double { currentItem?.metadataProgress ?? 0 }
     var firstMetadataBlockAt: ContinuousClock.Instant? { currentItem?.firstMetadataBlockAt }
     var startedReceivingMetadata: Bool { firstMetadataBlockAt != nil }
@@ -201,16 +223,41 @@ final class AddTorrentReviewModel: ObservableObject {
         currentItem?.isEdited ?? false
     }
 
-    /// `nil` when closing loses nothing worth a question.
+    private var questionID = UUID()
+    private var showingQuestion = false
+
+    func beginQuestion(_ loss: ClosingLoss) -> Bool {
+        guard !showingQuestion, questionID == loss.questionID else { return false }
+        showingQuestion = true
+        return true
+    }
+
+    func consumeAnswer(_ loss: ClosingLoss) -> Bool {
+        guard questionID == loss.questionID else { return false }
+        showingQuestion = false
+        questionID = UUID()
+        return true
+    }
+
+    /// A failure is work even when no file can currently be saved.
     var closingLoss: ClosingLoss? {
-        let waiting = items.filter { Self.canStillBeAdded($0.draft) }
-        guard waiting.count >= 2 || waiting.contains(where: \.isEdited) else { return nil }
+        let waiting = items.filter { $0.failedSaveID != nil || Self.canStillBeAdded($0.draft) }
+        let failures = Set(waiting.compactMap(\.failedSaveID))
+        guard !failures.isEmpty || waiting.count >= 2 || waiting.contains(where: \.isEdited) else { return nil }
         let drafts = waiting.map(\.draft)
+        let promised = waiting.filter {
+            $0.draft.canConfirmDownload ||
+                (!$0.needsAccessRetry && $0.failedSaveID != nil &&
+                    $0.draft.archiveRetry == .saveToList(byChoice: true))
+        }
         return ClosingLoss(
             itemIDs: Set(items.map(\.id)),
             drafts: drafts,
-            savableDrafts: drafts.filter(\.canConfirmDownload),
-            includesWaitingLinks: drafts.contains { $0.reviewState == .loadingMetadata }
+            savableDrafts: promised.map(\.draft),
+            includesWaitingLinks: drafts.contains { $0.reviewState == .loadingMetadata },
+            questionID: questionID,
+            promised: promised,
+            failedSaveIDs: failures
         )
     }
 
@@ -268,7 +315,7 @@ final class AddTorrentReviewModel: ObservableObject {
         removeAll()
         let itemID = UUID()
         publish {
-            items = [Item(
+            items = [newItem(
                 id: itemID,
                 draft: makeLoadingDraft(
                     for: source,
@@ -320,7 +367,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
         let itemID = UUID()
         publish {
-            items.append(Item(
+            items.append(newItem(
                 id: itemID,
                 draft: makeLoadingDraft(
                     for: source,
@@ -366,22 +413,47 @@ final class AddTorrentReviewModel: ObservableObject {
 
     /// A Finder open can append rows while the sheet is waiting for an answer.
     /// Keep their preparations and the current selection if it is among them.
-    func dismiss(_ loss: ClosingLoss) {
-        let remaining = items.filter { !loss.itemIDs.contains($0.id) }
+    func dismiss(_ loss: ClosingLoss, savingToList: Bool = false) {
+        var leaving = loss.itemIDs
+        if savingToList, !loss.failedSaveIDs.isEmpty {
+            // Saving the ready rows is not consent to discard an earlier
+            // failure whose prepared metadata is no longer available.
+            let promised = Set(loss.promised.map(\.id))
+            for item in items where item.failedSaveID != nil && !promised.contains(item.id) {
+                leaving.remove(item.id)
+            }
+        }
+        let remaining = items.filter { !leaving.contains($0.id) }
         guard !remaining.isEmpty else {
             removeAll()
             return
         }
         guard remaining.count != items.count else { return }
         let selected = currentItemID
-        for item in items where loss.itemIDs.contains(item.id) {
+        for item in items where leaving.contains(item.id) {
             preparationTasks.removeValue(forKey: item.id)?.cancel()
+            payloadAccess.trackOriginal(nil, for: item.id)
             releasePreparedDraftUnlessAdding(item.draft.id)
         }
         publish {
             items = remaining
             currentIndex = remaining.firstIndex { $0.id == selected } ?? 0
         }
+    }
+
+    /// The addition still owns the source until this handoff. Keep the original
+    /// arrival and edits even if a later export failed first or a new row arrived.
+    func restoreAfterSaveFailure(_ original: Item) {
+        var item = original
+        item.failedSaveID = UUID()
+        payloadAccess.trackOriginal(OriginalTorrentSource.fileURL(item.draft.source), for: item.id)
+        let index = items.firstIndex { $0.arrival > item.arrival } ?? items.count
+        publish {
+            items.insert(item, at: index)
+            currentIndex = 0
+            isBatch = isBatch || items.count > 1
+        }
+        host?.addTorrentReviewPresentWindow()
     }
 
     // MARK: - Downloads leaving
@@ -396,7 +468,13 @@ final class AddTorrentReviewModel: ObservableObject {
     /// "Не скачивать": the download on screen leaves the window unadded.
     /// `true` when none are left.
     func skipCurrent() -> Bool {
-        removeCurrent()
+        // Next, Previous and their Escape shortcut only navigate a
+        // returned draft. Discard is a separate answer to the close guard.
+        if currentFailedSave != nil {
+            if hasNext { showNext() } else { showPrevious() }
+            return false
+        }
+        return removeCurrent()
     }
 
     private func removeCurrent() -> Bool {
@@ -412,6 +490,7 @@ final class AddTorrentReviewModel: ObservableObject {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         let item = items[index]
         preparationTasks.removeValue(forKey: item.id)?.cancel()
+        payloadAccess.trackOriginal(nil, for: item.id)
         publish {
             items.remove(at: index)
             if index < currentIndex {
@@ -435,6 +514,7 @@ final class AddTorrentReviewModel: ObservableObject {
     private func removeAll() {
         cancelPreparation()
         let draftIDs = items.map(\.draft.id)
+        for item in items { payloadAccess.trackOriginal(nil, for: item.id) }
         if !items.isEmpty || isBatch || currentIndex != 0 {
             publish {
                 items.removeAll()
@@ -461,11 +541,25 @@ final class AddTorrentReviewModel: ObservableObject {
     ) {
         let readsAFile = source.kind != .magnet
         let previousFileRead = readsAFile ? lastFilePreparation : nil
+        let fileURL = OriginalTorrentSource.fileURL(source)
+        payloadAccess.trackOriginal(fileURL, for: itemID)
 
         let task = Task { [weak self] in
             await previousFileRead?.value
             guard let self, !Task.isCancelled else { return }
             defer { self.finishPreparation(of: itemID) }
+
+            // Only actual preparation holds a shared directory claim. Showing
+            // the review window must never block a different addition.
+            let access = self.payloadAccess
+            let token: UUID?
+            if let fileURL {
+                guard let granted = await access.acquireForAddition(in: fileURL.deletingLastPathComponent()) else { return }
+                token = granted
+            } else {
+                token = nil
+            }
+            defer { if let token { Task { await access.release(token) } } }
 
             do {
                 let originalSource = await Task.detached(priority: .utility) {
@@ -677,7 +771,7 @@ final class AddTorrentReviewModel: ObservableObject {
             // No window yet: it opens with the message.
             guard itemID == nil else { return }
             publish {
-                items = [Item(id: UUID(), draft: invalidDraft, duplicateID: duplicateOfTorrentID)]
+                items = [newItem(id: UUID(), draft: invalidDraft, duplicateID: duplicateOfTorrentID)]
                 currentIndex = 0
             }
             host?.addTorrentReviewPresentWindow()

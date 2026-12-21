@@ -36,4 +36,5 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var probeDownloadLimit: Int? = nil
     /// The same attempt previously finished its selected files.
     var expectsCompletedSelection = false
+    var firstFolder: FirstStartFolder? = nil
 }

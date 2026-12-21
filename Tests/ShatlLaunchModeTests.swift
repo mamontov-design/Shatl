@@ -48,6 +48,44 @@ final class ShatlLaunchModeTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testPartialAndUnconfirmedProfilesNeverBecomeOrdinary() {
+        let root = "SHATL_TEST_STORAGE_ROOT"
+        let suite = "SHATL_TEST_USER_DEFAULTS_SUITE"
+        let ui = "mamontov.design.shatl.uitestapp"
+        let app = "mamontov.design.shatl"
+        XCTAssertEqual(RuntimeEnvironment.debugProfile(environment: [:], bundleID: app, storage: nil), .ordinary)
+        for env in [[root: ""], [suite: ""], [root: "/synthetic"], [suite: "isolated"],
+                    [root: "/synthetic", suite: app]] {
+            XCTAssertEqual(RuntimeEnvironment.debugProfile(environment: env, bundleID: app, storage: nil), .invalid)
+        }
+        XCTAssertEqual(RuntimeEnvironment.debugProfile(environment: [:], bundleID: ui, storage: nil), .invalid)
+    }
+
+    func testUITestDomainsFollowTheRootAcrossRelaunches() {
+        let ui = "mamontov.design.shatl.uitestapp"
+        let storage = "/synthetic/UIData"
+        let id = "ABCDEFAB-1234-4123-8123-ABCDEF123456"
+        func profile(_ name: String) -> RuntimeEnvironment.DebugProfile {
+            RuntimeEnvironment.debugProfile(environment: [
+                "SHATL_TEST_STORAGE_ROOT": storage + "/" + name,
+                "SHATL_TEST_USER_DEFAULTS_SUITE": ui + "." + id
+            ], bundleID: ui, storage: storage)
+        }
+        var domains = Set<String>()
+        for child in [id, "Returning", "SavedDownload"] {
+            let first = profile(child)
+            guard case let .ui(root, suite) = first else { return XCTFail("Rejected UI fixture") }
+            XCTAssertEqual(root, storage + "/" + child)
+            XCTAssertEqual(first, profile(child))
+            XCTAssertTrue(domains.insert(suite).inserted)
+        }
+        for child in ["../Returning", "Returning/", "SavedDownload/Session", id.lowercased()] {
+            XCTAssertEqual(profile(child), .invalid)
+        }
+    }
+    #endif
+
     func testLaunchModeResolution() {
         XCTAssertEqual(LaunchMode.resolve(environment: [:]), .live)
         XCTAssertEqual(

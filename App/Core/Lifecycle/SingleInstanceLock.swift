@@ -73,6 +73,21 @@ nonisolated final class SingleInstanceLock: @unchecked Sendable {
         return .acquired(lock)
     }
 
+    /// A different directory at the old path must not inherit ownership.
+    func stillOwns(_ root: URL) -> Bool {
+        guard fileURL.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path else {
+            return false
+        }
+        let directory = open(root.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY)
+        guard directory >= 0 else { return false }
+        defer { close(directory) }
+        var held = stat(), current = stat()
+        return fstat(descriptor, &held) == 0 &&
+            fstatat(directory, Self.fileName, &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+            held.st_mode & S_IFMT == S_IFREG && held.st_nlink == 1 && held.st_uid == geteuid() &&
+            held.st_dev == current.st_dev && held.st_ino == current.st_ino
+    }
+
     /// Quitting sets the mark; a cancelled quit clears it.
     func setClosing(_ isClosing: Bool) {
         writeHolder(isClosing: isClosing)

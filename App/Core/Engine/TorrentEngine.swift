@@ -3,6 +3,17 @@
 
 import Foundation
 
+/// Transient proof from the grant check. Never infer it from the path after an actor hop.
+nonisolated struct FirstStartFolder: Sendable {
+    let chosenPath: String
+    let identity: BookmarkStore.FolderIdentity
+}
+
+/// The engine refused the first destination before attaching a handle.
+nonisolated enum FirstFolderRejection: Error, Sendable {
+    case unconfirmed, unavailable
+}
+
 nonisolated struct EngineTorrentSnapshot: Identifiable, Equatable, Sendable {
     var id: UUID
     var status: TorrentStatus
@@ -17,6 +28,15 @@ nonisolated struct EngineTorrentSnapshot: Identifiable, Equatable, Sendable {
     var verificationAttemptID: UUID? = nil
     var verificationID: UUID? = nil
     var verifiedRestoreReady = false
+    /// Bound to the handle that supplied this status. A complete file may
+    /// have been verified locally without receiving any new data.
+    nonisolated struct TransferEvidence: Equatable, Sendable {
+        let attemptID: UUID
+        var receivedPayload = false
+    }
+    var transferEvidence: TransferEvidence? = nil
+    /// Snapshots taken on the same engine actor may reach the main actor out of order.
+    var observation: UInt64 = 0
 }
 
 /// Captured from the same libtorrent status as the presentation metrics. The
@@ -26,7 +46,8 @@ nonisolated struct EngineTasterSample: Equatable, Encodable, Sendable {
     var payloadDownloadedBytes: Int64
     var payloadDownloadBytesPerSecond: Int64
     var payloadUploadBytesPerSecond: Int64
-    var selectedRemainingBytes: Int64
+    /// Unknown when the selected counters disagree. A measured zero is still meaningful.
+    var selectedRemainingBytes: Int64?
     var connectedSeeds: Int
     var connectedLeechers: Int
     var trackerSeeds: Int?
@@ -54,6 +75,21 @@ nonisolated enum EngineResumeCheckpointStatus: Equatable, Sendable {
 nonisolated struct EngineResumeCheckpointResult: Equatable, Sendable {
     var id: UUID
     var status: EngineResumeCheckpointStatus
+}
+
+/// The writer identity captured before examining the files for removal.
+/// A restore can replace the native attachment without changing the attempt.
+nonisolated struct EnginePayloadWriter: Equatable, Sendable {
+    let attemptID: UUID
+    let generation: UUID
+}
+
+/// Detachment alone does not confirm that native disk work has finished.
+/// A change of attempt or generation rules out release for this request.
+nonisolated struct EnginePayloadRelease: Equatable, Sendable {
+    var detached: Set<UUID>
+    var released: Set<UUID>
+    var changed = Set<UUID>()
 }
 
 /// How many open files the engine may use. An app gets a soft limit of 256
@@ -172,7 +208,8 @@ nonisolated protocol TorrentEngine: Sendable {
     func addTorrent(
         using draft: AddTorrentDraft,
         recordID: UUID,
-        attemptID: UUID
+        attemptID: UUID,
+        firstFolder: FirstStartFolder
     ) async throws -> TorrentRecord
     /// Returns the attached entries, skipping cards whose previous handle is still closing.
     /// If every requested entry is closing, throws `previousInstanceClosing`.
@@ -189,8 +226,16 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Detaches the torrent and keeps its files: payload deletion belongs to
     /// `TorrentPayloadDeletionService`, never to the engine.
     func removeTorrent(id: UUID) async throws
+    func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter]
+    /// Only for a committed removal with files. Ordinary Stop and list-only
+    /// removal never wait for these receipts.
+    func detachPayloadWriters(for records: [TorrentRecord],
+                              prepared: [UUID: EnginePayloadWriter]) async -> EnginePayloadRelease
     /// Detached cards whose old engine instance still lives in this session.
     func closingTorrentIDs() async -> Set<UUID>
+    /// Includes possible writers whose weak handle has already expired.
+    /// nil when the engine can no longer establish their state.
+    func unresolvedPayloadWriterIDs() async -> Set<UUID>?
     func fetchActiveSnapshots() async throws -> [EngineTorrentSnapshot]
     func reconcileSleepingTorrents(_ records: [TorrentRecord]) async throws -> [EngineTorrentSnapshot]
     /// The open-file budget of the running engine; `nil` before boot.
@@ -214,11 +259,28 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    nonisolated func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter] { [:] }
+
+    /// A conformer without native close receipts can detach, but cannot
+    /// authorize a file operation.
+    nonisolated func detachPayloadWriters(for records: [TorrentRecord],
+                                         prepared: [UUID: EnginePayloadWriter]) async -> EnginePayloadRelease {
+        var result = EnginePayloadRelease(detached: [], released: [])
+        for record in records {
+            do {
+                try await removeTorrent(id: record.id)
+                result.detached.insert(record.id)
+            } catch { continue }
+        }
+        return result
+    }
+
     nonisolated func inspectTorrentContents(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> [TorrentContentFileDescriptor] {
         try await inspectTorrentLayout(at: path, expecting: identity).files
     }
 
     nonisolated func closingTorrentIDs() async -> Set<UUID> { [] }
+    nonisolated func unresolvedPayloadWriterIDs() async -> Set<UUID>? { await closingTorrentIDs() }
     nonisolated func trackerHint(forArchivedTorrentAt path: String, expecting identity: TorrentArchiveExpectation) async -> EngineTrackerHint? { nil }
     nonisolated func resourceBudget() async -> EngineResourceBudget? { nil }
     nonisolated func portMappingStatus() async -> EnginePortMappingStatus? { nil }

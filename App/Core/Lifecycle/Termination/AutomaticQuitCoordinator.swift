@@ -17,9 +17,12 @@ final class AutomaticQuitCoordinator: ObservableObject {
         var progress: Double { remaining / 10 }
     }
     @Published private(set) var countdown = Countdown()
-    var isWindowOpen: () -> Bool = { true }
+    // A SwiftUI window reader may be destroyed between closing and reopening.
+    // This state belongs to the main window, outside the countdown lifetime.
+    private var mainWindowClosed = false
     var onCancel: (() -> Void)?
-    var shouldDeferCompletionNotification: Bool { armed || hasRequestedQuit }
+    private var completedWhileSaving = false
+    var shouldDeferCompletionNotification: Bool { armed || hasRequestedQuit || completedWhileSaving }
     var requestQuit: (() -> Void)?
     private let now: () -> ContinuousClock.Instant
     private let wait: @MainActor (Duration) async throws -> Void
@@ -41,11 +44,22 @@ final class AutomaticQuitCoordinator: ObservableObject {
 
     deinit { task?.cancel() }
 
-    func synchronize(records: [TorrentRecord], enabled: Bool, busy: Bool, waitingForCleanup: Bool = false, completed: Bool = false) {
+    func synchronize(records: [TorrentRecord], enabled: Bool, busy: Bool, waitingForCleanup: Bool = false,
+                     completed: Bool = false, awaitingSave: Bool = false) {
         let seeding = records.contains { $0.status == .seeding }
         if isSeeding != seeding { isSeeding = seeding }
         guard enabled, !busy, requestQuit != nil else { cancel(); return }
-        guard completed || shouldDeferCompletionNotification else { return }
+        if awaitingSave {
+            // A genuine completion may arrive while a different command
+            // owns the list. Hiding the banner does not settle that command.
+            let keep = completed || shouldDeferCompletionNotification
+            if armed || hasRequestedQuit { cancel() }
+            completedWhileSaving = keep
+            return
+        }
+        let finished = completed || completedWhileSaving
+        completedWhileSaving = false
+        guard finished || shouldDeferCompletionNotification else { return }
         // A completion in this snapshot batch need not finish the whole queue.
         // New work also releases a pending notification during cleanup, before
         // a countdown or a quit request exists.
@@ -53,7 +67,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
             cancel()
             return
         }
-        if completed { armed = true }
+        if finished { armed = true }
         eligible = !waitingForCleanup && !records.contains(where: \.isAutomaticRemovalPending)
         guard eligible else {
             // A new activity invalidates an already displayed countdown.
@@ -93,6 +107,19 @@ final class AutomaticQuitCoordinator: ObservableObject {
         countdown = Countdown(remaining: remaining, isPaused: paused)
         secondsRemaining = Int(ceil(remaining))
         if !paused, hasAppeared { beginCountdown(ticket: id, showsCountdown: true) }
+    }
+
+    func isWindowOpen() -> Bool { !mainWindowClosed }
+
+    func mainWindowWillClose() {
+        mainWindowClosed = true
+        resumeAfterWindowHidden()
+    }
+
+    func mainWindowBecameKey(onReopen: (() -> Void)?) {
+        guard mainWindowClosed else { return }
+        mainWindowClosed = false
+        onReopen?()
     }
 
     func resumeAfterWindowHidden() {
@@ -143,6 +170,7 @@ final class AutomaticQuitCoordinator: ObservableObject {
     }
 
     func cancel() {
+        completedWhileSaving = false
         onCancel?()
         let remaining = remainingTime()
         generation += 1

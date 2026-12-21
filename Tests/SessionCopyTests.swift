@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
-import AppKit
 import Foundation
-import SwiftUI
 import XCTest
 @testable import Shatl
 
@@ -65,14 +63,44 @@ final class SessionCopyTests: XCTestCase {
     }
 }
 
-/// Removal dialogs say what each button does, and that files deleted with a
-/// download do not go to the Trash.
 @MainActor
 final class RemovalCopyTests: XCTestCase {
+    private func russian(_ key: String) -> String {
+        L10n.string(key, localeOverride: .russian).replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
     func testDeleteWithFilesWarnsThatFilesSkipTheTrash() {
-        let message = L10n.string("remove_dialog.delete_with_files.message", localeOverride: .russian)
-        XCTAssertTrue(message.contains("насовсем"), message)
-        XCTAssertTrue(message.contains("Корзину"), message)
+        XCTAssertEqual(russian("torrent.action.remove_with_files"), "Удалить вместе с файлами")
+        for key in ["remove_dialog.choice.message.with_files", "remove_dialog.choice.several.message"] {
+            XCTAssertTrue(russian(key).contains("останутся на диске"))
+            XCTAssertTrue(russian(key).contains("удалены с диска насовсем"))
+        }
+        for key in ["remove_dialog.delete_with_files.message", "remove_dialog.delete_with_files.several.message"] {
+            XCTAssertTrue(russian(key).contains("насовсем — в Корзину они не попадут"))
+        }
+    }
+
+    func testUnconfirmedStopAndReadbackWarningsDoNotOfferToDeleteFiles() {
+        for group in ["", "_group"] {
+            let body = russian("payload_deletion.detach_failed\(group).message")
+            XCTAssertTrue(body.contains("Передача данных может продолжаться"))
+            XCTAssertTrue(body.contains("завершите работу Shatl"))
+            XCTAssertFalse(body.contains("Finder"))
+            XCTAssertTrue(russian("payload_deletion.checked\(group).message").contains("Файлы остались на диске"))
+        }
+    }
+
+    func testFilesProtectedForOtherDownloadsHaveNoManualDeletionAdvice() {
+        XCTAssertEqual(russian("payload_deletion.protected.title"), "Некоторые файлы остались на диске")
+        for (suffix, outcome) in [("", "Загрузка удалена"), ("_group", "Загрузки удалены")] {
+            let key = "payload_deletion.protected\(suffix).message"
+            XCTAssertEqual(russian(key), "\(outcome) из списка. Файлы, которые могут понадобиться другим загрузкам, остались на месте")
+            for language in LocaleOverride.allCases where language != .system {
+                let message = L10n.string(key, localeOverride: language)
+                XCTAssertNotEqual(message, key)
+                XCTAssertFalse(message.contains("Finder"))
+            }
+        }
     }
 
     /// Deleting a download that is still being added asks the same question
@@ -88,53 +116,47 @@ final class RemovalCopyTests: XCTestCase {
     }
 }
 
-/// The statistics table names what a report never contains exactly as the
-/// project contract and the landing page do.
 @MainActor
 final class StatisticsCopyTests: XCTestCase {
-    private let rows = [
-        "settings.data.does_not_collect.torrents_and_links",
-        "settings.data.does_not_collect.file_names_and_paths",
-        "settings.data.does_not_collect.file_contents",
-    ]
-
-    func testEveryRowIsTranslated() {
-        for language in LocaleOverride.allCases where language != .system {
-            for key in rows {
-                XCTAssertNotEqual(L10n.string(key, localeOverride: language), key, "\(language) \(key)")
-            }
-        }
+    func testOnboardingGoesStraightFromExpandedCardToCompletion() {
+        XCTAssertEqual(OnboardingStep.allCases, [.welcome, .expandedCard, .done])
+        XCTAssertEqual(OnboardingStep.allCases.map(\.rawValue), [1, 2, 3])
+        XCTAssertEqual(OnboardingStep.welcome.next, .expandedCard)
+        XCTAssertEqual(OnboardingStep.expandedCard.next, .done)
+        XCTAssertNil(OnboardingStep.done.next)
     }
 
-    func testRussianRowsMatchTheContract() {
-        let plain = rows.map {
-            L10n.string($0, localeOverride: .russian)
-                .replacingOccurrences(of: "\u{00A0}", with: " ")
-                .replacingOccurrences(of: "\u{2011}", with: "-")
+    func testRussianNoticeMatchesApprovedCopyWithoutADeletionDate() {
+        let notice = DataSettingsTab.Content(localeOverride: .russian)
+        func plain(_ text: String) -> String {
+            text.replacingOccurrences(of: "\u{00A0}", with: " ")
         }
-        XCTAssertEqual(plain, [
-            "Торренты и ссылки",
-            "Имена и пути файлов",
-            "Содержимое файлов",
+        XCTAssertEqual(plain(notice.title), "Статистика запусков больше не собирается")
+        XCTAssertEqual(notice.paragraphs.map(plain), [
+            "Благодаря вашей поддержке стало понятно, что Shatl нашёл своих пользователей. Собирать статистику запусков больше не нужно.",
+            "Если вы разрешали отправку статистики, большое вам спасибо!",
         ])
+        XCTAssertEqual(plain(notice.hideTitle), "Скрыть раздел «Данные»")
     }
 
-    /// Every row of both columns stays on one line in Settings: the 440 pt
-    /// window, less 16 pt sides, the card's 12 pt padding, 10 pt between
-    /// the columns, and each row's 16 pt icon with 2 pt after it.
-    @MainActor
-    func testEveryRowFitsOneLineInEveryLanguage() {
-        let textWidth: CGFloat = (440 - 16 * 2 - 12 * 2 - 10) / 2 - 16 - 2
+    func testOnlyAConfirmedCalendarDayAddsTheServerParagraph() throws {
+        let leapDay = DateComponents(year: 2000, month: 2, day: 29)
         for language in LocaleOverride.allCases where language != .system {
-            for item in DataCollectionItem.allCases {
-                let title = L10n.string(item.titleKey, localeOverride: language)
-                let row = Text(title)
-                    .shatlTypography(Typography.bodyRegular)
-                    .fixedSize()
-                    .shatlTypographyProfile(localeOverride: language)
-                let width = NSHostingView(rootView: row).fittingSize.width
-                XCTAssertLessThanOrEqual(width, textWidth, "\(language.rawValue): \(title)")
+            let notice = DataSettingsTab.Content(localeOverride: language, deletionDay: nil)
+            let label = L10n.string("settings.tab.data", localeOverride: language)
+            XCTAssertTrue(notice.hideTitle.contains(label), language.rawValue)
+            XCTAssertEqual(notice.paragraphs.count, 2)
+            XCTAssertTrue(notice.paragraphs.first?.contains("Shatl") == true)
+            for day in [DateComponents(year: 2001, month: 2, day: 29), DateComponents(year: 2000)] {
+                let invalid = DataSettingsTab.Content(localeOverride: language, deletionDay: day)
+                XCTAssertEqual(invalid.paragraphs, notice.paragraphs)
             }
+            let dated = DataSettingsTab.Content(localeOverride: language, deletionDay: leapDay)
+            XCTAssertEqual(dated.paragraphs.count, 3)
+            XCTAssertEqual(Array(dated.paragraphs.prefix(2)), notice.paragraphs)
+            let line = try XCTUnwrap(dated.paragraphs.last)
+            XCTAssertTrue(line.contains("29") && line.contains("2000"), line)
+            XCTAssertFalse(line.contains("%@") || line.contains(".."), line)
         }
     }
 }

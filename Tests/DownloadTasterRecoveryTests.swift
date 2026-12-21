@@ -41,8 +41,14 @@ final class DownloadTasterRecoveryTests: XCTestCase {
         let persisted = try XCTUnwrap(disk.torrents.first { $0.torrentID == record.id })
         XCTAssertEqual(persisted.hasUnstartedQueuePayload, true)
         XCTAssertTrue(persisted.materializedSelectionFootprint?.isEmpty ?? true)
-        await bundle.store.removeTorrent(id: record.id, policy: .removeFromListAndDeleteFiles)
+        guard case .interrupted = await bundle.store.prepareFolderRemoval(for: [failed]) else {
+            return XCTFail("A failed first start cannot authorize file deletion")
+        }
+        await bundle.store.removeTorrent(id: record.id, policy: .removeFromListOnly)
         XCTAssertNil(bundle.store.torrentRecord(for: record.id))
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        let groups = await engine.payloadDetachGroups
+        XCTAssertTrue(groups.isEmpty)
         XCTAssertEqual(try Data(contentsOf: file), contents)
     }
 

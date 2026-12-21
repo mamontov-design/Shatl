@@ -1,167 +1,68 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
-import AppKit
-import Combine
+import Foundation
 import SwiftUI
 
 struct DataSettingsTab: View {
-    @EnvironmentObject private var store: AppStore
+    struct Content {
+        let title: String
+        let paragraphs: [String]
+        let hideTitle: String
+
+        // Set only after deletion on the server has been confirmed.
+        private static let confirmedDeletionDay: DateComponents? = nil
+
+        init(localeOverride: LocaleOverride, deletionDay: DateComponents? = confirmedDeletionDay) {
+            title = L10n.string("settings.data.retirement.title", localeOverride: localeOverride)
+            hideTitle = L10n.string("settings.data.retirement.hide", localeOverride: localeOverride)
+            var lines = [
+                L10n.string("settings.data.retirement.message", localeOverride: localeOverride),
+                L10n.string("settings.data.retirement.thanks", localeOverride: localeOverride),
+            ]
+            if let deletionDay, let date = Self.dateText(deletionDay, localeOverride: localeOverride) {
+                lines.append(L10n.format(
+                    "settings.data.retirement.deleted",
+                    localeOverride: localeOverride,
+                    defaultValue: "%@",
+                    date
+                ))
+            }
+            paragraphs = lines
+        }
+
+        private static func dateText(_ day: DateComponents, localeOverride: LocaleOverride) -> String? {
+            guard let year = day.year, let month = day.month, let day = day.day else { return nil }
+            // This is one calendar day worldwide. Never convert it to the Mac's time zone.
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            let components = DateComponents(year: year, month: month, day: day)
+            guard components.isValidDate(in: calendar), let date = calendar.date(from: components) else { return nil }
+
+            let formatter = DateFormatter()
+            let language = localeOverride.localeIdentifier ?? Bundle.main.preferredLocalizations.first ?? "en"
+            formatter.locale = Locale(identifier: language)
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.setLocalizedDateFormatFromTemplate("d MMMM y")
+            var text = formatter.string(from: date)
+            // The Russian year abbreviation shares the sentence's final period.
+            if text.hasSuffix(".") { text.removeLast() }
+            return text.isEmpty ? nil : text
+        }
+    }
+
+    let content: Content
+    let hide: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            SettingsParameterHeader(localizedTitle: "settings.data.section")
-
-            SettingsParameter {
-                SettingsToggleRow(
-                    localizedTitle: "settings.data.help_development",
-                    isOn: Binding(
-                        get: { store.preferences.sendsAnonymousUsageStatistics },
-                        set: { store.setSendsAnonymousUsageStatistics($0) }
-                    )
-                )
-
-                SettingsParameterDivider()
-
-                DataCollectionInfo()
-                    .shatlSettingsRow()
-                    .opacity(store.preferences.sendsAnonymousUsageStatistics ? 1 : 0.25)
-            }
-
-            SettingsParameterCaption(
-                localizedLines: [
-                    "settings.data.caption",
-                    "settings.data.caption.technical",
-                ]
-            )
-                .padding(.bottom, 8)
-
-            SettingsParameter {
-                sentDataRow.shatlSettingsRow()
-
-                SettingsParameterDivider()
-
-                Text(statusText)
-                    .shatlTypography(Typography.bodyRegular)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .shatlSettingsRow()
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 0)
-        .padding(.bottom, 16)
-        .animation(Motion.cardState, value: store.preferences.sendsAnonymousUsageStatistics)
-        .animation(Motion.cardState, value: store.preferences.lastUsageStatisticsSentAt)
-    }
-
-    private var sentDataRow: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("settings.data.sent_data")
-                    .shatlTypography(Typography.bodyRegular)
-                    .foregroundStyle(Colors.typographyPrimary)
-                    .opacity(store.preferences.sendsAnonymousUsageStatistics ? 1 : 0.5)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("settings.data.sent_data.description")
-                    .shatlTypography(Typography.bodyRegular)
-                    .foregroundStyle(Colors.typographySecondary)
-                    .opacity(store.preferences.sendsAnonymousUsageStatistics ? 1 : 0.5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            ShatlButton(
-                localizedTitle: "settings.data.sent_data.show",
-                role: .borderedNeutral,
-                isDisabled: !store.preferences.sendsAnonymousUsageStatistics
-            ) {
-                revealInspectablePayload()
-            }
-        }
-    }
-
-    private var statusText: String {
-        let status = UsageTelemetrySendStatusFormatter.status(
-            lastSentAt: store.preferences.lastUsageStatisticsSentAt,
-            isEnabled: store.preferences.sendsAnonymousUsageStatistics
+        MessageBlockPrimary(
+            systemImage: "checkmark.circle",
+            title: content.title,
+            paragraphs: content.paragraphs,
+            primaryButton: MessageBlockPrimaryButton(title: content.hideTitle, action: hide)
         )
-        let localeOverride = store.preferences.localeOverride
-
-        switch status {
-        case .neverSent(let isEnabled):
-            if isEnabled {
-                return L10n.string(
-                    "settings.data.status.never_sent.enabled",
-                    localeOverride: localeOverride
-                )
-            }
-
-            return L10n.string(
-                "settings.data.status.never_sent.disabled",
-                localeOverride: localeOverride
-            )
-        case .sentToday(let isEnabled):
-            return statusString(
-                isEnabled: isEnabled,
-                enabledKey: "settings.data.status.sent_today.enabled",
-                disabledKey: "settings.data.status.sent_today.disabled"
-            )
-        case .sentYesterday(let isEnabled):
-            return statusString(
-                isEnabled: isEnabled,
-                enabledKey: "settings.data.status.sent_yesterday.enabled",
-                disabledKey: "settings.data.status.sent_yesterday.disabled"
-            )
-        case .sentTwoDaysAgo(let isEnabled):
-            return statusString(
-                isEnabled: isEnabled,
-                enabledKey: "settings.data.status.sent_two_days_ago.enabled",
-                disabledKey: "settings.data.status.sent_two_days_ago.disabled"
-            )
-        case .sentEarlier(let age, let date, let showsYear, let isEnabled):
-            let relativeDate = reportAgeText(age)
-            let dayAndMonth = reportDateText(for: date, showsYear: showsYear)
-            let key = isEnabled
-                ? "settings.data.status.sent_earlier.enabled"
-                : "settings.data.status.sent_earlier.disabled"
-
-            return L10n.format(
-                key,
-                localeOverride: localeOverride,
-                defaultValue: "%@ (%@)",
-                relativeDate,
-                dayAndMonth
-            )
-        }
-    }
-
-    private func statusString(isEnabled: Bool, enabledKey: String, disabledKey: String) -> String {
-        L10n.string(
-            isEnabled ? enabledKey : disabledKey,
-            localeOverride: store.preferences.localeOverride
-        )
-    }
-
-    /// A single week, month or year, half a year and a year and a half are
-    /// named in words; counts from two on come from the system, in the
-    /// language's own plural.
-    private func reportAgeText(_ age: UsageTelemetryReportAge) -> String {
-        RelativeDateFormatter.ageText(age, localeOverride: store.preferences.localeOverride)
-    }
-
-    /// The day and the month, and the year too when it is not this one.
-    private func reportDateText(for date: Date, showsYear: Bool) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = L10n.locale(for: store.preferences.localeOverride)
-        formatter.setLocalizedDateFormatFromTemplate(showsYear ? "d MMMM y" : "d MMMM")
-        return formatter.string(from: date)
-    }
-
-    private func revealInspectablePayload() {
-        guard let url = store.ensureUsageTelemetryInspectablePayload() else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(height: SettingsPageLayout.viewportHeight)
     }
 }

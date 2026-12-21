@@ -4,6 +4,8 @@
 "common.choose" = "Выбрать";
 "common.ok" = "ОК";
 "common.cancel" = "Отменить";
+"folder.picker.failure.title" = "Не удалось запомнить выбранную папку";
+"folder.picker.failure.message" = "Не удалось сохранить доступ к этой папке. Нажмите «Повторить» или отмените выбор и укажите другую папку";
 "common.delete" = "Удалить";
 "common.or" = "Или";
 
@@ -53,6 +55,31 @@
 "session.load.unreadable.message" = "Сохранённый список загрузок повреждён или недоступен. Скачанные файлы на месте. Если начать с пустого списка, прежний список будет удалён без возможности восстановления.";
 "session.load.unsupported.title" = "Не удалось открыть список загрузок.";
 "session.load.unsupported.message" = "Список сохранила другая версия Shatl. Установите последнюю версию — и список откроется. Скачанные файлы на месте. Если начать с пустого списка, сохранённый будет удалён.";
+"session.stop.disk_wait.title" = "Остановка занимает больше времени, чем обычно";
+"session.stop.disk_wait.message" = "Возможно, диск ещё не готов к работе. Проверьте его подключение или подождите ещё немного.";
+"session.persistence.unconfirmed.title" = "Не удалось проверить, сохранились ли изменения";
+"session.persistence.unconfirmed.message" = "Возможно, нет доступа к папке, в которой хранится список загрузок. Нажмите «Проверить снова».";
+"session.persistence.quit_dialog.unconfirmed_message" = "Возможно, нет доступа к папке, в которой хранится список загрузок. Если выйти сейчас, при следующем запуске некоторые загрузки могут вернуться к прежнему состоянию.";
+"session.persistence.stop_unconfirmed.title" = "Не удалось проверить, остановлена ли загрузка";
+"session.persistence.stops_unconfirmed.title" = "Не удалось проверить, все ли загрузки остановлены";
+"session.persistence.stop_changed.title" = "Состояние загрузки изменилось";
+"session.persistence.stop_changed.message" = "Пока проверяли список, загрузка перешла в другое состояние. Проверьте карточку и при необходимости снова нажмите «Стоп».";
+"session.persistence.stops_changed.title" = "Состояние некоторых загрузок изменилось";
+"session.persistence.stops_changed.message" = "Проверьте карточки и при необходимости снова нажмите «Стоп».";
+"session.persistence.stop.title" = "Загрузка не остановлена";
+"session.persistence.stop.named_title" = "Не удалось остановить загрузку «%@»";
+"session.persistence.stops.title.one" = "Не удалось остановить %lld загрузку";
+"session.persistence.stops.title.few" = "Не удалось остановить %lld загрузки";
+"session.persistence.stops.title.many" = "Не удалось остановить %lld загрузок";
+"session.persistence.stops.title.other" = "Не удалось остановить %lld загрузки";
+"session.persistence.stop.message" = "Не удалось сохранить изменения в списке загрузок. Проверьте свободное место и доступ к папке, в которой хранится список. Затем нажмите «Проверить снова» и повторите остановку.";
+"session.persistence.full.title" = "Не удалось сохранить список загрузок";
+"session.persistence.full.message" = "На диске не хватает места. Освободите место и нажмите «Проверить снова».";
+"session.persistence.stop_full.message" = "На диске не хватает места для сохранения списка загрузок. Освободите место и снова остановите загрузку.";
+"session.persistence.stops_full.message" = "На диске не хватает места для сохранения списка загрузок. Освободите место и снова остановите эти загрузки.";
+"session.persistence.full.named_message" = "На диске «%@» не хватает места. Освободите место и нажмите «Проверить снова».";
+"session.persistence.stop_full.named_message" = "На диске «%@» не хватает места для сохранения списка загрузок. Освободите место и снова остановите загрузку.";
+"session.persistence.stops_full.named_message" = "На диске «%@» не хватает места для сохранения списка загрузок. Освободите место и снова остановите эти загрузки.";
 "session.persistence.save_failed.title" = "Не удаётся сохранить изменения";
 "session.persistence.background_failed.message" = "На диске закончилось место или нет доступа к папке с данными. Освободите место и нажмите «Проверить снова».";
 "session.persistence.line.check_again" = "Проверить снова";
@@ -80,8 +107,6 @@
 "session.persistence.change_folder_failed.message" = "Не удалось сохранить доступ к выбранной папке. У загрузки осталась прежняя папка. Проверьте свободное место и права на запись, затем нажмите «Скачать в другую папку…».";
 
 "onboarding.action.next" = "Далее";
-"onboarding.action.not_now" = "Не сейчас";
-"onboarding.action.help_development" = "Помочь развитию";
 "onboarding.action.close" = "Закрыть";
 "onboarding.action.settings" = "Настройки";
 "onboarding.action.get_started" = "Начать";
@@ -92,8 +117,6 @@
 "onboarding.expanded_card.description.prefix" = "Нажмите кнопку ";
 "onboarding.expanded_card.description.suffix" = " в правом верхнем углу, чтобы увидеть больше данных: сиды, пиры, размер и раздачу. Нажмите ещё раз, чтобы свернуть карточку.";
 "onboarding.expanded_card.demo_title" = "Так выглядит загрузка";
-"onboarding.data.title" = "Делиться анонимной статистикой?";
-"onboarding.data.description" = "Вы можете помочь понять, насколько Shatl нужен пользователям. Отчёт отправляется не чаще раза в неделю.";
 "onboarding.done.title" = "Всё готово.";
 "onboarding.done.description" = "В Настройках также доступны:";
 "onboarding.done.metrics.caption" = "Выберите, как показывать числа: округлённо или точно.";
@@ -114,10 +137,12 @@
 "torrent.action.download_to_another_folder" = "Скачать в другую папку…";
 "torrent.action.recheck_folder" = "Проверить снова";
 "torrent.action.checking" = "Проверка…";
+"torrent.action.retry_stop" = "Остановить ещё раз";
 "torrent.action.retry" = "Повторить";
 "torrent.action.starting" = "Запуск…";
 
 "torrent.status.downloading" = "Скачивается";
+"torrent.status.stopping" = "Останавливается…";
 "torrent.status.stopped" = "Остановлена";
 "torrent.status.saved" = "Сохранена";
 "torrent.status.seeding" = "Раздаётся";
@@ -154,12 +179,15 @@
 "torrent.error.missing_content.single.named_message" = "В папке «%@» нет файла этой загрузки — возможно, его переместили, переименовали или удалили. Скачайте его заново или удалите загрузку из списка.";
 "torrent.error.missing_content.single.notification" = "Возможно, его переместили, переименовали или удалили. Скачать его заново можно в списке загрузок.";
 "torrent.error.save_path_unavailable.title" = "Папка загрузки недоступна";
+"torrent.error.folder_unconfirmed.message" = "Не удалось подтвердить папку загрузки. Возможно, её переместили или заменили. Проверьте папку снова или выберите другую.";
 "torrent.error.save_path_unavailable.message" = "Папка загрузки недоступна — возможно, отключён диск, на котором она лежит, или папку удалили. Подключите диск и проверьте снова или скачайте загрузку в другую папку.";
 "torrent.error.save_path_unavailable.named_message" = "Папка «%@» недоступна — возможно, отключён диск, на котором она лежит, или папку удалили. Подключите диск и проверьте снова или скачайте загрузку в другую папку.";
+"torrent.error.save_path_unavailable.volume_message" = "Накопитель «%@» недоступен. Подключите его и нажмите «Проверить снова» или скачайте загрузку в другую папку";
 "torrent.error.save_path_unavailable.notification" = "Возможно, отключён диск, на котором она лежит. Проверить папку снова или выбрать другую можно в списке загрузок.";
 "torrent.error.archive_identity.message" = "Не удалось подтвердить, что сохранённые сведения о торренте относятся к этой загрузке. Удалите её из списка и добавьте исходный .torrent‑файл или magnet‑ссылку заново.";
 "torrent.error.not_found.title" = "Загрузка недоступна";
 "torrent.error.not_found.message" = "Чтобы загрузку можно было продолжить после перезапуска, сведения о её торренте хранятся на вашем Mac. Они пропали, поэтому продолжить загрузку не получится. Удалите её из списка и добавьте .torrent‑файл или magnet‑ссылку заново.";
+"torrent.error.stop_unconfirmed.message" = "Не удалось подтвердить остановку загрузки. Возможно, передача данных ещё идёт. Попробуйте остановить загрузку ещё раз.";
 "torrent.error.runtime.title" = "Загрузка остановилась";
 "torrent.error.runtime.disk_full.message" = "На диске закончилось место, и загрузка остановилась. Освободите место и повторите запуск.";
 "torrent.error.runtime.disk_full.named_message" = "На диске с папкой «%@» закончилось место, и загрузка остановилась. Освободите место и повторите запуск.";
@@ -192,6 +220,7 @@
 "remove_dialog.choice.several.title.many" = "Удалить %lld загрузок?";
 "remove_dialog.choice.several.title.other" = "Удалить %lld загрузки?";
 "remove_dialog.choice.several.message" = "Если удалить только из списка, скачанные файлы останутся на диске. Если вместе с файлами — они будут удалены с диска насовсем.";
+"remove_dialog.choice.partial.message" = "Файлы останутся на диске. Чтобы проверить их в Finder, откройте папки загрузок до удаления из списка";
 "remove_dialog.delete_with_files.several.title.one" = "Удалить %lld загрузку вместе с файлами?";
 "remove_dialog.delete_with_files.several.title.few" = "Удалить %lld загрузки вместе с файлами?";
 "remove_dialog.delete_with_files.several.title.many" = "Удалить %lld загрузок вместе с файлами?";
@@ -200,17 +229,32 @@
 "add_torrent.cancel.title" = "Удалить «%@»?";
 "add_torrent.cancel.message" = "Загрузка ещё добавляется. Если удалить её сейчас, добавление прекратится — чтобы скачать её, придётся добавить .torrent‑файл или magnet‑ссылку заново.";
 
+"payload_deletion.detach_failed.title" = "Не удалось подтвердить остановку загрузки";
+"payload_deletion.detach_failed_group.title" = "Не удалось подтвердить остановку всех загрузок";
+"payload_deletion.detach_failed.message" = "Загрузка убрана из списка. Передача данных может продолжаться. Прежде чем удалять файлы, завершите работу Shatl";
+"payload_deletion.detach_failed_group.message" = "Загрузки убраны из списка. Передача данных может продолжаться. Прежде чем удалять файлы, завершите работу Shatl";
+"payload_deletion.checked.message" = "Загрузка убрана из списка после проверки. Файлы остались на диске. Откройте папку вручную";
+"payload_deletion.checked_group.message" = "Загрузки убраны из списка после проверки. Файлы остались на диске. Откройте папку вручную";
 "payload_deletion.files_not_deleted.title" = "Файлы не удалены";
+"payload_deletion.protected.title" = "Некоторые файлы остались на диске";
+"payload_deletion.protected.message" = "Загрузка удалена из списка. Файлы, которые могут понадобиться другим загрузкам, остались на месте";
+"payload_deletion.protected_group.message" = "Загрузки удалены из списка. Файлы, которые могут понадобиться другим загрузкам, остались на месте";
 "payload_deletion.partial_failure.title.one" = "%lld файл не удалён";
 "payload_deletion.partial_failure.title.few" = "%lld файла не удалены";
 "payload_deletion.partial_failure.title.many" = "%lld файлов не удалены";
 "payload_deletion.partial_failure.title.other" = "%lld файла не удалены";
 "payload_deletion.partial_failure.message" = "Загрузка удалена из списка, но к этим файлам нет доступа или их изменили после скачивания. Их можно удалить в Finder.";
-"payload_deletion.cleanup_failure.title" = "Остались пустые папки";
+"payload_deletion.cleanup_failure.title" = "Не удалось проверить папку загрузки";
 "payload_deletion.engine_stop_failed.message" = "Загрузка удалена из списка, но её файлы остались на диске: перед удалением её не удалось безопасно остановить. Их можно удалить в Finder.";
 "payload_deletion.unresolved.message" = "Загрузка удалена из списка, но её файлы остались на диске: не удалось точно определить, какие файлы к ней относятся. Их можно удалить в Finder.";
 "payload_deletion.safety_refused.message" = "Загрузка удалена из списка, но её файлы остались на диске: их изменили после скачивания, и удалять их автоматически небезопасно. Их можно удалить в Finder.";
-"payload_deletion.cleanup_failure.message" = "Файлы загрузки удалены, но несколько пустых папок остались: к ним нет доступа или их изменили. Их можно удалить в Finder.";
+"payload_deletion.cleanup_failure.message" = "Загрузка удалена из списка. Папка могла измениться или стать недоступной. Если вы не уверены, какие файлы относятся к загрузке, оставьте их на месте.";
+"payload_deletion.verification_failed.message" = "Загрузка удалена из списка. Не удалось убедиться, что файлы и папка остались прежними. Если сомневаетесь, оставьте файлы на месте.";
+"payload_deletion.verification_and_removal_failed.message" = "Загрузка удалена из списка. Часть файлов не удалось проверить, а другие — удалить. Возможно, к ним нет доступа. Если сомневаетесь, оставьте файлы на месте.";
+"payload_deletion.several_verification.title" = "Файлы могли остаться на диске";
+"payload_deletion.several_verification.message" = "Загрузки удалены из списка. Не все файлы удалось проверить или удалить. Папки могли измениться или стать недоступными. Если вы не уверены, какие файлы относятся к этим загрузкам, оставьте их на месте.";
+"payload_deletion.several_folders.title" = "Не удалось проверить папки загрузок";
+"payload_deletion.several_folders.message" = "Загрузки удалены из списка. Папки могли измениться или стать недоступными. Если вы не уверены, какие файлы относятся к этим загрузкам, оставьте их на месте.";
 "payload_deletion.several.title" = "Часть файлов не удалена";
 "payload_deletion.several.message" = "Загрузки удалены из списка, но часть их файлов или папок осталась на диске: к ним нет доступа, их изменили после скачивания или загрузку не удалось безопасно остановить. Их можно удалить в Finder.";
 
@@ -326,6 +370,8 @@
 "add_torrent.error.duplicate.named_message" = "Загрузка «%@» уже есть в списке. Возможно, этот файл или ссылку уже открывали раньше. Добавлять её заново не нужно — закройте окно и найдите загрузку в списке.";
 "add_torrent.error.duplicate.in_list.message" = "Эта загрузка уже есть в списке. Возможно, этот файл или ссылку уже открывали раньше. Добавлять её заново не нужно — нажмите «Показать в списке», чтобы перейти к ней.";
 "add_torrent.error.duplicate.in_list.named_message" = "Загрузка «%@» уже есть в списке. Возможно, этот файл или ссылку уже открывали раньше. Добавлять её заново не нужно — нажмите «Показать в списке», чтобы перейти к ней.";
+"add_torrent.error.list_save.title" = "Не удалось сохранить загрузку в список";
+"add_torrent.error.list_save.message" = "Проверьте свободное место и доступ к папке, в которой хранится список загрузок. Затем нажмите «Повторить»";
 "add_torrent.error.archive.message" = "Не удалось сохранить .torrent‑файл для этой загрузки. Проверьте, хватает ли места на диске и доступна ли папка с данными для записи, затем повторите сохранение.";
 "add_torrent.error.generic.title" = "Не удалось подготовить загрузку.";
 "add_torrent.error.generic.title.several" = "Не удалось подготовить «%@».";
@@ -356,36 +402,16 @@
 "menu.debug.runtime_error.files_missing" = "Пропали файлы";
 "menu.debug.runtime_error.other" = "Внутренняя ошибка";
 
-"settings.data.section" = "Статистика использования";
-"settings.data.help_development" = "Отправлять анонимную статистику";
-"settings.data.sent_data" = "Отправляемые данные";
-"settings.data.sent_data.description" = "Можно посмотреть, что входит в отчёт";
-"settings.data.sent_data.show" = "Показать";
-"settings.data.status.never_sent.enabled" = "Отчёт ещё не отправлялся.";
-"settings.data.status.never_sent.disabled" = "Отчёты не отправлялись: отправка выключена.";
-"settings.data.status.sent_today.enabled" = "Последний отчёт отправлен сегодня.";
-"settings.data.status.sent_today.disabled" = "Последний отчёт отправлен сегодня. Отправка выключена.";
-"settings.data.status.sent_yesterday.enabled" = "Последний отчёт отправлен вчера.";
-"settings.data.status.sent_yesterday.disabled" = "Последний отчёт отправлен вчера. Отправка выключена.";
-"settings.data.status.sent_two_days_ago.enabled" = "Последний отчёт отправлен позавчера.";
-"settings.data.status.sent_two_days_ago.disabled" = "Последний отчёт отправлен позавчера. Отправка выключена.";
-"settings.data.status.sent_earlier.enabled" = "Последний отчёт отправлен %@ (%@).";
-"settings.data.status.sent_earlier.disabled" = "Последний отчёт отправлен %@ (%@). Отправка выключена.";
+"settings.data.retirement.title" = "Статистика запусков больше не собирается";
+"settings.data.retirement.message" = "Благодаря вашей поддержке стало понятно, что Shatl нашёл своих пользователей. Собирать статистику запусков больше не нужно.";
+"settings.data.retirement.thanks" = "Если вы разрешали отправку статистики, большое вам спасибо!";
+"settings.data.retirement.deleted" = "Все ранее полученные отчёты удалены с сервера %@.";
+"settings.data.retirement.hide" = "Скрыть раздел «Данные»";
 "settings.data.status.age.week" = "неделю назад";
 "settings.data.status.age.month" = "месяц назад";
 "settings.data.status.age.half_year" = "полгода назад";
 "settings.data.status.age.year" = "год назад";
 "settings.data.status.age.year_and_half" = "полтора года назад";
-"settings.data.collects.title" = "Отправляется:";
-"settings.data.collects.launch_count" = "Количество запусков";
-"settings.data.collects.app_version" = "Версия приложения";
-"settings.data.collects.interface_language" = "Язык интерфейса";
-"settings.data.does_not_collect.title" = "Не отправляется:";
-"settings.data.does_not_collect.torrents_and_links" = "Торренты и ссылки";
-"settings.data.does_not_collect.file_names_and_paths" = "Имена и пути файлов";
-"settings.data.does_not_collect.file_contents" = "Содержимое файлов";
-"settings.data.caption" = "Статистика показывает, сколько людей пользуется Shatl, — это помогает решать, стоит ли поддерживать приложение и выпускать обновления.";
-"settings.data.caption.technical" = "Ещё в отчёте есть случайный идентификатор установки и отчётная неделя — по ним еженедельные отчёты складываются в общую статистику.";
 
 "settings.downloads.performance.section" = "Режим производительности";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -551,6 +577,17 @@
 "settings.behavior.remove_torrent.permanently" = "Безвозвратно";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "Файл «%@» оставлен на месте";
+"original_removal.kept.count.one" = "%d файл оставлен на месте";
+"original_removal.kept.count.few" = "%d файла оставлены на месте";
+"original_removal.kept.count.many" = "%d файлов оставлены на месте";
+"original_removal.kept.count.other" = "%d файлов оставлены на месте";
+"original_removal.kept.otherDownload.one" = "Загрузка добавлена. Этот файл нужен другой загрузке.";
+"original_removal.kept.otherDownload.several" = "Загрузки добавлены. Эти файлы нужны другим загрузкам.";
+"original_removal.kept.addedDownload.one" = "Загрузка добавлена. Этот файл нужен добавленной загрузке.";
+"original_removal.kept.addedDownload.several" = "Загрузки добавлены. Эти файлы нужны добавленным загрузкам.";
+"original_removal.kept.unconfirmedRemoval.one" = "Загрузка добавлена. Не удалось убедиться, что этот файл можно удалить без потери данных.";
+"original_removal.kept.unconfirmedRemoval.several" = "Загрузки добавлены. Не удалось убедиться, что эти файлы можно удалить без потери данных.";
 "original_removal.title.trash.one" = "Не удалось переместить .torrent‑файл в Корзину";
 "original_removal.title.trash.several" = "Не удалось переместить .torrent‑файлы в Корзину";
 "original_removal.title.permanently.one" = "Не удалось удалить .torrent‑файл";

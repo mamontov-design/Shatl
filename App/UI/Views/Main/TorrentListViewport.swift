@@ -6,8 +6,6 @@ import SwiftUI
 
 struct TorrentListViewport: View {
     @ObservedObject var summaryVisibility: TorrentTransferSummaryVisibilityModel
-    @ObservedObject var statusVisibility: TorrentListStatusModel.Visibility
-    let allowsBottomStatusPanel: Bool
     let searchText: String
     let onRemoveSelected: () -> Void
 
@@ -24,14 +22,12 @@ struct TorrentListViewport: View {
     }
 
     private var bottomListPadding: CGFloat {
-        var padding = BottomChipLayout.standardListBottomPadding
+        // The central status panel floats over the cards. Only the corner
+        // speed chips change how far the list can scroll.
         if #available(macOS 27.0, *), summaryVisibility.hasChips {
-            padding = BottomChipLayout.modernListBottomPadding
+            return BottomChipLayout.modernListBottomPadding
         }
-        if allowsBottomStatusPanel && statusVisibility.isVisible {
-            padding = max(padding, BottomStatusPanelLayout.listBottomPadding)
-        }
-        return padding
+        return BottomChipLayout.standardListBottomPadding
     }
 }
 

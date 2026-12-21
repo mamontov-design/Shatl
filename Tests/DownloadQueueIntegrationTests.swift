@@ -92,8 +92,15 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         }
         XCTAssertTrue(stopped)
         XCTAssertFalse(store.canRemoveWithFiles(for: last.id))
-        await store.removeTorrent(id: last.id, policy: .removeFromListAndDeleteFiles)
+        let latest = try XCTUnwrap(store.torrentRecord(for: last.id))
+        XCTAssertTrue(latest.hasUnstartedQueuePayload)
+        guard case .interrupted = await store.prepareFolderRemoval(for: [latest]) else {
+            return XCTFail("Stopping before first admission cannot authorize file deletion")
+        }
+        await store.removeTorrent(id: last.id, policy: .removeFromListOnly)
         XCTAssertNil(store.torrentRecord(for: last.id))
+        let groups = await engine.payloadDetachGroups
+        XCTAssertTrue(groups.isEmpty)
         XCTAssertEqual(try Data(contentsOf: foreign), original)
         XCTAssertNil(store.payloadDeletionAlert)
     }
@@ -372,6 +379,15 @@ final class DownloadQueueIntegrationTests: XCTestCase {
         XCTAssertEqual(record.progress, ready.progress)
         XCTAssertEqual(record.lastKnownProgress, ready.progress)
         XCTAssertFalse(record.expectsCompletedSelection)
+        // The failed release queues a save after the row leaves its transition.
+        // Observe the committed file without making a competing initial load.
+        let url = bundle.directories.sessionSnapshotURL
+        let written = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            let snapshot = try? JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: url))
+            let row = snapshot?.torrents.first { $0.torrentID == seed.id }
+            return row?.status == .stopped && row?.progress == ready.progress
+        }
+        XCTAssertTrue(written)
         let saved = await bundle.sessionStore.load().snapshot?.torrents.first
         XCTAssertEqual(saved?.progress, ready.progress)
         XCTAssertEqual(saved?.status, .stopped)

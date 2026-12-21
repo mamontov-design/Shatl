@@ -243,6 +243,16 @@ nonisolated struct DownloadTasterModel {
         var measuredRate: Double?
     }
 
+    // A recommendation precedes the durable handoff. Only the winning pair's
+    // memory and the probe's timing can change as a result of this verdict.
+    private struct UnconfirmedWin {
+        let probe: Probe
+        let incumbent: CandidateMemory?
+        let candidate: CandidateMemory?
+        let previousEnd: TimeInterval?
+        let contendedRate: Double?
+    }
+    private var unconfirmedWin: UnconfirmedWin?
     private var history: [UUID: History] = [:]
     private var memory: [UUID: CandidateMemory] = [:]
     private var probe: Probe?
@@ -299,11 +309,33 @@ nonisolated struct DownloadTasterModel {
     /// A policy recommendation alone cannot shorten the pause. The store confirms
     /// only after it commits the exchange and detaches the displaced handle.
     mutating func confirmAppliedExchange(incumbent: UUID, candidate: UUID, now: TimeInterval) {
-        guard (referenceProfile == .balanced || referenceProfile == .maximum), probe == nil, confirmedExchangeAt == nil,
+        guard probe == nil, confirmedExchangeAt == nil,
               let pair = lastWinningPair, pair.incumbent == incumbent, pair.candidate == candidate,
               let end = lastProbeEnd, now.isFinite, now >= end else { return }
+        unconfirmedWin = nil
+        guard referenceProfile == .balanced || referenceProfile == .maximum else { return }
         confirmedExchangeAt = now
         releasedOpportunity = (candidate, .idleAfterProbe)
+    }
+
+    /// A lost sample invalidates the proposal, not the work of the other handles.
+    /// Reuse the live probe only while the store still owns both original roles.
+    mutating func withdrawExchange(incumbent: UUID, candidate: UUID, interrupted: Set<UUID>, resumeProbe: Bool) {
+        guard let win = unconfirmedWin, win.probe.incumbent == incumbent, win.probe.candidate == candidate,
+              let now = lastObservation else { return }
+        unconfirmedWin = nil
+        memory[incumbent] = win.incumbent
+        memory[candidate] = win.candidate
+        // A trial that actually ended still starts the usual group pause.
+        if resumeProbe { lastProbeEnd = win.previousEnd }
+        novaContendedRate = win.contendedRate
+        lastWinningPair = nil
+        lastEvaluation = nil
+        for id in [incumbent, candidate] where interrupted.contains(id) {
+            history[id]?.ingest(nil, now: now)
+        }
+        probe = resumeProbe ? win.probe : nil
+        observationReason = resumeProbe ? .measuringProbe : .probeCancelled
     }
 
     /// The store has observed completion or committed the handoff and released the extra handle.
@@ -319,6 +351,7 @@ nonisolated struct DownloadTasterModel {
     }
 
     mutating func cancelProbe() {
+        unconfirmedWin = nil
         parallel = nil
         proposedParallel = nil
         guard let probe, let now = lastObservation else { return }
@@ -371,6 +404,7 @@ nonisolated struct DownloadTasterModel {
                           profile: PerformanceProfile, downloadLimit: Int = 0) -> Decision? {
         guard now.isFinite, lastObservation.map({ now > $0 }) ?? true else { return nil }
         lastObservation = now
+        unconfirmedWin = nil
         lastEvaluation = nil
         if let previous = referenceProfile, previous != profile {
             hasWidenedNovaSearch = false
@@ -1125,6 +1159,11 @@ nonisolated struct DownloadTasterModel {
                 latest: reading.evidence(over: current.groupBefore, elapsed: age,
                                          allowEarlierFinish: allowEarlierFinish, droppedOrdinaryRate: droppedOrdinaryRates?.latest))
         }
+        let wins = reason == .sustainedGain
+        if wins {
+            unconfirmedWin = UnconfirmedWin(probe: current, incumbent: memory[incumbent.id],
+                candidate: memory[challenger.id], previousEnd: lastProbeEnd, contendedRate: novaContendedRate)
+        }
         if parallelDiscoveryEnabled, profile == .maximum, let evidence = lastEvaluation?.comparison {
             // A loss by a silent challenger says nothing about link capacity. Require
             // payload in both full windows and identify where most of those bytes came from.
@@ -1135,8 +1174,8 @@ nonisolated struct DownloadTasterModel {
             }
             if borrowed && current.bandwidth.downloadLimit == nil { novaContendedRate = current.groupBefore.rate }
         }
-        let wins = reason == .sustainedGain
         for item in [incumbent, challenger] {
+            // Only unrestricted trials can win a comparison.
             if item.id == challenger.id && current.bandwidth.downloadLimit != nil {
                 // The cap hides positive capacity. Confirmed silence, however,
                 // supersedes a stale positive rate from an earlier attempt.

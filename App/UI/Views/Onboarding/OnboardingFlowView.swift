@@ -9,7 +9,6 @@ struct OnboardingFlowView: View {
     var localeOverride: LocaleOverride = .russian
     var metricsMode: MetricsPresentationMode = .simplified
     var onClose: () -> Void = {}
-    var onEnableUsageStatistics: () -> Void = {}
 
     @State private var step = OnboardingStep.welcome
 
@@ -79,8 +78,6 @@ struct OnboardingFlowView: View {
                 "onboarding.expanded_card.title",
                 defaultValue: "Расширенный вид."
             )
-        case .data:
-            localized("onboarding.data.title", defaultValue: "Делиться анонимной статистикой?")
         case .done:
             localized("onboarding.done.title", defaultValue: "Всё готово.")
         }
@@ -96,9 +93,6 @@ struct OnboardingFlowView: View {
                 localeOverride: localeOverride,
                 metricsMode: metricsMode
             )
-        case .data:
-            DataCollectionInfo(style: .onboarding)
-                .padding(.horizontal, 24)
         case .done:
             EmptyView()
         }
@@ -114,18 +108,6 @@ struct OnboardingFlowView: View {
             )
         case .expandedCard:
             expandedCardDescription
-        case .data:
-            VStack(alignment: .leading, spacing: 8) {
-                plainDescription(
-                    "onboarding.data.description",
-                    defaultValue: "Вы можете помочь понять, насколько Shatl нужен пользователям. Отчёт отправляется не чаще раза в неделю."
-                )
-
-                plainDescription(
-                    "settings.data.caption.technical",
-                    defaultValue: "Технически отчёт также содержит случайный идентификатор установки и отчётную неделю. Они нужны для объединения еженедельной статистики."
-                )
-            }
         case .done:
             EmptyView()
         }
@@ -147,22 +129,6 @@ struct OnboardingFlowView: View {
                     role: .borderedColored,
                     action: goNext
                 )
-            }
-        case .data:
-            HStack(spacing: 8) {
-                ShatlButton(
-                    title: localized("onboarding.action.not_now", defaultValue: "Не сейчас"),
-                    role: .borderedNeutral,
-                    action: goNext
-                )
-
-                ShatlButton(
-                    title: localized("onboarding.action.help_development", defaultValue: "Помочь развитию"),
-                    role: .borderedColored
-                ) {
-                    onEnableUsageStatistics()
-                    goNext()
-                }
             }
         case .done:
             HStack(spacing: 8) {
@@ -253,7 +219,6 @@ struct OnboardingFlowView: View {
 enum OnboardingStep: Int, CaseIterable {
     case welcome = 1
     case expandedCard
-    case data
     case done
 
     var next: OnboardingStep? {

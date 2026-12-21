@@ -9,6 +9,189 @@ import XCTest
 /// Runs the real libtorrent bridge against a generated torrent in a temporary folder.
 @MainActor
 final class LibtorrentEngineResumeDataTests: XCTestCase {
+    func testPayloadReleaseKeepsWriterIdentityWhileSecondFileDownloads() async throws {
+        let seed = try LocalWebSeed()
+        defer { seed.stop() }
+        // A ends exactly on a piece boundary. Only B needs a web seed.
+        let a = EngineFixture.File.random("a.bin", size: 16 * 1024)
+        let b = EngineFixture.File.random("b.bin", size: 512 * 1024)
+        let fixture = try EngineFixture.make(named: "IndependentFiles",
+            webSeedURL: "http://127.0.0.1:\(seed.port)/", files: [a, b])
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let root = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("bundle")
+        let first = root.appendingPathComponent(a.name)
+        let second = root.appendingPathComponent(b.name)
+        seed.payload = b.data
+        try FileManager.default.removeItem(at: second)
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath,
+                                    selectedFileIndices: [0, 1], selectedFileCount: 2, totalFileCount: 2)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        entry.probeDownloadLimit = 16 * 1024
+        _ = try await engine.restoreSession([entry])
+        let ready = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            guard let snapshot = try? await engine.fetchActiveSnapshots().first else { return false }
+            return snapshot.status == .downloading && snapshot.progress > 0 && snapshot.progress < 1
+        }
+        guard ready else { return XCTFail("Expected a partially complete download") }
+        let writers = await engine.payloadWriters(for: [record])
+        try await engine.setProbeDownloadLimit(id: record.id, bytesPerSecond: nil)
+        let finished = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .seeding
+        }
+        guard finished else { return XCTFail("Expected B to download") }
+        let afterDownload = await engine.payloadWriters(for: [record])
+        XCTAssertEqual(afterDownload, writers)
+        let release = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertEqual(release, EnginePayloadRelease(detached: [record.id], released: [record.id]))
+        XCTAssertEqual(try Data(contentsOf: first), a.data)
+        XCTAssertEqual(try Data(contentsOf: second), b.data)
+    }
+
+    func testPayloadReleaseRequiresWriterIdentityEvenForPausedAttachment() async throws {
+        let fixture = try EngineFixture.make(named: "UnpreparedWriter")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath,
+                                    status: .stopped)
+        _ = try await engine.restoreSession([fixture.entry])
+        let release = await engine.detachPayloadWriters(for: [record], prepared: [:])
+        XCTAssertEqual(release, EnginePayloadRelease(detached: [record.id], released: [], changed: [record.id]))
+    }
+
+    func testPayloadReleaseConfirmsSameAttachmentAfterPartialFileFinishesInPlace() async throws {
+        let seed = try LocalWebSeed()
+        defer { seed.stop() }
+        let fixture = try EngineFixture.make(named: "PayloadThroughSeeding",
+            webSeedURL: "http://127.0.0.1:\(seed.port)/payload.bin", payloadSize: 512 * 1024)
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        seed.payload = try Data(contentsOf: payload)
+        try seed.payload.prefix(16 * 1024).write(to: payload)
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        entry.probeDownloadLimit = 16 * 1024
+        _ = try await engine.restoreSession([entry])
+        let started = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .downloading
+        }
+        guard started else { return XCTFail("Expected an attached writer") }
+        let writers = await engine.payloadWriters(for: [record])
+        let inode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: payload.path)[.systemFileNumber] as? NSNumber)
+        try await engine.setProbeDownloadLimit(id: record.id, bytesPerSecond: nil)
+        let finished = await waitForAsyncCondition(timeoutNanoseconds: 10_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .seeding
+        }
+        guard finished else { return XCTFail("The local transfer did not finish") }
+        let release = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertEqual(release, EnginePayloadRelease(detached: [record.id], released: [record.id]))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: payload.path)[.systemFileNumber] as? NSNumber, inode)
+        XCTAssertEqual(try Data(contentsOf: payload), seed.payload)
+    }
+
+    func testPayloadReleaseConfirmsIdleDownloaderWithoutReceivingBytes() async throws {
+        let fixture = try EngineFixture.make(named: "IdleWriter")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath)
+        let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        try FileManager.default.removeItem(at: payload)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        _ = try await engine.restoreSession([entry])
+        let started = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .downloading
+        }
+        guard started else { return XCTFail("Expected an attached writer") }
+        let writers = await engine.payloadWriters(for: [record])
+        let pending = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(pending, [record.id])
+        let release = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertEqual(release, EnginePayloadRelease(detached: [record.id], released: [record.id]))
+        let remaining = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(remaining, [])
+    }
+
+    func testPayloadReleaseSeparatesRestoredPausedPreviouslyDetachedAndColdRecords() async throws {
+        let first = try EngineFixture.make(named: "PreviouslyDetached")
+        let second = try EngineFixture.make(named: "StillAttached", payloadSize: 48 * 1024)
+        let engine = LibtorrentEngine(directories: first.directories)
+        addTeardownBlock { await engine.shutdown(); first.remove(); second.remove() }
+        _ = try await engine.restoreSession([first.entry, second.entry])
+        // An ordinary Stop may have consumed the removal alert and pruned
+        // its weak reference before the user opens the deletion dialog.
+        try await first.detachAndWaitForRelease(from: engine)
+        _ = try await engine.fetchActiveSnapshots()
+        let paused = [first, second].map {
+            makeTestRecord(id: $0.torrentID, attemptID: $0.entry.attemptID, infoHash: $0.infoHashHex,
+                           savePath: $0.entry.suggestedSavePath, status: .stopped)
+        }
+        let cold = makeTestRecord(status: .completed)
+        let missing = makeTestRecord(status: .downloading)
+        let records = paused + [cold, missing]
+        let writers = await engine.payloadWriters(for: records)
+        let release = await engine.detachPayloadWriters(for: records, prepared: writers)
+        XCTAssertEqual(release.released, [first.torrentID, second.torrentID, cold.id])
+        let unresolved = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(unresolved, [])
+        XCTAssertEqual(release.detached, release.released)
+        XCTAssertTrue(release.changed.isEmpty)
+        for fixture in [first, second] {
+            let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: payload.path))
+        }
+    }
+
+    func testPayloadReleaseRejectsReattachmentEvenWithTheSameAttemptAndInfoHash() async throws {
+        let fixture = try EngineFixture.make(named: "ReplacementWriter")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath,
+                                    status: .stopped)
+        _ = try await engine.restoreSession([fixture.entry])
+        let old = await engine.payloadWriters(for: [record])
+        try await fixture.detachAndWaitForRelease(from: engine)
+        _ = try await engine.restoreSession([fixture.entry])
+        let current = await engine.payloadWriters(for: [record])
+        XCTAssertNotEqual(old[record.id]?.generation, current[record.id]?.generation)
+        let release = await engine.detachPayloadWriters(for: [record], prepared: old)
+        XCTAssertEqual(release.detached, [record.id])
+        XCTAssertEqual(release.changed, [record.id])
+        XCTAssertTrue(release.released.isEmpty)
+    }
+
+    func testPayloadReleaseCannotDetachADifferentAttemptOrApproveAfterShutdown() async throws {
+        let fixture = try EngineFixture.make(named: "OtherAttempt")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: fixture.entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: fixture.entry.suggestedSavePath,
+                                    status: .stopped)
+        let writers = await engine.payloadWriters(for: [record])
+        var replacement = fixture.entry
+        replacement.attemptID = UUID()
+        _ = try await engine.restoreSession([replacement])
+        let release = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertEqual(release.changed, [record.id])
+        XCTAssertTrue(release.detached.isEmpty)
+        XCTAssertTrue(release.released.isEmpty)
+        let stillAttached = await engine.checkpointTorrents(ids: [record.id])
+        XCTAssertEqual(stillAttached.first?.status, .saved)
+        await engine.shutdown()
+        let afterShutdown = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertTrue(afterShutdown.released.isEmpty)
+        let unresolved = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertNil(unresolved)
+    }
+
     func testLegacyPaddedSelectionSeedsTwoRealBytesWithoutAnAlignmentFile() async throws {
         let fixture = try EngineFixture.makeWithPadding()
         let engine = LibtorrentEngine(directories: fixture.directories)
@@ -353,6 +536,63 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         XCTAssertEqual(snapshots.first?.resumeDataStatus, .missing)
     }
 
+    func testFreshAttemptChecksNewFolderInsteadOfTrustingCompleteOldMap() async throws {
+        let fixture = try EngineFixture.make(named: "FreshFolderCheck")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+
+        let id = fixture.torrentID
+        func detach() async throws -> Bool {
+            try await fixture.detachAndWaitForRelease(from: engine)
+            // Handle expiry can precede delivery of the disk writer's final receipt.
+            return await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+                await engine.unresolvedPayloadWriterIDs()?.contains(id) == false
+            }
+        }
+
+        let fileA = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        let originalA = try Data(contentsOf: fileA)
+        var seed = fixture.entry
+        seed.shouldStart = true
+        _ = try await engine.restoreSession([seed])
+        let seeding = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            guard let snapshot = try? await engine.fetchActiveSnapshots().first else { return false }
+            return snapshot.status == .seeding && snapshot.progress == 1
+        }
+        guard seeding else { return XCTFail("Expected folder A to seed from two intact pieces") }
+        guard try await detach() else { return XCTFail("Folder A is still in use") }
+        XCTAssertTrue(Self.hasAllPieces(at: fixture.resumeDataURL, count: 2))
+
+        let folderB = fixture.rootURL.appendingPathComponent("FolderB", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderB, withIntermediateDirectories: true)
+        guard originalA.count == 2 * 16 * 1024 else { return XCTFail("Expected two complete pieces") }
+        var damaged = originalA
+        damaged[16 * 1024] ^= 0xff
+        let fileB = folderB.appendingPathComponent("payload.bin")
+        try damaged.write(to: fileB)
+
+        var fresh = fixture.entry
+        fresh.attemptID = UUID()
+        fresh.usesResumeData = false
+        fresh.shouldStart = true
+        fresh.suggestedSavePath = folderB.path
+        let attached = try await engine.restoreSession([fresh])
+        XCTAssertEqual(attached.map(\.id), [id])
+        XCTAssertEqual(attached.first?.resumeDataStatus, .missing)
+
+        let checked = await waitForAsyncCondition(timeoutNanoseconds: 8_000_000_000) {
+            guard let snapshot = try? await engine.fetchActiveSnapshots().first else { return false }
+            return snapshot.id == id && snapshot.status == .downloading && snapshot.progress == 0.5
+        }
+        guard checked else { return XCTFail("Expected a finished check of folder B at 50%") }
+
+        guard try await detach() else { return XCTFail("Folder B is still in use") }
+        let map = try XCTUnwrap(Self.pieceMap(at: fixture.resumeDataURL, count: 2))
+        XCTAssertEqual(map.map { $0 & 1 }, [1, 0])
+        XCTAssertEqual(try Data(contentsOf: fileA), originalA)
+        XCTAssertEqual(try Data(contentsOf: fileB), damaged)
+    }
+
     func testCheckpointReportsFailureAndKeepsPreviousFastResumeWhenFolderIsReadOnly() async throws {
         let fixture = try EngineFixture.make(named: "ReadOnly")
         addTeardownBlock { fixture.remove() }
@@ -384,6 +624,33 @@ extension LibtorrentEngineResumeDataTests {
 
     func testIncompleteRestoreHoldsBeforeWebSeedUntilSameAttachmentIsAdmitted() async throws {
         try await checkRestoreWithStaleMap(corruptFirstPiece: true)
+    }
+
+    func testRestoreDiscardsSameTorrentsCheckpointFromPreviousFolder() async throws {
+        let fixture = try EngineFixture.make(named: "PreviousFolder")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        try fixture.writePartialResumeMap([1, 1])
+
+        let next = fixture.rootURL.appendingPathComponent("Other", isDirectory: true)
+        try FileManager.default.createDirectory(at: next, withIntermediateDirectories: true)
+        let original = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        var payload = try Data(contentsOf: original)
+        payload[0] ^= 1
+        try payload.write(to: next.appendingPathComponent("payload.bin"))
+
+        var entry = fixture.entry
+        entry.attemptID = UUID()
+        entry.suggestedSavePath = next.path
+        entry.shouldStart = true
+        entry.expectsCompletedSelection = true
+        let initial = try await engine.restoreSession([entry])
+        XCTAssertEqual(initial.first?.resumeDataStatus, .invalid)
+        let checked = await waitForAsyncCondition(timeoutNanoseconds: 8_000_000_000) {
+            guard let snapshot = try? await engine.fetchActiveSnapshots().first else { return false }
+            return snapshot.verifiedRestoreReady && snapshot.progress == 0.5
+        }
+        XCTAssertTrue(checked)
     }
 
     func testOrdinaryRestoreDiscardsAnotherCardsCheckpoint() async throws {

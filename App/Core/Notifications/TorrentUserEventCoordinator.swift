@@ -94,6 +94,7 @@ final class TorrentUserEventCoordinator {
         torrent: TorrentRecord,
         previousStatus: TorrentStatus,
         previousProgress: Double,
+        confirmedAtFullProgress: Bool = false,
         resolvedStatus: TorrentStatus,
         resolvedProgress: Double,
         snapshot: EngineTorrentSnapshot,
@@ -105,8 +106,9 @@ final class TorrentUserEventCoordinator {
         }
 
         guard allowsUserFacingNotifications,
-              previousStatus == .downloading,
-              previousProgress < 1.0,
+              snapshot.transferEvidence?.receivedPayload != false,
+              previousStatus == .downloading || (previousStatus == .checking && snapshot.transferEvidence?.receivedPayload == true),
+              previousProgress < 1.0 || confirmedAtFullProgress,
               snapshot.errorState == nil,
               resolvedProgress >= 1.0,
               resolvedStatus == .seeding || resolvedStatus == .completed,

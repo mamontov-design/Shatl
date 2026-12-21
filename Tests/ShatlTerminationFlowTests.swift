@@ -8,6 +8,50 @@ import XCTest
 
 @MainActor
 final class ShatlTerminationFlowTests: XCTestCase {
+    func testUnconfirmedQuitRetriesReadingThenUsesTheKnownFailureDialog() async throws {
+        let handler = UnconfirmedHandler([.unconfirmed, .unconfirmed, .failed, .ready])
+        let presenter = ScriptedFailurePresenter(choices: [.retry, .retry, .retry])
+        let result = await TerminationFlow.resolve(handler: handler, source: .user, presenter: presenter)
+        XCTAssertTrue(result)
+        XCTAssertEqual(handler.reads, [false, true, true, false])
+        XCTAssertEqual(presenter.unknownCount, 2)
+        XCTAssertEqual(presenter.presentationCount, 1)
+        XCTAssertEqual(handler.finishes, 1)
+        XCTAssertEqual(handler.cancels, 0)
+    }
+
+    func testUnconfirmedQuitKeepsManualAndAutomaticAndSystemDecisionsSeparate() async throws {
+        for (source, choice, quit) in [
+            (TerminationRequestSource.user, TerminationSaveFailureChoice.returnToApp, false),
+            (.user, .quitWithoutSaving, true), (.automatic, .retry, false), (.system, .retry, true)
+        ] {
+            let handler = UnconfirmedHandler([.unconfirmed])
+            let presenter = ScriptedFailurePresenter(choices: [choice])
+            let result = await TerminationFlow.resolve(handler: handler, source: source, presenter: presenter)
+            XCTAssertEqual(result, quit)
+            XCTAssertEqual(handler.reads, [false])
+            XCTAssertEqual(presenter.unknownCount, source == .user ? 1 : 0)
+            XCTAssertEqual(presenter.presentationCount, 0)
+            XCTAssertEqual(handler.finishes, quit ? 1 : 0)
+            XCTAssertEqual(handler.cancels, quit ? 0 : 1)
+        }
+    }
+
+    private final class UnconfirmedHandler: TerminationPreparing {
+        var answers: [TerminationReadiness]
+        var reads: [Bool] = []
+        var finishes = 0
+        var cancels = 0
+        init(_ answers: [TerminationReadiness]) { self.answers = answers }
+        func prepareForTermination() async -> Bool { XCTFail("Unexpected legacy call"); return false }
+        func prepareSessionForQuit(rechecking: Bool) async -> TerminationReadiness {
+            reads.append(rechecking)
+            return answers.isEmpty ? .failed : answers.removeFirst()
+        }
+        func cancelTerminationPreparation() { cancels += 1 }
+        func finishTermination() async { finishes += 1 }
+    }
+
     func testOnlySuccessfulAutomaticTerminationRecordsReceiptAfterShutdown() async {
         for source in [TerminationRequestSource.automatic, .user, .system] {
             let handler = ScriptedTerminationHandler(results: [true])
@@ -366,7 +410,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
             let store = bundle.store
             store.preferences.quitsAfterDownloads = true
-            store.automaticQuit.isWindowOpen = { false }
+            store.automaticQuit.mainWindowWillClose()
             var requests = 0
             store.automaticQuit.requestQuit = { requests += 1 }
             let ordinary = [first, last].map {
@@ -435,6 +479,12 @@ private final class ScriptedFailurePresenter: TerminationFailurePresenting {
 
     init(choices: [TerminationSaveFailureChoice]) {
         self.choices = choices
+    }
+
+    private(set) var unknownCount = 0
+    func presentUnconfirmedSessionSave() -> TerminationSaveFailureChoice {
+        unknownCount += 1
+        return choices.isEmpty ? .returnToApp : choices.removeFirst()
     }
 
     func presentSessionSaveFailure() -> TerminationSaveFailureChoice {

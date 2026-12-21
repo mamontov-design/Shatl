@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import UserNotifications
+import Synchronization
+import Darwin
+import Security
+import MachO
+
+// Inserted only into the disposable application, before the sole role decision.
+// The profile identity, journal, run marker and product are bound at build time.
+nonisolated enum S00 {
+    static let bundle = "@BUNDLE@"
+    static let root = URL(fileURLWithPath: "@ROOT@", isDirectory: true)
+    static let suite = "@SUITE@"
+    static let witness = "@WITNESS@"
+    static let origin = "@ORIGIN@"
+    private static let journal = Mutex<[String]>([])
+    static var events: [String] { journal.withLock { $0 } }
+
+    private static func reject(_ reason: String, code: Int32) -> Never {
+        // An extra host can fail before it is allowed to open the journal.
+        FileHandle.standardError.write(Data("S00 rejected \(reason)\n".utf8))
+        _exit(code)
+    }
+
+    private static func profileDirectory() -> Int32 {
+        let fd = Darwin.open(root.path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_RDONLY)
+        var info = stat()
+        guard fd >= 0, fstat(fd, &info) == 0, info.st_ino == @INODE@,
+              info.st_dev == @DEVICE@, info.st_uid == getuid(), info.st_mode & 0o077 == 0
+        else { reject("profile", code: 89) }
+        return fd
+    }
+
+    private static func file(_ directory: Int32, _ name: String, flags: Int32 = O_RDONLY) -> Int32 {
+        let fd = Darwin.openat(directory, name, flags | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        var info = stat()
+        guard fd >= 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+              info.st_dev == @DEVICE@, info.st_nlink == 1,
+              name != "events.tsv" || info.st_ino == @JOURNAL@ else { reject(name, code: 86) }
+        return fd
+    }
+
+    private static func matches(_ directory: Int32, _ name: String, _ value: String) -> Bool {
+        let fd = file(directory, name)
+        defer { Darwin.close(fd) }
+        var buffer = [UInt8](repeating: 0, count: value.utf8.count + 1)
+        let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+        return count == value.utf8.count && buffer.prefix(count).elementsEqual(value.utf8)
+    }
+
+    // No second DesktopApplication after an automatic restart. The parent
+    // grants one more entry only after checking discovery and process exit.
+    private static func consumePermit() {
+        let directory = profileDirectory()
+        let log = file(directory, "events.tsv")
+        defer { Darwin.close(log); Darwin.close(directory) }
+        var info = stat()
+        guard fstat(log, &info) == 0, matches(directory, "seal", bundle),
+              matches(directory, "permit", bundle + (info.st_size == 0 ? ".discovery" : ".run")),
+              unlinkat(directory, "permit", 0) == 0 else { reject("permit", code: 89) }
+    }
+
+    static func hit(_ event: String) {
+        journal.withLock { items in
+            items.append(event)
+            let row = "\(getpid())\t\(items.count)\t\(DispatchTime.now().uptimeNanoseconds)\t\(event)\n"
+            let directory = profileDirectory()
+            let fd = file(directory, "events.tsv", flags: O_APPEND | O_WRONLY)
+            defer { Darwin.close(fd); Darwin.close(directory) }
+            let data = Data(row.utf8)
+            guard data.withUnsafeBytes({ Darwin.write(fd, $0.baseAddress, $0.count) }) == data.count
+            else { reject("journal write", code: 87) }
+            FileHandle.standardError.write(Data(("S00 " + row).utf8))
+        }
+    }
+    static func count(_ event: String) -> Int { events.filter { $0 == event }.count }
+    static func deny(_ event: String) {
+        hit("reject." + event)
+        _exit(88)
+    }
+    static func requireTestHost() {
+        let prefix = "com.apple.security."
+        let rw = prefix + "temporary-exception.files.absolute-path.read-write"
+        let ro = prefix + "temporary-exception.files.absolute-path.read-only"
+        let mach = prefix + "temporary-exception.mach-lookup.global-name"
+        let keys = [rw,ro,mach,prefix+"get-task-allow",prefix+"app-sandbox",prefix+"network.client",prefix+"network.server",
+                    prefix+"files.user-selected.read-write",prefix+"files.user-selected.read-only",
+                    prefix+"files.downloads.read-write",prefix+"files.downloads.read-only",
+                    prefix+"temporary-exception.files.home-relative-path.read-only",
+                    prefix+"temporary-exception.files.home-relative-path.read-write",
+                    prefix+"application-groups"]
+        guard let task = SecTaskCreateFromSelf(nil),
+              let ent = SecTaskCopyValuesForEntitlements(task, keys as CFArray, nil) as? [String:Any],
+              ent[prefix+"app-sandbox"] as? Bool == true,
+              ent[rw] as? [String] == [root.path+"/"],
+              ent[mach] as? [String] == ["com.apple.testmanagerd", "com.apple.dt.testmanagerd.runner"],
+              Set(ent.keys) == Set([rw,mach,prefix+"app-sandbox"]) else {
+            reject("effective entitlements", code: 84)
+        }
+        let env = ProcessInfo.processInfo.environment
+        guard Bundle.main.bundleIdentifier == bundle,
+              Bundle.main.infoDictionary?["S00Role"] as? String == "Hosted-XCTest-Debug-NoNetwork",
+              Bundle.main.infoDictionary?["S00Run"] as? String == bundle,
+              Bundle.main.infoDictionary?["S00Profile"] as? String == root.path,
+              Bundle.main.infoDictionary?["S00Suite"] as? String == suite,
+              Bundle.main.bundleURL.resolvingSymlinksInPath().path == URL(fileURLWithPath: origin, isDirectory:true).resolvingSymlinksInPath().path,
+              env["SHATL_TEST_STORAGE_ROOT"] == root.path,
+              env["SHATL_TEST_USER_DEFAULTS_SUITE"] == suite,
+              env["S00_RUN_ID"] == bundle,
+              !env.keys.contains(where: { $0.hasPrefix("SHATL_") && !["SHATL_TEST_STORAGE_ROOT","SHATL_TEST_USER_DEFAULTS_SUITE"].contains($0) }),
+              env["XCODE_RUNNING_FOR_PREVIEWS"] != "1", env["XCODE_RUNNING_FOR_PLAYGROUNDS"] != "1"
+        else {
+            reject("product, profile or environment before role", code: 89)
+        }
+        consumePermit()
+        hit("entry.entitlements.checked")
+        hit("entry.profile.checked")
+        let mode = LaunchMode.current
+        hit("entry.mode.\(mode)")
+        let flag = env["XCTestConfigurationFilePath"]
+        hit("entry.xctestKey." + (flag == nil ? "missing" : (flag == "" ? "empty" : "nonempty")))
+        let injection = (0..<_dyld_image_count()).compactMap { index in
+            _dyld_get_image_name(index).map { String(cString: $0) }
+        }.contains { path in
+            path.hasPrefix("/Applications/Xcode.app/Contents/") &&
+                (path.hasSuffix("/libXCTestBundleInject.dylib") || path.hasSuffix("/XCTestCore.framework/Versions/A/XCTestCore"))
+        }
+        hit("entry.xctestImage.\(injection)")
+        guard flag != nil, injection, mode == .unitTestHost else {
+            deny("entry.mode")
+            return
+        }
+        guard let defaults = UserDefaults(suiteName: suite),
+              defaults.persistentDomain(forName: suite)?.isEmpty != false,
+              defaults.string(forKey: "S00.marker") == nil else {
+            deny("entry.suite")
+            return
+        }
+        hit("entry.suite.available")
+    }
+    static func isScoped(_ url: URL) -> Bool {
+        let prefix = root.path + "/"
+        guard url.isFileURL, url.path.hasPrefix(prefix) else { return false }
+        let parts = url.path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." || $0.utf8.contains(0) }) else { return false }
+        var fd = profileDirectory()
+        defer { Darwin.close(fd) }
+        var info = stat()
+        for (index, part) in parts.enumerated() {
+            let flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (index + 1 == parts.count ? 0 : O_DIRECTORY)
+            let next = Darwin.openat(fd, part, flags)
+            guard next >= 0 else { return errno == ENOENT }
+            Darwin.close(fd)
+            fd = next
+            guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_dev == @DEVICE@ else { return false }
+            let kind = info.st_mode & S_IFMT
+            guard kind == S_IFDIR || (kind == S_IFREG && info.st_nlink == 1) else { return false }
+        }
+        return true
+    }
+    static func scoped(_ url: URL, event: String) {
+        hit(event)
+        if !isScoped(url) { deny("scope." + event) }
+    }
+    static func fakeDefaults(_ event: String) -> UserDefaults {
+        hit(event)
+        guard let store = UserDefaults(suiteName: suite) else { reject("suite", code: 90) }
+        return store
+    }
+    static func fakeHome() -> String {
+        hit("path.realHome.request")
+        return root.path
+    }
+    static func previewBase() -> URL {
+        hit("path.preview.temp")
+        return root.appendingPathComponent("Temp", isDirectory: true)
+    }
+    static func stopBootstrap() -> Bool {
+        hit("bootstrap.attempt")
+        return true
+    }
+    static func record(_ input: UnsafePointer<CChar>) { hit(String(cString: input)) }
+    @MainActor static weak var desktopUpdate: UpdateController?
+    @MainActor static weak var desktopStore: AppStore?
+    @MainActor static weak var desktopDelegate: ApplicationDelegate?
+    @MainActor static weak var hostService: S00Sparkle?
+    @MainActor static func installed(_ object: UpdateController, backend: S00Sparkle?, start: Bool) {
+        if desktopUpdate == nil && !start && !events.contains("control.begin") {
+            desktopUpdate = object
+            hostService = backend
+        }
+        hit("controller.ready.\(start)")
+    }
+    static func notAllowed(_ cause: String) -> Bool {
+        hit(cause)
+        return true
+    }
+}
+@_cdecl("S00BridgeNote")
+nonisolated func s00BridgeNote(_ input: UnsafePointer<CChar>) { S00.record(input) }
+
+// No Sparkle code or updater services are linked. Preserve KVO with actual
+// NSObject dynamic properties. Do not turn off subscriptions in Shatl.
+@MainActor
+final class S00Sparkle: NSObject {
+    private var ready = false
+    private var automatic = false
+    private var downloads = false
+    private var permits = true
+    @objc dynamic var canCheckForUpdates: Bool {
+        get { S00.hit("spu.read.check"); return ready }
+        set { S00.hit("spu.fixture.check.\(newValue)"); ready = newValue }
+    }
+    @objc dynamic var automaticallyChecksForUpdates: Bool {
+        get { S00.hit("spu.read.automatic"); return automatic }
+        set { S00.hit("spu.write.automatic.\(newValue)"); automatic = newValue }
+    }
+    @objc dynamic var automaticallyDownloadsUpdates: Bool {
+        get { S00.hit("spu.read.downloads"); return downloads }
+        set { S00.hit("spu.write.downloads.\(newValue)"); downloads = newValue }
+    }
+    @objc dynamic var allowsAutomaticUpdates: Bool {
+        get { S00.hit("spu.read.permits"); return permits }
+        set { S00.hit("spu.fixture.permits.\(newValue)"); permits = newValue }
+    }
+}
+@MainActor
+final class SPUStandardUpdaterController {
+    let updater: S00Sparkle
+    static weak var latest: S00Sparkle?
+    init(startingUpdater: Bool, updaterDelegate: AnyObject?, userDriverDelegate: AnyObject?) {
+        S00.hit("spu.construct.\(startingUpdater)")
+        updater = S00Sparkle()
+        Self.latest = updater
+        if startingUpdater { startUpdater() }
+    }
+    func startUpdater() { S00.hit("spu.start") }
+    func checkForUpdates(_ sender: Any?) { S00.hit("spu.manual") }
+}
+
+@MainActor
+final class S00NotificationCenter {
+    static let shared = S00NotificationCenter()
+    static func current() -> S00NotificationCenter { S00.hit("un.current"); return shared }
+    weak var delegate: (any UNUserNotificationCenterDelegate)? {
+        didSet { S00.hit("un.delegate") }
+    }
+    var grant = false
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+        S00.hit("un.authorization.\(grant)")
+        return grant
+    }
+    func add(_ request: UNNotificationRequest) async throws { S00.hit("un.add") }
+    func add(_ request: UNNotificationRequest, withCompletionHandler callback: (Error?) -> Void) {
+        S00.hit("un.addExit")
+        callback(nil)
+    }
+    func setBadgeCount(_ count: Int) async throws { S00.hit("un.badge.\(count)") }
+}

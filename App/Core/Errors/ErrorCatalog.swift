@@ -24,8 +24,13 @@ enum ErrorCatalog {
             return TorrentErrorState(
                 kind: .savePathUnavailable,
                 title: L10n.string("torrent.error.save_path_unavailable.title", localeOverride: localeOverride),
-                message: L10n.string("torrent.error.save_path_unavailable.message", localeOverride: localeOverride),
-                recoveryOptions: [.recheckFolder, .chooseAnotherFolder, .removeFromList]
+                message: L10n.string(
+                    issue.folderIdentityUnconfirmed == true ? "torrent.error.folder_unconfirmed.message"
+                        : "torrent.error.save_path_unavailable.message",
+                    localeOverride: localeOverride
+                ),
+                recoveryOptions: [.recheckFolder, .chooseAnotherFolder, .removeFromList],
+                folderIdentityUnconfirmed: issue.folderIdentityUnconfirmed
             )
         }
     }
@@ -231,6 +236,17 @@ enum ErrorCatalog {
             title: L10n.string("torrent.error.runtime.title"),
             message: L10n.string("torrent.error.runtime.other.message"),
             recoveryOptions: [.retry, .removeFromList]
+        )
+    }
+
+    /// A runtime-only action. Preserve an invalid archive through any
+    /// intervening session save, including a quit while the button is shown.
+    nonisolated static func unconfirmedStop(archiveRejected: Bool) -> TorrentErrorState {
+        TorrentErrorState(
+            kind: archiveRejected ? .archiveIdentityMismatch : .engineFailure,
+            title: L10n.string("session.persistence.stop_unconfirmed.title"),
+            message: L10n.string("torrent.error.stop_unconfirmed.message"),
+            recoveryOptions: [.retryStop]
         )
     }
 

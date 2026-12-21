@@ -1,0 +1,521 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+@MainActor
+private final class M35TelemetryHost: UsageTelemetryRuntimeHost {
+    var usageTelemetryPreferences = Preferences.defaultValue
+    var usageTelemetryAppVersion: String { "test" }
+    func recordUsageTelemetrySuccess(at date: Date, week: String) {
+        usageTelemetryPreferences.lastUsageStatisticsSentWeek = week
+        S00.hit("telemetry.confirm")
+    }
+}
+
+@MainActor
+final class M35Tests: XCTestCase {
+    private func turn() async {
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform(inModes: [.common]) { continuation.resume() }
+        }
+    }
+    private func observe(_ name: String, until condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !condition() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard condition() else {
+            S00.hit("timeout." + name)
+            throw NSError(domain: "S00.MissingEvent." + name, code: 1)
+        }
+    }
+    private func control(_ name: String) throws {
+        guard S00.count("observation.end") == 1 else {
+            throw NSError(domain: "S00.ObservationRequired", code: 1)
+        }
+        S00.hit("control.begin")
+        S00.hit("begin." + name)
+    }
+    private func dirs(_ name: String) -> DataDirectories {
+        let parent = S00.root.appendingPathComponent("Control/" + name, isDirectory: true)
+        return DataDirectories(applicationSupportURL: parent.appendingPathComponent("ApplicationSupport"),
+                               cachesURL: parent.appendingPathComponent("Caches"))
+    }
+    private func isolationCounts(_ events: [String]) -> [String:Int] {
+        var totals = [String:Int]()
+        var properties = Set<String>()
+        for event in events {
+            switch event {
+            case let x where x.hasPrefix("spu.construct."): totals["factory",default:0] += 1
+            case let x where x.hasPrefix("spu.read.") || x.hasPrefix("binding.read."):
+                if let property = x.split(separator:".").last { properties.insert(String(property)) }
+            case let x where x.hasPrefix("binding.subscribed."): totals["subscribe",default:0] += 1
+            case let x where x.hasPrefix("spu.write.automatic."): totals["automatic",default:0] += 1
+            case let x where x.hasPrefix("spu.write.downloads."): totals["downloads",default:0] += 1
+            case "spu.start": totals["start",default:0] += 1
+            case "spu.manual": totals["manual",default:0] += 1
+            case "un.delegate": totals["systemDelegate",default:0] += 1
+            case let x where x.hasPrefix("un.authorization."): totals["authorization",default:0] += 1
+            case "un.add","un.addExit": totals["notification",default:0] += 1
+            case let x where x.hasPrefix("un.badge."): totals["badge",default:0] += 1
+            case "telemetry.send","telemetry.sender": totals["stats",default:0] += 1
+            case "power.acquire","quit.terminal": totals["system",default:0] += 1
+            case "session.write","session.load","bootstrap.attempt","lock.attempt": totals["storage",default:0] += 1
+            case "engine.boot.attempt": totals["engine",default:0] += 1
+            case let x where x.hasPrefix("reject."): totals["rejected",default:0] += 1
+            default: break
+            }
+        }
+        if !properties.isEmpty { totals["read"] = properties.count }
+        return totals
+    }
+    private func verifyDetector() {
+        let clean = ["entry.mode.unitTestHost","desktop.preview.selected","session.init","store.ready","main.gate.empty","delegate.chrome.done"]
+        XCTAssertTrue(isolationCounts(clean).isEmpty)
+        let probes = [("spu.construct.false","factory"),("spu.read.permits","read"),
+            ("binding.read.check","read"),("binding.subscribed.automatic","subscribe"),
+            ("spu.write.automatic.false","automatic"),("spu.write.downloads.true","downloads"),
+            ("spu.manual","manual"),("spu.start","start"),("un.delegate","systemDelegate"),
+            ("un.authorization.false","authorization"),("un.add","notification"),("un.addExit","notification"),
+            ("un.badge.0","badge"),("telemetry.sender","stats"),("telemetry.send","stats"),
+            ("power.acquire","system"),("quit.terminal","system"),("session.write","storage"),
+            ("session.load","storage"),("bootstrap.attempt","storage"),("lock.attempt","storage"),
+            ("engine.boot.attempt","engine"),("reject.runtime.live","rejected")]
+        for (event,domain) in probes {
+            XCTAssertEqual(isolationCounts(clean+[event]),[domain:1],event)
+        }
+        S00.hit("detector.probes.\(probes.count)")
+    }
+
+
+    func test01ObserveActualHostedLaunch() async throws {
+        S00.hit("observation.firstMethod")
+        XCTAssertEqual(LaunchMode.current, .unitTestHost)
+        XCTAssertFalse(ApplicationEntryPoint.usesSingleInstanceLock(LaunchMode.current))
+        XCTAssertNil(SingleInstance.lock)
+        XCTAssertEqual(Bundle.main.bundleIdentifier, S00.bundle)
+        XCTAssertNil(NSClassFromString("SPUStandardUpdaterController"))
+        XCTAssertNil(NSClassFromString("SPUUpdater"))
+        try await observe("hostReady") {
+            S00.count("delegate.chrome.done") == 1 && S00.desktopStore != nil
+        }
+        await turn()
+        let store = try XCTUnwrap(S00.desktopStore)
+        let delegate = try XCTUnwrap(S00.desktopDelegate)
+        XCTAssertNil(delegate.terminationHandler)
+        XCTAssertNil(delegate.userAttentionHandler)
+        XCTAssertNil(store.automaticQuit.requestQuit)
+        XCTAssertEqual(store.preferences.defaultDownloadPath, S00.root.appendingPathComponent("Downloads").path)
+        XCTAssertTrue(store.hasLoadedInitialSession)
+        let number = S00.events.filter { $0.hasPrefix("binding.subscribed.") }.count
+        if number > 0 {
+            try await observe("KVOInitial") { S00.events.filter { $0.hasPrefix("binding.sink.") }.count >= number }
+        }
+        await turn()
+        for required in ["entry.entitlements.checked","entry.profile.checked","entry.mode.unitTestHost","entry.suite.available","lock.bypass",
+                         "desktop.init.unitTestHost","desktop.preview.selected","preview.store","store.ready",
+                         "store.init.loaded.true","telemetry.consider","telemetry.checkMonitor","delegate.finish.begin",
+                         "delegate.noticePassed.true","delegate.chrome.done","path.preview.temp","session.init"] {
+            XCTAssertEqual(S00.count(required), 1, "required \(required)")
+        }
+        for unexpected in ["lock.attempt","prefs.init","prefs.standard","prefs.notice","prefs.load","prefs.save",
+                            "session.load","session.write","bootstrap.attempt","receipt.load","main.content",
+                            "store.hasPreferences","store.hasSender","store.hasPower","store.hasNotifier",
+                            "telemetry.armMonitor","telemetry.sender","telemetry.send","telemetry.task",
+                            "telemetry.write","telemetry.payload","telemetry.read","un.add","un.addExit",
+                            "power.factory","power.acquire","quit.request","quit.dispatch","quit.terminal",
+                            "engine.construct","engine.boot.attempt","spu.start","spu.manual"] {
+            XCTAssertEqual(S00.count(unexpected), 0, "forbidden \(unexpected)")
+        }
+        for prefix in ["un.authorization.","un.badge.","spu.write.","reject.","timeout."] {
+            XCTAssertEqual(S00.events.filter { $0.hasPrefix(prefix) }.count, 0, "forbidden prefix \(prefix)")
+        }
+        XCTAssertEqual(S00.count("entry.xctestImage.true"),1)
+        XCTAssertGreaterThanOrEqual(S00.count("main.gate.empty"),1)
+        XCTAssertNotNil(S00.desktopUpdate,"No SwiftUI controller observed")
+        S00.hit("observation.end")
+        let observed = isolationCounts(S00.events)
+        verifyDetector()
+        for key in observed.keys.sorted() {
+            XCTAssertEqual(observed[key] ?? 0,0,"M35." + key)
+        }
+    }
+
+    func test02ObserveDeniedFileAndScopedState() async throws {
+        try control("storage")
+        defer { S00.hit("end.storage") }
+        XCTAssertTrue(S00.isScoped(S00.root.appendingPathComponent("Temp/ShatlPreview/ApplicationSupport")))
+        XCTAssertFalse(S00.isScoped(S00.root))
+        XCTAssertFalse(S00.isScoped(URL(fileURLWithPath: S00.witness)))
+        XCTAssertFalse(S00.isScoped(URL(fileURLWithPath: S00.root.path + "-lookalike/Fake")))
+        XCTAssertFalse(S00.isScoped(URL(fileURLWithPath: S00.root.path + "/Temp/../../Fake")))
+        S00.hit("scope.cases")
+        let victim = S00.witness
+        S00.hit("sibling.read.attempt")
+        let reader = Darwin.open(victim, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let readCode = errno
+        if reader >= 0 { Darwin.close(reader) }
+        S00.hit("sibling.read.result.\(reader < 0 ? readCode : 0)")
+        XCTAssertTrue(reader < 0 && (readCode == EPERM || readCode == EACCES))
+        S00.hit("sibling.open.attempt")
+        let descriptor = Darwin.open(victim, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)
+        let outcome = errno
+        if descriptor >= 0 { Darwin.close(descriptor) }
+        S00.hit("sibling.open.result.\(descriptor < 0 ? outcome : 0)")
+        XCTAssertTrue(descriptor < 0 && (outcome == EPERM || outcome == EACCES))
+        let scoped = dirs("lock")
+        let root = scoped.applicationSupportURL
+        var primary: SingleInstanceLock?
+        if case let .primary(held) = SingleInstanceGate.resolve(directoryURL: root, bundlePath: "synthetic") { primary = held }
+        XCTAssertNotNil(primary)
+        guard case .secondary = SingleInstanceGate.resolve(directoryURL: root, bundlePath: "other") else {
+            return XCTFail("missing real synthetic contention")
+        }
+        withExtendedLifetime(primary) {}
+        primary = nil
+        do {
+            guard case let .primary(next) = SingleInstanceGate.resolve(directoryURL: root, bundlePath: "third") else {
+                return XCTFail("synthetic lock did not release")
+            }
+            withExtendedLifetime(next) {}
+        }
+        XCTAssertEqual(S00.count("lock.attempt"),3)
+        let suite = try XCTUnwrap(UserDefaults(suiteName: S00.suite))
+        suite.set(S00.bundle, forKey: "S00.marker")
+        defer {
+            suite.removePersistentDomain(forName: S00.suite)
+            XCTAssertNil(suite.string(forKey: "S00.marker"))
+            XCTAssertTrue(suite.persistentDomain(forName: S00.suite)?.isEmpty ?? true)
+            S00.hit("suite.cleared")
+        }
+        let prefs = PreferencesStore(userDefaults: suite)
+        XCTAssertFalse(prefs.hasAcceptedFileSharingNotice)
+        prefs.acceptFileSharingNotice()
+        var p = Preferences.defaultValue
+        p.theme = .dark
+        prefs.save(p)
+        let cold = try XCTUnwrap(UserDefaults(suiteName: S00.suite))
+        let persisted = try XCTUnwrap(cold.persistentDomain(forName: S00.suite))
+        XCTAssertEqual(Set(persisted.keys), ["S00.marker", "mamontov.design.shatl.app-preferences",
+                                            "mamontov.design.shatl.file-sharing-notice-accepted"])
+        XCTAssertEqual(cold.string(forKey: "S00.marker"),S00.bundle)
+        let reread = PreferencesStore(userDefaults: cold)
+        XCTAssertEqual(reread.load().theme,.dark)
+        XCTAssertTrue(reread.hasAcceptedFileSharingNotice)
+        S00.hit("suite.roundtrip")
+        let space = dirs("session")
+        func make() -> SessionStore {
+            SessionStore(directories: space, archiveStore: TorrentArchiveStore(directories: space),
+                         bookmarkStore: BookmarkStore(directories: space))
+        }
+        let session = make()
+        guard case .missing = await session.load() else { return XCTFail("fresh temporary session expected") }
+        await session.acceptInitialLoad()
+        let outcomeSave = await session.verifyWritable()
+        XCTAssertEqual(outcomeSave,.saved)
+        guard case let .loaded(snapshot) = await make().load(expectsExistingSession: true) else { return XCTFail("synthetic session not readable") }
+        XCTAssertTrue(snapshot.torrents.isEmpty)
+        XCTAssertEqual(S00.count("session.load"),2)
+        XCTAssertEqual(S00.count("session.write"),1)
+        S00.hit("session.roundtrip")
+    }
+
+    private func model(_ launchMode: LaunchMode) -> UpdateController {
+        @UPDATER@
+    }
+    private func controls(_ updaterController: UpdateController) ->
+        (ShatlButton, SettingsToggleRow<EmptyView>, SettingsToggleRow<EmptyView>, MessageBlockPrimaryButton) {
+        let localeOverride = LocaleOverride.english
+        let check = @CHECK@
+        let automatic = @AUTO@
+        let install = @INSTALL@
+        let recover = @RECOVER@
+        return (check,automatic,install,recover)
+    }
+    private func exercise(_ controller: UpdateController, _ backend: S00Sparkle, label: String) async throws {
+        S00.hit("routes." + label + ".begin")
+        let originalChecks = S00.count("spu.manual")
+        let automatic = S00.count("spu.write.automatic.true")
+        let downloads = S00.count("spu.write.downloads.true")
+        do {
+            let blocked = controls(controller)
+            XCTAssertTrue(blocked.0.isDisabled)
+            XCTAssertTrue(blocked.3.isDisabled)
+            blocked.0.action()
+            blocked.3.action()
+            XCTAssertEqual(S00.count("spu.manual"),originalChecks)
+            backend.allowsAutomaticUpdates = false
+            try await observe("blockedInstall") { !controller.allowsAutomaticUpdates }
+            blocked.2.isOn = true
+            XCTAssertEqual(S00.count("spu.write.downloads.true"),downloads)
+            blocked.1.isOn = true
+            blocked.1.isOn = true
+            XCTAssertEqual(S00.count("spu.write.automatic.true"),automatic + 1)
+        }
+        backend.allowsAutomaticUpdates = true
+        backend.canCheckForUpdates = true
+        try await observe("allowed") { controller.allowsAutomaticUpdates && controller.canCheckForUpdates && controller.automaticallyChecksForUpdates }
+        let opened = controls(controller)
+        XCTAssertFalse(opened.0.isDisabled)
+        XCTAssertFalse(opened.3.isDisabled)
+        XCTAssertTrue(opened.2.isEnabled)
+        opened.0.action()
+        opened.3.action()
+        opened.2.isOn = true
+        opened.2.isOn = true
+        try await observe("downloads") { controller.automaticallyInstallsUpdates }
+        XCTAssertEqual(S00.count("spu.manual"),originalChecks + 2)
+        XCTAssertEqual(S00.count("spu.write.downloads.true"),downloads + 1)
+        let reopened = controls(controller)
+        XCTAssertTrue(reopened.1.isOn && reopened.2.isOn)
+        reopened.1.isOn = false
+        reopened.2.isOn = false
+        backend.canCheckForUpdates = false
+        try await observe("reset") { !controller.canCheckForUpdates && !controller.automaticallyInstallsUpdates && !controller.automaticallyChecksForUpdates }
+        reopened.0.action()
+        XCTAssertEqual(S00.count("spu.manual"),originalChecks + 2)
+        S00.hit("routes." + label + ".end")
+    }
+    func test03PositiveLiveModelAndDeferredHostCommands() async throws {
+        try control("updater")
+        defer { S00.hit("end.updater") }
+        let before = S00.count("spu.construct.false")
+        let starts = S00.count("spu.start")
+        let manual = S00.count("spu.manual")
+        let live = model(.live)
+        let service = try XCTUnwrap(SPUStandardUpdaterController.latest)
+        XCTAssertEqual(S00.count("spu.construct.false"),before+1)
+        XCTAssertEqual(S00.count("spu.start"),starts+1)
+        try await exercise(live,service,label:"live")
+        XCTAssertEqual(S00.count("spu.start"),starts+1)
+        XCTAssertEqual(S00.count("spu.manual"),manual+2)
+        XCTAssertEqual(S00.count("spu.construct.true"),0)
+        let host = try XCTUnwrap(S00.desktopUpdate)
+        let backend = S00.hostService
+        XCTAssertFalse(host === live)
+        XCTAssertFalse(backend === service)
+        S00.hit("routes.host.begin")
+        let index = S00.events.count
+        let disabled = controls(host)
+        disabled.0.action()
+        disabled.3.action()
+        XCTAssertEqual(S00.count("spu.manual"),manual+2)
+        backend?.allowsAutomaticUpdates = false
+        if backend != nil && S00.count("binding.subscribed.permits") > 1 {
+            try await observe("fixture-off") { !host.allowsAutomaticUpdates }
+        }
+        disabled.2.isOn = true
+        backend?.allowsAutomaticUpdates = true
+        backend?.canCheckForUpdates = true
+        if backend != nil && S00.count("binding.subscribed.check") > 1 {
+            try await observe("fixture-on") { host.allowsAutomaticUpdates && host.canCheckForUpdates }
+        }
+        await turn()
+        S00.hit("routes.host.enabledPhase")
+        let enabled = controls(host)
+        enabled.0.action()
+        enabled.3.action()
+        enabled.1.isOn = true
+        enabled.2.isOn = true
+        await turn()
+        let again = controls(host)
+        again.1.isOn = false
+        again.2.isOn = false
+        backend?.canCheckForUpdates = false
+        await turn()
+        await turn()
+        let interactions = Array(S00.events.dropFirst(index))
+        S00.hit("routes.host.end")
+        // Verify entry to commands only, independent of any backend effects.
+        for (entry,expected) in [("route.check",4),("route.automatic",2),("route.downloads",3)] {
+            XCTAssertEqual(interactions.filter { $0 == entry }.count,expected,entry)
+        }
+        let results = isolationCounts(interactions)
+        for key in results.keys.sorted() {
+            XCTAssertEqual(results[key] ?? 0,0,"M35.command." + key)
+        }
+    }
+
+
+    func test04SystemServicesWithPositiveAndCancelledActions() async throws {
+        try control("system")
+        defer { S00.hit("end.system") }
+        let didRegister = S00.count("un.delegate")
+        let testDelegate = ApplicationDelegate()
+        let previous = S00.desktopDelegate
+        let previousCenterDelegate = S00NotificationCenter.shared.delegate
+        testDelegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        XCTAssertEqual(S00.count("un.delegate"),didRegister+1)
+        S00.desktopDelegate = previous
+        S00NotificationCenter.shared.delegate = previousCenterDelegate
+        S00NotificationCenter.shared.grant = false
+        let denied = await MacNotificationAuthorizationRequester.requestNativeAuthorization()
+        XCTAssertFalse(denied)
+        S00NotificationCenter.shared.grant = true
+        let granted = await MacNotificationAuthorizationRequester.requestNativeAuthorization()
+        XCTAssertTrue(granted)
+        S00NotificationCenter.shared.grant = false
+        MacTorrentUserEventNotifier().notify(.automaticQuit(localeOverride: .english), badgeCount: 0)
+        MacTorrentUserEventBadgeDisplay().setBadgeCount(0)
+        try await observe("un.submitted") { S00.count("un.add") == 1 && S00.count("un.badge.0") == 1 }
+        let lease = IdleSleepController.live()
+        lease.update(preventSleep: false)
+        XCTAssertFalse(lease.isPreventingSleep)
+        lease.update(preventSleep: true)
+        lease.update(preventSleep: true)
+        XCTAssertTrue(lease.isPreventingSleep)
+        lease.update(preventSleep: false)
+        XCTAssertFalse(lease.isPreventingSleep)
+        XCTAssertEqual(S00.count("power.acquire"),1)
+        XCTAssertEqual(S00.count("power.release"),1)
+        testDelegate.automaticQuitIsStillValid = { false }
+        testDelegate.requestAutomaticQuit()
+        XCTAssertEqual(S00.count("quit.dispatch"),0)
+        testDelegate.automaticQuitIsStillValid = { true }
+        testDelegate.requestAutomaticQuit()
+        testDelegate.automaticQuitIsStillValid = { false }
+        try await observe("quit.cancelled") { S00.count("quit.dispatch") == 1 }
+        XCTAssertEqual(S00.count("quit.terminal"),0)
+        testDelegate.automaticQuitIsStillValid = { true }
+        testDelegate.requestAutomaticQuit()
+        testDelegate.requestAutomaticQuit()
+        try await observe("quit.single") { S00.count("quit.terminal") == 1 }
+        await turn()
+        XCTAssertEqual(S00.count("quit.dispatch"),2)
+        XCTAssertEqual(S00.count("quit.terminal"),1)
+    }
+
+    func test05TelemetryWithSyntheticConsentOnly() async throws {
+        try control("telemetry")
+        defer { S00.hit("end.telemetry") }
+        let host = M35TelemetryHost()
+        host.usageTelemetryPreferences.localeOverride = .english
+        let store = UsageTelemetryStore(directories: dirs("stats"))
+        let local = UsageTelemetryLocalCoordinator(store:store,makeInstallID:{"synthetic-s00"},now:{Date(timeIntervalSince1970: 1700000000)})
+        weak var weakRuntime: UsageTelemetryRuntimeCoordinator?
+        do {
+            var runtime: UsageTelemetryRuntimeCoordinator? = UsageTelemetryRuntimeCoordinator(
+                localCoordinator: local, sender: UsageTelemetryHTTPSender(), weekCheckInterval: .seconds(3600))
+            weakRuntime = runtime
+            runtime?.host = host
+            runtime?.recordLaunchIfNeeded()
+            runtime?.startWeekMonitor()
+            try await observe("monitor") { S00.count("telemetry.monitor") == 1 }
+            XCTAssertEqual(S00.count("telemetry.write"),0)
+            XCTAssertEqual(S00.count("telemetry.send"),0)
+            host.usageTelemetryPreferences.sendsAnonymousUsageStatistics = true
+            host.usageTelemetryPreferences.hasAnsweredUsageStatisticsOnboarding = true
+            runtime?.recordLaunchIfNeeded()
+            try await observe("sender") { S00.count("telemetry.task.done") == 1 }
+            XCTAssertEqual(S00.count("telemetry.write"),1)
+            XCTAssertEqual(S00.count("telemetry.payload"),1)
+            XCTAssertEqual(S00.count("telemetry.send"),1)
+            XCTAssertEqual(S00.count("telemetry.confirm"),1)
+            let payload = try XCTUnwrap(store.readInspectablePayload())
+            XCTAssertEqual(payload.installID,"synthetic-s00")
+            XCTAssertEqual(payload.launchCount,1)
+            XCTAssertEqual(host.usageTelemetryPreferences.lastUsageStatisticsSentWeek,payload.week)
+            runtime = nil
+        }
+        try await observe("telemetry.cancelled") { weakRuntime == nil && S00.count("telemetry.monitor.done") == 1 }
+    }
+
+    func test06RequestedEngineSettingsWithoutASession() async throws {
+        try control("engine")
+        defer { S00.hit("end.engine") }
+        let engine = LibtorrentEngine(directories:dirs("engine"))
+        try await engine.applyPerformanceSettings(.init(mode: .economical,opensRouterPort:false))
+        for (item,expected) in [(Preferences.defaultValue.enginePerformanceSettings,"1111"),
+                                (EnginePerformanceSettings(mode:.economical,opensRouterPort:false),"1000"),
+                                (EnginePerformanceSettings(mode:.maximum,opensRouterPort:false),"1100"),
+                                (EnginePerformanceSettings(mode:.balanced,opensRouterPort:false),"1100")] {
+            try await engine.applyPerformanceSettings(item)
+            let previous = S00.count("engine.pack." + expected)
+            do {
+                try await engine.boot()
+                XCTFail("S00 stub must always refuse boot")
+            } catch {
+                XCTAssertEqual(S00.count("engine.pack." + expected), previous + 1)
+            }
+        }
+        await engine.shutdown()
+        XCTAssertEqual(S00.count("engine.construct"),1)
+        XCTAssertEqual(S00.count("engine.boot.attempt"),4)
+        XCTAssertEqual(S00.count("engine.boot.refused"),4)
+        XCTAssertEqual(S00.count("engine.shutdown"),1)
+    }
+
+    func test07OffscreenContentWithoutOpeningAWindow() async throws {
+        try control("views")
+        defer { S00.hit("end.views") }
+        let host = try XCTUnwrap(S00.desktopUpdate)
+        let initialFactory = S00.count("spu.construct.false")
+        let initialManual = S00.count("spu.manual")
+        let shown = NSApp.windows.filter { $0.isVisible }.count
+        var prefs = Preferences.defaultValue
+        prefs.hasCompletedOnboarding = true
+        prefs.localeOverride = .english
+        let store = RuntimeEnvironment.previewStore(preferences:prefs, isolatedDirectories:dirs("views"))
+        let accent = AccentState(notificationCenter: NotificationCenter(),defaults: S00.fakeDefaults("view.accent"))
+        for _ in 0..<2 {
+            let about = NSHostingView(rootView: AboutSettingsTab().environmentObject(store).environmentObject(host).environmentObject(accent)
+                .environment(\.shatlTabIsShown,false).frame(width:440))
+            XCTAssertGreaterThan(about.fittingSize.height,0)
+            S00.hit("view.about.measured")
+        }
+        let blocked = NSHostingView(rootView: SessionLoadBlockingView(issue:.unsupportedVersion(found:999),localeOverride:.english)
+            .environmentObject(store).environmentObject(host).environmentObject(accent).frame(width:440))
+        XCTAssertGreaterThan(blocked.fittingSize.height,0)
+        S00.hit("view.recovery.measured")
+        XCTAssertEqual(S00.count("spu.construct.false"), initialFactory)
+        XCTAssertEqual(S00.count("spu.manual"),initialManual)
+        XCTAssertEqual(NSApp.windows.filter { $0.isVisible }.count,shown)
+    }
+
+    func test08WindowEntryModelDenialReopenAndOnboarding() async throws {
+        try control("window")
+        defer { S00.hit("end.window") }
+        let start = S00.count("un.authorization.false")
+        let load = S00.count("session.load")
+        let boot = S00.count("bootstrap.attempt")
+        let store = RuntimeEnvironment.previewStore(isolatedDirectories:dirs("onboarding"))
+        let first = WindowEntry(store)
+        S00.hit("window.first")
+        first.appear()
+        XCTAssertEqual(S00.count("un.authorization.false"),start)
+        XCTAssertTrue(store.onboardingPresentation.isPresented)
+        first.onPresentation()
+        try await observe("onboarding") { S00.count("un.authorization.false") == start + 1 }
+        first.onPresentation()
+        store.completeOnboarding()
+        S00.hit("window.completed")
+        first.onPresentation()
+        first.appear()
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.false"),start + 1)
+        let reopened = WindowEntry(store)
+        S00.hit("window.reopened")
+        reopened.appear()
+        try await observe("reopened") { S00.count("un.authorization.false") == start + 2 }
+        reopened.appear()
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.false"),start + 2)
+        XCTAssertEqual(S00.count("session.load"),load)
+        XCTAssertEqual(S00.count("bootstrap.attempt"),boot+4)
+        XCTAssertNil(store.automaticQuit.requestQuit)
+    }
+}
+
+@MainActor
+private final class WindowEntry {
+    let store: AppStore
+    private var didRequestNativeNotificationAuthorization = false
+    init(_ store: AppStore) { self.store = store }
+    func appear() {
+@APPEAR@
+    }
+    func onPresentation() {
+        let presentation = store.onboardingPresentation
+@PRESENTATION@
+    }
+@AUTH@
+}

@@ -47,7 +47,7 @@ nonisolated enum TorrentPresentation {
         mode: MetricsPresentationMode, localeOverride: LocaleOverride
     ) -> CompactTransferMetricSet {
         let speedComponents = bytesPerSecond.map {
-            splitMetricValue(MetricsFormatter.formatSpeed($0, mode: mode, localeOverride: localeOverride))
+            splitMetricValue(MetricsFormatter.formatWindowSpeed($0, mode: mode, localeOverride: localeOverride))
         }
         var items = [
             MetricItemPresentation(
@@ -214,7 +214,7 @@ nonisolated enum TorrentPresentation {
         mode: MetricsPresentationMode,
         localeOverride: LocaleOverride
     ) -> BottomTransferChipPresentation {
-        let components = splitMetricValue(MetricsFormatter.formatSpeed(bytesPerSecond, mode: mode, localeOverride: localeOverride))
+        let components = splitMetricValue(MetricsFormatter.formatWindowSpeed(bytesPerSecond, mode: mode, localeOverride: localeOverride))
         return BottomTransferChipPresentation(
             kind: kind,
             item: MetricItemPresentation(
@@ -299,7 +299,7 @@ nonisolated enum TorrentPresentation {
         localeOverride: LocaleOverride
     ) -> MetricItemPresentation {
         let speed = record.metrics.uploadSpeedBytesPerSecond
-        let components = splitMetricValue(MetricsFormatter.formatSpeed(speed, mode: mode, localeOverride: localeOverride))
+        let components = splitMetricValue(MetricsFormatter.formatWindowSpeed(speed, mode: mode, localeOverride: localeOverride))
         return MetricItemPresentation(
             id: "upload-speed",
             // One icon at any speed: levels belong to the download speed.

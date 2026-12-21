@@ -7,10 +7,74 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadLocatorTests: XCTestCase {
+    func testGroupRevealDropsSavedFolderThatChangedWhileAnotherLookupWaited() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let chosen = bundle.rootURL.appendingPathComponent("Chosen", isDirectory: true)
+        let other = bundle.rootURL.appendingPathComponent("Other", isDirectory: true)
+        for folder in [chosen, other] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        var saved = makeTestRecord(infoHash: "saved", savePath: chosen.path, status: .stopped, progress: 0)
+        saved.isSavedForLater = true
+        let active = makeTestRecord(infoHash: "active", savePath: other.path, status: .completed, progress: 1)
+        let file = other.appendingPathComponent("Movie.mkv")
+        try Data([7]).write(to: file)
+        let archive = try await bundle.archiveStore.destinationURL(for: active.id)
+        try Data([1]).write(to: archive)
+        await engine.setInspectContents([
+            TorrentContentFileDescriptor(relativePath: "Movie.mkv", sizeBytes: 1, fileIndex: 0)
+        ])
+        store.torrents = [saved, active]
+        store.selectAllTorrents(visibleTorrentIDs: [saved.id, active.id])
+        XCTAssertEqual(store.selectedTorrentCount, 2)
+        let before = await store.selectedTorrentRevealURLs()
+        XCTAssertEqual(before.map(\.standardizedFileURL), [chosen, file].map(\.standardizedFileURL))
+
+        await engine.suspendNextInspection(at: archive.path)
+        let pending = Task { await store.selectedTorrentRevealURLs() }
+        let waiting = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+        saved.firstStartBookmarkDigest = BookmarkStore.firstStartDigest(Data([42]))
+        store.torrents = [saved, active]
+        await engine.resumeInspection()
+        let actual = await pending.value
+        XCTAssertTrue(waiting)
+        XCTAssertEqual(actual.map(\.standardizedFileURL), [file.standardizedFileURL])
+    }
+
+    func testSavedSequentialSelectionDoesNotClaimAnExistingFileBeforeFirstStart() async throws {
+        let engine = FakeTorrentEngine()
+        let owner = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: owner.rootURL) }
+        let folder = owner.rootURL.appendingPathComponent("Chosen", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("Movie.mkv")
+        let other = Data("file already there".utf8)
+        try other.write(to: file)
+        var saved = makeTestRecord(
+            savePath: folder.path, selectedFileRelativePaths: ["Movie.mkv"], status: .stopped, progress: 0
+        )
+        saved.sequentialDownload = true
+        saved.isSavedForLater = true
+        saved.isSavedByChoice = true
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [saved])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        try FileManager.default.createDirectory(at: bundle.directories.sessionDirectoryURL, withIntermediateDirectories: true)
+        let location = await bundle.store.primaryLocation(for: saved.id)
+        XCTAssertNotNil(location)
+        XCTAssertNil(location?.openItemURL)
+        XCTAssertEqual(location?.revealItemURL.standardizedFileURL, folder.standardizedFileURL)
+        XCTAssertEqual(try Data(contentsOf: file), other)
+    }
+
+
     func testNeverStartedQueueRecordRevealsOnlyTheFolderEvenWhenAFileAlreadyExists() async throws {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        try FileManager.default.createDirectory(at: bundle.directories.sessionDirectoryURL, withIntermediateDirectories: true)
         let folder = bundle.rootURL.appendingPathComponent("Payload", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let movie = folder.appendingPathComponent("Movie.mkv")

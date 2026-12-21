@@ -47,6 +47,11 @@ enum TerminationSaveFailureChoice: Equatable {
 @MainActor
 protocol TerminationFailurePresenting: AnyObject {
     func presentSessionSaveFailure() -> TerminationSaveFailureChoice
+    func presentUnconfirmedSessionSave() -> TerminationSaveFailureChoice
+}
+
+extension TerminationFailurePresenting {
+    func presentUnconfirmedSessionSave() -> TerminationSaveFailureChoice { .returnToApp }
 }
 
 @MainActor
@@ -66,15 +71,29 @@ enum TerminationFlow {
         presenter: any TerminationFailurePresenting,
         confirmQuit: () async -> Bool = { true },
         willFinish: () -> Void = {},
-        canFinishAutomaticQuit: () -> Bool = { true }
+        canFinishAutomaticQuit: () -> Bool = { true },
+        hasNewOpens: () -> Bool = { false }
     ) async -> Bool {
+        // Only an explicit answer during this question can discard a failed
+        // version. A session dialog or a missing question cannot grant that.
+        _ = handler.takeDraftDiscardApproval()
         if source == .user, await !confirmQuit() {
+            _ = handler.takeDraftDiscardApproval()
             return false
         }
+        let discard = handler.takeDraftDiscardApproval()
         if source == .automatic, !canFinishAutomaticQuit() { return false }
-        let shouldTerminate = await decide(handler: handler, source: source, presenter: presenter)
+        if source != .system, hasNewOpens() { return false }
+        let shouldTerminate = await decide(handler: handler, source: source, presenter: presenter,
+                                           discard: discard, hasNewOpens: hasNewOpens)
         if shouldTerminate {
             if source == .automatic, !canFinishAutomaticQuit() {
+                handler.cancelTerminationPreparation()
+                return false
+            }
+            // Last synchronous check before the irreversible handoff.
+            if source != .system && (hasNewOpens() || handler.hasPendingDraftSaves ||
+                !handler.returnedDraftSaveIDs.isSubset(of: discard)) {
                 handler.cancelTerminationPreparation()
                 return false
             }
@@ -88,24 +107,36 @@ enum TerminationFlow {
     private static func decide(
         handler: any TerminationPreparing,
         source: TerminationRequestSource,
-        presenter: any TerminationFailurePresenting
+        presenter: any TerminationFailurePresenting,
+        discard: Set<UUID>,
+        hasNewOpens: () -> Bool
     ) async -> Bool {
+        var rechecking = false
         while true {
-            if await handler.prepareForTermination() {
-                return true
+            let result = await handler.prepareSessionForQuit(rechecking: rechecking)
+            if source == .system { return true }
+            // An uncertain add retains its own readback. Never offer to
+            // abandon it in the dialog for the last session snapshot.
+            if hasNewOpens() || handler.hasPendingDraftSaves || !handler.returnedDraftSaveIDs.isSubset(of: discard) {
+                handler.cancelTerminationPreparation()
+                return false
             }
-
-            // Logout, restart and shutdown keep the last committed session
-            // instead of being cancelled by Shatl.
-            if source == .automatic { return false }
+            if result == .ready { return true }
             guard source == .user else {
-                return true
+                handler.cancelTerminationPreparation()
+                return false
             }
-
-            switch presenter.presentSessionSaveFailure() {
+            let choice = result == .unconfirmed
+                ? presenter.presentUnconfirmedSessionSave() : presenter.presentSessionSaveFailure()
+            if hasNewOpens() {
+                handler.cancelTerminationPreparation()
+                return false
+            }
+            switch choice {
             case .retry:
-                continue
+                rechecking = result == .unconfirmed
             case .returnToApp:
+                handler.cancelTerminationPreparation()
                 return false
             case .quitWithoutSaving:
                 return true

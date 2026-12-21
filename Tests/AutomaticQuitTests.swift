@@ -83,7 +83,7 @@ final class AutomaticQuitTests: XCTestCase {
         let coordinator = AutomaticQuitCoordinator()
         var requests = 0
         coordinator.requestQuit = { requests += 1 }
-        coordinator.isWindowOpen = { false }
+        coordinator.mainWindowWillClose()
         coordinator.synchronize(records: [], enabled: true, busy: false)
         await Task.yield()
         XCTAssertEqual(requests, 0)
@@ -104,7 +104,7 @@ final class AutomaticQuitTests: XCTestCase {
         coordinator.synchronize(records: [], enabled: true, busy: false, completed: true)
         XCTAssertEqual(coordinator.secondsRemaining, 10)
         coordinator.presentationDidAppear(id: coordinator.presentationID!)
-        coordinator.isWindowOpen = { false }
+        coordinator.mainWindowWillClose()
         for expected in (0..<10).reversed() {
             await clock.advanceWhenWaiting(by: 1)
             let changed = await waitForCondition { coordinator.secondsRemaining == expected }
@@ -137,7 +137,7 @@ final class AutomaticQuitTests: XCTestCase {
 
     func testAutomaticRemovalCanEmptyTheListBeforeQuit() async {
         let coordinator = AutomaticQuitCoordinator()
-        coordinator.isWindowOpen = { false }
+        coordinator.mainWindowWillClose()
         var requests = 0
         coordinator.requestQuit = { requests += 1 }
         var record = makeTestRecord(status: .completed, progress: 1)
@@ -167,7 +167,7 @@ final class AutomaticQuitTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         var requests = 0
         bundle.store.automaticQuit.requestQuit = { requests += 1 }
-        bundle.store.automaticQuit.isWindowOpen = { false }
+        bundle.store.automaticQuit.mainWindowWillClose()
         bundle.store.preferences.quitsAfterDownloads = true
         bundle.store.applySnapshotsForTesting([EngineTorrentSnapshot(id: downloading.id,
             status: .seeding, progress: 1, metrics: TorrentMetrics(), errorState: nil)])
@@ -182,7 +182,7 @@ final class AutomaticQuitTests: XCTestCase {
 
     func testCleanupFinishesBeforeClosedWindowQuit() async {
         let coordinator = AutomaticQuitCoordinator()
-        coordinator.isWindowOpen = { false }
+        coordinator.mainWindowWillClose()
         var requests = 0
         coordinator.requestQuit = { requests += 1 }
         coordinator.synchronize(records: [], enabled: true, busy: false, waitingForCleanup: true, completed: true)

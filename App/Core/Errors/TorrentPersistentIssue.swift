@@ -15,4 +15,6 @@ nonisolated struct TorrentPersistentIssue: Equatable, Codable, Sendable {
     var detectedAt: Date
     var statusBeforeIssue: TorrentStatus?
     var debugReason: String?
+    /// The saved folder cannot be confirmed even though its disk may be online.
+    var folderIdentityUnconfirmed: Bool? = nil
 }

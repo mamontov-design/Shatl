@@ -56,18 +56,6 @@ nonisolated struct DataDirectories: Sendable {
         sessionDirectoryURL.appendingPathComponent("ResumeData", isDirectory: true)
     }
 
-    nonisolated var telemetryDirectoryURL: URL {
-        applicationSupportURL.appendingPathComponent("Telemetry", isDirectory: true)
-    }
-
-    nonisolated var usageTelemetryStateURL: URL {
-        telemetryDirectoryURL.appendingPathComponent("usage-telemetry-state.json", isDirectory: false)
-    }
-
-    nonisolated var usageTelemetryPayloadURL: URL {
-        telemetryDirectoryURL.appendingPathComponent("weekly-launch-payload.json", isDirectory: false)
-    }
-
     nonisolated func ensureSessionDirectories() throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: sessionDirectoryURL, withIntermediateDirectories: true, attributes: nil)

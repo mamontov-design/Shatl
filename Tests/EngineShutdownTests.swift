@@ -16,9 +16,110 @@ final class EngineShutdownTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
 
         await bundle.store.finishTermination()
+        bundle.store.cancelTerminationPreparation()
+        bundle.store.bootstrapRuntimeState()
+        await bundle.store.waitForBootstrapForTesting()
+        await bundle.store.finishTermination()
 
         let shutdownCallCount = await engine.shutdownCallCount()
+        let boots = await engine.bootCallCount()
         XCTAssertEqual(shutdownCallCount, 1)
+        XCTAssertEqual(boots, 0)
+    }
+
+    func testQuitDuringRestoreKeepsActiveIntentAndDiscardsShutdownError() async throws {
+        let engine = FakeTorrentEngine()
+        let monitor = FakePhysicalNetworkMonitor()
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = false
+        let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, physicalNetworkMonitor: monitor,
+                                         sessionStoreStartupMode: .requiresInitialLoad)
+        let store = bundle.store
+        let root = bundle.rootURL
+        addTeardownBlock {
+            await engine.setNextRestoreSuspended(false)
+            await store.finishTermination()
+            await store.waitForBootstrapForTesting()
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        let directories = bundle.directories
+        try directories.ensureSessionDirectories()
+        var rows: [TorrentRecord] = []
+        for name in ["first", "second"] {
+            let payload = root.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+            try Data("partial".utf8).write(to: payload.appendingPathComponent("test-file.bin"))
+            let row = makeTestRecord(infoHash: name, savePath: payload.path, selectedFileRelativePaths: ["test-file.bin"])
+            let archive = try await bundle.archiveStore.destinationURL(for: row.id)
+            try Data("archive".utf8).write(to: archive)
+            rows.append(row)
+        }
+        let writer = SessionStore(directories: directories, archiveStore: bundle.archiveStore,
+                                  bookmarkStore: bundle.bookmarkStore, resumeDataStore: bundle.resumeDataStore,
+                                  startupMode: .alreadyInitialized, initialRecords: rows)
+        let saved = await writer.flush()
+        XCTAssertEqual(saved, .saved)
+        await engine.setNextRestoreSuspended(true)
+        await engine.setRestoreSessionErrors([TorrentEngineError(kind: .engineFailure)])
+        store.bootstrapRuntimeState()
+        let reached = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
+            await engine.restoreSessionCallCount() == 1
+        }
+        guard reached, store.isRestoringSession else { return XCTFail("Expected a suspended restore") }
+        let prepared = await store.prepareForTermination()
+        XCTAssertTrue(prepared)
+        await store.finishTermination()
+        let shutdowns = await engine.shutdownCallCount()
+        XCTAssertEqual(shutdowns, 1)
+        let atQuit = try RestoreArtifactSample(directories.sessionSnapshotURL)
+        await engine.setNextRestoreSuspended(false)
+        await store.waitForBootstrapForTesting()
+
+        let calls = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(calls.map(\.attemptID), [rows[0].attemptID])
+        XCTAssertEqual(monitor.startCount, 0)
+        XCTAssertEqual(rows.map { store.torrentRecord(for: $0.id)?.status }, [.downloading, .downloading])
+        XCTAssertEqual(try RestoreArtifactSample(directories.sessionSnapshotURL), atQuit)
+        let reader = SessionStore(directories: directories, archiveStore: bundle.archiveStore,
+                                  bookmarkStore: bundle.bookmarkStore, resumeDataStore: bundle.resumeDataStore)
+        let cold = await reader.load(expectsExistingSession: true)
+        XCTAssertEqual(cold.snapshot?.torrents.map(\.attemptID), rows.map(\.attemptID))
+        XCTAssertEqual(cold.snapshot?.torrents.map(\.status), [.downloading, .downloading])
+    }
+
+    func testLateDetachErrorDoesNotChangeTheCompletedRowOrDetachAnotherAfterShutdown() async throws {
+        let engine = FakeTorrentEngine()
+        let rows = ["first", "second"].map { makeTestRecord(infoHash: $0, progress: 0.9, stopAfterDownload: true) }
+        let writer = ControllableSessionDataWriter()
+        let bundle = makeTestStoreBundle(engine: engine, torrents: rows, sessionWriteData: writer.write)
+        let store = bundle.store
+        let root = bundle.rootURL
+        for row in rows { await engine.setHandleActive(true, for: row.id) }
+        await engine.enqueueActiveSnapshots(rows.map {
+            EngineTorrentSnapshot(id: $0.id, status: .completed, progress: 1, metrics: $0.metrics, errorState: nil)
+        })
+        await engine.setNextRemoveSuspended(true)
+        await engine.failNextDetachKeepingHandle()
+        let poll = Task { await store.refreshActiveSnapshotsForTesting() }
+        addTeardownBlock {
+            await engine.setNextRemoveSuspended(false)
+            await poll.value
+            await store.finishTermination()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let reached = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
+            await engine.recordedRemoveCalls().count == 1 && writer.writeCount > 0
+        }
+        guard reached else { return XCTFail("Expected two saved completions and one pending detach") }
+        await store.finishTermination()
+        let atQuit = try RestoreArtifactSample(bundle.directories.sessionSnapshotURL)
+        await engine.setNextRemoveSuspended(false)
+        await poll.value
+        let calls = await engine.recordedRemoveCalls()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(rows.map { store.torrentRecord(for: $0.id)?.status }, [.completed, .completed])
+        XCTAssertEqual(try RestoreArtifactSample(bundle.directories.sessionSnapshotURL), atQuit)
     }
 
     func testQuitDoesNotWaitForAStuckEngine() async {

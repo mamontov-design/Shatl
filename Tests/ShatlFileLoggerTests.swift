@@ -210,11 +210,11 @@ final class ShatlFileLoggerTests: XCTestCase {
         addTeardownBlock { await waits.finish() }
         let recorder = TransitionLogRecorder()
         var host: TransitionSnapshotProbe? = TransitionSnapshotProbe()
-        weak var weakHost = host
+        weak let weakHost = host
         var diagnostics: TorrentTransitionDiagnostics? = TorrentTransitionDiagnostics(
             launchID: "test", isEnabled: { true }, wait: { try await waits.wait($0) }, writeLog: recorder.write
         )
-        weak var weakDiagnostics = diagnostics
+        weak let weakDiagnostics = diagnostics
         diagnostics?.host = host
         diagnostics?.begin(torrentID: UUID(), action: "start", fields: [:])
         let ready = await waitForAsyncCondition { await waits.count == 2 }

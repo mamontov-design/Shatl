@@ -5,7 +5,7 @@ import Foundation
 
 /// How this process was started. Unit tests are hosted in `Shatl.app`, so a
 /// test run also runs `DesktopApplication`; only `.live` may touch the user's session,
-/// preferences, telemetry and Sparkle.
+/// preferences and Sparkle.
 nonisolated enum LaunchMode: Equatable, Sendable {
     #if DEBUG
     case performanceBench

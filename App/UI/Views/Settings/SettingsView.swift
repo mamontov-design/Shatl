@@ -37,11 +37,16 @@ struct SettingsView: View {
                 .tag(SettingsTab.appearance)
 
             #if !DEBUG
-            dataTab
-                .tabItem {
-                    Label("settings.tab.data", systemImage: "chart.bar")
+            if store.preferences.showsUsageStatisticsNotice {
+                DataSettingsTab(content: .init(localeOverride: store.preferences.localeOverride)) {
+                    // Ignore a late click after an explicit switch to another tab.
+                    guard selectedTab == .data else { return }
+                    store.preferences.showsUsageStatisticsNotice = false
+                    if !store.preferences.showsUsageStatisticsNotice { selectedTab = .downloads }
                 }
+                .tabItem { Label("settings.tab.data", systemImage: "chart.bar") }
                 .tag(SettingsTab.data)
+            }
             #endif
 
             aboutTab
@@ -203,10 +208,6 @@ struct SettingsView: View {
         AboutSettingsTab()
     }
 
-    private var dataTab: some View {
-        DataSettingsTab()
-    }
-
     #if DEBUG
     private var debugTab: some View {
         VStack(spacing: 8) {
@@ -357,13 +358,8 @@ struct SettingsView: View {
             panel.directoryURL = URL(fileURLWithPath: store.preferences.defaultDownloadPath, isDirectory: true)
         }
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let bookmarkData = try? url.bookmarkData(
-            options: [.withSecurityScope],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        store.setDefaultDownloadLocation(url, bookmarkData: bookmarkData)
+        let picker = DownloadFolderPicker.system(panel, locale: store.preferences.localeOverride)
+        picker.changeDefault(in: store)
     }
 }
 

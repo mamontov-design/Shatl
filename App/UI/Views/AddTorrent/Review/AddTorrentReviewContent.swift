@@ -478,7 +478,7 @@ struct AddTorrentReviewContent: View {
         waitingMessageTask = nil
 
         if key.isWaiting, lastMessage?.canRetry == true,
-           key.itemID == lastMessage?.itemID {
+           key.itemID == lastMessage?.target.itemID {
             showsWaitingMessage = true
             return
         }
@@ -535,15 +535,29 @@ struct AddTorrentReviewContent: View {
 
     /// The message with its actions, in the middle of the whole window.
     private func messageStage(_ message: ReviewMessage) -> some View {
-        MessageBlockPrimary(
+        // The button bar can reuse a title while lastMessage is still
+        // visible. Check the snapshot on invocation, including Escape.
+        func guarded(_ button: MessageBlockPrimaryButton) -> MessageBlockPrimaryButton {
+            let target = message.target
+            return MessageBlockPrimaryButton(
+                title: button.title, isDisabled: button.isDisabled, lineLimit: button.lineLimit,
+                keyboardShortcut: button.keyboardShortcut, onHover: button.onHover
+            ) {
+                target.perform(in: review, button.action)
+            }
+        }
+        let primary = message.isMagnet ? magnetPrimaryButton(message)
+            : primaryMessageButton(for: message.actions, leadsForward: message.leadsForward)
+        let secondary = message.canRetry
+            ? [review.count > 1 ? nextDownloadButton(leadsForward: message.leadsForward) : closeWindowButton]
+            : secondaryMessageButtons(for: message.actions, leadsForward: message.leadsForward)
+        return MessageBlockPrimary(
             systemImage: message.systemImage,
             title: message.title,
             message: message.message,
             paragraphs: message.paragraphs,
-            primaryButton: message.isMagnet ? magnetPrimaryButton(message) : primaryMessageButton(for: message.actions, leadsForward: message.leadsForward),
-            secondaryButtons: message.canRetry
-                ? [review.count > 1 ? nextDownloadButton(leadsForward: message.leadsForward) : closeWindowButton]
-                : secondaryMessageButtons(for: message.actions, leadsForward: message.leadsForward),
+            primaryButton: primary.map(guarded),
+            secondaryButtons: secondary.map(guarded),
             progress: message.showsProgress ? review.metadataProgress : nil,
             completesProgressBeforeHiding: message.isConfirmation,
             onContentSettled: { symbol in
@@ -697,7 +711,27 @@ struct AddTorrentReviewContent: View {
 
     /// What the window says while it has no files to show. One block for all
     /// of it, so waiting turns into a failure in place.
+    /// The old message can outlive the selection while the next file
+    /// tree is settling. Its buttons still belong to the old draft.
+    struct MessageTarget: Equatable {
+        let itemID: UUID?
+        let draftID: UUID?
+        let failedSaveID: UUID?
+
+        init(_ review: AddTorrentReviewModel) {
+            itemID = review.currentItemID
+            draftID = review.draft?.id
+            failedSaveID = review.currentFailedSave?.failedSaveID
+        }
+
+        func perform(in review: AddTorrentReviewModel, _ action: () -> Void) {
+            guard self == MessageTarget(review) else { return }
+            action()
+        }
+    }
+
     private struct ReviewMessage: Equatable {
+        let target: MessageTarget
         var systemImage: String
         var title: String
         var message: String?
@@ -706,7 +740,6 @@ struct AddTorrentReviewContent: View {
         var showsProgress = false
         var canRetry = false
         var retryArchiveDraftID: UUID?
-        var itemID: UUID?
         var isConfirmation = false
         var actions: AddTorrentReviewMessageActions
         /// Where "Следующая загрузка" / "Предыдущая загрузка" leads, taken
@@ -716,6 +749,7 @@ struct AddTorrentReviewContent: View {
     }
 
     private var reviewMessage: ReviewMessage? {
+        let target = MessageTarget(review)
         let locale = store.preferences.localeOverride
         let reviewState = draft?.reviewState
         // A duplicate whose download is known offers to show it in the list.
@@ -727,7 +761,7 @@ struct AddTorrentReviewContent: View {
         )
 
         if let draft, draft.archiveRetry != nil, let error = draft.errorState {
-            return ReviewMessage(systemImage: "exclamationmark.circle", title: error.title, message: error.message,
+            return ReviewMessage(target: target, systemImage: "exclamationmark.circle", title: error.title, message: error.message,
                                  isMagnet: true, canRetry: true, retryArchiveDraftID: draft.id,
                                  actions: actions, leadsForward: review.hasNext)
         }
@@ -742,6 +776,7 @@ struct AddTorrentReviewContent: View {
                 default: "point.3.connected.trianglepath.dotted"
                 }
                 return ReviewMessage(
+                    target: target,
                     systemImage: symbol,
                     title: L10n.string("add_torrent.review.metadata.\(phase).title", localeOverride: locale),
                     message: L10n.string("add_torrent.review.metadata.\(phase).message", localeOverride: locale),
@@ -752,6 +787,7 @@ struct AddTorrentReviewContent: View {
             if reviewState == .ready, magnetPresentation != nil, magnetInput.itemID == presentedMagnetID {
                 if magnetPresentation == .received {
                     return ReviewMessage(
+                        target: target,
                         systemImage: "checkmark.circle",
                         title: L10n.string("add_torrent.review.metadata.received.title", localeOverride: locale),
                         message: L10n.string("add_torrent.review.metadata.received.message", localeOverride: locale),
@@ -765,6 +801,7 @@ struct AddTorrentReviewContent: View {
                 let phase = error.kind == .noConnection ? "offline_error"
                     : review.startedReceivingMetadata ? "stalled" : "timeout"
                 return ReviewMessage(
+                    target: target,
                     systemImage: error.kind == .noConnection ? "wifi.slash" : "exclamationmark.circle",
                     title: (review.count > 1 ? error.titleAmongSeveral : nil) ?? error.title,
                     message: phase == "offline_error" ? nil
@@ -773,7 +810,7 @@ struct AddTorrentReviewContent: View {
                         "add_torrent.review.metadata.\(phase == "offline_error" ? "reconnect" : "retry").message",
                         localeOverride: locale
                     )],
-                    isMagnet: true, canRetry: true, itemID: review.currentItemID,
+                    isMagnet: true, canRetry: true,
                     actions: actions, leadsForward: review.hasNext
                 )
             }
@@ -783,6 +820,7 @@ struct AddTorrentReviewContent: View {
         case .ready?:
             guard let draft, draft.files.isEmpty else { return nil }
             return ReviewMessage(
+                target: target,
                 systemImage: "tray",
                 title: L10n.string("add_torrent.review.no_files.title", localeOverride: locale),
                 message: L10n.string("add_torrent.review.no_files.message", localeOverride: locale),
@@ -794,6 +832,7 @@ struct AddTorrentReviewContent: View {
             // Only a magnet link waits for peers; a file is read at once.
             let waitsForPeers = draft?.source.rawValue.hasPrefix("magnet:") ?? false
             return ReviewMessage(
+                target: target,
                 systemImage: "doc.text.magnifyingglass",
                 title: L10n.string("add_torrent.review.loading.title", localeOverride: locale),
                 message: waitsForPeers
@@ -814,6 +853,7 @@ struct AddTorrentReviewContent: View {
             let titleAmongSeveral = isAmongSeveral ? errorState?.titleAmongSeveral : nil
             let message = textAmongSeveral ?? errorState?.message ?? ""
             return ReviewMessage(
+                target: target,
                 systemImage: errorState?.kind == .noConnection ? "wifi.slash" : "exclamationmark.circle",
                 title: titleAmongSeveral
                     ?? errorState?.title
@@ -825,6 +865,7 @@ struct AddTorrentReviewContent: View {
 
         case .none:
             return ReviewMessage(
+                target: target,
                 systemImage: "hourglass",
                 title: L10n.string("add_torrent.review.preparing.title", localeOverride: locale),
                 message: L10n.string("add_torrent.review.preparing.message", localeOverride: locale),
@@ -838,8 +879,12 @@ struct AddTorrentReviewContent: View {
         if message.isConfirmation { return nil }
         let locale = store.preferences.localeOverride
         if let id = message.retryArchiveDraftID {
-            return MessageBlockPrimaryButton(title: L10n.string("session.persistence.quit_dialog.retry", localeOverride: locale)) {
-                Task { await store.retryArchiveConfirmation(draftID: id) }
+            let failure = message.target.failedSaveID
+            let title = failure == nil
+                ? L10n.string("session.persistence.quit_dialog.retry", localeOverride: locale)
+                : L10n.string("torrent.action.retry", localeOverride: locale)
+            return MessageBlockPrimaryButton(title: title) {
+                Task { await store.retryArchiveConfirmation(draftID: id, failedSaveID: failure) }
             }
         }
         if message.canRetry {
@@ -1714,6 +1759,7 @@ struct AddTorrentReviewContent: View {
 
     private var settingsTabContent: some View {
         let itemID = review.currentItemID
+        let folderTarget = MessageTarget(review)
         return AddTorrentReviewParametersView(
             localeOverride: store.preferences.localeOverride,
             displayedFolderName: displayedFolderName,
@@ -1745,8 +1791,10 @@ struct AddTorrentReviewContent: View {
                 set: { store.updateDraftRemovesAfterDownload($0) }
             ),
             aliasFocus: $isAliasFocused,
-            onChooseSavePath: presentSavePathPicker,
-            onSetSavePathAsDefault: setSuggestedSavePathAsDefault,
+            onChooseSavePath: { presentSavePathPicker(for: folderTarget) },
+            onSetSavePathAsDefault: {
+                folderTarget.perform(in: review) { setSuggestedSavePathAsDefault() }
+            },
             onAliasEscape: {
                 guard isAliasFocused else { return .ignored }
                 isAliasFocused = false
@@ -1952,7 +2000,7 @@ struct AddTorrentReviewContent: View {
         sameDiskFolders = folders
     }
 
-    private func presentSavePathPicker() {
+    private func presentSavePathPicker(for target: MessageTarget) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -1965,12 +2013,7 @@ struct AddTorrentReviewContent: View {
             panel.directoryURL = URL(fileURLWithPath: draft.suggestedSavePath, isDirectory: true)
         }
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let bookmarkData = try? url.bookmarkData(
-            options: [.withSecurityScope],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        store.updateDraftSaveLocation(url, bookmarkData: bookmarkData)
+        let picker = DownloadFolderPicker.system(panel, locale: store.preferences.localeOverride)
+        picker.changeDraft(in: store, target: target)
     }
 }

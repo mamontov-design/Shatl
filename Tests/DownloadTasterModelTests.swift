@@ -666,6 +666,101 @@ final class DownloadTasterModelTests: XCTestCase {
         }
     }
 
+    func testGapAtFirstWinningPollNeedsFreshWindowsAndDoesNotCountAsALoss() {
+        for missingOwner in [false, true] {
+            var f = Fixture()
+            f.reachIdleProbe()
+            let firstVerdict = f.time + 50
+            while f.time < firstVerdict - 5 { XCTAssertNil(f.tick(trial: 2_000_000)) }
+            // Only the participant with unreliable remaining bytes loses the comparison sample.
+            XCTAssertNil(f.tick(weak: missingOwner ? nil : 0, trial: missingOwner ? 2_000_000 : nil,
+                                weakRemaining: missingOwner ? nil : 800_000_000_000,
+                                trialRemaining: missingOwner ? 800_000_000_000 : nil))
+            XCTAssertEqual(f.model.activeProbeCandidate, f.challenger)
+            XCTAssertNil(f.model.lastEvaluation)
+            let fresh = firstVerdict + (missingOwner ? 45 : 50)
+            while f.time < fresh - 5 { XCTAssertNil(f.tick(trial: 2_000_000)) }
+            XCTAssertEqual(f.tick(trial: 2_000_000), .keep(incumbent: f.incumbent, candidate: f.challenger))
+            XCTAssertEqual(f.model.lastEvaluation?.retryDelaySeconds, 120)
+        }
+    }
+
+    func testOnlyTheUnconfirmedPairCanResumeAndARealLossKeepsItsPenalty() {
+        for ownerInterrupted in [true, false] {
+            var f = Fixture()
+            f.reachIdleProbe()
+            let proposed = f.time + 50
+            while f.time < proposed - 5 { XCTAssertNil(f.tick(trial: 2_000_000)) }
+            let win = Decision.keep(incumbent: f.incumbent, candidate: f.challenger)
+            XCTAssertEqual(f.tick(trial: 2_000_000), win)
+            f.model.withdrawExchange(incumbent: f.neighbour, candidate: f.challenger,
+                                      interrupted: [f.neighbour], resumeProbe: true)
+            XCTAssertNil(f.model.activeProbeCandidate)
+            XCTAssertEqual(f.model.lastEvaluation?.retryDelaySeconds, 120)
+
+            f.model.withdrawExchange(incumbent: f.incumbent, candidate: f.challenger,
+                                      interrupted: [ownerInterrupted ? f.incumbent : f.challenger], resumeProbe: true)
+            // Neither a duplicate withdrawal nor an old confirmation can end the resumed probe.
+            f.model.withdrawExchange(incumbent: f.incumbent, candidate: f.challenger,
+                                      interrupted: [f.incumbent, f.challenger], resumeProbe: false)
+            f.model.confirmAppliedExchange(incumbent: f.incumbent, candidate: f.challenger, now: Double(f.time))
+            XCTAssertEqual(f.model.activeProbeCandidate, f.challenger)
+            XCTAssertNil(f.model.lastEvaluation)
+            let fresh = proposed + (ownerInterrupted ? 45 : 50)
+            while f.time < fresh - 5 { XCTAssertNil(f.tick(trial: 2_000_000)) }
+            XCTAssertEqual(f.tick(trial: 2_000_000), win)
+            f.model.confirmAppliedExchange(incumbent: f.incumbent, candidate: f.challenger, now: Double(f.time))
+            f.model.withdrawExchange(incumbent: f.incumbent, candidate: f.challenger,
+                                      interrupted: [f.incumbent], resumeProbe: true)
+            XCTAssertNil(f.model.activeProbeCandidate)
+            XCTAssertEqual(f.model.lastEvaluation?.retryDelaySeconds, 120)
+            let waiting = [Candidate(id: f.incumbent, fifoOrder: 0)]
+            XCTAssertTrue(f.model.hintShortlist(from: waiting, now: Double(f.time + 119)).isEmpty)
+            XCTAssertEqual(f.model.hintShortlist(from: waiting, now: Double(f.time + 120)), [f.incumbent])
+        }
+    }
+
+    func testEndingARevokedTrialPreservesOtherSamplesAndTheOrdinaryPause() {
+        var f = Fixture()
+        f.reachIdleProbe()
+        let end = f.time + 50
+        while f.time < end - 5 { XCTAssertNil(f.tick(trial: 2_000_000)) }
+        XCTAssertEqual(f.tick(trial: 2_000_000), .keep(incumbent: f.incumbent, candidate: f.challenger))
+        f.model.withdrawExchange(incumbent: f.incumbent, candidate: f.challenger,
+                                  interrupted: [f.challenger], resumeProbe: false)
+        XCTAssertNil(f.model.lastEvaluation)
+        XCTAssertNil(f.model.activeProbeCandidate)
+        let pair = [Candidate(id: f.incumbent, fifoOrder: 0), Candidate(id: f.challenger, fifoOrder: 1)]
+        XCTAssertEqual(f.model.hintShortlist(from: pair, now: Double(end)), [f.incumbent, f.challenger])
+
+        // A departing neighbour takes its measured rate to the bench only if
+        // its last poll was at most 30 seconds ago. Even one lost poll matters.
+        let fresh = Candidate(id: UUID(), fifoOrder: 0, seeds: 100)
+        let waiting = [fresh, Candidate(id: f.neighbour, fifoOrder: 1)]
+        for delay in [30, 31] {
+            var model = f.model
+            let now = Double(end + delay)
+            XCTAssertNil(model.observe(now: now, active: [], waiting: waiting, limit: 2, profile: .balanced))
+            XCTAssertEqual(model.peekNextAdmission(from: waiting, now: now), delay == 30 ? f.neighbour : fresh.id)
+        }
+        while f.time < end + 115 { XCTAssertNil(f.tick(waiters: [fresh])) }
+        XCTAssertEqual(f.tick(waiters: [fresh]), .begin(incumbent: f.incumbent, candidate: fresh.id))
+    }
+
+    func testWithdrawDoesNotCancelThePenaltyForAnActualFailedProbe() {
+        var f = Fixture()
+        f.reachIdleProbe()
+        f.finishSilentProbe()
+        f.model.withdrawExchange(incumbent: f.incumbent, candidate: f.challenger,
+                                  interrupted: [f.challenger], resumeProbe: true)
+        XCTAssertNil(f.model.activeProbeCandidate)
+        XCTAssertEqual(f.model.lastEvaluation?.reason, .noPayloadBeforeDeadline)
+        XCTAssertEqual(f.model.lastEvaluation?.retryDelaySeconds, 120)
+        let candidate = [Candidate(id: f.challenger, fifoOrder: 1)]
+        XCTAssertTrue(f.model.hintShortlist(from: candidate, now: Double(f.time + 119)).isEmpty)
+        XCTAssertEqual(f.model.hintShortlist(from: candidate, now: Double(f.time + 120)), [f.challenger])
+    }
+
     func testOrbitRestartsTheSilentClockAfterMissingSamplesOrLongPollingGaps() {
         var missing = Fixture()
         while missing.time < 50 { XCTAssertNil(missing.tick()) }

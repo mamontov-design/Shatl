@@ -19,11 +19,11 @@ nonisolated enum RelativeDateFormatter {
         formatter.timeZone = calendar.timeZone
         formatter.setLocalizedDateFormatFromTemplate(calendar.component(.year, from: date) == calendar.component(.year, from: now) ? "d MMMM" : "d MMMM y")
         let absolute = formatter.string(from: date)
-        let age = UsageTelemetryReportAge.age(sentAt: date, now: now, calendar: calendar)
+        let age = RelativeDateAge.age(sentAt: date, now: now, calendar: calendar)
         return L10n.format("automatic_quit.receipt.earlier", localeOverride: localeOverride,
                            defaultValue: "%@ (%@)", ageText(age, localeOverride: localeOverride), absolute)
     }
-    static func ageText(_ age: UsageTelemetryReportAge, localeOverride: LocaleOverride) -> String {
+    static func ageText(_ age: RelativeDateAge, localeOverride: LocaleOverride) -> String {
         let components: DateComponents
         switch age {
         case .weeks(1):
@@ -50,5 +50,43 @@ nonisolated enum RelativeDateFormatter {
         formatter.locale = L10n.locale(for: localeOverride)
         formatter.unitsStyle = .full
         return formatter.localizedString(from: components)
+    }
+}
+
+/// Elapsed calendar time, from three days on, in the largest
+/// whole unit, always rounded down: days up to a week, then weeks up to a
+/// month, months (with half a year as its own step) up to a year, years
+/// (with a year and a half as its own step). Months count by the calendar.
+nonisolated enum RelativeDateAge: Equatable {
+    /// 3 to 6.
+    case days(Int)
+    /// 1 to 3.
+    case weeks(Int)
+    /// 1 to 5 and 7 to 11.
+    case months(Int)
+    case halfYear
+    /// 1, then 2 and on.
+    case years(Int)
+    case yearAndHalf
+
+    static func age(sentAt: Date, now: Date, calendar: Calendar) -> RelativeDateAge {
+        let start = calendar.startOfDay(for: sentAt)
+        let end = calendar.startOfDay(for: now)
+        let parts = calendar.dateComponents([.year, .month], from: start, to: end)
+        let months = max(0, (parts.year ?? 0) * 12 + (parts.month ?? 0))
+
+        switch months {
+        case 0:
+            let days = max(0, calendar.dateComponents([.day], from: start, to: end).day ?? 0)
+            return days < 7 ? .days(days) : .weeks(min(3, days / 7))
+        case 6:
+            return .halfYear
+        case 1..<12:
+            return .months(months)
+        case 18..<24:
+            return .yearAndHalf
+        default:
+            return .years(months / 12)
+        }
     }
 }

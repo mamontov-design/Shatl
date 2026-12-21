@@ -4,6 +4,8 @@
 "common.choose" = "Choose";
 "common.ok" = "OK";
 "common.cancel" = "Cancel";
+"folder.picker.failure.title" = "Couldn’t remember the selected folder";
+"folder.picker.failure.message" = "Couldn’t save access to this folder. Click “Retry” or cancel and choose a different folder.";
 "common.delete" = "Delete";
 "common.or" = "Or";
 
@@ -49,6 +51,29 @@
 "session.load.unreadable.message" = "The saved download list is damaged or unavailable. Your downloaded files are still on disk. If you start with an empty list, the previous list will be deleted permanently.";
 "session.load.unsupported.title" = "Couldn’t open the download list.";
 "session.load.unsupported.message" = "The list was saved by a different version of Shatl. Install the latest version, and the list will open. Your downloaded files are still on disk. If you start with an empty list, the saved list will be deleted.";
+"session.stop.disk_wait.title" = "Stopping is taking longer than usual";
+"session.stop.disk_wait.message" = "The disk may not be ready yet. Check the connection or wait a little longer.";
+"session.persistence.unconfirmed.title" = "Couldn’t verify whether changes were saved";
+"session.persistence.unconfirmed.message" = "The folder containing the download list may be inaccessible. Click “Check Again”.";
+"session.persistence.quit_dialog.unconfirmed_message" = "The folder containing the download list may be inaccessible. If you quit now, some downloads may revert to their previous state the next time you open the app.";
+"session.persistence.stop_unconfirmed.title" = "Couldn’t verify whether the download stopped";
+"session.persistence.stops_unconfirmed.title" = "Couldn’t verify whether all downloads stopped";
+"session.persistence.stop_changed.title" = "Download status changed";
+"session.persistence.stop_changed.message" = "The download changed status while the list was being checked. Review the download card and click “Stop” again if needed.";
+"session.persistence.stops_changed.title" = "Some downloads changed status";
+"session.persistence.stops_changed.message" = "Review the download cards and click “Stop” again if needed.";
+"session.persistence.stop.title" = "The download didn’t stop";
+"session.persistence.stop.named_title" = "Couldn’t stop the download “%@”";
+"session.persistence.stops.title.one" = "Couldn’t stop %lld download";
+"session.persistence.stops.title.other" = "Couldn’t stop %lld downloads";
+"session.persistence.stop.message" = "Couldn’t save changes to the download list. Check the available disk space and your access to the folder containing the list. Then click “Check Again” and try stopping the transfer again.";
+"session.persistence.full.title" = "Couldn’t save the download list";
+"session.persistence.full.message" = "There isn’t enough space on the disk. Free up space and click “Check Again”.";
+"session.persistence.stop_full.message" = "There isn’t enough space on the disk to save the download list. Free up space and stop the download again.";
+"session.persistence.stops_full.message" = "There isn’t enough space on the disk to save the download list. Free up space and stop these downloads again.";
+"session.persistence.full.named_message" = "There isn’t enough space on the disk “%@”. Free up space and click “Check Again”.";
+"session.persistence.stop_full.named_message" = "There isn’t enough space on the disk “%@” to save the download list. Free up space and stop the download again.";
+"session.persistence.stops_full.named_message" = "There isn’t enough space on the disk “%@” to save the download list. Free up space and stop these downloads again.";
 "session.persistence.save_failed.title" = "Can’t save changes";
 "session.persistence.background_failed.message" = "The disk is full or the data folder can’t be accessed. Free up space and click Check Again.";
 "session.persistence.line.check_again" = "Check Again";
@@ -76,8 +101,6 @@
 "session.persistence.change_folder_failed.message" = "Access to the selected folder couldn’t be saved. The download still uses its previous folder. Check the available disk space and write permissions, then click “Download to Another Folder…”.";
 
 "onboarding.action.next" = "Next";
-"onboarding.action.not_now" = "Not Now";
-"onboarding.action.help_development" = "Help Improve";
 "onboarding.action.close" = "Close";
 "onboarding.action.settings" = "Settings";
 "onboarding.action.get_started" = "Get Started";
@@ -88,8 +111,6 @@
 "onboarding.expanded_card.description.prefix" = "Click the ";
 "onboarding.expanded_card.description.suffix" = " button in the top-right corner to see more data: seeds, peers, size, and upload. Click it again to collapse the card.";
 "onboarding.expanded_card.demo_title" = "What a download looks like";
-"onboarding.data.title" = "Share Anonymous Statistics?";
-"onboarding.data.description" = "You can help understand whether Shatl is useful to people. A report is sent no more than once a week.";
 "onboarding.done.title" = "All Set.";
 "onboarding.done.description" = "Also available in Settings:";
 "onboarding.done.metrics.caption" = "Choose how numbers appear: rounded or exact.";
@@ -110,10 +131,12 @@
 "torrent.action.download_to_another_folder" = "Download to Another Folder…";
 "torrent.action.recheck_folder" = "Check Again";
 "torrent.action.checking" = "Checking…";
+"torrent.action.retry_stop" = "Stop Again";
 "torrent.action.retry" = "Retry";
 "torrent.action.starting" = "Starting…";
 
 "torrent.status.downloading" = "Downloading";
+"torrent.status.stopping" = "Stopping…";
 "torrent.status.stopped" = "Stopped";
 "torrent.status.saved" = "Saved";
 "torrent.status.seeding" = "Seeding";
@@ -150,12 +173,15 @@
 "torrent.error.missing_content.single.named_message" = "The file of this download isn’t in the “%@” folder—it may have been moved, renamed, or deleted. Download it again or remove the download from the list.";
 "torrent.error.missing_content.single.notification" = "It may have been moved, renamed, or deleted. You can download it again from the download list.";
 "torrent.error.save_path_unavailable.title" = "Download folder is unavailable";
+"torrent.error.folder_unconfirmed.message" = "Couldn’t verify the download folder. It may have been moved or replaced. Check the folder again or choose another one.";
 "torrent.error.save_path_unavailable.message" = "The download folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
 "torrent.error.save_path_unavailable.named_message" = "The “%@” folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
+"torrent.error.save_path_unavailable.volume_message" = "The drive “%@” is unavailable. Connect it and click “Check Again” or download to another folder";
 "torrent.error.save_path_unavailable.notification" = "The disk it’s on may be disconnected. You can check the folder again or choose another one in the download list.";
 "torrent.error.archive_identity.message" = "The saved torrent details could not be matched to this download. Remove the download from the list and add the original .torrent file or magnet link again.";
 "torrent.error.not_found.title" = "Download unavailable";
 "torrent.error.not_found.message" = "So that a download can continue after a restart, details of its torrent are kept on your Mac. They’re gone, so this download can’t continue. Remove it from the list and add the .torrent file or magnet link again.";
+"torrent.error.stop_unconfirmed.message" = "Couldn’t confirm that the download stopped. Data may still be transferring. Try stopping the download again.";
 "torrent.error.runtime.title" = "Download stopped";
 "torrent.error.runtime.disk_full.message" = "The disk ran out of space, and the download stopped. Free up space and retry.";
 "torrent.error.runtime.disk_full.named_message" = "The disk with the “%@” folder ran out of space, and the download stopped. Free up space and retry.";
@@ -186,21 +212,37 @@
 "remove_dialog.choice.several.title.one" = "Delete %lld download?";
 "remove_dialog.choice.several.title.other" = "Delete %lld downloads?";
 "remove_dialog.choice.several.message" = "If you remove them from the list only, the downloaded files stay on disk. If you delete them with files, the files will be deleted from disk permanently.";
+"remove_dialog.choice.partial.message" = "The files will stay on disk. To review them in Finder, open the download folders before removing the downloads from the list.";
 "remove_dialog.delete_with_files.several.title.one" = "Delete %lld download with files?";
 "remove_dialog.delete_with_files.several.title.other" = "Delete %lld downloads with files?";
 "remove_dialog.delete_with_files.several.message" = "The downloads will leave the list, and their files will be deleted from disk permanently—they won’t go to the Trash.";
 "add_torrent.cancel.title" = "Delete “%@”?";
 "add_torrent.cancel.message" = "The download is still being added. If you delete it now, adding stops—to download it, you’ll need to add the .torrent file or magnet link again.";
 
+"payload_deletion.detach_failed.title" = "Couldn’t confirm that the download stopped";
+"payload_deletion.detach_failed_group.title" = "Couldn’t confirm that all downloads stopped";
+"payload_deletion.detach_failed.message" = "The download was removed from the list. Data transfer may continue. Quit Shatl before deleting any files.";
+"payload_deletion.detach_failed_group.message" = "The downloads were removed from the list. Data transfer may continue. Quit Shatl before deleting any files.";
+"payload_deletion.checked.message" = "The download was removed from the list after verification. The files are still on disk. Open the folder manually.";
+"payload_deletion.checked_group.message" = "The downloads were removed from the list after verification. The files are still on disk. Open the folder manually.";
 "payload_deletion.files_not_deleted.title" = "Files were not deleted";
+"payload_deletion.protected.title" = "Some files remain on disk";
+"payload_deletion.protected.message" = "The download was removed from the list. Files that other downloads may need were left in place.";
+"payload_deletion.protected_group.message" = "The downloads were removed from the list. Files that other downloads may need were left in place.";
 "payload_deletion.partial_failure.title.one" = "%lld file wasn’t deleted";
 "payload_deletion.partial_failure.title.other" = "%lld files weren’t deleted";
 "payload_deletion.partial_failure.message" = "The download was removed from the list, but these files can’t be accessed or were changed after downloading. You can delete them in Finder.";
-"payload_deletion.cleanup_failure.title" = "Empty folders remain";
+"payload_deletion.cleanup_failure.title" = "Couldn’t verify the download folder";
 "payload_deletion.engine_stop_failed.message" = "The download was removed from the list, but its files are still on disk: it couldn’t be stopped safely before deletion. You can delete them in Finder.";
 "payload_deletion.unresolved.message" = "The download was removed from the list, but its files are still on disk: it wasn’t possible to tell exactly which files belong to it. You can delete them in Finder.";
 "payload_deletion.safety_refused.message" = "The download was removed from the list, but its files are still on disk: they were changed after downloading, so deleting them automatically isn’t safe. You can delete them in Finder.";
-"payload_deletion.cleanup_failure.message" = "The download’s files were deleted, but a few empty folders remain: they can’t be accessed or were changed. You can delete them in Finder.";
+"payload_deletion.cleanup_failure.message" = "The download was removed from the list. The folder may have changed or become inaccessible. If you’re unsure which files belong to the download, leave them in place.";
+"payload_deletion.verification_failed.message" = "The download was removed from the list. Couldn’t verify that the files and folder were unchanged. If in doubt, leave the files in place.";
+"payload_deletion.verification_and_removal_failed.message" = "The download was removed from the list. Some files couldn’t be verified and others couldn’t be deleted. They may be inaccessible. If in doubt, leave the files in place.";
+"payload_deletion.several_verification.title" = "Files may still be on disk";
+"payload_deletion.several_verification.message" = "The downloads were removed from the list. Some files couldn’t be verified or deleted. The folders may have changed or become inaccessible. If you’re unsure which files belong to these downloads, leave them in place.";
+"payload_deletion.several_folders.title" = "Couldn’t verify the download folders";
+"payload_deletion.several_folders.message" = "The downloads were removed from the list. The folders may have changed or become inaccessible. If you’re unsure which files belong to these downloads, leave them in place.";
 "payload_deletion.several.title" = "Some files weren’t deleted";
 "payload_deletion.several.message" = "The downloads were removed from the list, but some of their files or folders are still on disk: they can’t be accessed, were changed after downloading, or a download couldn’t be stopped safely. You can delete them in Finder.";
 
@@ -310,6 +352,8 @@
 "add_torrent.error.duplicate.named_message" = "The download “%@” is already in the list. The same file or link may have been opened before. There’s no need to add it again—close this window and find the download in the list.";
 "add_torrent.error.duplicate.in_list.message" = "This download is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
 "add_torrent.error.duplicate.in_list.named_message" = "The download “%@” is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
+"add_torrent.error.list_save.title" = "Couldn’t save the download to the list";
+"add_torrent.error.list_save.message" = "Check that you have enough free space and can write to the folder containing the download list. Then click “Retry”.";
 "add_torrent.error.archive.message" = "The .torrent file for this download could not be saved. Check that the disk has free space and that you can write to the data folder, then save again.";
 "add_torrent.error.generic.title" = "Couldn’t prepare the download.";
 "add_torrent.error.generic.title.several" = "Couldn’t prepare “%@”.";
@@ -340,36 +384,16 @@
 "menu.debug.runtime_error.files_missing" = "Files Missing";
 "menu.debug.runtime_error.other" = "Internal Error";
 
-"settings.data.section" = "Usage statistics";
-"settings.data.help_development" = "Send anonymous statistics";
-"settings.data.sent_data" = "Data to be sent";
-"settings.data.sent_data.description" = "See what a report contains";
-"settings.data.sent_data.show" = "Show";
-"settings.data.status.never_sent.enabled" = "No report has been sent yet.";
-"settings.data.status.never_sent.disabled" = "No reports have been sent: sending is off.";
-"settings.data.status.sent_today.enabled" = "Last report sent today.";
-"settings.data.status.sent_today.disabled" = "Last report sent today. Sending is off.";
-"settings.data.status.sent_yesterday.enabled" = "Last report sent yesterday.";
-"settings.data.status.sent_yesterday.disabled" = "Last report sent yesterday. Sending is off.";
-"settings.data.status.sent_two_days_ago.enabled" = "Last report sent the day before yesterday.";
-"settings.data.status.sent_two_days_ago.disabled" = "Last report sent the day before yesterday. Sending is off.";
-"settings.data.status.sent_earlier.enabled" = "Last report sent %@ (%@).";
-"settings.data.status.sent_earlier.disabled" = "Last report sent %@ (%@). Sending is off.";
+"settings.data.retirement.title" = "Launch statistics are no longer collected.";
+"settings.data.retirement.message" = "Your support showed that Shatl has found its audience. There’s no longer a need to collect launch statistics.";
+"settings.data.retirement.thanks" = "If you chose to share your statistics, thank you very much!";
+"settings.data.retirement.deleted" = "All previously received reports were deleted from the server on %@.";
+"settings.data.retirement.hide" = "Hide the “Data” Tab";
 "settings.data.status.age.week" = "a week ago";
 "settings.data.status.age.month" = "a month ago";
 "settings.data.status.age.half_year" = "half a year ago";
 "settings.data.status.age.year" = "a year ago";
 "settings.data.status.age.year_and_half" = "a year and a half ago";
-"settings.data.collects.title" = "Sent:";
-"settings.data.collects.launch_count" = "Launch count";
-"settings.data.collects.app_version" = "App version";
-"settings.data.collects.interface_language" = "Interface language";
-"settings.data.does_not_collect.title" = "Not sent:";
-"settings.data.does_not_collect.torrents_and_links" = "Torrents and links";
-"settings.data.does_not_collect.file_names_and_paths" = "File names and paths";
-"settings.data.does_not_collect.file_contents" = "File contents";
-"settings.data.caption" = "Statistics show how many people use Shatl—this helps decide whether to keep supporting the app and releasing updates.";
-"settings.data.caption.technical" = "A report also includes a random installation identifier and the reporting week—they combine weekly reports into overall statistics.";
 
 "settings.downloads.performance.section" = "Performance mode";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -535,6 +559,17 @@
 "settings.behavior.remove_torrent.permanently" = "Delete permanently";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "The file “%@” was left in place";
+"original_removal.kept.count.one" = "%d file was left in place";
+"original_removal.kept.count.few" = "%d files were left in place";
+"original_removal.kept.count.many" = "%d files were left in place";
+"original_removal.kept.count.other" = "%d files were left in place";
+"original_removal.kept.otherDownload.one" = "The download was added. Another download needs this file.";
+"original_removal.kept.otherDownload.several" = "The downloads were added. Other downloads need these files.";
+"original_removal.kept.addedDownload.one" = "The download was added. The new download needs this file.";
+"original_removal.kept.addedDownload.several" = "The downloads were added. The new downloads need these files.";
+"original_removal.kept.unconfirmedRemoval.one" = "The download was added. We couldn’t verify that this file could be deleted without losing data.";
+"original_removal.kept.unconfirmedRemoval.several" = "The downloads were added. We couldn’t verify that these files could be deleted without losing data.";
 "original_removal.title.trash.one" = "Couldn’t move the .torrent file to Trash";
 "original_removal.title.trash.several" = "Couldn’t move the .torrent files to Trash";
 "original_removal.title.permanently.one" = "Couldn’t delete the .torrent file";

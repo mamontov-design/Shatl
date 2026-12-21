@@ -77,7 +77,8 @@ nonisolated enum TransferSpeedLevel: Int, CaseIterable, Comparable, Sendable {
 /// in bursts, and a badge that followed every second would flicker, so the
 /// state waits. A transfer that has not moved yet is looking for its first
 /// peers and stands after 10 seconds without speed; one that has moved,
-/// after 5. It wakes once speed has held for 3.
+/// after 5. Advancing download progress wakes the card immediately.
+/// Speed alone must hold for 3 seconds.
 ///
 /// The state remembers only when speed went or came, not how long it has
 /// been, so it changes at those moments alone and an idle card is not
@@ -94,13 +95,13 @@ nonisolated struct TransferActivity: Equatable, Sendable {
     /// When speed came back, while the transfer still stands.
     private var movingSince: ContinuousClock.Instant?
 
-    func following(bytesPerSecond: Int64, at now: ContinuousClock.Instant) -> TransferActivity {
+    func following(bytesPerSecond: Int64, at now: ContinuousClock.Instant, progressAdvanced: Bool = false) -> TransferActivity {
         var next = self
-        if bytesPerSecond > 0 {
+        if bytesPerSecond > 0 || progressAdvanced {
             next.quietSince = nil
             if next.isIdle {
                 let since = next.movingSince ?? now
-                if since.duration(to: now) >= Self.wakeDelay {
+                if progressAdvanced || since.duration(to: now) >= Self.wakeDelay {
                     next.isIdle = false
                     next.movingSince = nil
                 } else {
@@ -265,9 +266,11 @@ nonisolated struct TransferSpeedLevels: Equatable, Sendable {
 
     /// The levels for new metrics that follow these. A download that stands
     /// shows no speed, and its next speed starts afresh.
-    func following(_ metrics: TorrentMetrics, at now: ContinuousClock.Instant) -> TransferSpeedLevels {
+    func following(
+        _ metrics: TorrentMetrics, at now: ContinuousClock.Instant, downloadAdvanced: Bool = false
+    ) -> TransferSpeedLevels {
         let speed = metrics.downloadSpeedBytesPerSecond
-        let activity = downloadActivity.following(bytesPerSecond: speed, at: now)
+        let activity = downloadActivity.following(bytesPerSecond: speed, at: now, progressAdvanced: downloadAdvanced)
         let level: TransferSpeedLevel?
         let shown: ShownDownload?
         if activity.isIdle {

@@ -139,9 +139,9 @@ final class DownloadQueuePolicyTests: XCTestCase {
 
     func testRecoveriesWaitBehindOccupiedSlotsAndFreshAttemptForgetsPriorProgress() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let destination = root.appendingPathComponent("New")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
         try Data("contents".utf8).write(to: root.appendingPathComponent("test-file.bin"))
         let issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
                                           statusBeforeIssue: .downloading, debugReason: nil)
@@ -158,14 +158,26 @@ final class DownloadQueuePolicyTests: XCTestCase {
         let engine = FakeTorrentEngine()
         let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(),
                                          torrents: active + [retry, folder, fresh], preferences: preferences)
-        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let testRoot = bundle.rootURL
+        let bookmarks = bundle.bookmarkStore
+        let store = bundle.store
+        let freshID = fresh.id
+        addTeardownBlock {
+            if let current = await store.torrentRecord(for: freshID)?.bookmarkID {
+                _ = await bookmarks.retireBookmark(for: current)
+            }
+            _ = await bookmarks.retireBookmark(for: freshID)
+            try? FileManager.default.removeItem(at: testRoot)
+        }
         for record in [retry, folder, fresh] {
             let url = try await bundle.archiveStore.destinationURL(for: record.id)
             try Data("archive".utf8).write(to: url)
         }
-        let store = bundle.store
         // The previous attempt has a perfectly valid bookmark to the old folder.
         await bundle.bookmarkStore.saveBookmark(for: fresh.id, url: root)
+        let previous = try RestoreArtifactSample(
+            bundle.directories.bookmarksDirectoryURL.appendingPathComponent("\(fresh.id.uuidString).bookmark")
+        )
         let resumeURL = bundle.directories.resumeDataDirectoryURL
             .appendingPathComponent("\(fresh.id.uuidString).fastresume")
         try bundle.directories.ensureSessionDirectories()
@@ -190,7 +202,7 @@ final class DownloadQueuePolicyTests: XCTestCase {
         XCTAssertEqual(queued.map(\.progress), [0.4, 0.4, 0])
         let new = try XCTUnwrap(queued.last)
         XCTAssertNotEqual(new.attemptID, fresh.attemptID)
-        XCTAssertEqual(new.canonicalSavePath, destination.path)
+        XCTAssertEqual(new.canonicalSavePath, NSString(string: destination.path).standardizingPath)
         XCTAssertTrue(new.hasUnstartedQueuePayload)
         XCTAssertNil(new.resumeCheckpointedAt)
         XCTAssertNil(new.resumeCheckpointProgress)
@@ -203,16 +215,31 @@ final class DownloadQueuePolicyTests: XCTestCase {
         XCTAssertEqual(stored.hasUnstartedQueuePayload, true)
         XCTAssertEqual(stored.attemptID, new.attemptID)
 
-        // Recreate the crash boundary after the new session commit and before
-        // obsolete artifact cleanup. A cold reader must resolve only the new key.
+        // Both files survive the commit. Only the new key can guide a cold reader.
         let newKey = try XCTUnwrap(stored.destinationBookmarkID)
-        await bundle.bookmarkStore.saveBookmark(for: fresh.id, url: root)
+        XCTAssertNotEqual(newKey, fresh.id)
+        let previousRetired = await bookmarks.isRetired(fresh.id)
+        let previousActive = await bookmarks.hasActiveAccess(for: fresh.id)
+        let currentActive = await bookmarks.hasActiveAccess(for: newKey)
+        XCTAssertTrue(previousRetired)
+        XCTAssertFalse(previousActive)
+        XCTAssertTrue(currentActive)
+        XCTAssertEqual(try RestoreArtifactSample(previous.url), previous)
+        let newFile = bundle.directories.bookmarksDirectoryURL.appendingPathComponent("\(newKey.uuidString).bookmark")
+        let current = try RestoreArtifactSample(newFile)
         let coldReader = BookmarkStore(directories: bundle.directories)
-        let resolved = await coldReader.resolveURL(for: newKey, fallbackPath: stored.canonicalSavePath)
+        let resolved = await coldReader.resolveURL(for: newKey, fallbackPath: root.path)
         XCTAssertEqual(resolved?.resolvingSymlinksInPath().path, destination.resolvingSymlinksInPath().path)
-        // A filesystem without bookmark support uses the committed new path too.
-        await coldReader.removeBookmark(for: newKey)
-        let fallback = await coldReader.resolveURL(for: newKey, fallbackPath: stored.canonicalSavePath)
+        _ = await coldReader.retireBookmark(for: newKey)
+        XCTAssertEqual(try RestoreArtifactSample(newFile), current)
+
+        // A separate empty store rules out a cached URL and a surviving file.
+        let empty = DataDirectories(applicationSupportURL: bundle.rootURL.appendingPathComponent("Empty"),
+                                    cachesURL: bundle.directories.cachesURL)
+        try empty.ensureSessionDirectories()
+        let missing = empty.bookmarksDirectoryURL.appendingPathComponent(newFile.lastPathComponent)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+        let fallback = await BookmarkStore(directories: empty).resolveURL(for: newKey, fallbackPath: stored.canonicalSavePath)
         XCTAssertEqual(fallback?.resolvingSymlinksInPath().path, destination.resolvingSymlinksInPath().path)
     }
 

@@ -56,6 +56,41 @@ final class FolderRecheckTests: XCTestCase {
         return Fixture(bundle: bundle, engine: engine, record: record, folderURL: folderURL)
     }
 
+    func testUnavailableVolumeRootNamesTheDriveAndTheRecheckButton() throws {
+        let issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
+                                           statusBeforeIssue: .stopped, debugReason: nil)
+        for language in LocaleOverride.allCases where language != .system {
+            let card = try XCTUnwrap(TorrentRowErrorState(
+                ErrorCatalog.persistentIssueState(for: issue, localeOverride: language),
+                saveFolderPath: "/Volumes/Metis", localeOverride: language
+            ))
+            XCTAssertTrue(card.message.contains("Metis"), card.message)
+            XCTAssertTrue(card.message.contains(L10n.string("torrent.action.recheck_folder", localeOverride: language)),
+                          card.message)
+            XCTAssertEqual(card.recoveryOptions, [.recheckFolder, .chooseAnotherFolder, .removeFromList])
+            if language == .russian {
+                XCTAssertEqual(card.message.replacingOccurrences(of: "\u{00A0}", with: " "),
+                               "Накопитель «Metis» недоступен. Подключите его и нажмите «Проверить снова» "
+                                   + "или скачайте загрузку в другую папку")
+            }
+        }
+    }
+
+    func testUnavailableSubfolderAndUnconfirmedRootKeepTheirFolderMessages() throws {
+        var issue = TorrentPersistentIssue(kind: .savePathUnavailable, detectedAt: .now,
+                                           statusBeforeIssue: .stopped, debugReason: nil)
+        let unavailable = ErrorCatalog.persistentIssueState(for: issue, localeOverride: .russian)
+        for path in ["/Volumes/ShatlTest-\(UUID().uuidString)/Metis", "/ShatlTest-\(UUID().uuidString)/Metis"] {
+            let card = try XCTUnwrap(TorrentRowErrorState(unavailable, saveFolderPath: path, localeOverride: .russian))
+            XCTAssertEqual(card.message, L10n.format("torrent.error.save_path_unavailable.named_message",
+                                                     localeOverride: .russian, defaultValue: "", "Metis"))
+        }
+        issue.folderIdentityUnconfirmed = true
+        let unconfirmed = ErrorCatalog.persistentIssueState(for: issue, localeOverride: .russian)
+        let root = try XCTUnwrap(TorrentRowErrorState(unconfirmed, saveFolderPath: "/Volumes/Metis", localeOverride: .russian))
+        XCTAssertEqual(root.message, L10n.string("torrent.error.folder_unconfirmed.message", localeOverride: .russian))
+    }
+
     /// The dead end this work removes: Start is off on an error card, so a
     /// folder that came back changes nothing.
     func testStartDoesNothingOnAnErrorCardEvenWithTheFolderBack() async throws {

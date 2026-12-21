@@ -60,6 +60,9 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
     /// On a move, the new bookmark is staged under this key before session.json
     /// changes attempts. Older sessions use the record ID for their bookmark.
     var destinationBookmarkID: UUID? = nil
+    /// Binds a deferred first start to the bookmark actually stored for it.
+    /// Earlier path-only rows do not have this field.
+    var firstStartBookmarkDigest: Data? = nil
     /// A verified selection contains only payload paths from this torrent's metadata.
     var hasVerifiedPayloadSelection = true
     var bookmarkID: UUID { destinationBookmarkID ?? id }
@@ -128,9 +131,13 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
 
     var isWaitingInDownloadQueue: Bool { downloadQueueOrder != nil }
 
-    /// The UI prioritizes a persistent card issue over a transient runtime error.
+    var needsStopConfirmation: Bool { runtimeErrorState?.recoveryOptions == [.retryStop] }
+
+    /// A handle that may still be active must be stopped before repairing
+    /// its folder. The underlying diagnosis remains part of the session.
     var errorState: TorrentErrorState? {
-        persistentIssue.map { ErrorCatalog.persistentIssueState(for: $0) }
+        if needsStopConfirmation { return runtimeErrorState }
+        return persistentIssue.map { ErrorCatalog.persistentIssueState(for: $0) }
             ?? runtimeErrorState
     }
 
@@ -139,11 +146,21 @@ nonisolated struct TorrentRecord: Identifiable, Equatable, Codable, Sendable {
         alias?.isEmpty == false ? alias! : originalName
     }
 
-    /// Completion allows the existing single-file Open action.
+    /// The queue and restore flow also need the last recorded completion.
     var isFinishedForOpening: Bool {
         status == .completed
             || status == .seeding
             || progress >= 1.0
+    }
+
+    /// A recheck can keep the previous 100% while the engine counts valid pieces.
+    /// Finder can still reveal the file. The locator checks its layout and existence.
+    var permitsPayloadOpening: Bool {
+        guard !hasUnstartedQueuePayload, !isSavedForLater, errorState == nil else { return false }
+        // A confirmed full Stop yields .completed. A .stopped record with
+        // the previous 100% may have interrupted the check before its verdict.
+        if (status == .checking || status == .stopped) && expectsCompletedSelection { return false }
+        return allowsOpeningIncompleteFile || isFinishedForOpening
     }
 
     /// Restore can carry the previous completion through a stop or an interrupted check.

@@ -571,7 +571,10 @@ nonisolated struct AdaptiveDownloadTaster {
             let fast = probe.speedStart.flatMap { series[id]?.rate(from: $0, to: t) }
             let end = min(t, deadline)
             let timeout = evidence(.park, .probeExpired, fast, span)
-            guard let start = probe.speedStart, end - start >= 8, t <= deadline + 5,
+            // A keep preempts all other scouts' commands. Keep sampling, but never offer
+            // a swap the store must reject for an unknown remaining byte count.
+            guard let remaining = item.remaining, remaining >= 0,
+                  let start = probe.speedStart, end - start >= 8, t <= deadline + 5,
                   let first = series[id]?.rate(from: end - 8, to: end - 4),
                   let last = series[id]?.rate(from: end - 4, to: end),
                   let candidateNow = series[id]?.rate(from: end - 2, to: end)

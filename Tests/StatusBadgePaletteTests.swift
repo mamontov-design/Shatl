@@ -15,7 +15,7 @@ final class StatusBadgePaletteTests: XCTestCase {
     func testOnlyWorkingStatusesAreFilled() {
         let filled: [StatusBadgePalette] = [.downloading, .seeding, .behavior, .monochromaticFilled]
         let outlined: [StatusBadgePalette] = [
-            .downloadingStalled, .saved, .paused, .seedingStalled, .completed, .error,
+            .downloadingStalled, .probeIdle, .saved, .paused, .seedingStalled, .completed, .error,
             .monochromaticStalled, .monochromaticSaved, .monochromaticError,
         ]
 
@@ -31,6 +31,15 @@ final class StatusBadgePaletteTests: XCTestCase {
         }
     }
 
+    private func makeCard(_ row: TorrentRowState) -> TorrentCardView {
+        TorrentCardView(
+            row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+            onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+            onRemove: {}, onRemoveWithFiles: {}
+        )
+    }
+
     func testProbeAndPendingRemovalShareBehaviorTonesWithoutRecoloringOrdinaryDownloads() throws {
         let record = makeTestRecord(status: .downloading)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
@@ -38,12 +47,7 @@ final class StatusBadgePaletteTests: XCTestCase {
         var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
         row.isIdle = false
         func palette(system: Bool = false) -> StatusBadgePalette {
-            TorrentCardView(
-                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
-                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
-                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
-                onRemove: {}, onRemoveWithFiles: {}
-            ).badgePalette(usesSystemAccent: system)
+            makeCard(row).badgePalette(usesSystemAccent: system)
         }
         row.usesMonochromeAppearance = false
         XCTAssertEqual(palette().fill.rest, Colors.statusBadgeDownloadingDefault)
@@ -54,15 +58,18 @@ final class StatusBadgePaletteTests: XCTestCase {
             row.isWaitingInDownloadQueue = !removal
             row.showsSpeedProbe = !removal
             row.isAutomaticRemovalPending = removal
+            row.compactTransferMetricSet = removal ? nil : TorrentPresentation.compactTransferMetricSet(
+                for: ShownDownload(bytesPerSecond: 1, etaSeconds: nil),
+                mode: row.metricsMode, localeOverride: row.localeOverride
+            )
             let active = palette()
             XCTAssertNil(active.outline)
             XCTAssertEqual(active.fill.rest, Colors.statusBadgeBehaviorDefault)
             XCTAssertEqual(active.fill.hover, Colors.statusBadgeBehaviorHover)
-            XCTAssertEqual(active.text.rest, Colors.statusTextBehaviorDefault)
-            XCTAssertEqual(active.text.hover, Colors.statusTextBehaviorHover)
+            XCTAssertEqual(active.text, Colors.statusTextBehaviorDefault)
             XCTAssertEqual(palette(system: true).fill.rest, StatusBadgePalette.monochromaticFilled.fill.rest)
             row.usesMonochromeAppearance = true
-            XCTAssertEqual(palette().text.hover, StatusBadgePalette.monochromaticFilled.text.hover)
+            XCTAssertEqual(palette().text, StatusBadgePalette.monochromaticFilled.text)
             row.usesMonochromeAppearance = false
         }
         row.isAutomaticRemovalPending = false
@@ -71,22 +78,89 @@ final class StatusBadgePaletteTests: XCTestCase {
         XCTAssertEqual(palette(system: true).outline?.rest, Colors.statusBadgeOutlineErrorDefault)
     }
 
-    func testIdleHighlightChangesOnlyTheOutlineAndKeepsAnimatingActivityChanges() throws {
-        let record = makeTestRecord(status: .downloading, progress: 0.42)
+    func testProbeBadgeTracksPositiveSpeedWithoutChangingTheWaitingTitle() throws {
+        let record = makeTestRecord(status: .stopped)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
-        row.isIdle = true
+        row.isWaitingInDownloadQueue = true
+        let waitingKey = makeCard(row).statusPresentationKey
+        for (monochrome, system) in [(false, false), (true, false), (false, true), (true, true)] {
+            row.usesMonochromeAppearance = monochrome
+            row.showsSpeedProbe = false
+            let waiting = makeCard(row).badgePalette(usesSystemAccent: system)
+            let ordinary: StatusBadgePalette = monochrome ? .monochromaticStalled : .downloadingStalled
+            XCTAssertEqual(waiting.outline?.rest, ordinary.outline?.rest)
+            XCTAssertEqual(waiting.text, ordinary.text)
+
+            row.showsSpeedProbe = true
+            for mode in [MetricsPresentationMode.simplified, .detailed] {
+                // The store omits the speed at zero. A placeholder carrying
+                // an explicit zero must not accidentally light the badge either.
+                for speed: Int64? in [nil, 1, 0, nil] {
+                    row.compactTransferMetricSet = speed.map {
+                        TorrentPresentation.compactTransferMetricSet(
+                            for: ShownDownload(bytesPerSecond: $0, etaSeconds: nil),
+                            mode: mode, localeOverride: row.localeOverride
+                        )
+                    }
+                    let transferring = (speed ?? 0) > 0
+                    if transferring { XCTAssertEqual(row.compactTransferMetricSet?.items.first?.numericValue, 1) }
+                    let card = makeCard(row)
+                    XCTAssertEqual(card.statusPresentationKey, waitingKey)
+                    let palette = card.badgePalette(usesSystemAccent: system)
+                    let neutral = monochrome || system
+                    let expected: StatusBadgePalette = transferring
+                        ? (neutral ? .monochromaticFilled : .behavior)
+                        : (neutral ? .monochromaticStalled : .probeIdle)
+                    XCTAssertEqual(palette.fill.rest, expected.fill.rest)
+                    XCTAssertEqual(palette.fill.hover, expected.fill.hover)
+                    XCTAssertEqual(palette.outline?.rest, expected.outline?.rest)
+                    XCTAssertEqual(palette.outline?.hover, expected.outline?.hover)
+                    XCTAssertEqual(palette.text, neutral ? Colors.statusTextMonochromaticDefault : Colors.statusTextBehaviorDefault)
+                    if !transferring && !neutral {
+                        XCTAssertEqual(palette.outline?.rest, Colors.Extra.behaviorHighlightDefault)
+                        XCTAssertEqual(palette.outline?.hover, Colors.Extra.behaviorHighlightHover)
+                    }
+                }
+            }
+        }
+    }
+
+    func testIdleHighlightChangesOnlyTheOutlineAndKeepsAnimatingActivityChanges() throws {
+        try checkHighlightedBadge(.downloading, idle: true)
+        try checkHighlightedBadge(.seeding, idle: true)
+    }
+
+    func testHighlightPreservesStoppedWaitingAndFinishedBadgeGlyphs() throws {
+        try checkHighlightedBadge(.stopped)
+        try checkHighlightedBadge(.stopped, waiting: true)
+        try checkHighlightedBadge(.stopped, waiting: true, probe: true)
+        try checkHighlightedBadge(.completed)
+    }
+
+    func testSavedCardHasContinuousBorderAndDashedBookmarkBadge() throws {
+        try checkHighlightedBadge(.stopped, saved: true)
+    }
+
+    private func checkHighlightedBadge(
+        _ status: TorrentStatus, idle: Bool = false, waiting: Bool = false, probe: Bool = false, saved: Bool = false
+    ) throws {
+        let finished = status == .seeding || status == .completed
+        let record = makeTestRecord(status: status, progress: finished ? 1 : 0.42)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        row.isIdle = idle
+        row.isWaitingInDownloadQueue = waiting
+        row.showsSpeedProbe = probe
+        row.isSavedForLater = saved
         row.usesMonochromeAppearance = false
+        let context = "\(status) waiting=\(waiting) probe=\(probe) saved=\(saved)"
         // Selection drives the same hover layer without moving the user's pointer.
         func card(selected: Bool) -> some View {
             row.isSelected = selected
-            return TorrentCardView(
-                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
-                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
-                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
-                onRemove: {}, onRemoveWithFiles: {}
-            ).frame(width: 440).environment(\.colorScheme, .light)
+            return makeCard(row).frame(width: 440).environment(\.colorScheme, .light)
         }
         let host = NSHostingView(rootView: card(selected: false))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize),
@@ -103,7 +177,8 @@ final class StatusBadgePaletteTests: XCTestCase {
             let inset = TorrentCardLayout.contentInset
             let height = MetricLayout.containerHeight
             let y = host.isFlipped ? host.bounds.height - inset - height : inset
-            let rect = CGRect(x: inset, y: y, width: 54, height: height)
+            // Leave the right rounded corner out of the comparison.
+            let rect = CGRect(x: inset, y: y, width: finished || saved ? 22 : 54, height: height)
             let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
             host.cacheDisplay(in: rect, to: image)
             return image
@@ -120,11 +195,36 @@ final class StatusBadgePaletteTests: XCTestCase {
                 if y < 3 * scale || y >= rest.pixelsHigh - 3 * scale {
                     if a != b { changedOutline = true }
                 } else if a != b {
-                    return XCTFail("The idle symbol and percentage changed at (\(x), \(y))")
+                    return XCTFail("Badge content changed at (\(x), \(y)) for \(context)")
                 }
             }
         }
-        XCTAssertTrue(changedOutline)
+        XCTAssertTrue(changedOutline, context)
+        if saved {
+            // Across the straight part of the bookmark's top stroke, some
+            // pixels change with selection and the gaps stay untouched.
+            let changes = (8 * scale..<19 * scale).map { x in
+                (0..<3 * scale).contains { y in
+                    rest.colorAt(x: x, y: y) != highlighted.colorAt(x: x, y: y)
+                }
+            }
+            XCTAssertTrue(changes.contains(true) && changes.contains(false), "Expected a dashed bookmark")
+
+            // The selected card has a 1 pt outline. Use a straight span
+            // away from the corners, with enough room to cover several dashes.
+            let rect = CGRect(x: 50, y: 0, width: 80, height: 3)
+            let edge = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+            host.cacheDisplay(in: rect, to: edge)
+            for x in 0..<edge.pixelsWide {
+                let inside = edge.colorAt(x: x, y: edge.pixelsHigh / 2)
+                let first = edge.colorAt(x: x, y: 0)
+                let last = edge.colorAt(x: x, y: edge.pixelsHigh - 1)
+                if first == inside && last == inside {
+                    return XCTFail("Gap in the saved card border at x=\(x)")
+                }
+            }
+        }
+        guard idle else { return }
 
         // Read the fill above the glyphs. The pointer layer must stay in place
         // while the transfer switches between idle and active in either direction.

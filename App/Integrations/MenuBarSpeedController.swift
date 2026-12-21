@@ -137,8 +137,11 @@ enum MenuBarTransferActions {
     }
 
     static func perform(in store: AppStore, starting: Bool) {
-        for id in eligibleIDs(in: store, starting: starting) {
-            if starting { store.startTorrent(id: id) } else { store.stopTorrent(id: id) }
+        let ids = eligibleIDs(in: store, starting: starting)
+        if starting {
+            for id in ids { store.startTorrent(id: id) }
+        } else {
+            store.stopTorrents(ids: ids)
         }
     }
 }

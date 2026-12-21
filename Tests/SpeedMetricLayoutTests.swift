@@ -98,6 +98,50 @@ final class SpeedMetricLayoutTests: XCTestCase {
         XCTAssertLessThan(single.width, try size(items: [speed, eta], colored: true).width)
     }
 
+    func testShortLongAndMissingETAUseTheSameSpeedPlateGeometry() throws {
+        for mode in [MetricsPresentationMode.simplified, .detailed] {
+            for folded in [false, true] {
+                let source = FoldedDownloadSpeed()
+                source.update(.init(bytesPerSecond: 10, mode: mode, localeOverride: .russian))
+                func items(_ eta: Int?) -> [MetricItemPresentation] {
+                    TorrentPresentation.compactTransferMetricSet(level: .tortoise, bytesPerSecond: folded ? nil : 10,
+                        etaSeconds: eta, mode: mode, localeOverride: .russian).items
+                }
+                func measure(_ values: [MetricItemPresentation], monochrome: Bool) throws -> CGSize {
+                    let view = MetricSet(items: values, colorizesDownloadSpeed: true,
+                        usesMonochromeAppearance: monochrome, foldsDownloadSpeed: folded,
+                        foldedDownloadSpeed: folded ? source : nil)
+                    let image = try XCTUnwrap(ImageRenderer(content: view.fixedSize()).cgImage)
+                    return CGSize(width: image.width, height: image.height)
+                }
+
+                let single = try measure(items(nil), monochrome: false)
+                XCTAssertEqual(single.height, 27, accuracy: 0.01)
+                XCTAssertGreaterThanOrEqual(single.width, single.height)
+                XCTAssertEqual(try measure(items(nil), monochrome: true), single)
+                let speed = try XCTUnwrap(items(nil).first)
+                XCTAssertEqual(speed.iconName, TransferSpeedLevel.tortoise.downloadIconName)
+                XCTAssertEqual(speed.number == nil, folded)
+                let full = TorrentPresentation.compactTransferMetricSet(
+                    for: ShownDownload(bytesPerSecond: 10, etaSeconds: nil), mode: mode, localeOverride: .russian)
+                XCTAssertEqual(source.displayItem(speed, isFolded: false), full.items.first)
+                for seconds in [120, 2_147_483_648, 4_294_967_416, Int.max] {
+                    let pair = items(seconds)
+                    XCTAssertEqual(pair.first, speed)
+                    XCTAssertEqual(pair.last?.number, seconds == 120 ? "2" : ">1")
+                    let colored = try measure(pair, monochrome: false)
+                    let plain = try measure(pair, monochrome: true)
+                    XCTAssertEqual(colored.height, single.height)
+                    XCTAssertEqual(plain.height, single.height)
+                    XCTAssertGreaterThan(colored.width, single.width)
+                    XCTAssertEqual(plain.width - colored.width, 7, accuracy: 0.01)
+                }
+                XCTAssertEqual(try measure(items(2_147_483_648), monochrome: false),
+                               try measure(items(.max), monochrome: false))
+            }
+        }
+    }
+
     private func size(items: [MetricItemPresentation], colored: Bool) throws -> CGSize {
         let renderer = ImageRenderer(content: MetricSet(items: items, colorizesDownloadSpeed: colored).fixedSize())
         let image = try XCTUnwrap(renderer.cgImage)

@@ -83,7 +83,6 @@ private struct BenchContent: View {
             } else {
                 ZStack(alignment: .bottom) {
                     TorrentListViewport(summaryVisibility: store.torrentTransferSummary.visibility,
-                        statusVisibility: store.torrentListStatus.visibility, allowsBottomStatusPanel: false,
                         searchText: "", onRemoveSelected: {})
                     TorrentTransferSummaryLayer(model: store.torrentTransferSummary)
                         .modifier(BenchMetricMotion())

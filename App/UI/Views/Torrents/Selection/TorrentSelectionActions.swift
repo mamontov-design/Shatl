@@ -11,60 +11,24 @@ enum TorrentSelectionActions {
     /// The toolbar's trash button and Delete in the list: asks how to remove
     /// what is selected, then removes it.
     static func presentRemovalChoice(in store: AppStore) {
-        let localeOverride = store.preferences.localeOverride
-
-        // Downloads saved to the list have no files to choose about: they
-        // leave it at once, as "Удалить из списка" does. A download still
-        // being added is asked about there.
+        guard TorrentRemovalDialogPresenter.acceptsRemovalKey(for: store.mainWindowAlerts) else { return }
         if !store.selectedTorrentsHaveOwnFiles {
             removeFromList(in: store)
             return
         }
-
-        if store.selectedTorrentCount > 1 {
-            // Exactly the downloads the question counted, whatever happens
-            // to the selection while it is on screen.
-            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
-            guard !ids.isEmpty else { return }
-            Task {
-                guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
-                    forSeveral: ids.count,
-                    localeOverride: localeOverride
-                ) else {
-                    return
-                }
-                await store.removeTorrents(ids: ids, policy: policy)
-            }
-            return
-        }
-
-        guard let selectedTorrentID = store.selectedTorrentID else { return }
-
-        if store.pendingAdditionShortDisplayName(for: selectedTorrentID) != nil {
+        if let id = store.selectedTorrentID, store.pendingAdditionShortDisplayName(for: id) != nil {
             removeFromList(in: store)
             return
         }
-
-        guard let record = store.selectedTorrent, !record.isAutomaticallyRemoving else { return }
-
-        Task {
-            guard let policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
-                for: record,
-                allowsDeleteWithFiles: record.errorState == nil,
-                localeOverride: localeOverride
-            ) else {
-                return
-            }
-
-            await store.removeTorrent(id: record.id, policy: policy)
-        }
+        let records = store.selectedTorrents.filter { store.canRemoveFromList(for: $0.id) }
+        askRemoval(records, in: store, direct: false)
     }
 
     /// "Удалить из списка": files stay on disk, so only a download still
     /// being added is asked about first.
     static func removeFromList(in store: AppStore) {
         if store.selectedTorrentCount > 1 {
-            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
+            let ids = store.selectedTorrents.filter { store.canRemoveFromList(for: $0.id) }.map(\.id)
             guard !ids.isEmpty else { return }
             Task {
                 await store.removeTorrents(ids: ids, policy: .removeFromListOnly)
@@ -80,58 +44,132 @@ enum TorrentSelectionActions {
     /// button of a card with an error.
     static func removeFromList(id: UUID, in store: AppStore) {
         guard store.canRemoveFromList(for: id) else { return }
+        guard let name = store.pendingAdditionShortDisplayName(for: id) else {
+            Task { await store.removeTorrent(id: id, policy: .removeFromListOnly) }
+            return
+        }
+        let generation = store.removalSelectionGeneration
+        guard let question = TorrentRemovalDialogPresenter.beginQuestion(for: store.mainWindowAlerts) else { return }
         Task {
-            if let shortDisplayName = store.pendingAdditionShortDisplayName(for: id) {
-                guard await TorrentRemovalDialogPresenter.confirmCancelPendingAddition(
-                    named: shortDisplayName,
-                    localeOverride: store.preferences.localeOverride
-                ) else {
-                    return
-                }
-                if store.isPendingAddition(id: id) {
-                    store.cancelPendingAddition(id: id)
-                } else {
-                    await store.removeTorrent(id: id, policy: .removeFromListOnly)
-                }
-                return
+            defer { question.finish() }
+            guard store.removalSelectionGeneration == generation,
+                  await TorrentRemovalDialogPresenter.confirmCancelPendingAddition(
+                      named: name, localeOverride: store.preferences.localeOverride, question: question
+                  ), question.isCurrent, !Task.isCancelled,
+                  store.removalSelectionGeneration == generation else { return }
+            question.finish()
+            if store.isPendingAddition(id: id) {
+                store.cancelPendingAddition(id: id)
+            } else {
+                await store.removeTorrent(id: id, policy: .removeFromListOnly)
             }
-            await store.removeTorrent(id: id, policy: .removeFromListOnly)
         }
     }
 
-    /// "Удалить вместе с файлами": always asks first.
     static func removeWithFiles(in store: AppStore) {
         if store.selectedTorrentCount > 1 {
-            let ids = store.selectedTorrents.filter { !$0.isAutomaticallyRemoving }.map(\.id)
-            guard !ids.isEmpty else { return }
-            Task {
-                guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
-                    forSeveral: ids.count,
-                    localeOverride: store.preferences.localeOverride
-                ) else {
-                    return
-                }
-                await store.removeTorrents(ids: ids, policy: .removeFromListAndDeleteFiles)
-            }
-            return
+            guard store.canRemoveSelectionWithFiles else { return }
+            askRemoval(store.selectedTorrents, in: store, direct: true)
+        } else if let id = store.selectedTorrentID {
+            removeWithFiles(id: id, in: store)
         }
-
-        guard let selectedTorrentID = store.selectedTorrentID else { return }
-        removeWithFiles(id: selectedTorrentID, in: store)
     }
 
     static func removeWithFiles(id: UUID, in store: AppStore) {
-        guard store.canRemoveWithFiles(for: id) else { return }
+        guard store.canRemoveWithFiles(for: id), let record = store.torrentRecord(for: id) else { return }
+        askRemoval([record], in: store, direct: true)
+    }
+
+    /// The question owns its original IDs, including any saved entries. Recheck
+    /// the inexpensive fields here. AppStore verifies the complete file selection
+    /// and directory identity before it accepts a destructive request.
+    static func removalIsCurrent(
+        _ records: [TorrentRecord], selection: Set<UUID>, generation: UInt64, in store: AppStore
+    ) -> Bool {
+        guard store.removalSelectionGeneration == generation, store.selection.ids == selection else { return false }
+        return records.allSatisfy { original in
+            guard let current = store.torrentRecord(for: original.id) else { return false }
+            return current.attemptID == original.attemptID
+                && current.infoHash == original.infoHash
+                && current.archiveIdentity == original.archiveIdentity
+                && current.bookmarkID == original.bookmarkID
+                && current.firstStartBookmarkDigest == original.firstStartBookmarkDigest
+                && current.canonicalSavePath.utf8.elementsEqual(original.canonicalSavePath.utf8)
+                && current.isSavedForLater == original.isSavedForLater
+                && current.hasUnstartedQueuePayload == original.hasUnstartedQueuePayload
+                && current.hasVerifiedPayloadSelection == original.hasVerifiedPayloadSelection
+                && current.errorState?.kind == original.errorState?.kind
+                && store.canRemoveFromList(for: original.id)
+        }
+    }
+
+    private static func askRemoval(_ records: [TorrentRecord], in store: AppStore, direct: Bool) {
+        guard let first = records.first else { return }
+        let selection = store.selection.ids
+        let generation = store.removalSelectionGeneration
+        let locale = store.preferences.localeOverride
+        let several = records.count > 1
+        // A busy row must not join the operation later. A single unselected
+        // card's context menu still acts on just that card.
+        let partial = !direct && selection != Set(records.map(\.id))
+        @MainActor func allowsDeletion() -> Bool {
+            !partial && (several ? store.canRemoveSelectionWithFiles : store.canRemoveWithFiles(for: first.id))
+        }
+        let withFiles = allowsDeletion()
+        guard !direct || withFiles,
+              let question = TorrentRemovalDialogPresenter.beginQuestion(for: store.mainWindowAlerts) else { return }
+        @MainActor func valid() -> Bool {
+            !Task.isCancelled && question.isCurrent
+                && removalIsCurrent(records, selection: selection, generation: generation, in: store)
+                && (!withFiles || allowsDeletion())
+        }
+
         Task {
-            guard let record = store.torrentRecord(for: id) else { return }
-            guard await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
-                for: record,
-                localeOverride: store.preferences.localeOverride
-            ) else {
+            defer { question.finish() }
+            guard valid() else { return }
+            let request: AppStore.FolderRemoval?
+            if withFiles {
+                switch await store.prepareFolderRemoval(for: records) {
+                case .interrupted: return
+                case .ready(let value): request = value
+                }
+            } else {
+                request = nil
+            }
+            guard valid() else {
+                request?.cancel()
                 return
             }
-
-            await store.removeTorrent(id: id, policy: .removeFromListAndDeleteFiles)
+            let policy: TorrentRemovalPolicy?
+            if direct {
+                let accepted = several
+                    ? await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
+                        forSeveral: records.count, localeOverride: locale, question: question
+                    )
+                    : await TorrentRemovalDialogPresenter.confirmDeleteWithFiles(
+                        for: first, localeOverride: locale, question: question
+                    )
+                policy = accepted ? .removeFromListAndDeleteFiles : nil
+            } else {
+                policy = await TorrentRemovalDialogPresenter.presentRemovalChoice(
+                    for: first, count: records.count,
+                    choice: withFiles ? .withFiles : (partial ? .partial : .listOnly),
+                    localeOverride: locale, question: question
+                )
+            }
+            guard let policy, valid() else {
+                request?.cancel()
+                return
+            }
+            question.finish()
+            switch policy {
+            case .removeFromListOnly:
+                request?.cancel()
+                await store.removeTorrents(ids: records.map(\.id), policy: .removeFromListOnly)
+            case .removeFromListAndDeleteFiles:
+                guard let request else { return }
+                await store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+            }
         }
     }
 

@@ -312,6 +312,39 @@ final class TorrentPresentationTests: XCTestCase {
         XCTAssertEqual(MetricsFormatter.formatSpeed(410, mode: .detailed), "410 Б/с")
     }
 
+    func testDetailedLiveSpeedsHaveALowerDisplayBoundOnlyInTheWindow() throws {
+        for speed: Int64 in [1, 67, 410, 999, 1_000, 9_999] {
+            XCTAssertEqual(MetricsFormatter.formatWindowSpeed(speed, mode: .detailed), "<10 КБ/с", "\(speed)")
+        }
+        XCTAssertEqual(MetricsFormatter.formatWindowSpeed(0, mode: .detailed), "0 Б/с")
+        XCTAssertEqual(MetricsFormatter.formatWindowSpeed(10_000, mode: .detailed), "10 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatWindowSpeed(67, mode: .simplified), "<1 КБ/с")
+        XCTAssertEqual(MetricsFormatter.formatWindowSpeed(4_096, mode: .simplified), "10 КБ/с")
+
+        var record = makeTestRecord(status: .downloading)
+        record.metrics.downloadSpeedBytesPerSecond = 67
+        record.metrics.uploadSpeedBytesPerSecond = 410
+        let compact = try XCTUnwrap(TorrentPresentation.compactTransferMetricSet(for: record, mode: .detailed)?.items.first)
+        let expanded = TorrentPresentation.expandedMetricGroups(for: record, mode: .detailed)
+        let upload = try XCTUnwrap(expanded.dynamicGroups.first { $0.id == "upload-speed" }?.items.first)
+        XCTAssertEqual(compact.number, "<10")
+        XCTAssertEqual(compact.unit, "КБ/с")
+        XCTAssertEqual(compact.numericValue, 67)
+        XCTAssertEqual(upload.number, "<10")
+        XCTAssertEqual(upload.unit, "КБ/с")
+        XCTAssertEqual(upload.numericValue, 410)
+
+        var other = makeTestRecord(status: .downloading)
+        other.metrics.downloadSpeedBytesPerSecond = 9_933
+        other.metrics.uploadSpeedBytesPerSecond = 410
+        let chips = TorrentPresentation.bottomTransferChips(for: [record, other], mode: .detailed)
+        XCTAssertEqual(chips.map { $0.item.number }, ["10", "<10"])
+        XCTAssertEqual(chips.map { $0.item.numericValue }, [10_000, 820])
+        let folded = FoldedDownloadSpeed()
+        folded.update(.init(bytesPerSecond: 67, mode: .detailed, localeOverride: .russian))
+        XCTAssertEqual(folded.formattedSpeed, "<10 КБ/с")
+    }
+
     /// A fraction of a kilobyte changed every second and rolled the digits of
     /// every card; a tenth of a megabyte still tells 1.4 from 1.
     func testDetailedSpeedShowsWholeKilobytesAndTenthsOfMegabytes() {
@@ -370,6 +403,69 @@ final class TorrentPresentationTests: XCTestCase {
         XCTAssertNil(metricSet?.items.last?.iconName)
         XCTAssertEqual(metricSet?.items.last?.number, "1")
         XCTAssertEqual(metricSet?.items.last?.unit, "мин")
+    }
+
+    func testOnlyADownloadingCardShowsTheCurrentForecast() {
+        for mode in [MetricsPresentationMode.simplified, .detailed] {
+            var record = makeTestRecord()
+            record.metrics.downloadSpeedBytesPerSecond = 10
+            record.metrics.etaSeconds = 4_294_967_416
+            for status in TorrentStatus.allCases where status != .downloading {
+                record.status = status
+                XCTAssertNil(TorrentPresentation.compactTransferMetricSet(for: record, mode: mode), "\(status)")
+            }
+            record.status = .downloading
+            record.metrics.etaSeconds = nil
+            XCTAssertEqual(TorrentPresentation.compactTransferMetricSet(for: record, mode: mode)?.items.map(\.id),
+                           ["download-speed"])
+            record.metrics.etaSeconds = 4_294_967_416
+            XCTAssertEqual(TorrentPresentation.compactTransferMetricSet(for: record, mode: mode)?.items.last?.number, ">1")
+        }
+    }
+
+    func testBothAccuracyModesKeepTheETAUnitAndCategoryAcrossIntegerBoundaries() throws {
+        let short: [(Int, String, String, String)] = [
+            (1, "1", "1", "сек"), (9, "9", "9", "сек"), (10, "10", "10", "сек"),
+            (59, "55", "59", "сек"), (60, "1", "1", "мин"), (61, "2", "2", "мин"),
+            (120, "2", "2", "мин"), (179, "3", "3", "мин"), (180, "3", "3", "мин"),
+            (181, "4", "4", "мин"), (599, "10", "10", "мин"), (600, "10", "10", "мин"),
+            (601, "10", "11", "мин"), (2_280, "35", "38", "мин"), (3_599, "55", "60", "мин"),
+            (3_600, "1", "1", "ч"), (3_601, "2", "2", "ч"), (86_399, "24", "24", "ч"),
+            (86_400, "1", "1", "дн"), (864_000, "1", "1", "нед")
+        ]
+        let long: [Int] = [
+            864_001, 2_147_483_647, 2_147_483_648, 2_147_483_649, 4_294_967_295, 4_294_967_296,
+            4_294_967_297, 4_294_967_416, 4_294_967_475, 4_294_967_476, 4_294_967_477,
+            9_007_199_254_740_993, .max - 1, .max
+        ]
+        for mode in [MetricsPresentationMode.simplified, .detailed] {
+            let rules = MetricsDisplayRules.rules(for: mode)
+            XCTAssertEqual(rules.etaValue(864_000), .week)
+            func items(_ eta: Int?) -> [MetricItemPresentation] {
+                TorrentPresentation.compactTransferMetricSet(
+                    for: ShownDownload(bytesPerSecond: 10, etaSeconds: eta), mode: mode, localeOverride: .russian
+                ).items
+            }
+            let speed = try XCTUnwrap(items(nil).first)
+            XCTAssertEqual(items(nil).map(\.id), ["download-speed"])
+            XCTAssertEqual(items(0), [speed])
+            for (seconds, simple, detailed, unit) in short + long.map({ ($0, ">1", ">1", "нед") }) {
+                let current = items(seconds)
+                let label = "\(mode) \(seconds)"
+                XCTAssertEqual(current.map(\.id), ["download-speed", "eta"], label)
+                XCTAssertEqual(current.first, speed, label)
+                let eta = try XCTUnwrap(current.last)
+                XCTAssertEqual(eta.number, mode == .simplified ? simple : detailed, label)
+                XCTAssertEqual(eta.unit, unit, label)
+                XCTAssertNil(eta.iconName, label)
+                XCTAssertEqual(eta.numericValue, Double(seconds), label)
+                if seconds > 864_000 { XCTAssertEqual(rules.etaValue(seconds), .overAWeek, label) }
+            }
+            // The animation key is approximate. It cannot be the queue's source of truth.
+            let odd = 9_007_199_254_740_993
+            XCTAssertEqual(items(odd).last?.numericValue, Double(odd - 1))
+            XCTAssertEqual(items(odd), items(.max))
+        }
     }
 
     func testMetricWidthSignatureIgnoresSameWidthDigitChanges() {

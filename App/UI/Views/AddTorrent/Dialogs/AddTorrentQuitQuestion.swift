@@ -23,7 +23,7 @@ enum AddTorrentQuitQuestion {
         window?.makeKeyAndOrderFront(nil)
         // A question already over the window, or the folder panel, is
         // answered first: the quit waits for the next ⌘Q.
-        guard window?.attachedSheet == nil else { return false }
+        guard window?.attachedSheet == nil, store.addTorrentReview.beginQuestion(loss) else { return false }
 
         let answer = await AddTorrentCloseQuestion.ask(
             about: loss,

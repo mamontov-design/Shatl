@@ -14,28 +14,29 @@ final class TerminationAlertPresenter: TerminationFailurePresenting {
     }
 
     func presentSessionSaveFailure() -> TerminationSaveFailureChoice {
+        present(unconfirmed: false)
+    }
+
+    func presentUnconfirmedSessionSave() -> TerminationSaveFailureChoice {
+        present(unconfirmed: true)
+    }
+
+    private func present(unconfirmed: Bool) -> TerminationSaveFailureChoice {
         let localeOverride = localeOverride()
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L10n.string(
-            "session.persistence.save_failed.title",
-            localeOverride: localeOverride,
-            defaultValue: "Не удалось сохранить состояние загрузок"
+            unconfirmed ? "session.persistence.unconfirmed.title" : "session.persistence.save_failed.title",
+            localeOverride: localeOverride
         )
         alert.informativeText = L10n.string(
-            "session.persistence.quit_dialog.message",
-            localeOverride: localeOverride,
-            defaultValue: "Скорее всего, на диске закончилось место или у Shatl нет доступа к папке с данными. Если выйти сейчас, последние изменения прогресса и статусов не сохранятся, и при следующем запуске Shatl может заново проверить часть скачанных данных. Скачанные файлы и список загрузок не пострадают."
+            unconfirmed ? "session.persistence.quit_dialog.unconfirmed_message" : "session.persistence.quit_dialog.message",
+            localeOverride: localeOverride
         )
-
-        // The first button is the default one, so Return retries the save.
-        alert.addButton(
-            withTitle: L10n.string(
-                "session.persistence.quit_dialog.retry",
-                localeOverride: localeOverride,
-                defaultValue: "Повторить"
-            )
-        )
+        alert.addButton(withTitle: L10n.string(
+            unconfirmed ? "session.persistence.line.check_again" : "session.persistence.quit_dialog.retry",
+            localeOverride: localeOverride
+        ))
         let returnButton = alert.addButton(
             withTitle: L10n.string(
                 "session.persistence.quit_dialog.return",

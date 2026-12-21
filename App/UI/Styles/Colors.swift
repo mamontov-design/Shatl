@@ -142,14 +142,14 @@ enum Colors {
     /// Figma `card/background/progress-bar/track`: gray/2 and gray-dark/2.
     static let progressBarTrack = Color(light: Palette.gray2.opacity(0.85), dark: Palette.grayDark2)
 
-    static let speedBadgeTortoise = Color(light: Palette.gold3, dark: Palette.goldDark4)
-    static let speedBadgeWalk = Color(light: Palette.amber3, dark: Palette.amberDark4)
-    static let speedBadgeRun = Color(light: Palette.orange3, dark: Palette.orangeDark4)
-    static let speedBadgeHare = Color(light: Palette.red3, dark: Palette.redDark4)
-    static let speedBadgeBolt = Color(light: Palette.crimson3, dark: Palette.crimsonDark4)
+    static let speedBadgeTortoise = Color(light: Palette.gold3, dark: Palette.goldDark6)
+    static let speedBadgeWalk = Color(light: Palette.amber3, dark: Palette.amberDark6)
+    static let speedBadgeRun = Color(light: Palette.orange3, dark: Palette.orangeDark6)
+    static let speedBadgeHare = Color(light: Palette.red3, dark: Palette.redDark6)
+    static let speedBadgeBolt = Color(light: Palette.crimson3, dark: Palette.crimsonDark6)
     /// The monochrome appearance leaves the speed without a plate.
     static let speedBadgeMonochromatic = Color(light: Palette.clear, dark: Palette.clear)
-    static let speedIconTortoise = Color(light: Palette.gold9, dark: Palette.goldDark9)
+    static let speedIconTortoise = Color(light: Palette.gold9, dark: Palette.goldDark10)
     static let speedIconWalk = Color(light: Palette.amber11.opacity(0.8), dark: Palette.amberDark11.opacity(0.8))
     static let speedIconRun = Color(light: Palette.orange9, dark: Palette.orangeDark9)
     static let speedIconHare = Color(light: Palette.red9, dark: Palette.redDark9)
@@ -202,12 +202,12 @@ enum Colors {
     static let statusTextDownloadingStalledHover = Color(light: Palette.violet10, dark: Palette.violetDark12)
     static let statusTextPausedDefault = Color(light: Palette.violet9, dark: Palette.violetDark12)
     static let statusTextPausedHover = Color(light: Palette.violet10, dark: Palette.violetDark12)
-    static let statusTextSeedingDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA12)
-    static let statusTextSeedingHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
-    static let statusTextSeedingStalledDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA12)
-    static let statusTextSeedingStalledHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA12)
-    static let statusTextCompletedDefault = Color(light: Palette.slate9, dark: Palette.slateDark12)
-    static let statusTextCompletedHover = Color(light: Palette.slate10, dark: Palette.slateDark12)
+    static let statusTextSeedingDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA11)
+    static let statusTextSeedingHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA11)
+    static let statusTextSeedingStalledDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA11)
+    static let statusTextSeedingStalledHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA11)
+    static let statusTextCompletedDefault = Color(light: Palette.slate9, dark: Palette.slateDark11)
+    static let statusTextCompletedHover = Color(light: Palette.slate10, dark: Palette.slateDark11)
     static let statusTextErrorDefault = Color(light: Palette.red10, dark: Palette.redDark11)
     static let statusTextErrorHover = Color(light: Palette.red11, dark: Palette.redDark11)
 
@@ -484,8 +484,7 @@ struct WordmarkHue {
     }
 }
 
-/// The colours of a torrent's status badge, each at rest and under the
-/// pointer.
+/// Hover and selection change only the surface behind the symbol and text.
 struct StatusBadgePalette {
     struct Tone {
         let rest: Color
@@ -495,23 +494,28 @@ struct StatusBadgePalette {
     let fill: Tone
     /// Nil for a filled badge.
     let outline: Tone?
-    let text: Tone
+    let text: Color
 
     static let behavior = Self(
         fill: Tone(rest: Colors.statusBadgeBehaviorDefault, hover: Colors.statusBadgeBehaviorHover),
         outline: nil,
-        text: Tone(rest: Colors.statusTextBehaviorDefault, hover: Colors.statusTextBehaviorHover)
+        text: Colors.statusTextBehaviorDefault
+    )
+    static let probeIdle = Self(
+        fill: downloadingStalled.fill,
+        outline: Tone(rest: Colors.Extra.behaviorHighlightDefault, hover: Colors.Extra.behaviorHighlightHover),
+        text: behavior.text
     )
     static let downloading = Self(
         fill: Tone(rest: Colors.statusBadgeDownloadingDefault, hover: Colors.statusBadgeDownloadingHover),
         outline: nil,
-        text: Tone(rest: Colors.statusTextDownloadingDefault, hover: Colors.statusTextDownloadingHover)
+        text: Colors.statusTextDownloadingDefault
     )
-    /// A download with no speed, one being added, and a saved one.
+    /// A download with no speed or one waiting in the queue.
     static let downloadingStalled = Self(
         fill: Tone(rest: Colors.statusBadgeDownloadingStalledDefault, hover: Colors.statusBadgeDownloadingStalledHover),
         outline: Tone(rest: Colors.statusBadgeOutlineDownloadingStalledDefault, hover: Colors.statusBadgeOutlineDownloadingStalledHover),
-        text: Tone(rest: Colors.statusTextDownloadingStalledDefault, hover: Colors.statusTextDownloadingStalledHover)
+        text: Colors.statusTextDownloadingStalledDefault
     )
     static let saved = Self(
         fill: downloadingStalled.fill,
@@ -521,27 +525,27 @@ struct StatusBadgePalette {
     static let paused = Self(
         fill: Tone(rest: Colors.statusBadgePausedDefault, hover: Colors.statusBadgePausedHover),
         outline: Tone(rest: Colors.statusBadgeOutlinePausedDefault, hover: Colors.statusBadgeOutlinePausedHover),
-        text: Tone(rest: Colors.statusTextPausedDefault, hover: Colors.statusTextPausedHover)
+        text: Colors.statusTextPausedDefault
     )
     static let seeding = Self(
         fill: Tone(rest: Colors.statusBadgeSeedingDefault, hover: Colors.statusBadgeSeedingHover),
         outline: nil,
-        text: Tone(rest: Colors.statusTextSeedingDefault, hover: Colors.statusTextSeedingHover)
+        text: Colors.statusTextSeedingDefault
     )
     static let seedingStalled = Self(
         fill: Tone(rest: Colors.statusBadgeSeedingStalledDefault, hover: Colors.statusBadgeSeedingStalledHover),
         outline: Tone(rest: Colors.statusBadgeOutlineSeedingStalledDefault, hover: Colors.statusBadgeOutlineSeedingStalledHover),
-        text: Tone(rest: Colors.statusTextSeedingStalledDefault, hover: Colors.statusTextSeedingStalledHover)
+        text: Colors.statusTextSeedingStalledDefault
     )
     static let completed = Self(
         fill: Tone(rest: Colors.statusBadgeCompletedDefault, hover: Colors.statusBadgeCompletedHover),
         outline: Tone(rest: Colors.statusBadgeOutlineCompletedDefault, hover: Colors.statusBadgeOutlineCompletedHover),
-        text: Tone(rest: Colors.statusTextCompletedDefault, hover: Colors.statusTextCompletedHover)
+        text: Colors.statusTextCompletedDefault
     )
     static let error = Self(
         fill: Tone(rest: Colors.statusBadgeErrorDefault, hover: Colors.statusBadgeErrorHover),
         outline: Tone(rest: Colors.statusBadgeOutlineErrorDefault, hover: Colors.statusBadgeOutlineErrorHover),
-        text: Tone(rest: Colors.statusTextErrorDefault, hover: Colors.statusTextErrorHover)
+        text: Colors.statusTextErrorDefault
     )
 
     /// The monochrome appearance: a filled grey badge for a download that
@@ -550,12 +554,12 @@ struct StatusBadgePalette {
     static let monochromaticFilled = Self(
         fill: Tone(rest: Colors.statusBadgeMonochromaticFilledDefault, hover: Colors.statusBadgeMonochromaticFilledHover),
         outline: nil,
-        text: Tone(rest: Colors.statusTextMonochromaticDefault, hover: Colors.statusTextMonochromaticHover)
+        text: Colors.statusTextMonochromaticDefault
     )
     static let monochromaticError = Self(
         fill: Tone(rest: Colors.statusBadgeMonochromaticStalledDefault, hover: Colors.statusBadgeMonochromaticStalledHover),
         outline: error.outline,
-        text: Tone(rest: Colors.statusTextMonochromaticErrorDefault, hover: Colors.statusTextMonochromaticErrorHover)
+        text: Colors.statusTextMonochromaticErrorDefault
     )
     static let monochromaticStalled = Self(
         fill: Tone(rest: Colors.statusBadgeMonochromaticStalledDefault, hover: Colors.statusBadgeMonochromaticStalledHover),

@@ -188,11 +188,7 @@ nonisolated struct Preferences: Equatable, Codable, Sendable {
     /// Statuses and the speed set in greys. See `setUsesMonochromeAppearance`.
     var usesMonochromeAppearance: Bool = false
     var localeOverride: LocaleOverride
-    var sendsAnonymousUsageStatistics: Bool
-    var hasAnsweredUsageStatisticsOnboarding: Bool
-    var lastUsageStatisticsSentAt: Date?
-    /// The acknowledged payload's week can differ from the response date's week.
-    var lastUsageStatisticsSentWeek: String? = nil
+    var showsUsageStatisticsNotice = false
     var hasCompletedOnboarding: Bool
     // New installations skip the 1.0.6 message. Older preferences have no
     // dismissal key, so they keep showing it until their owner closes it.
@@ -252,6 +248,13 @@ extension Preferences {
 }
 
 extension Preferences {
+    enum RetiredUsageKey: String, CodingKey, CaseIterable {
+        case sendsAnonymousUsageStatistics
+        case hasAnsweredUsageStatisticsOnboarding
+        case lastUsageStatisticsSentAt
+        case lastUsageStatisticsSentWeek
+    }
+
     private enum CodingKeys: String, CodingKey {
         case launchAtLogin
         case launchMinimized
@@ -287,10 +290,7 @@ extension Preferences {
         case animatesNumberChanges
         case usesMonochromeAppearance
         case localeOverride
-        case sendsAnonymousUsageStatistics
-        case hasAnsweredUsageStatisticsOnboarding
-        case lastUsageStatisticsSentAt
-        case lastUsageStatisticsSentWeek
+        case showsUsageStatisticsNotice
         case hasCompletedOnboarding
         case skipsUpdateMessage106
         case skipsUpdateMessage107
@@ -377,22 +377,20 @@ extension Preferences {
             LocaleOverride.self,
             forKey: .localeOverride
         ) ?? .system
-        sendsAnonymousUsageStatistics = try container.decodeIfPresent(
-            Bool.self,
-            forKey: .sendsAnonymousUsageStatistics
-        ) ?? false
-        hasAnsweredUsageStatisticsOnboarding = try container.decodeIfPresent(
-            Bool.self,
-            forKey: .hasAnsweredUsageStatisticsOnboarding
-        ) ?? false
-        lastUsageStatisticsSentAt = try container.decodeIfPresent(
-            Date.self,
-            forKey: .lastUsageStatisticsSentAt
-        )
-        lastUsageStatisticsSentWeek = try container.decodeIfPresent(
-            String.self,
-            forKey: .lastUsageStatisticsSentWeek
-        )
+        let retired = try decoder.container(keyedBy: RetiredUsageKey.self)
+        for key in retired.allKeys {
+            switch key {
+            case .sendsAnonymousUsageStatistics, .hasAnsweredUsageStatisticsOnboarding:
+                _ = try retired.decodeIfPresent(Bool.self, forKey: key)
+            case .lastUsageStatisticsSentAt:
+                _ = try retired.decodeIfPresent(Date.self, forKey: key)
+            case .lastUsageStatisticsSentWeek:
+                _ = try retired.decodeIfPresent(String.self, forKey: key)
+            }
+        }
+        showsUsageStatisticsNotice = container.contains(.showsUsageStatisticsNotice)
+            ? try container.decode(Bool.self, forKey: .showsUsageStatisticsNotice)
+            : !retired.allKeys.isEmpty
         hasCompletedOnboarding = try container.decodeIfPresent(
             Bool.self,
             forKey: .hasCompletedOnboarding
@@ -477,9 +475,6 @@ extension Preferences {
         theme: .system,
         metricsMode: .simplified,
         localeOverride: .system,
-        sendsAnonymousUsageStatistics: false,
-        hasAnsweredUsageStatisticsOnboarding: false,
-        lastUsageStatisticsSentAt: nil,
         hasCompletedOnboarding: false,
         preferredBrandMark: .wordmark
     )
@@ -494,10 +489,6 @@ extension Preferences {
         if isOn {
             colorizesDownloadSpeed = false
         }
-    }
-
-    nonisolated var canSendAnonymousUsageStatistics: Bool {
-        sendsAnonymousUsageStatistics && hasAnsweredUsageStatisticsOnboarding
     }
 
     nonisolated var enginePerformanceSettings: EnginePerformanceSettings {

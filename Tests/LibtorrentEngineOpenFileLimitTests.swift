@@ -89,6 +89,18 @@ final class LibtorrentEngineOpenFileLimitTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testProfileSwitchClearsThePreviousProfilesOverrides() throws {
+        let bridge = makeBridge()
+        try bridge.boot()
+        // From Orbit, traverse all six directed switches exactly once.
+        for profile: LTPerformanceProfile in [.economical, .maximum, .balanced, .maximum, .economical, .balanced] {
+            try bridge.apply(profile)
+            XCTAssertTrue(bridge.matchesFreshProfile(profile), "Profile \(profile.rawValue)")
+        }
+    }
+    #endif
+
     /// A limit that could not be raised still bounds every profile switch.
     func testProfileSwitchFitsALimitThatCouldNotBeRaised() throws {
         try setSoftOpenFileLimit(256)

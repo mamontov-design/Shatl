@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import Combine
 import SwiftUI
 
 struct MainWindowView: View {
@@ -13,12 +14,12 @@ struct MainWindowView: View {
     @State private var receiptWindowVisible = false
     @State private var receiptDate = Date()
     @State private var searchText = ""
-    @State private var addTorrentEntryAlert: TorrentErrorState?
     @State private var showsRestoreStatus = false
     @State private var restoreStatusShownAt: Date?
     @State private var restoreStatusTask: Task<Void, Never>?
     @State private var displayedSessionPersistenceIssue: SessionPersistenceIssue?
     @State private var isCheckingSessionPersistence = false
+    private let notificationAuthorization: MacNotificationAuthorizationRequester?
     @State private var didRequestNativeNotificationAuthorization = false
     /// The stage the window shows; it follows `currentStage` one step at a
     /// time, see `MainWindowStageStep`.
@@ -31,6 +32,10 @@ struct MainWindowView: View {
     /// The content height of the locked onboarding window; until the lock
     /// knows the window, the onboarding takes the height it is given.
     @State private var onboardingContentHeight: CGFloat?
+
+    init(notificationAuthorization: MacNotificationAuthorizationRequester? = nil) {
+        self.notificationAuthorization = notificationAuthorization
+    }
 
     private var currentStage: MainWindowStage {
         MainWindowStage.current(
@@ -61,25 +66,6 @@ struct MainWindowView: View {
         displayedStage ?? currentStage
     }
 
-    private var activeAlert: Binding<MainWindowAlert?> {
-        Binding {
-            if let addTorrentEntryAlert {
-                return .addTorrentEntry(addTorrentEntryAlert)
-            }
-
-            if let payloadDeletionAlert = store.payloadDeletionAlert {
-                return .payloadDeletion(payloadDeletionAlert)
-            }
-
-            return nil
-        } set: { newValue in
-            if newValue == nil {
-                addTorrentEntryAlert = nil
-                store.payloadDeletionAlert = nil
-            }
-        }
-    }
-
     private var isAddTorrentEntryPresented: Binding<Bool> {
         Binding(
             get: { store.presentedModal == .addTorrentEntry },
@@ -100,7 +86,7 @@ struct MainWindowView: View {
             }
         }
         .modifier(AutomaticQuitPresentation(coordinator: store.automaticQuit, locale: store.preferences.localeOverride,
-            onCancel: store.cancelAutomaticQuitByUser))
+            onCancel: store.cancelAutomaticQuitByUser, onReopen: store.mainWindowReopened))
         .onChange(of: store.hasLoadedInitialSession) { _, hasLoadedInitialSession in
             guard hasLoadedInitialSession else { return }
             store.presentInitialOnboardingIfNeeded()
@@ -164,6 +150,17 @@ struct MainWindowView: View {
                     sessionPersistenceMessageBar(for: displayedSessionPersistenceIssue)
                         .transition(restoreStatusTransition)
                         .zIndex(1)
+                } else if store.showsDelayedStopDiskWait {
+                    LineMessageBar(
+                        title: L10n.string("session.stop.disk_wait.title", localeOverride: store.preferences.localeOverride),
+                        message: L10n.string("session.stop.disk_wait.message", localeOverride: store.preferences.localeOverride),
+                        buttons: [LineMessageBarButton(
+                            title: L10n.string("session.persistence.line.hide", localeOverride: store.preferences.localeOverride),
+                            action: { store.hideDelayedStopDiskWait() }
+                        )]
+                    )
+                    .transition(restoreStatusTransition)
+                    .zIndex(1)
                 } else if showsRestoreStatus {
                     LineMessageBar(
                         title: L10n.string("session.restore.title", localeOverride: store.preferences.localeOverride),
@@ -360,25 +357,12 @@ struct MainWindowView: View {
             )
                 .environmentObject(store)
         }
-        .alert(item: activeAlert) { alert in
-            let okButton = Text(L10n.string("common.ok", localeOverride: store.preferences.localeOverride))
-            // Files left after a deletion can still be found from here.
-            if let revealURL = alert.revealURL {
-                return Alert(
-                    title: Text(alert.title),
-                    message: Text(alert.message),
-                    primaryButton: .default(okButton),
-                    secondaryButton: .default(
-                        Text(L10n.string("torrent.action.reveal_in_finder", localeOverride: store.preferences.localeOverride))
-                    ) {
-                        NSWorkspace.shared.activateFileViewerSelecting([revealURL] + alert.additionalRevealURLs)
-                    }
-                )
-            }
-            return Alert(
-                title: Text(alert.title),
-                message: Text(alert.message),
-                dismissButton: .default(okButton)
+        .background {
+            MainWindowAlertHost(
+                queue: store.mainWindowAlerts,
+                okTitle: L10n.string("common.ok", localeOverride: store.preferences.localeOverride),
+                finderTitle: L10n.string("torrent.action.reveal_in_finder", localeOverride: store.preferences.localeOverride),
+                available: store.presentedModal == nil && !store.isAddTorrentReviewWindowActive
             )
         }
     }
@@ -387,10 +371,7 @@ struct MainWindowView: View {
         OnboardingFlowView(
             localeOverride: store.preferences.localeOverride,
             metricsMode: store.preferences.metricsMode,
-            onClose: completeOnboarding,
-            onEnableUsageStatistics: {
-                store.answerUsageStatisticsOnboarding(allowStatistics: true)
-            }
+            onClose: completeOnboarding
         )
         .frame(width: OnboardingWindowLayout.windowSize.width)
         // The height the window lock keeps, so SwiftUI sizes the window the
@@ -450,8 +431,6 @@ struct MainWindowView: View {
             case .list:
                 TorrentListViewport(
                     summaryVisibility: store.torrentTransferSummary.visibility,
-                    statusVisibility: store.torrentListStatus.visibility,
-                    allowsBottomStatusPanel: allowsBottomStatusPanel,
                     searchText: searchText,
                     onRemoveSelected: presentToolbarRemovalDialog
                 )
@@ -656,8 +635,9 @@ struct MainWindowView: View {
 
         // VoiceOver reads alerts on its own, but not an inline line message.
         if let newIssue {
+            let locale = store.preferences.localeOverride
             AccessibilityNotification.Announcement(
-                "\(sessionPersistenceTitle). \(sessionPersistenceMessage(for: newIssue.kind))"
+                "\(newIssue.title(localeOverride: locale)). \(newIssue.message(localeOverride: locale))"
             ).post()
         }
     }
@@ -665,7 +645,7 @@ struct MainWindowView: View {
     private func sessionPersistenceMessageBar(for issue: SessionPersistenceIssue) -> some View {
         let locale = store.preferences.localeOverride
         var buttons: [LineMessageBarButton] = []
-        if issue.kind != .changeDownloadFolder {
+        if issue.offersRecheck {
             buttons.append(LineMessageBarButton(
                 title: L10n.string("session.persistence.line.check_again", localeOverride: locale),
                 busyTitle: L10n.string("session.persistence.line.checking", localeOverride: locale),
@@ -677,8 +657,8 @@ struct MainWindowView: View {
             title: L10n.string("session.persistence.line.hide", localeOverride: locale),
             action: { store.hideSessionPersistenceIssue() }
         ))
-        return LineMessageBar(title: sessionPersistenceTitle,
-                              message: sessionPersistenceMessage(for: issue.kind), buttons: buttons)
+        return LineMessageBar(title: issue.title(localeOverride: locale),
+                              message: issue.message(localeOverride: locale), buttons: buttons)
     }
 
     /// Removal failures use the same message layout as the other notices.
@@ -688,12 +668,15 @@ struct MainWindowView: View {
         if let url = notice.revealURL {
             buttons.append(LineMessageBarButton(
                 title: L10n.string("original_removal.reveal", localeOverride: locale),
-                action: { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                action: {
+                    guard store.originalTorrentRemovalNotices.first == notice else { return }
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
             ))
         }
         buttons.append(LineMessageBarButton(
             title: L10n.string("original_removal.close", localeOverride: locale),
-            action: { store.dismissOriginalTorrentRemovalNotice(id: notice.id) }
+            action: { store.dismissOriginalTorrentRemovalNotice(notice) }
         ))
         return LineMessageBar(title: notice.title(locale: locale), message: notice.message(locale: locale), buttons: buttons)
     }
@@ -760,54 +743,8 @@ struct MainWindowView: View {
         }
     }
 
-    private var sessionPersistenceTitle: String {
-        L10n.string(
-            "session.persistence.save_failed.title",
-            localeOverride: store.preferences.localeOverride,
-            defaultValue: "Не удалось сохранить состояние загрузок"
-        )
-    }
-
-    private func sessionPersistenceMessage(for kind: SessionPersistenceIssue.Kind) -> String {
-        let localeOverride = store.preferences.localeOverride
-        switch kind {
-        case .background:
-            return L10n.string(
-                "session.persistence.background_failed.message",
-                localeOverride: localeOverride,
-                defaultValue: "Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем нажмите «Проверить снова»."
-            )
-        case .stop:
-            return L10n.string(
-                "session.persistence.stop_failed.message",
-                localeOverride: localeOverride,
-                defaultValue: "Загрузка не остановлена: Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем повторите действие."
-            )
-        case .removeFromList:
-            return L10n.string(
-                "session.persistence.remove_from_list_failed.message",
-                localeOverride: localeOverride,
-                defaultValue: "Торрент не удалён из списка: Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем повторите действие."
-            )
-        case .removeWithFiles:
-            return L10n.string(
-                "session.persistence.remove_with_files_failed.message",
-                localeOverride: localeOverride,
-                defaultValue: "Торрент и его файлы не удалены: Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем повторите действие."
-            )
-        case .redownload:
-            return L10n.string(
-                "session.persistence.redownload_failed.message",
-                localeOverride: localeOverride,
-                defaultValue: "Повторная загрузка не начата: Shatl не может записать данные на диск. Проверьте свободное место и доступ к диску, затем повторите действие."
-            )
-        case .changeDownloadFolder:
-            return L10n.string("session.persistence.change_folder_failed.message", localeOverride: localeOverride)
-        }
-    }
-
     private func presentAddTorrentEntryAlert(_ errorState: TorrentErrorState) {
-        addTorrentEntryAlert = errorState
+        store.mainWindowAlerts.acceptInput(title: errorState.title, message: errorState.message)
     }
 
     private func presentToolbarRemovalDialog() {
@@ -819,11 +756,11 @@ struct MainWindowView: View {
     }
 
     private func requestNativeNotificationAuthorizationIfNeeded() {
-        guard !didRequestNativeNotificationAuthorization else { return }
+        guard let notificationAuthorization, !didRequestNativeNotificationAuthorization else { return }
 
         didRequestNativeNotificationAuthorization = true
         Task {
-            _ = await MacNotificationAuthorizationRequester.requestNativeAuthorization()
+            _ = await notificationAuthorization.requestNativeAuthorization()
         }
     }
 
@@ -851,53 +788,186 @@ private struct ToolbarButton: View {
     }
 }
 
-private enum MainWindowAlert: Identifiable {
-    case addTorrentEntry(TorrentErrorState)
-    case payloadDeletion(PayloadDeletionAlert)
+/// Only a visible, active main window can acquire a presentation.
+private struct MainWindowAlertHost: NSViewRepresentable {
+    let queue: MainWindowAlertQueue
+    let okTitle: String
+    let finderTitle: String
+    let available: Bool
 
-    var id: String {
-        switch self {
-        case let .addTorrentEntry(errorState):
-            "add-torrent-entry-\(errorState.id.uuidString)"
-        case let .payloadDeletion(alert):
-            "payload-deletion-\(alert.id.uuidString)"
-        }
+    func makeNSView(context: Context) -> Reader { Reader() }
+
+    func updateNSView(_ view: Reader, context: Context) {
+        view.configure(self)
     }
 
-    var title: String {
-        switch self {
-        case let .addTorrentEntry(errorState):
-            errorState.title
-        case let .payloadDeletion(alert):
-            alert.title
-        }
+    static func dismantleNSView(_ view: Reader, coordinator: ()) {
+        view.detach()
     }
 
-    var message: String {
-        switch self {
-        case let .addTorrentEntry(errorState):
-            errorState.message
-        case let .payloadDeletion(alert):
-            alert.message
-        }
-    }
+    final class Reader: NSView {
+        private var host: MainWindowAlertHost?
+        private var subscription: AnyCancellable?
+        private var active: (id: UUID, alert: NSAlert)?
+        private var escapeMonitor: Any?
+        private var scheduled = false
+        private var checkingFinderPresentationID: UUID?
+        private var pendingFinderPresentationID: UUID?
 
-    var revealURL: URL? {
-        switch self {
-        case .addTorrentEntry:
-            nil
-        case let .payloadDeletion(alert):
-            alert.revealURL
+        func configure(_ value: MainWindowAlertHost) {
+            let changed = host?.queue !== value.queue
+            let becameAvailable = host?.available != true && value.available
+            if changed {
+                interrupt()
+                TorrentRemovalDialogPresenter.unregisterMainWindow(self, for: host?.queue)
+                subscription = value.queue.needsPresentation.sink { [weak self] in self?.schedule() }
+            }
+            host = value
+            if changed { TorrentRemovalDialogPresenter.registerMainWindow(self, for: value.queue) }
+            if changed || becameAvailable { schedule() }
         }
-    }
 
-    /// The files of the other downloads, when several were removed at once.
-    var additionalRevealURLs: [URL] {
-        switch self {
-        case .addTorrentEntry:
-            []
-        case let .payloadDeletion(alert):
-            alert.additionalRevealURLs
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow !== window {
+                NotificationCenter.default.removeObserver(self)
+                interrupt()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            let center = NotificationCenter.default
+            for name in [NSWindow.willCloseNotification, NSWindow.willMiniaturizeNotification] {
+                center.addObserver(self, selector: #selector(interrupt), name: name, object: window)
+            }
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didEndSheetNotification,
+                         NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification] {
+                center.addObserver(self, selector: #selector(windowChanged), name: name, object: window)
+            }
+            center.addObserver(self, selector: #selector(interrupt), name: NSApplication.willHideNotification, object: nil)
+            center.addObserver(self, selector: #selector(returned), name: NSApplication.didBecomeActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(windowChanged), name: NSApplication.didUnhideNotification, object: nil)
+            schedule()
+        }
+
+        func detach() {
+            NotificationCenter.default.removeObserver(self)
+            subscription = nil
+            interrupt()
+            TorrentRemovalDialogPresenter.unregisterMainWindow(self, for: host?.queue)
+            host = nil
+        }
+
+        isolated deinit { detach() }
+
+        @objc private func returned() {
+            pendingFinderPresentationID = nil
+            schedule()
+        }
+
+        @objc private func windowChanged() {
+            if window?.isVisible != true { interrupt() }
+            else { schedule() }
+        }
+
+        private func clearActive() {
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+            escapeMonitor = nil
+            active = nil
+        }
+
+        @objc private func interrupt() {
+            checkingFinderPresentationID = nil
+            pendingFinderPresentationID = nil
+            guard let active else { return }
+            host?.queue.interrupt(active.id)
+            clearActive()
+            let sheet = active.alert.window
+            sheet.sheetParent?.endSheet(sheet, returnCode: .abort)
+        }
+
+        private func schedule() {
+            guard !scheduled, active == nil else { return }
+            scheduled = true
+            // Let AppKit detach the previous sheet before acquiring another ID.
+            Task { @MainActor [weak self] in
+                self?.scheduled = false
+                self?.presentIfReady()
+            }
+        }
+
+        private func presentIfReady() {
+            guard active == nil, checkingFinderPresentationID == nil, pendingFinderPresentationID == nil,
+                  let host, host.available,
+                  NSApp.isActive, !NSApp.isHidden, let window, window.isVisible,
+                  !window.isMiniaturized, window.isKeyWindow, window.attachedSheet == nil,
+                  let item = host.queue.present() else { return }
+
+            let alert = NSAlert()
+            alert.messageText = item.title
+            alert.informativeText = item.message
+            let ok = alert.addButton(withTitle: host.okTitle)
+            if item.warning?.revealURL != nil { alert.addButton(withTitle: host.finderTitle) }
+            let id = item.id
+            active = (id, alert)
+            if item.warning != nil {
+                let shownAt = ProcessInfo.processInfo.systemUptime
+                escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard event.keyCode == 53, self?.active?.id == id,
+                          event.window === alert.window, alert.window.isKeyWindow else { return event }
+                    if MainWindowAlertQueue.acceptsEscape(
+                        repeated: event.isARepeat, timestamp: event.timestamp, shownAt: shownAt
+                    ) {
+                        ok.performClick(nil)
+                    }
+                    return nil
+                }
+            }
+            alert.beginSheetModal(for: window) { [weak self] response in
+                self?.finished(id, response: response)
+            }
+        }
+
+        private func finished(_ id: UUID, response: NSApplication.ModalResponse) {
+            guard active?.id == id, let host else { return }
+            clearActive()
+            guard let window, window.isVisible, !window.isMiniaturized, !NSApp.isHidden else {
+                host.queue.interrupt(id)
+                return
+            }
+            switch response {
+            case .alertFirstButtonReturn:
+                host.queue.respond(to: id, with: .ok)
+                schedule()
+            case .alertSecondButtonReturn:
+                guard let warning = host.queue.firstWarning else { return }
+                let urls = host.queue.respond(to: id, with: .finder)
+                guard !urls.isEmpty else { return }
+                checkingFinderPresentationID = id
+                Task { @MainActor [weak self, weak window] in
+                    let checked = await warning.confirmedLocations(urls)
+                    guard let self, self.checkingFinderPresentationID == id else { return }
+                    self.checkingFinderPresentationID = nil
+                    guard !checked.isEmpty, let window, self.window === window, window.isVisible,
+                          !window.isMiniaturized, window.isKeyWindow, window.attachedSheet == nil,
+                          self.host?.available == true, NSApp.isActive, !NSApp.isHidden else {
+                        self.schedule()
+                        return
+                    }
+                    self.pendingFinderPresentationID = id
+                    withExtendedLifetime(warning) {
+                        NSWorkspace.shared.activateFileViewerSelecting(checked)
+                    }
+                    // Finder may leave Shatl active without an activation notification.
+                    try? await Task.sleep(for: .milliseconds(800))
+                    guard self.pendingFinderPresentationID == id, NSApp.isActive else { return }
+                    self.returned()
+                }
+            default:
+                host.queue.interrupt(id)
+            }
         }
     }
 }

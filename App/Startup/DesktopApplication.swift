@@ -12,14 +12,15 @@ struct DesktopApplication: App {
     @StateObject private var updaterController: UpdateController
     @StateObject private var dockSpeedBadges = DockSpeedBadgeController()
     @StateObject private var menuBarSpeeds = MenuBarSpeedController()
+    private let services: DesktopServices
 
     init() {
         let launchMode = LaunchMode.current
+        let services = DesktopServices(for: launchMode)
+        self.services = services
 
         _updaterController = StateObject(
-            wrappedValue: UpdateController(
-                startingUpdater: launchMode == .live
-            )
+            wrappedValue: UpdateController(configuration: services.updates)
         )
 
         #if DEBUG
@@ -31,7 +32,7 @@ struct DesktopApplication: App {
         }
         #endif
 
-        let environment = RuntimeEnvironment.live()
+        let environment = RuntimeEnvironment.live(notifications: services.notifications)
         _store = StateObject(
             wrappedValue: AppStore(
                 engine: environment.engine,
@@ -46,8 +47,6 @@ struct DesktopApplication: App {
                 externalOpenRouter: environment.externalOpenRouter,
                 userEventNotifier: environment.userEventNotifier,
                 userEventBadgeDisplay: environment.userEventBadgeDisplay,
-                usageTelemetryCoordinator: environment.usageTelemetryCoordinator,
-                usageTelemetrySender: environment.usageTelemetrySender,
                 physicalNetworkMonitor: environment.physicalNetworkMonitor,
                 idleSleepController: environment.idleSleepController
             )
@@ -148,7 +147,7 @@ struct DesktopApplication: App {
     }
 
     private var mainWindowContent: some View {
-        MainWindowView()
+        MainWindowView(notificationAuthorization: services.notificationAuthorization)
             .environment(\.dockSpeedBadgeController, dockSpeedBadges)
             .modifier(MenuBarConnection(store: store, controller: menuBarSpeeds))
             .environmentObject(store)
@@ -159,7 +158,7 @@ struct DesktopApplication: App {
             .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
             .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
             .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-            .onAppear {
+            .onAppear { [appDelegate, store, dockSpeedBadges] in
                 if LaunchMode.current == .live {
                     dockSpeedBadges.connect(to: store)
                 }

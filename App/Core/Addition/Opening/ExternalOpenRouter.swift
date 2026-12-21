@@ -14,15 +14,20 @@ final class ExternalOpenRouter {
 
     var pendingOpens: PendingOpens?
     var reportHandoffError: (Error) -> Void = { _ in }
-    var holdsOpensForQuit = false
+    var holdsOpensForQuit = false {
+        didSet { if !holdsOpensForQuit { receivedOpenDuringQuit = false } }
+    }
+    private(set) var receivedOpenDuringQuit = false
     private var canDeliverHeldOpens: () -> Bool = { false }
 
     func hold(_ urls: [URL]) throws {
+        guard !urls.isEmpty else { return }
         if let pendingOpens {
             try pendingOpens.append(urls)
         } else {
             pendingURLs.append(contentsOf: urls)
         }
+        if holdsOpensForQuit { receivedOpenDuringQuit = true }
     }
 
     func deliverHeldOpens() {
@@ -53,7 +58,7 @@ final class ExternalOpenRouter {
     }
 
     private func flushPendingURLs() {
-        guard let handler, !pendingURLs.isEmpty else { return }
+        guard !holdsOpensForQuit, let handler, !pendingURLs.isEmpty else { return }
 
         let urls = pendingURLs
         pendingURLs.removeAll()

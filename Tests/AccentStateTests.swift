@@ -9,33 +9,30 @@ import XCTest
 /// appearance, so only Graphite may read as Graphite.
 @MainActor
 final class AccentStateTests: XCTestCase {
-    private var suiteName: String!
-    private var defaults: UserDefaults!
-
-    override func setUp() {
-        super.setUp()
-        suiteName = "AccentStateTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let suiteName = "AccentStateTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        try body(defaults)
     }
 
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        defaults = nil
-        suiteName = nil
-        super.tearDown()
+    func testGraphiteReadsAsGraphite() throws {
+        try withDefaults { defaults in
+            defaults.set(-1, forKey: "AppleAccentColor")
+
+            XCTAssertTrue(AccentState.accentIsGraphite(in: defaults))
+        }
     }
 
-    func testGraphiteReadsAsGraphite() {
-        defaults.set(-1, forKey: "AppleAccentColor")
+    func testAColouredAccentIsNotGraphite() throws {
+        try withDefaults { defaults in
+            for accent in 0...6 {
+                defaults.set(accent, forKey: "AppleAccentColor")
 
-        XCTAssertTrue(AccentState.accentIsGraphite(in: defaults))
-    }
-
-    func testAColouredAccentIsNotGraphite() {
-        for accent in 0...6 {
-            defaults.set(accent, forKey: "AppleAccentColor")
-
-            XCTAssertFalse(AccentState.accentIsGraphite(in: defaults), "accent \(accent)")
+                XCTAssertFalse(AccentState.accentIsGraphite(in: defaults), "accent \(accent)")
+            }
         }
     }
 }

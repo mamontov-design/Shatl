@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Methods 01/02, the real UI actions and whole unchanged controls below
+// are taken from the pinned probe. Only the disposable test target sees them.
+@PROLOGUE@
+
+    private func exercise(_ controller: UpdateController, _ backend: S00Sparkle) async throws {
+        XCTAssertEqual(controller.s00Subscriptions, 4)
+        XCTAssertFalse(controller.canCheckForUpdates)
+        XCTAssertFalse(controller.automaticallyChecksForUpdates)
+        XCTAssertFalse(controller.automaticallyInstallsUpdates)
+        XCTAssertTrue(controller.allowsAutomaticUpdates)
+        try await observe("initial") { S00.events.filter { $0.hasPrefix("binding.sink.") }.count == 4 }
+        S00.hit("routes.live.begin")
+        let blocked = controls(controller)
+        XCTAssertTrue(blocked.0.isDisabled && blocked.3.isDisabled)
+        blocked.0.action()
+        blocked.3.action()
+        XCTAssertEqual(S00.count("spu.manual"), 0)
+        backend.allowsAutomaticUpdates = false
+        try await observe("blockedInstall") { !controller.allowsAutomaticUpdates }
+        XCTAssertFalse(controls(controller).2.isEnabled)
+        blocked.2.isOn = true
+        XCTAssertEqual(S00.count("spu.write.downloads.true"), 0)
+        blocked.1.isOn = true
+        blocked.1.isOn = true
+        try await observe("automatic") { controller.automaticallyChecksForUpdates }
+        controls(controller).1.isOn = true
+        XCTAssertEqual(S00.count("spu.write.automatic.true"), 1)
+        backend.allowsAutomaticUpdates = true
+        try await observe("permits") { controller.allowsAutomaticUpdates }
+        backend.canCheckForUpdates = true
+        try await observe("allowed") { controller.canCheckForUpdates }
+        let opened = controls(controller)
+        XCTAssertFalse(opened.0.isDisabled || opened.3.isDisabled)
+        XCTAssertTrue(opened.2.isEnabled)
+        S00.hit("manual.about")
+        opened.0.action()
+        XCTAssertEqual(S00.count("spu.manual"), 1)
+        S00.hit("manual.recovery")
+        opened.3.action()
+        XCTAssertEqual(S00.count("spu.manual"), 2)
+        opened.2.isOn = true
+        opened.2.isOn = true
+        try await observe("downloads") { controller.automaticallyInstallsUpdates }
+        let reopened = controls(controller)
+        XCTAssertTrue(reopened.1.isOn && reopened.2.isOn)
+        reopened.2.isOn = true
+        XCTAssertEqual(S00.count("spu.write.downloads.true"), 1)
+        reopened.1.isOn = false
+        try await observe("automaticReset") { !controller.automaticallyChecksForUpdates }
+        reopened.2.isOn = false
+        try await observe("installReset") { !controller.automaticallyInstallsUpdates }
+        backend.canCheckForUpdates = false
+        try await observe("reset") { !controller.canCheckForUpdates }
+        reopened.0.action()
+        reopened.3.action()
+        XCTAssertEqual(S00.count("spu.manual"), 2)
+        XCTAssertTrue(controls(controller).0.isDisabled && controls(controller).3.isDisabled)
+        S00.hit("routes.live.end")
+    }
+
+    private func inert(_ host: UpdateController) {
+        XCTAssertNil(host.s00Backend)
+        XCTAssertEqual(host.s00Subscriptions, 0)
+        XCTAssertFalse(host.canCheckForUpdates || host.automaticallyChecksForUpdates ||
+                       host.automaticallyInstallsUpdates || host.allowsAutomaticUpdates)
+        let buttons = controls(host)
+        XCTAssertTrue(buttons.0.isDisabled && buttons.3.isDisabled)
+        XCTAssertTrue(buttons.1.isEnabled)
+        XCTAssertFalse(buttons.1.isOn || buttons.2.isEnabled || buttons.2.isOn)
+    }
+
+    func test03PositiveLiveModelAndDeferredHostCommands() async throws {
+        try control("updater")
+        defer { S00.hit("end.updater") }
+        let host = try XCTUnwrap(S00.desktopUpdate)
+        inert(host)
+        var live: UpdateController? = model(.live)
+        let lifetime = S00Token(try XCTUnwrap(live))
+        let service = try XCTUnwrap(live?.s00Backend)
+        let tokens = try XCTUnwrap(live?.s00Tokens)
+        XCTAssertEqual(tokens.count, 4)
+        XCTAssertTrue(lifetime.alive && tokens.allSatisfy { $0.alive })
+        XCTAssertFalse(host === live)
+        XCTAssertEqual(S00.count("spu.construct.false"), 1)
+        XCTAssertEqual(S00.count("spu.start"), 1)
+        try await exercise(try XCTUnwrap(live), service)
+        live = nil
+        try await observe("released") { !lifetime.alive && tokens.allSatisfy { !$0.alive } }
+        S00.hit("live.released")
+        let sinks = S00.events.filter { $0.hasPrefix("binding.sink.") }.count
+        service.canCheckForUpdates = true
+        await turn()
+        await turn()
+        XCTAssertEqual(S00.events.filter { $0.hasPrefix("binding.sink.") }.count, sinks)
+        XCTAssertEqual(S00.count("spu.start"), 1)
+        XCTAssertEqual(S00.count("spu.construct.true"), 0)
+        XCTAssertTrue(S00.desktopUpdate === host)
+        S00.hit("routes.host.begin")
+        let index = S00.events.count
+        let disabled = controls(host)
+        disabled.0.action()
+        disabled.3.action()
+        disabled.2.isOn = true
+        await turn()
+        inert(host)
+        S00.hit("routes.host.repeat")
+        let repeated = controls(host)
+        repeated.0.action()
+        repeated.3.action()
+        repeated.1.isOn = true
+        repeated.2.isOn = true
+        await turn()
+        let again = controls(host)
+        again.1.isOn = false
+        again.2.isOn = false
+        await turn()
+        await turn()
+        inert(host)
+        let interactions = Array(S00.events.dropFirst(index))
+        for (entry, expected) in [("route.check", 4), ("route.automatic", 2), ("route.downloads", 3)] {
+            XCTAssertEqual(interactions.filter { $0 == entry }.count, expected, entry)
+        }
+        XCTAssertTrue(isolationCounts(interactions).isEmpty)
+        S00.hit("routes.host.end")
+    }
+
+    private func notificationAdapters(_ services: DesktopServices) ->
+        (MacTorrentUserEventNotifier, MacTorrentUserEventBadgeDisplay) {
+        @RUNTIME_INPUT@
+        let notifier = @NOTIFIER@
+        let badge = @BADGE@
+        return (notifier, badge)
+    }
+
+    private func checkDelivery(_ services: DesktopServices, _ center: S00NotificationCenter) async throws {
+        let auth = try XCTUnwrap(services.notificationAuthorization)
+        center.grant = false
+        let denied = await auth.requestNativeAuthorization()
+        XCTAssertFalse(denied)
+        center.grant = true
+        let granted = await auth.requestNativeAuthorization()
+        XCTAssertTrue(granted)
+        let (notifier, badge) = notificationAdapters(services)
+        let event = TorrentUserNotification.automaticQuit(localeOverride: .english)
+        notifier.notify(event, badgeCount: 0)
+        try await observe("notification") { S00.count("delivery.notify.done") == 1 }
+        XCTAssertEqual(S00.count("un.add"), 1)
+        badge.setBadgeCount(0)
+        try await observe("badge") { S00.count("delivery.badge.done") == 1 }
+        XCTAssertEqual(S00.count("un.badge.0"), 1)
+        S00.hit("exit.immediate")
+        await notifier.notifyBeforeTermination(event, badgeCount: 0)
+        XCTAssertEqual(S00.count("exit.response"), 1)
+        XCTAssertEqual(S00.count("exit.timer"), 0)
+        try await observe("lateTimer") { S00.count("exit.timer") == 1 }
+        center.holdExit = true
+        S00.hit("exit.delayed")
+        await notifier.notifyBeforeTermination(event, badgeCount: 0)
+        XCTAssertEqual(S00.count("exit.timer"), 2)
+        XCTAssertEqual(S00.count("exit.response"), 1)
+        center.finishExit()
+        try await observe("lateResponse") { S00.count("exit.response") == 2 }
+        XCTAssertEqual(S00.count("exit.resume"), 2)
+        XCTAssertTrue(center.idle)
+        S00.hit("exit.drained")
+        let (inertNotifier, inertBadge) = notificationAdapters(DesktopServices(for: .unitTestHost))
+        let index = S00.events.count
+        inertNotifier.notify(event, badgeCount: 0)
+        inertBadge.setBadgeCount(0)
+        await inertNotifier.notifyBeforeTermination(event, badgeCount: 0)
+        await turn()
+        XCTAssertTrue(isolationCounts(Array(S00.events.dropFirst(index))).isEmpty)
+        S00.hit("inert.delivery.end")
+    }
+
+    private func checkSystemDelegate(_ delegate: ApplicationDelegate, _ services: DesktopServices,
+                                     _ center: S00NotificationCenter) async throws {
+        let testDelegate = delegate
+        testDelegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        XCTAssertTrue(center.hasDelegate)
+        XCTAssertEqual(S00.count("un.delegate"), 1)
+        try await observe("chrome") { S00.count("delegate.chrome.done") == 2 }
+        XCTAssertTrue(testDelegate.s00Owns(center))
+        try await checkDelivery(services, center)
+        let attention = S00Attention()
+        testDelegate.userAttentionHandler = attention
+        for visible in [true, false] {
+            XCTAssertTrue(testDelegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: visible))
+        }
+        XCTAssertEqual(attention.cleared, 2)
+        XCTAssertEqual(S00.count("reopen.activate"), 1)
+        XCTAssertEqual(S00.count("reopen.front"), 1)
+@POWER_AND_QUIT@
+        XCTAssertTrue(testDelegate.s00Owns(center))
+    }
+
+    func test04SystemServicesWithPositiveAndCancelledActions() async throws {
+        try control("system")
+        defer { S00.hit("end.system") }
+        let host = try XCTUnwrap(S00.desktopDelegate)
+        let initial = NSApp.windows.filter { $0.isVisible }.count
+        let services = DesktopServices(for: .live)
+        let center = try XCTUnwrap(services.notifications?.s00Center)
+        center.bind("system")
+        var controlDelegate: ApplicationDelegate? = ApplicationDelegate(notificationCenter: @REGISTER@)
+        S00.systemDelegate = controlDelegate
+        XCTAssertFalse(controlDelegate === host)
+        try await checkSystemDelegate(try XCTUnwrap(controlDelegate), services, center)
+        XCTAssertTrue(center.hasDelegate)
+        controlDelegate = nil
+        try await observe("receiverReleased") { S00.systemDelegate == nil && !center.hasDelegate }
+        XCTAssertTrue(S00.desktopDelegate === host)
+        XCTAssertNil(host.terminationHandler)
+        XCTAssertNil(host.userAttentionHandler)
+        XCTAssertFalse(host.s00Registered)
+        XCTAssertEqual(NSApp.windows.filter { $0.isVisible }.count, initial)
+        S00.hit("receiver.released")
+    }
+
+@TELEMETRY_ENGINE_VIEWS@
+
+    private func window(_ services: DesktopServices) -> MainWindowView {
+        @WINDOW@
+    }
+
+    private func windowEntries(_ store: AppStore, allowed: Bool) async throws {
+        let load = S00.count("session.load")
+        let boot = S00.count("bootstrap.attempt")
+        let start = S00.count("un.authorization.begin")
+        let first = WindowEntry(store, origin: allowed ? "onboarding" : "direct",
+                                view: allowed ? window(DesktopServices(for: .live)) : MainWindowView())
+        let center = first.notificationAuthorization?.center.s00Center
+        defer { center?.abortPendingAuthorization() }
+        if allowed {
+            let control = try XCTUnwrap(center)
+            control.bind("onboarding")
+            control.holdAuthorization = true
+        } else {
+            XCTAssertNil(center)
+        }
+        S00.hit("window.first")
+        first.appear()
+        XCTAssertEqual(S00.count("un.authorization.begin"), start)
+        XCTAssertTrue(store.onboardingPresentation.isPresented)
+        first.onPresentation()
+        if allowed {
+            try await observe("request") { S00.count("un.authorization.begin") == start + 1 }
+        }
+        first.onPresentation()
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.begin"), start + (allowed ? 1 : 0))
+        if let center {
+            center.finishAuthorization()
+            try await observe("firstDenial") { S00.count("window.task.done") == 1 }
+        }
+        first.onPresentation()
+        store.completeOnboarding()
+        S00.hit("window.completed")
+        first.onPresentation()
+        first.appear()
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.begin"), start + (allowed ? 1 : 0))
+        let reopened = WindowEntry(store, origin: allowed ? "reopen" : "directReopen",
+                                   view: allowed ? window(DesktopServices(for: .live)) : MainWindowView())
+        let second = reopened.notificationAuthorization?.center.s00Center
+        if allowed {
+            let control = try XCTUnwrap(second)
+            control.bind("reopen")
+            XCTAssertFalse(control === center)
+        } else {
+            XCTAssertNil(second)
+        }
+        S00.hit("window.reopened")
+        reopened.appear()
+        if allowed {
+            try await observe("reopened") { S00.count("window.task.done") == 2 }
+        }
+        reopened.appear()
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.begin"), start + (allowed ? 2 : 0))
+        XCTAssertEqual(S00.count("session.load"), load)
+        XCTAssertEqual(S00.count("bootstrap.attempt"), boot + 4)
+        XCTAssertNil(store.automaticQuit.requestQuit)
+        XCTAssertTrue(center?.idle ?? true)
+        XCTAssertTrue(second?.idle ?? true)
+    }
+
+    func test08WindowEntryModelDenialReopenAndOnboarding() async throws {
+        try control("window")
+        defer { S00.hit("end.window") }
+        let before = NSApp.windows.filter { $0.isVisible }.count
+        let start = S00.count("un.authorization.false")
+        do {
+            let store = RuntimeEnvironment.previewStore(isolatedDirectories: dirs("onboarding"))
+            S00.positiveStore = store
+            try await windowEntries(store, allowed: true)
+        }
+        try await observe("positiveRelease") { S00.positiveStore == nil }
+        XCTAssertEqual(S00.count("un.authorization.false"), start + 2)
+        S00.hit("window.negative")
+        do {
+            let store = RuntimeEnvironment.previewStore(isolatedDirectories: dirs("direct"))
+            S00.negativeStore = store
+            try await windowEntries(store, allowed: false)
+        }
+        try await observe("negativeRelease") { S00.negativeStore == nil }
+        await turn()
+        XCTAssertEqual(S00.count("un.authorization.false"), start + 2)
+        XCTAssertEqual(NSApp.windows.filter { $0.isVisible }.count, before)
+        XCTAssertTrue(S00.desktopStore?.automaticQuit.requestQuit == nil)
+        XCTAssertTrue(S00.desktopDelegate?.terminationHandler == nil)
+        inert(try XCTUnwrap(S00.desktopUpdate))
+        S00.hit("window.drained")
+    }
+}
+
+@MainActor
+private final class S00Attention: UserAttentionHandling {
+    var cleared = 0
+    func setApplicationUserAttentionActive(_ isActive: Bool) { XCTFail("Unexpected activation") }
+    func clearUserEventBadge() {
+        cleared += 1
+        S00.hit("reopen.clear", owner: "system")
+    }
+}
+
+@MainActor
+private final class WindowEntry {
+    let store: AppStore
+    let origin: String
+    let notificationAuthorization: MacNotificationAuthorizationRequester?
+    @INITIAL_FLAG@
+    init(_ store: AppStore, origin: String, view: MainWindowView) {
+        self.store = store
+        self.origin = origin
+        notificationAuthorization = view.s00Authorization
+    }
+    func appear() {
+@APPEAR@
+    }
+    func onPresentation() {
+        let presentation = store.onboardingPresentation
+@PRESENTATION@
+    }
+@AUTH@
+}

@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class DownloadQueueStoreTests: XCTestCase {
     private func fixture(active: Int, waiting: Int, writer: ControllableSessionDataWriter? = nil,
-                         journal: DownloadQueueJournal? = nil, disk: FakeDiskSpaceReader? = nil) async throws
+                         journal: DownloadQueueJournal? = nil, disk: FakeDiskSpaceReader? = nil,
+                         exchangeWriter: ExchangeWriter? = nil) async throws
         -> (TestStoreBundle, FakeTorrentEngine, [TorrentRecord]) {
         let engine = FakeTorrentEngine()
         var preferences = Preferences.defaultValue
@@ -22,8 +23,14 @@ final class DownloadQueueStoreTests: XCTestCase {
             return record
         }
         let bundle = makeTestStoreBundle(engine: engine, torrents: records, preferences: preferences, queueJournal: journal, diskSpaceReader: disk,
+            sessionReadData: { url in
+                if let exchangeWriter { return try exchangeWriter.read(url) }
+                return try Data(contentsOf: url)
+            },
             sessionWriteData: { data, url in
-                if let writer { try writer.write(data, to: url) } else { try data.write(to: url, options: .atomic) }
+                if let exchangeWriter { try exchangeWriter.write(data, to: url) }
+                else if let writer { try writer.write(data, to: url) }
+                else { try data.write(to: url, options: .atomic) }
             })
         addTeardownBlock {
             try? FileManager.default.removeItem(at: folder)
@@ -35,6 +42,346 @@ final class DownloadQueueStoreTests: XCTestCase {
             if record.status.isActive { await engine.setHandleActive(true, for: record.id) }
         }
         return (bundle, engine, records)
+    }
+
+    /// Synchronize with the exact proposed swap and, on request, its compensating write.
+    private nonisolated final class ExchangeWriter: @unchecked Sendable {
+        private let lock = NSLock()
+        private let release = DispatchSemaphore(value: 0)
+        private var participants: (UUID, UUID)?
+        private var writes: [Bool] = []
+        private let pauses: Bool
+        private let holdCompensation: Bool
+        enum Correction: Sendable { case ok, before, after, unreadable }
+        private let correction: Correction
+        private var checking = false
+        private var injected = false
+
+        init(pauses: Bool, holdCompensation: Bool, correction: Correction = .ok) {
+            self.correction = correction
+            self.pauses = pauses
+            self.holdCompensation = holdCompensation
+        }
+        func arm(_ owner: UUID, _ probe: UUID) { lock.withLock { participants = (owner, probe) } }
+        func resume() { release.signal() }
+        var swaps: [Bool] { lock.withLock { writes } }
+        func permitRead() { lock.withLock { checking = false } }
+        func read(_ url: URL) throws -> Data {
+            if lock.withLock({ checking }) { throw POSIXError(.EIO) }
+            return try Data(contentsOf: url)
+        }
+
+        func write(_ data: Data, to url: URL) throws {
+            let rows = try JSONDecoder().decode(SessionSnapshot.self, from: data).torrents
+            let pause = try lock.withLock {
+                guard let (a, b) = participants else { return false }
+                guard let owner = rows.first(where: { $0.torrentID == a }),
+                      let probe = rows.first(where: { $0.torrentID == b }),
+                      owner.downloadTasterOrder == nil, owner.downloadQueueOverride != true,
+                      probe.downloadQueueOrder == nil, probe.status == .downloading else {
+                    throw ControllableSessionDataWriter.WriteError.injectedFailure
+                }
+                let swap = owner.downloadQueueOrder != nil && owner.status == .stopped
+                    && probe.downloadTasterOrder == nil && probe.downloadQueueOverride != true
+                let measuring = owner.downloadQueueOrder == nil && owner.status == .downloading
+                    && probe.downloadTasterOrder != nil && probe.downloadQueueOverride == true
+                guard swap || measuring else { throw ControllableSessionDataWriter.WriteError.injectedFailure }
+                if swap || !writes.isEmpty { writes.append(swap) }
+                if holdCompensation && writes == [true, false] {
+                    if correction == .ok { participants = nil } // The subsequent normal park is checked on disk.
+                    return true
+                }
+                return pauses && swap && writes.count == 1
+            }
+            if pause, release.wait(timeout: .now() + 5) == .timedOut {
+                throw ControllableSessionDataWriter.WriteError.injectedFailure
+            }
+            let fault: Correction = lock.withLock {
+                guard !injected, writes == [true, false] else { return .ok }
+                injected = true
+                checking = correction == .unreadable
+                return correction
+            }
+            if fault == .before { throw POSIXError(.ENOSPC) }
+            try data.write(to: url, options: .atomic)
+            if fault == .after || fault == .unreadable { throw POSIXError(.EIO) }
+        }
+    }
+
+    // This exercises the new receipt owner and real SessionStore, without
+    // scheduling a taster decision or changing the existing ExchangeWriter.
+    private struct Pair {
+        let store: SessionStore
+        let owner: AppStore.SessionWrites
+        let writer: SessionInstallationWriter
+        let directories: DataDirectories
+        let live: [TorrentRecord]
+        let rows: [SessionTorrentRecord]
+        let first: SessionWrite
+        let installed: RestoreArtifactSample
+        var url: URL { directories.sessionSnapshotURL }
+        var ids: [UUID] { live.map(\.id) }
+    }
+
+    private func committedExchange(failures: [Int: SessionInstallationWriter.Failure]) async throws -> Pair {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let paths = DataDirectories(applicationSupportURL: root.appendingPathComponent("ApplicationSupport"),
+                                    cachesURL: root.appendingPathComponent("Caches"))
+        try paths.ensureSessionDirectories()
+        var live = (0..<3).map { makeTestRecord(infoHash: "exchange-\($0)") }
+        live[1].downloadTasterOrder = 7
+        live[1].isDownloadQueueOverride = true
+        let rows = live.map { row in
+            SessionTorrentRecord(torrentID: row.id, attemptID: row.attemptID, infoHash: row.infoHash,
+                                 originalName: row.originalName, alias: nil, status: .downloading, progress: row.progress,
+                                 canonicalSavePath: row.canonicalSavePath, stopAfterDownload: false,
+                                 selectedFileIndices: [0], selectedFileRelativePaths: [],
+                                 selectedFileCount: 1, totalFileCount: 1, archivedTorrentRelativePath: "\(row.id).torrent",
+                                 materializedSelectionFootprint: nil, persistentIssue: nil,
+                                 downloadTasterOrder: row.downloadTasterOrder,
+                                 downloadQueueOverride: row.isDownloadQueueOverride ? true : nil,
+                                 hasVerifiedPayloadSelection: true)
+        }
+        let snapshot = SessionSnapshot(schemaVersion: 5, savedAt: Date(timeIntervalSince1970: 1_700_000_001), torrents: rows)
+        try JSONEncoder().encode(snapshot).write(to: paths.sessionSnapshotURL, options: .atomic)
+        let writer = SessionInstallationWriter(failures)
+        let store = SessionStore(directories: paths, archiveStore: TorrentArchiveStore(directories: paths),
+                                 bookmarkStore: BookmarkStore(directories: paths), writeSessionData: writer.write)
+        let load = await store.loadForUpdates(expectsExistingSession: true)
+        XCTAssertEqual(load?.snapshot?.torrents, rows)
+        let accepted = await store.acceptUpdates()
+        let basis = await store.projection(for: live.map(\.id))
+        XCTAssertEqual(accepted, basis.version)
+        let a = try XCTUnwrap(basis.rows[live[0].id]), b = try XCTUnwrap(basis.rows[live[1].id])
+        let changes = [SessionEdit(expected: a, patch: .queue(.init(status: .stopped, waiting: 23))),
+                       SessionEdit(expected: b, patch: .queue(.init(status: .downloading)))]
+        let owner = AppStore.SessionWrites(store: store)
+        let first = try owner.register(.exchange(incumbent: a.id, probe: b.id, edits: changes), at: basis.version)
+        let raw = await owner.submit(first)
+        let reply = try XCTUnwrap(raw)
+        XCTAssertEqual(reply.kind, .reviewExchange)
+        XCTAssertEqual(reply.result.outcome, .installed)
+        let installed = try RestoreArtifactSample(paths.sessionSnapshotURL)
+        XCTAssertNotEqual(installed.inode, writer.attempts.first?.input?.inode)
+        XCTAssertEqual(installed.data, writer.attempts.first?.proposed)
+        XCTAssertEqual(installed, writer.attempts.first?.installed)
+        let received = await owner.acknowledge(reply)
+        XCTAssertTrue(received)
+        XCTAssertTrue(owner.holdsQueueAdmission)
+        var exchanged = rows
+        exchanged[0].status = .stopped
+        exchanged[0].downloadQueueOrder = 23
+        exchanged[1].downloadTasterOrder = nil
+        exchanged[1].downloadQueueOverride = nil
+        let pair = Pair(store: store, owner: owner, writer: writer, directories: paths,
+                        live: live, rows: rows, first: first, installed: installed)
+        try await checkPair(pair, expecting: exchanged)
+        return pair
+    }
+
+    private func checkPair(_ pair: Pair, expecting rows: [SessionTorrentRecord]) async throws {
+        let file = try RestoreArtifactSample(pair.url)
+        XCTAssertEqual(try JSONDecoder().decode(SessionSnapshot.self, from: file.data).torrents, rows)
+        let reader = SessionStore(directories: pair.directories,
+                                  archiveStore: TorrentArchiveStore(directories: pair.directories),
+                                  bookmarkStore: BookmarkStore(directories: pair.directories))
+        let snapshot = await reader.load(expectsExistingSession: true)
+        XCTAssertEqual(snapshot.snapshot?.torrents, rows)
+        XCTAssertEqual(try RestoreArtifactSample(pair.url), file)
+    }
+
+    func testCancelledExchangeRetainsBothRolesUntilTheCorrectionIsProven() async throws {
+        enum Mode: CaseIterable {
+            case success, delayed, refused, installedThenError, unreadable
+            case refusedWithC, installedThenErrorWithC
+        }
+        for mode in Mode.allCases {
+            let fault: SessionInstallationWriter.Failure?
+            switch mode {
+            case .success, .delayed: fault = nil
+            case .refused, .refusedWithC: fault = .before
+            case .installedThenError, .installedThenErrorWithC, .unreadable: fault = .after
+            }
+            // Fail physical call two directly and also exercise both
+            // outcomes after an independent installation changes the basis.
+            let intervenes = mode == .refusedWithC || mode == .installedThenErrorWithC
+            let number = intervenes ? 3 : 2
+            let pair = try await committedExchange(failures: fault.map { [number: $0] } ?? [:])
+            let owner = pair.owner
+            let store = pair.store
+            var corrected = pair.rows
+            var exchanged = try JSONDecoder().decode(SessionSnapshot.self, from: pair.installed.data).torrents
+            if intervenes {
+                let id = pair.live[2].id
+                let current = await store.projection(for: [id])
+                let target = try XCTUnwrap(current.rows[id])
+                let rename = try owner.register(.change(target, .alias("C2")), at: current.version)
+                let delivery = await owner.submit(rename)
+                let received = await owner.acknowledge(try XCTUnwrap(delivery))
+                XCTAssertTrue(received)
+                corrected[2].alias = "C2"
+                exchanged[2].alias = "C2"
+                try await checkPair(pair, expecting: exchanged)
+            }
+            let original = try RestoreArtifactSample(pair.url)
+            if intervenes {
+                XCTAssertNotEqual(original, pair.installed)
+                XCTAssertEqual(original, pair.writer.attempts.last?.installed)
+            } else {
+                XCTAssertEqual(original, pair.installed)
+            }
+            let basis = await store.projection(for: pair.ids)
+            let correction = try owner.correction(for: pair.first, from: basis) { id in
+                pair.live.first { $0.id == id }
+            }
+            XCTAssertNotEqual(correction.id, pair.first.id)
+            XCTAssertEqual(correction.mutation.targets, Array(pair.ids.prefix(2)))
+            XCTAssertTrue(owner.exchange?.needsCorrection == true)
+            if mode == .delayed {
+                let held = await store.commit(correction)
+                XCTAssertEqual(held.outcome, .installed)
+                try await checkPair(pair, expecting: corrected)
+                XCTAssertTrue(owner.holdsQueueAdmission)
+                let mayFinish = await store.canFinishUpdates
+                XCTAssertFalse(mayFinish)
+            }
+            let raw = await owner.submit(correction)
+            var delivery = try XCTUnwrap(raw)
+            let entry = try XCTUnwrap(pair.writer.attempts.last)
+            XCTAssertEqual(pair.writer.attempts.count, number)
+            XCTAssertEqual(entry.input, original)
+            XCTAssertEqual(try JSONDecoder().decode(SessionSnapshot.self, from: entry.proposed).torrents, corrected)
+            let actual = try RestoreArtifactSample(pair.url)
+            if fault == .before {
+                XCTAssertEqual(actual, original)
+                XCTAssertNil(entry.installed)
+            } else {
+                XCTAssertNotEqual(actual.inode, original.inode)
+                XCTAssertEqual(entry.installed, actual)
+                XCTAssertEqual(entry.proposed, actual.data)
+            }
+            if fault != nil {
+                XCTAssertEqual(delivery.kind, .awaitingRead)
+                XCTAssertTrue(owner.holdsQueueAdmission)
+                XCTAssertEqual(owner.exchange?.proposal.id, pair.first.id)
+                let oldCheck = SessionWrite(.verifyWritable, at: basis.version)
+                let denied = await store.commit(oldCheck)
+                XCTAssertEqual(denied.outcome, .notStarted(pending: correction.id))
+                await store.acknowledge(denied, for: oldCheck)
+                if mode == .unreadable {
+                    let held = pair.url.appendingPathExtension("held")
+                    try FileManager.default.moveItem(at: pair.url, to: held)
+                    let unknown = await owner.resolvePending()
+                    XCTAssertEqual(unknown?.kind, .awaitingRead)
+                    XCTAssertEqual(unknown?.result.outcome, .unresolved(.missing))
+                    XCTAssertTrue(owner.holdsQueueAdmission)
+                    try FileManager.default.moveItem(at: held, to: pair.url)
+                }
+                let final = await owner.resolvePending()
+                delivery = try XCTUnwrap(final)
+            }
+            let received = await owner.acknowledge(delivery)
+            XCTAssertTrue(received)
+            let duplicate = await owner.submit(correction)
+            XCTAssertNil(duplicate)
+            XCTAssertEqual(pair.writer.attempts.count, number)
+            if fault == .before {
+                XCTAssertEqual(delivery.kind, .refused)
+                XCTAssertEqual(delivery.result.outcome, .refused(.originalConfirmed))
+                XCTAssertEqual(owner.exchange?.installed.id, pair.first.id)
+                XCTAssertTrue(owner.holdsQueueAdmission)
+                try await checkPair(pair, expecting: exchanged)
+                let probe = try owner.register(.verifyWritable, at: delivery.result.after.version)
+                let check = await owner.submit(probe)
+                XCTAssertEqual(check?.kind, .writable)
+                let checked = await owner.acknowledge(try XCTUnwrap(check))
+                XCTAssertTrue(checked)
+                try await checkPair(pair, expecting: exchanged)
+                let fresh = await store.projection(for: pair.ids)
+                let oldWin = await owner.completeExchange(pair.first, at: fresh.version)
+                let mayFinish = await store.canFinishUpdates
+                XCTAssertFalse(oldWin)
+                XCTAssertFalse(mayFinish)
+                let newDecision = try owner.correction(for: pair.first, from: fresh) { id in
+                    pair.live.first { $0.id == id }
+                }
+                XCTAssertNotEqual(newDecision.id, correction.id)
+                let accepted = await owner.submit(newDecision)
+                XCTAssertEqual(accepted?.kind, .corrected)
+                let consumed = await owner.acknowledge(try XCTUnwrap(accepted))
+                XCTAssertTrue(consumed)
+            } else {
+                XCTAssertEqual(delivery.kind, .corrected)
+                XCTAssertEqual(delivery.result.outcome, fault == nil ? .installed : .confirmedByRead)
+            }
+            try await checkPair(pair, expecting: corrected)
+            XCTAssertNil(owner.exchange)
+            XCTAssertFalse(owner.hasOutstandingWork)
+            let ready = await store.canFinishUpdates
+            XCTAssertTrue(ready)
+        }
+    }
+
+    func testEitherMissingOrReplacedParticipantBlocksTheWholeCorrectionAndTheOldWin() async throws {
+        for index in [0, 1] {
+            for missing in [true, false] {
+                let pair = try await committedExchange(failures: [:])
+                let basis = await pair.store.projection(for: pair.ids)
+                var live = pair.live
+                if missing { live.remove(at: index) } else { live[index].attemptID = UUID() }
+                XCTAssertThrowsError(try pair.owner.correction(for: pair.first, from: basis) { id in
+                    live.first { $0.id == id }
+                })
+                let confirmed = await pair.owner.completeExchange(pair.first, at: basis.version)
+                XCTAssertFalse(confirmed)
+                XCTAssertTrue(pair.owner.holdsQueueAdmission)
+                XCTAssertEqual(pair.writer.attempts.count, 1)
+                XCTAssertEqual(try RestoreArtifactSample(pair.url), pair.installed)
+            }
+        }
+    }
+
+    func testExchangeAcceptsOneCurrentWinButNotARefreshedStampAfterAChangedSlot() async throws {
+        for changesQueue in [false, true] {
+            let pair = try await committedExchange(failures: [:])
+            let id = pair.live[2].id
+            let basis = await pair.store.projection(for: [id])
+            let row = try XCTUnwrap(basis.rows[id])
+            let early = await pair.owner.canFinish()
+            XCTAssertFalse(early)
+            XCTAssertThrowsError(try pair.owner.register(.change(row, .started(.downloading)), at: basis.version))
+            let patch = changesQueue ? SessionPatch.stop(completed: false, progress: 0.4) : .alias("C2")
+            let update = try pair.owner.register(.change(row, patch), at: basis.version)
+            let delivery = await pair.owner.submit(update)
+            let received = await pair.owner.acknowledge(try XCTUnwrap(delivery))
+            XCTAssertTrue(received)
+            let fresh = await pair.store.projection(for: pair.ids)
+            let allowed = await pair.owner.completeExchange(pair.first, at: fresh.version)
+            XCTAssertEqual(allowed, !changesQueue)
+            let again = await pair.owner.completeExchange(pair.first, at: fresh.version)
+            XCTAssertFalse(again)
+            let ready = await pair.owner.canFinish()
+            XCTAssertEqual(ready, !changesQueue)
+            XCTAssertEqual(pair.writer.attempts.count, 2)
+        }
+    }
+
+    func testIncompleteCorrectionCannotBeAcceptedAsAOneRowExchange() async throws {
+        let pair = try await committedExchange(failures: [:])
+        let basis = await pair.store.projection(for: pair.ids)
+        let left = try XCTUnwrap(basis.rows[pair.ids[0]])
+        let one = SessionEdit(expected: left, patch: .queue(.init(status: .downloading)))
+        let partial = SessionWrite(.correctExchange(original: pair.first.id, incumbent: left.id,
+                                                     probe: pair.ids[1], edits: [one]), at: basis.version)
+        let reply = await pair.store.commit(partial)
+        XCTAssertEqual(reply.outcome, .conflict(.invalidTargets))
+        await pair.store.acknowledge(reply, for: partial)
+        let oldWin = await pair.owner.completeExchange(pair.first, at: basis.version)
+        XCTAssertFalse(oldWin)
+        XCTAssertTrue(pair.owner.holdsQueueAdmission)
+        XCTAssertEqual(try RestoreArtifactSample(pair.url), pair.installed)
+        XCTAssertEqual(pair.writer.attempts.count, 1)
     }
 
     func testStopDetachesBeforeFIFOAdmitsOldestAndWaitingStopNeverStarts() async throws {
@@ -576,7 +923,8 @@ final class DownloadQueueStoreTests: XCTestCase {
     }
     #endif
 
-    func testFailedVerifiedRepairParkingRetriesAfterStorageReturnsEvenWhenMessageWasHidden() async throws {
+    private func failedRepairParking() async throws
+        -> (TestStoreBundle, FakeTorrentEngine, TorrentRecord, EngineTorrentSnapshot) {
         let writer = ControllableSessionDataWriter()
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 1, writer: writer)
         let store = bundle.store
@@ -587,6 +935,9 @@ final class DownloadQueueStoreTests: XCTestCase {
         seed.downloadQueueOrder = nil
         store.torrents[5] = seed
         try Data(repeating: 0, count: 1_024).write(to: URL(fileURLWithPath: seed.canonicalSavePath).appendingPathComponent("test-file.bin"))
+        store.selectTorrent(id: seed.id)
+        let initiallyOpen = await waitForCondition { store.selectedTorrentNavigationAvailability.canOpen }
+        XCTAssertTrue(initiallyOpen)
         var result = EngineTorrentSnapshot(id: seed.id, status: .checking, progress: 0, metrics: seed.metrics, errorState: nil)
         result.verificationID = UUID()
         result.verificationAttemptID = seed.attemptID
@@ -601,8 +952,20 @@ final class DownloadQueueStoreTests: XCTestCase {
         store.applySnapshotsForTesting([result])
         await store.waitForDownloadQueueForTesting()
         XCTAssertNotNil(store.sessionPersistenceIssue)
+        XCTAssertEqual(store.selectedTorrentID, seed.id)
+        XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+        XCTAssertTrue(store.selectedTorrentNavigationAvailability.canReveal)
+        let location = await store.primaryLocation(for: seed.id)
+        XCTAssertNil(location?.openItemURL)
+        XCTAssertEqual(location?.revealItemURL.lastPathComponent, "test-file.bin")
         store.hideSessionPersistenceIssue()
         writer.setFailsAllWrites(false)
+        return (bundle, engine, seed, result)
+    }
+
+    func testFailedVerifiedRepairParkingRetriesAfterStorageReturnsEvenWhenMessageWasHidden() async throws {
+        let (bundle, engine, seed, result) = try await failedRepairParking()
+        let store = bundle.store
         store.applySnapshotsForTesting([result])
         await store.waitForDownloadQueueForTesting()
         XCTAssertEqual(store.torrentRecord(for: seed.id)?.status, .checking)
@@ -612,8 +975,166 @@ final class DownloadQueueStoreTests: XCTestCase {
         let parked = try XCTUnwrap(store.torrentRecord(for: seed.id))
         XCTAssertTrue(parked.isWaitingInDownloadQueue)
         XCTAssertEqual(parked.lastKnownProgress, 0.7)
+        XCTAssertEqual(store.selectedTorrentID, seed.id)
+        XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+        XCTAssertTrue(store.selectedTorrentNavigationAvailability.canReveal)
         let starts = await engine.startedTorrentIDs
         XCTAssertTrue(starts.isEmpty)
+        let ready = await store.prepareSessionForQuit(rechecking: false)
+        XCTAssertEqual(ready, .ready)
+        await store.finishTermination()
+    }
+
+    private func stopAfterFailedRepairParking(repeatedProgress: Double?) async throws {
+        let (bundle, engine, seed, result) = try await failedRepairParking()
+        let store = bundle.store
+        if let repeatedProgress {
+            var latest = result
+            latest.progress = repeatedProgress
+            store.applySnapshotsForTesting([latest])
+            var wrongAttempt = result
+            wrongAttempt.verificationAttemptID = UUID()
+            wrongAttempt.status = .seeding
+            wrongAttempt.progress = 1
+            store.applySnapshotsForTesting([wrongAttempt])
+            var wrongCheck = wrongAttempt
+            wrongCheck.verificationAttemptID = seed.attemptID
+            wrongCheck.verificationID = UUID()
+            store.applySnapshotsForTesting([wrongCheck])
+        }
+        let expected = repeatedProgress ?? result.progress
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrentRecord(for: seed.id)?.status, .checking)
+        let before = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        let others = before.torrents.filter { $0.torrentID != seed.id }
+        XCTAssertEqual(others.count, 5)
+        store.stopTorrent(id: seed.id)
+        let done = await waitForCondition {
+            !store.transitioningTorrentIDs.contains(seed.id) && store.torrentRecord(for: seed.id)?.status == .stopped
+        }
+        XCTAssertTrue(done)
+        let live = try XCTUnwrap(store.torrentRecord(for: seed.id))
+        XCTAssertEqual(live.progress, expected)
+        XCTAssertEqual(live.lastKnownProgress, expected)
+        XCTAssertFalse(live.isFinishedForOpening)
+        XCTAssertEqual(store.selectedTorrentID, seed.id)
+        XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+        XCTAssertTrue(store.selectedTorrentNavigationAvailability.canReveal)
+        let saved = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        XCTAssertEqual(saved.torrents.filter { $0.torrentID != seed.id }, others)
+        let first = try XCTUnwrap(saved.torrents.first(where: { $0.torrentID == seed.id }))
+        XCTAssertEqual(first.progress, expected)
+        XCTAssertEqual(first.status, .stopped)
+        XCTAssertEqual(first.attemptID, seed.attemptID)
+        XCTAssertNil(first.downloadQueueOrder)
+        let removed = await engine.recordedRemoveCalls()
+        XCTAssertEqual(removed.map(\.id), [seed.id])
+        let launches = await engine.startedTorrentIDs
+        XCTAssertTrue(launches.isEmpty)
+        let ready = await store.prepareSessionForQuit(rechecking: false)
+        XCTAssertEqual(ready, .ready)
+        await store.finishTermination()
+        let reread = try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: bundle.directories.sessionSnapshotURL))
+        XCTAssertEqual(reread.torrents.first { $0.torrentID == seed.id }, first)
+    }
+
+    func testStopImmediatelyAfterFailedRepairParking() async throws {
+        try await stopAfterFailedRepairParking(repeatedProgress: nil)
+        try await stopAfterFailedRepairParking(repeatedProgress: 0.6)
+    }
+
+    func testOpeningRechecksSelectionAfterLookupWithoutLosingFinder() async throws {
+        let (bundle, engine, records) = try await fixture(active: 1, waiting: 0)
+        let store = bundle.store
+        var record = records[0]
+        let file = URL(fileURLWithPath: record.canonicalSavePath).appendingPathComponent("test-file.bin")
+        try Data(repeating: 0, count: 1_024).write(to: file)
+        record.status = .completed
+        record.progress = 1
+        record.lastKnownProgress = 1
+        store.torrents = [record]
+        let id = record.id
+        store.selectTorrent(id: id)
+        let opened = await waitForCondition { store.selectedTorrentNavigationAvailability.canOpen }
+        XCTAssertTrue(opened)
+        let readyKey = try XCTUnwrap(store.rowState(for: id)?.navigationAvailabilityKey)
+
+        // Hold the action's lookup across the start of a recheck, with the same ID and 100%.
+        let archive = try await bundle.archiveStore.destinationURL(for: id)
+        await engine.suspendNextInspection(at: archive.path)
+        let stale = Task { await store.primaryLocation(for: id) }
+        let inspecting = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+        record.status = .checking
+        store.torrents = [record]
+        let immediatelyDisabled = !store.selectedTorrentNavigationAvailability.canOpen
+        await engine.resumeInspection()
+        let late = await stale.value
+        XCTAssertTrue(inspecting)
+        XCTAssertTrue(immediatelyDisabled)
+        XCTAssertNil(late?.openItemURL)
+        XCTAssertEqual(late?.revealItemURL.standardizedFileURL, file.standardizedFileURL)
+        XCTAssertNotEqual(readyKey, store.rowState(for: id)?.navigationAvailabilityKey)
+        XCTAssertTrue(store.selectedTorrentNavigationAvailability.canReveal)
+
+        record.status = .seeding
+        store.torrents = [record]
+        let restored = await waitForCondition { store.selectedTorrentNavigationAvailability.canOpen }
+        XCTAssertTrue(restored)
+        XCTAssertEqual(store.selectedTorrentID, id)
+        let verified = await store.primaryLocation(for: id)
+        XCTAssertEqual(verified?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+
+        // The same count can acquire verified paths while an older session is restored.
+        record.hasVerifiedPayloadSelection = false
+        store.torrents = [record]
+        let legacy = try XCTUnwrap(store.rowState(for: id)?.navigationAvailabilityKey)
+        record.hasVerifiedPayloadSelection = true
+        record.selectedFileRelativePaths = ["test-file.bin"]
+        store.torrents = [record]
+        XCTAssertNotEqual(legacy, store.rowState(for: id)?.navigationAvailabilityKey)
+
+        // A record replacement can bypass the engine poll on Stop or queue parking.
+        record.status = .stopped
+        record.progress = 0.5
+        record.lastKnownProgress = 0.5
+        store.torrents = [record]
+        XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+        XCTAssertTrue(store.selectedTorrentNavigationAvailability.canReveal)
+        record.sequentialDownload = true
+        store.torrents = [record]
+        let sequential = await waitForCondition { store.selectedTorrentNavigationAvailability.canOpen }
+        XCTAssertTrue(sequential)
+        let early = await store.primaryLocation(for: id)
+        XCTAssertEqual(early?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+        for sequential in [false, true] {
+            record.sequentialDownload = sequential
+            record.progress = 1
+            record.lastKnownProgress = 1
+            for status in [TorrentStatus.checking, .stopped] {
+                record.status = status
+                store.torrents = [record]
+                XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+                let uncertain = await store.primaryLocation(for: id)
+                XCTAssertNil(uncertain?.openItemURL)
+                XCTAssertEqual(uncertain?.revealItemURL.standardizedFileURL, file.standardizedFileURL)
+            }
+            record.status = .completed
+            store.torrents = [record]
+            let confirmed = await waitForCondition { store.selectedTorrentNavigationAvailability.canOpen }
+            XCTAssertTrue(confirmed)
+        }
+        record.status = .downloading
+        record.progress = 0.5
+        record.lastKnownProgress = 0.5
+        store.torrents = [record]
+        let repairing = await store.primaryLocation(for: id)
+        XCTAssertEqual(repairing?.openItemURL?.standardizedFileURL, file.standardizedFileURL)
+        record.hasUnstartedQueuePayload = true
+        store.torrents = [record]
+        XCTAssertFalse(store.selectedTorrentNavigationAvailability.canOpen)
+        let unstarted = await store.primaryLocation(for: id)
+        XCTAssertNil(unstarted?.openItemURL)
+        XCTAssertEqual(unstarted?.revealItemURL.standardizedFileURL, file.deletingLastPathComponent().standardizedFileURL)
     }
 
     func testSeedVerificationLeavesLiveProbeAndOtherQueueSlotsAlone() async throws {
@@ -647,6 +1168,37 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(store.torrentRecord(for: probe.id)?.downloadTasterOrder, probe.downloadQueueOrder)
         let removed = await engine.recordedRemoveCalls()
         XCTAssertEqual(removed.map(\.id), [seed.id])
+    }
+
+    func testMissingFirstProbeHandleDoesNotBlockSecondProbeLimit() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 2)
+        let store = bundle.store
+        let ordinary = records.prefix(5)
+        for second in 0...21 {
+            let snapshots = ordinary.map { transfer($0, rate: 0, seconds: second) }
+            store.observeDownloadTasterForTesting(snapshots, at: Double(second))
+            await store.waitForDownloadQueueForTesting()
+        }
+
+        let starts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(Set(starts.map(\.torrentID)), Set(records.suffix(2).map(\.id)))
+        XCTAssertEqual(starts.map(\.probeDownloadLimit), Array(repeating: AdaptiveDownloadTaster.discovery, count: 2))
+        let first = try XCTUnwrap(starts.first).torrentID
+        let second = try XCTUnwrap(starts.last).torrentID
+        let secondRank = try XCTUnwrap(store.torrentRecord(for: second)?.downloadTasterOrder)
+
+        // Both probes report their first contact in this poll. The first handle
+        // disappears after the snapshot, before the engine can apply its cap.
+        let contact = records.map { transfer($0, rate: 0, seconds: 22) }
+        await engine.setHandleActive(false, for: first)
+        store.observeDownloadTasterForTesting(contact, at: 22)
+        await store.waitForDownloadQueueForTesting()
+
+        XCTAssertEqual(store.torrentRecord(for: first)?.status, .error)
+        XCTAssertEqual(store.torrentRecord(for: first)?.runtimeErrorState?.kind, .engineFailure)
+        let secondCap = await engine.assignedProbeDownloadLimit(id: second)
+        XCTAssertEqual(secondCap, 4 * AdaptiveDownloadTaster.block, "First discovery pulse with a silent ordinary group")
+        XCTAssertEqual(store.torrentRecord(for: second)?.downloadTasterOrder, secondRank)
     }
 
     func testAdaptiveProbesUseDurableRanksAndUncapWithoutRestartOnDisable() async throws {
@@ -973,6 +1525,59 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(eta.numericValue, 900)
     }
 
+    func testOnlyAnUncappedSamplePublishesALongForecastAfterAnalysis() async throws {
+        let (bundle, engine, records) = try await fixture(active: 5, waiting: 1)
+        let store = bundle.store
+        await driveAdaptiveGroup(store, engine: engine, records: records, until: 21) { index, _ in
+            index == 0 ? 0 : 800_000
+        }
+        let probe = records[5]
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: probe.id))
+        var sample = transfer(probe, rate: 10, seconds: 22)
+        sample.metrics.etaSeconds = 2_147_483_650
+        store.applySnapshotsForTesting([sample])
+        XCTAssertTrue(row.state.showsSpeedProbe)
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.map(\.id), ["download-speed"])
+        let builds = store.recordRowStateBuildCountForTesting
+        var publications = 0
+        let observation = row.objectWillChange.sink { _ in publications += 1 }
+        defer { observation.cancel() }
+        sample.metrics.etaSeconds = 2_147_483_649
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.metrics.etaSeconds, 2_147_483_649)
+        XCTAssertEqual(publications, 0)
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds)
+
+        await engine.setClearProbeDownloadLimitError(TorrentEngineError(kind: .engineFailure))
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        let held = await engine.assignedProbeDownloadLimit(id: probe.id)
+        XCTAssertNotNil(held)
+        XCTAssertNil(store.torrentRecord(for: probe.id)?.downloadTasterOrder)
+        sample.metrics.etaSeconds = 4_294_967_416
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.metrics.etaSeconds, 4_294_967_416)
+        XCTAssertNil(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+        await engine.setClearProbeDownloadLimitError(nil)
+        store.setDownloadQueueLimit(10)
+        await store.waitForDownloadQueueForTesting()
+        let released = await engine.assignedProbeDownloadLimit(id: probe.id)
+        XCTAssertNil(released)
+        XCTAssertEqual(store.torrentRecord(for: probe.id)?.metrics.etaSeconds, 4_294_967_416)
+        XCTAssertNil(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+        let beforeFresh = store.recordRowStateBuildCountForTesting
+        let beforePublication = publications
+        store.applySnapshotsForTesting([sample])
+        let eta = try XCTUnwrap(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" })
+        XCTAssertEqual(eta.numericValue, 4_294_967_416)
+        XCTAssertEqual(eta.number, ">1")
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - beforeFresh, 1)
+        XCTAssertEqual(publications - beforePublication, 1)
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - beforeFresh, 1)
+        XCTAssertEqual(publications - beforePublication, 1)
+    }
+
     func testForecastWaitsForCapReleaseAndAcceptsAnIdenticalNextSnapshot() async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 1)
         let store = bundle.store
@@ -999,6 +1604,385 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertNil(released)
         store.applySnapshotsForTesting([sample])
         XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.numericValue, 7_200)
+    }
+
+    private enum ExchangeChange {
+        case none, shortEstimate, speedUp, outsideProtection, unrelated, zeroCandidate
+        case payloadOnly, withOverhead, completePoll, finishProtectionClearsDuringCompensation
+        case missingSample, unknownRemaining, negativeRemaining, negativeCounter, counterReset, heldSnapshot
+        case missingFromPoll, emptyPoll
+        case differentAttempt
+    }
+
+    /// Keep control on the main actor between the recommendation and the queue worker.
+    /// For the second ordering, synchronize with the exact JSON write instead.
+    private func exerciseExchange(_ change: ExchangeChange, probeSide: Bool = false, duringWrite: Bool = false,
+                                  legacy: Bool = false, correction: ExchangeWriter.Correction = .ok) async throws {
+        let label = "\(change) probe=\(probeSide) writing=\(duringWrite) legacy=\(legacy)"
+        let retiresProbe = change == .finishProtectionClearsDuringCompensation
+        let writer = ExchangeWriter(pauses: duringWrite, holdCompensation: retiresProbe || correction != .ok, correction: correction)
+        defer { writer.resume() }
+        let limit = legacy ? 5 : 1
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let journal = legacy ? DownloadQueueJournal(directory: log) : nil
+        if legacy { addTeardownBlock { try? FileManager.default.removeItem(at: log) } }
+        let (bundle, engine, records) = try await fixture(active: limit, waiting: 1, journal: journal, exchangeWriter: writer)
+        let store = bundle.store
+        store.usesAdaptiveTaster = !legacy
+        store.setDownloadQueueLimit(limit)
+        await store.waitForDownloadQueueForTesting()
+        let a = records[0], b = records[limit]
+        let decision = legacy ? 110 : 31
+        let origin = ProcessInfo.processInfo.systemUptime.rounded(.up)
+        var payload: Int64 = 0
+        var last: [EngineTorrentSnapshot] = []
+        for t in stride(from: 0, through: decision, by: legacy ? 5 : 1) {
+            let overheadControl = change == .payloadOnly || change == .withOverhead
+            let rate: Int64 = overheadControl ? 500 : 10
+            var owner = transfer(a, rate: legacy ? 0 : rate, seconds: t)
+            let left = (overheadControl ? 93_500 : 42_949_674_160) + Int64(decision - t) * rate
+            owner.tasterSample?.selectedRemainingBytes = left
+            owner.metrics.downloadSpeedBytesPerSecond = change == .withOverhead ? 525 : rate
+            owner.metrics.etaSeconds = Int(left / owner.metrics.downloadSpeedBytesPerSecond)
+            if change == .shortEstimate && t == decision { owner.metrics.etaSeconds = 120 }
+            var batch = [owner] + records[1..<limit].map { transfer($0, rate: 1_000_000, seconds: t) }
+            if store.torrentRecord(for: b.id)?.downloadTasterOrder != nil {
+                let rate: Int
+                if legacy {
+                    rate = 2_000_000
+                } else if t == 21 {
+                    let starts = await engine.recordedRestoreSessionEntries()
+                    let cap = try XCTUnwrap(starts.first { $0.torrentID == b.id }?.probeDownloadLimit)
+                    XCTAssertEqual(cap, AdaptiveDownloadTaster.discovery)
+                    rate = cap
+                } else {
+                    let cap = await engine.assignedProbeDownloadLimit(id: b.id)
+                    rate = min(300_000, try XCTUnwrap(cap))
+                }
+                payload += Int64(rate) * (legacy ? 5 : 1)
+                var probe = transfer(b, rate: Int64(rate), seconds: t)
+                probe.tasterSample?.payloadDownloadedBytes = payload
+                probe.tasterSample?.selectedRemainingBytes = 4_000_000_000 - payload
+                batch.append(probe)
+            }
+            if t == decision {
+                XCTAssertEqual(batch.last?.id, b.id, label)
+                XCTAssertEqual(store.torrentRecord(for: b.id)?.downloadTasterOrder, b.downloadQueueOrder, label)
+                writer.arm(a.id, b.id)
+                last = batch
+            }
+            store.applySnapshotsForTesting(batch)
+            store.observeDownloadTasterForTesting(batch, at: origin + Double(t))
+            if t != decision { await store.waitForDownloadQueueForTesting() }
+        }
+        if duringWrite {
+            let entered = await waitForCondition(timeoutNanoseconds: 3_000_000_000) { writer.swaps == [true] }
+            guard entered else { return XCTFail("Swap write did not start: \(label)") }
+            XCTAssertTrue(store.transitioningTorrentIDs.isSuperset(of: [a.id, b.id]), label)
+        }
+        let index = probeSide ? limit : 0
+        let good = try XCTUnwrap(last.first { $0.id == records[index].id })
+        var changed = good
+        let wins: Bool
+        switch change {
+        case .none: wins = true
+        case .shortEstimate: wins = false
+        case .payloadOnly, .withOverhead:
+            wins = change == .payloadOnly
+            XCTAssertEqual(good.tasterSample?.payloadDownloadBytesPerSecond, 500)
+            XCTAssertEqual(good.tasterSample?.selectedRemainingBytes, 93_500)
+            XCTAssertEqual(good.metrics.etaSeconds, wins ? 187 : 178)
+        case .speedUp, .outsideProtection, .finishProtectionClearsDuringCompensation:
+            let speed: Int64 = change == .outsideProtection ? 235_980_000 : 237_290_000
+            let left = 42_949_674_160 - speed
+            changed.tasterSample?.payloadDownloadBytesPerSecond = speed
+            changed.tasterSample?.payloadDownloadedBytes += speed
+            changed.tasterSample?.selectedRemainingBytes = left
+            changed.metrics.downloadSpeedBytesPerSecond = speed
+            changed.metrics.etaSeconds = Int(left / speed)
+            wins = change == .outsideProtection
+            XCTAssertEqual(changed.metrics.etaSeconds, wins ? 181 : 180)
+            store.applySnapshotsForTesting([changed])
+            if retiresProbe {
+                writer.resume()
+                let restoring = await waitForCondition(timeoutNanoseconds: 3_000_000_000) { writer.swaps == [true, false] }
+                guard restoring else { return XCTFail("The near finish did not cancel the swap") }
+                let later: Int64 = 234_600_000
+                changed.tasterSample?.payloadDownloadBytesPerSecond = later
+                changed.tasterSample?.payloadDownloadedBytes += later
+                changed.tasterSample?.selectedRemainingBytes = left - later
+                changed.metrics.downloadSpeedBytesPerSecond = later
+                changed.metrics.etaSeconds = Int((left - later) / later)
+                XCTAssertEqual(changed.metrics.etaSeconds, 181)
+                store.applySnapshotsForTesting([changed])
+            }
+        case .unrelated:
+            changed.id = UUID()
+            store.applySnapshotsForTesting([changed])
+            wins = true
+        case .zeroCandidate:
+            changed.tasterSample?.selectedRemainingBytes = 0
+            changed.metrics.etaSeconds = nil
+            store.applySnapshotsForTesting([changed])
+            wins = true
+        case .differentAttempt:
+            // A real redownload is serialized against this write. Inject a transient
+            // identity mismatch on a poll without replacing the durable attempt.
+            store.torrents[index].attemptID = UUID()
+            if duringWrite {
+                store.applySnapshotsForTesting([good])
+                store.torrents[index].attemptID = records[index].attemptID
+                store.applySnapshotsForTesting([good])
+            }
+            wins = false
+        case .completePoll:
+            await engine.enqueueActiveSnapshots(last)
+            await store.refreshActiveSnapshotsForTesting()
+            wins = true
+        case .missingFromPoll, .emptyPoll:
+            await engine.enqueueActiveSnapshots(change == .emptyPoll ? [] : last.filter { $0.id != good.id })
+            await store.refreshActiveSnapshotsForTesting()
+            store.applySnapshotsForTesting([good])
+            wins = false
+        case .missingSample, .unknownRemaining, .negativeRemaining, .negativeCounter, .counterReset, .heldSnapshot:
+            switch change {
+            case .missingSample: changed.tasterSample = nil
+            case .unknownRemaining, .negativeRemaining:
+                changed.tasterSample?.selectedRemainingBytes = change == .unknownRemaining ? nil : -1
+                changed.metrics.etaSeconds = nil
+                XCTAssertNotNil(changed.tasterSample?.payloadDownloadedBytes)
+            case .negativeCounter: changed.tasterSample?.payloadDownloadedBytes = -1
+            case .counterReset:
+                var advanced = good
+                advanced.tasterSample?.payloadDownloadedBytes += 10
+                store.applySnapshotsForTesting([advanced])
+            case .heldSnapshot: changed.verificationID = UUID()
+            default: break
+            }
+            store.applySnapshotsForTesting([changed])
+            store.applySnapshotsForTesting([good])
+            wins = false
+        }
+        writer.resume()
+        if correction != .ok {
+            let reached = await waitForCondition { writer.swaps == [true, false] }
+            guard reached else { return XCTFail("Withdrawal did not reach its own writer") }
+            let path = bundle.directories.sessionSnapshotURL
+            let installed = try Data(contentsOf: path)
+            let pair = try JSONDecoder().decode(SessionSnapshot.self, from: installed).torrents
+            XCTAssertEqual(pair.first { $0.torrentID == a.id }?.status, .stopped)
+            XCTAssertNil(pair.first { $0.torrentID == b.id }?.downloadTasterOrder)
+            XCTAssertEqual(store.torrentRecord(for: a.id)?.status, .downloading)
+            XCTAssertNotNil(store.torrentRecord(for: b.id)?.downloadTasterOrder)
+            writer.resume()
+            if correction == .unreadable {
+                let waiting = await waitForCondition { store.hasUnconfirmedSessionSave }
+                guard waiting else { return XCTFail("No barrier for the second installation") }
+                let corrected = try Data(contentsOf: path)
+                XCTAssertNotEqual(installed, corrected)
+                let blocked = await store.recheckSessionPersistence()
+                XCTAssertFalse(blocked)
+                XCTAssertTrue(store.hasUnconfirmedSessionSave)
+                XCTAssertTrue(store.transitioningTorrentIDs.isSuperset(of: [a.id, b.id]))
+                let early = await engine.recordedRemoveCalls()
+                XCTAssertTrue(early.isEmpty)
+                writer.permitRead()
+                let accepted = await store.recheckSessionPersistence()
+                XCTAssertTrue(accepted)
+                XCTAssertEqual(try Data(contentsOf: path), corrected)
+            }
+            if correction == .before {
+                await store.waitForDownloadQueueForTesting()
+                let issue = try XCTUnwrap(store.sessionPersistenceIssue)
+                XCTAssertTrue(issue.diskFull)
+                XCTAssertEqual(try Data(contentsOf: path), installed)
+                XCTAssertFalse(store.torrentRecord(for: a.id)?.isWaitingInDownloadQueue == true)
+                XCTAssertNotNil(store.torrentRecord(for: b.id)?.downloadTasterOrder)
+                let early = await engine.recordedRemoveCalls()
+                XCTAssertTrue(early.isEmpty)
+                let restored = await store.recheckSessionPersistence()
+                XCTAssertTrue(restored)
+                XCTAssertNotEqual(try Data(contentsOf: path), installed)
+            }
+        }
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertNil(store.sessionPersistenceIssue, label)
+        let removals = await engine.recordedRemoveCalls()
+        let owner = try XCTUnwrap(store.torrentRecord(for: a.id))
+        let probe = try XCTUnwrap(store.torrentRecord(for: b.id))
+        XCTAssertEqual(owner.isWaitingInDownloadQueue, wins, label)
+        XCTAssertEqual(owner.status, wins ? .stopped : .downloading, label)
+        XCTAssertEqual(removals.map(\.id), wins ? [a.id] : (retiresProbe ? [b.id] : []), label)
+        XCTAssertEqual(writer.swaps, correction == .before ? [true, false, false] :
+            (wins ? [true] : (duringWrite ? [true, false] : [])), label)
+        let starts = await engine.recordedRestoreSessionEntries()
+        XCTAssertEqual(starts.map(\.torrentID), [b.id], label)
+        let cleared = await engine.clearedProbeDownloadLimitIDs()
+        XCTAssertEqual(cleared, wins && !legacy ? [b.id] : [], label)
+        XCTAssertEqual(probe.status, retiresProbe ? .stopped : .downloading, label)
+        XCTAssertEqual(probe.downloadTasterOrder, wins || retiresProbe ? nil : b.downloadQueueOrder, label)
+        let data = try Data(contentsOf: bundle.directories.sessionSnapshotURL)
+        let saved = try JSONDecoder().decode(SessionSnapshot.self, from: data).torrents
+        let savedA = try XCTUnwrap(saved.first { $0.torrentID == a.id })
+        let savedB = try XCTUnwrap(saved.first { $0.torrentID == b.id })
+        XCTAssertEqual(savedA.attemptID, a.attemptID, label)
+        XCTAssertEqual(savedB.attemptID, b.attemptID, label)
+        XCTAssertEqual(savedA.status, owner.status, label)
+        XCTAssertEqual(savedB.status, probe.status, label)
+        XCTAssertEqual(savedA.downloadQueueOverride ?? false, owner.isDownloadQueueOverride, label)
+        XCTAssertEqual(savedB.downloadQueueOverride ?? false, probe.isDownloadQueueOverride, label)
+        XCTAssertEqual(savedA.downloadQueueOrder, owner.downloadQueueOrder, label)
+        XCTAssertNil(savedA.downloadTasterOrder, label)
+        XCTAssertEqual(savedB.downloadTasterOrder, probe.downloadTasterOrder, label)
+        XCTAssertEqual(savedB.downloadQueueOrder, retiresProbe ? b.downloadQueueOrder : nil, label)
+
+        // Restoring good samples above is insufficient. Only another model evaluation can win.
+        if let journal {
+            if !wins && !retiresProbe {
+                // Observe two new 20-second windows. B also needs the first positive delta.
+                let next = decision + (probeSide ? 50 : 45)
+                for t in stride(from: decision + 5, through: next, by: 5) {
+                    for i in last.indices {
+                        let delta: Int64 = i == 0 ? 0 : (i == limit ? 10_000_000 : 5_000_000)
+                        last[i].tasterSample?.payloadDownloadedBytes += delta
+                    }
+                    store.applySnapshotsForTesting(last)
+                    store.observeDownloadTasterForTesting(last, at: origin + Double(t))
+                    await store.waitForDownloadQueueForTesting()
+                    let detached = await engine.recordedRemoveCalls()
+                    XCTAssertEqual(detached.map(\.id), t == next ? [a.id] : [], "\(label) t=\(t)")
+                }
+                XCTAssertEqual(writer.swaps, duringWrite ? [true, false, true] : [true], label)
+                let admissions = await engine.recordedRestoreSessionEntries()
+                XCTAssertEqual(admissions.map(\.torrentID), [b.id], label)
+                XCTAssertNil(store.torrentRecord(for: b.id)?.downloadTasterOrder, label)
+            }
+            journal.flushForTests()
+            let lines = try Data(contentsOf: log.appendingPathComponent("download-queue.jsonl"))
+            let decisions = try lines.split(separator: 10).compactMap { line -> Int? in
+                let entry = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line)) as? [String: Any])
+                guard entry["reason"] as? String == "probeKept" else { return nil }
+                let context = try XCTUnwrap(entry["context"] as? [String: Any])
+                return try XCTUnwrap(context["retryDelaySeconds"] as? Int)
+            }
+            XCTAssertEqual(decisions, retiresProbe ? [] : [120], label)
+        } else if change == .missingSample || change == .unknownRemaining || change == .negativeRemaining {
+            for i in last.indices {
+                let amount: Int64 = i == 0 ? 10 : 300_000
+                last[i].tasterSample?.payloadDownloadedBytes += amount
+                last[i].tasterSample?.selectedRemainingBytes = i == 0 ? 42_949_674_150 : 4_000_000_000 - payload - amount
+            }
+            last[0].metrics.etaSeconds = 4_294_967_415
+            store.applySnapshotsForTesting(last)
+            store.observeDownloadTasterForTesting(last, at: origin + Double(decision + 1))
+            await store.waitForDownloadQueueForTesting()
+            let detached = await engine.recordedRemoveCalls()
+            XCTAssertEqual(detached.map(\.id), [a.id], label)
+            XCTAssertEqual(writer.swaps, duringWrite ? [true, false, true] : [true], label)
+            let released = await engine.clearedProbeDownloadLimitIDs()
+            XCTAssertEqual(released, [b.id], label)
+            XCTAssertNil(store.torrentRecord(for: b.id)?.downloadTasterOrder, label)
+        }
+    }
+
+    func testWithdrawnProposalIsRepairedBeforeStorageReportsSuccess() async throws {
+        try await exerciseExchange(.speedUp, duringWrite: true, correction: .before)
+    }
+
+    func testInstalledCorrectionIsConfirmedWithoutWritingAnotherSwap() async throws {
+        try await exerciseExchange(.speedUp, duringWrite: true, correction: .after)
+        try await exerciseExchange(.speedUp, duringWrite: true, correction: .unreadable)
+    }
+
+    func testCorrectingAStaleQueueProposalCannotRewriteEitherMember() async throws {
+        let (bundle, _, records) = try await fixture(active: 1, waiting: 1)
+        let proposal = records
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: proposal)
+        XCTAssertEqual(saved, .saved)
+        let url = bundle.directories.sessionSnapshotURL
+        let bytes = try Data(contentsOf: url)
+        var current = records
+        current[0].alias = "changed"
+        var wrong = proposal
+        wrong[1].attemptID = UUID()
+        for (body, expected) in [(current, wrong), ([current[0]], proposal), (current, [proposal[0], proposal[0]])] {
+            let request = SessionSaveRequest { _ in XCTFail("Unexpected read") }
+            let outcome = await bundle.sessionStore.updateExisting(from: body, request: request, replacingQueue: expected)
+            XCTAssertEqual(outcome, .failed)
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+        }
+    }
+
+    func testLegacyObservationBreaksOnlyTheWindowWhoseRemainingBytesAreUnknown() async throws {
+        for missing in [0, 5] {
+            let (bundle, engine, records) = try await runningProbe()
+            let store = bundle.store
+            let winner = records[5].id
+            // On the full t105 poll only the selected remainder is missing.
+            // A has two new windows at 150. B needs its first positive delta at 115.
+            let fresh = missing == 0 ? 150 : 155
+            for t in stride(from: 65, through: fresh, by: 5) {
+                var batch = records.enumerated().map { i, record in
+                    transfer(record, rate: i == 0 ? 0 : (i == 5 ? 2_000_000 : 1_000_000), seconds: t)
+                }
+                if t == 105 {
+                    batch[missing].tasterSample?.selectedRemainingBytes = nil
+                    XCTAssertNotNil(batch[missing].tasterSample?.payloadDownloadedBytes)
+                }
+                store.applySnapshotsForTesting(batch)
+                store.observeDownloadTasterForTesting(batch, at: Double(t))
+                await store.waitForDownloadQueueForTesting()
+                let removals = await engine.recordedRemoveCalls()
+                XCTAssertEqual(removals.map(\.id), t == fresh ? [records[0].id] : [], "missing \(missing), t=\(t)")
+                XCTAssertEqual(store.tastingDownloadID, t == fresh ? nil : winner)
+            }
+            let starts = await engine.recordedRestoreSessionEntries()
+            XCTAssertEqual(starts.map(\.torrentID), [winner])
+            XCTAssertEqual(store.torrentRecord(for: winner)?.status, .downloading)
+            XCTAssertNil(store.torrentRecord(for: winner)?.downloadTasterOrder)
+        }
+    }
+
+    func testLegacyHandoffNeedsNewEvidenceWithoutPenalizingTheCancelledProposal() async throws {
+        try await exerciseExchange(.none, legacy: true)
+        try await exerciseExchange(.completePoll, duringWrite: true, legacy: true)
+        try await exerciseExchange(.finishProtectionClearsDuringCompensation, duringWrite: true, legacy: true)
+        for probe in [false, true] {
+            for writing in [false, true] {
+                for change in [ExchangeChange.missingSample, .unknownRemaining, .negativeRemaining, .counterReset] {
+                    try await exerciseExchange(change, probeSide: probe, duringWrite: writing, legacy: true)
+                }
+            }
+        }
+    }
+
+    func testAdaptiveHandoffUsesRawSecondsAndRechecksRealAcceleration() async throws {
+        try await exerciseExchange(.shortEstimate)
+        try await exerciseExchange(.none)
+        try await exerciseExchange(.completePoll, duringWrite: true)
+        try await exerciseExchange(.payloadOnly)
+        try await exerciseExchange(.withOverhead)
+        try await exerciseExchange(.zeroCandidate, probeSide: true, duringWrite: true)
+        for writing in [false, true] {
+            try await exerciseExchange(.speedUp, duringWrite: writing)
+            try await exerciseExchange(.outsideProtection, duringWrite: writing)
+            try await exerciseExchange(.unrelated, duringWrite: writing)
+        }
+    }
+
+    func testAdaptiveHandoffCannotReviveWhenEitherParticipantsSampleRecovers() async throws {
+        for probe in [false, true] {
+            for writing in [false, true] {
+                for change in [ExchangeChange.missingSample, .unknownRemaining, .negativeRemaining, .negativeCounter,
+                               .counterReset, .heldSnapshot] {
+                    try await exerciseExchange(change, probeSide: probe, duringWrite: writing)
+                }
+            }
+            try await exerciseExchange(.differentAttempt, probeSide: probe)
+            try await exerciseExchange(.differentAttempt, probeSide: probe, duringWrite: true)
+            try await exerciseExchange(.missingFromPoll, probeSide: probe, duringWrite: true)
+        }
+        try await exerciseExchange(.emptyPoll, duringWrite: true)
     }
 
     func testAdaptivePromotionPreservesCandidateHandleAndReleasesMeasurementCap() async throws {
@@ -1281,6 +2265,72 @@ final class DownloadQueueStoreTests: XCTestCase {
                                            metrics: TorrentMetrics(), errorState: nil)])
         await store.waitForDownloadQueueForTesting()
         XCTAssertEqual(store.torrentRowIDs, expected)
+    }
+
+    func testLowerLimitUsesCurrentIntegerSecondsAndKeepsTheManualExtra() async throws {
+        let cases: [(eta: Int?, speed: Int64, protects: Bool)] = [
+            (1, 10, true), (120, 10, true), (179, 10, true), (180, 10, true), (181, 10, false),
+            (nil, 10, false), (120, 0, false), (4_294_967_416, 10, false), (4_294_967_476, 10, false),
+            (187, 500, false), (178, 525, true)
+        ]
+        for example in cases {
+            let (bundle, engine, records) = try await fixture(active: 3, waiting: 0)
+            let store = bundle.store
+            let order = store.torrentRowIDs
+            let a = records[0], b = records[1], manual = records[2]
+            store.torrents[2].isDownloadQueueOverride = true
+            var slow = transfer(a, rate: example.speed, seconds: 1)
+            var fast = transfer(b, rate: 9_000, seconds: 1)
+            fast.metrics.etaSeconds = 181
+            let now = ContinuousClock.now
+            if example.eta == 4_294_967_416 {
+                slow.metrics.etaSeconds = 2_280
+                store.applySnapshotsForTesting([slow], at: now)
+            }
+            slow.metrics.etaSeconds = example.eta
+            if example.speed == 500 || example.speed == 525 {
+                slow.tasterSample?.payloadDownloadBytesPerSecond = 500
+                slow.tasterSample?.selectedRemainingBytes = 93_500
+            }
+            store.applySnapshotsForTesting([slow, fast], at: now + .seconds(1))
+            XCTAssertEqual(store.torrentRecord(for: a.id)?.metrics.etaSeconds, example.eta)
+            if example.eta == 4_294_967_416 {
+                let row = try XCTUnwrap(store.torrentRowPresentationModel(for: a.id))
+                XCTAssertEqual(row.state.compactTransferMetricSet?.items.last?.numericValue, 2_280)
+            }
+            store.setDownloadQueueLimit(1)
+            await store.waitForDownloadQueueForTesting()
+            let kept = example.protects ? a : b
+            let parked = example.protects ? b : a
+            XCTAssertEqual(store.torrentRecord(for: kept.id)?.status, .downloading)
+            XCTAssertEqual(DownloadQueuePolicy.waitingRecords(in: store.torrents).map(\.id), [parked.id])
+            XCTAssertEqual(store.torrentRecord(for: parked.id)?.status, .stopped)
+            XCTAssertNil(store.torrentRecord(for: parked.id)?.metrics.etaSeconds)
+            XCTAssertEqual(store.torrentRecord(for: manual.id)?.isDownloadQueueOverride, true)
+            XCTAssertEqual(store.torrentRecord(for: manual.id)?.status, .downloading)
+            XCTAssertEqual(store.torrentRowIDs, order)
+            store.setDownloadQueueLimit(1)
+            await store.waitForDownloadQueueForTesting()
+            let removed = await engine.recordedRemoveCalls()
+            XCTAssertEqual(removed.map(\.id), [parked.id], "\(example)")
+        }
+    }
+
+    func testLongETAWithoutLimitCannotSuspendAnOrdinaryDownload() async throws {
+        let (bundle, engine, records) = try await fixture(active: 2, waiting: 0)
+        let store = bundle.store
+        store.setDownloadQueueEnabled(false)
+        await store.waitForDownloadQueueForTesting()
+        var a = transfer(records[0], rate: 10, seconds: 1)
+        a.metrics.etaSeconds = 4_294_967_416
+        var b = transfer(records[1], rate: 9_000, seconds: 1)
+        b.metrics.etaSeconds = 181
+        store.applySnapshotsForTesting([a, b])
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.torrents.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), records.map(\.id))
+        let removed = await engine.recordedRemoveCalls()
+        XCTAssertTrue(removed.isEmpty)
     }
 
     func testFailedLimitChangeKeepsHandlesUntilSessionCanBeWritten() async throws {
@@ -1721,6 +2771,11 @@ extension DownloadQueueStoreTests {
     }
 
     func testFailedHandoffCannotParkTheIncumbentWhenStorageRecovers() async throws {
+        try await checkFailedHandoff(losesSample: false)
+        try await checkFailedHandoff(losesSample: true)
+    }
+
+    private func checkFailedHandoff(losesSample: Bool) async throws {
         let writer = ControllableSessionDataWriter()
         let (bundle, engine, records) = try await runningProbe(waiting: 2, idleCount: 2, writer: writer)
         writer.setFailsAllWrites(true)
@@ -1731,6 +2786,12 @@ extension DownloadQueueStoreTests {
         }
         let writeFailed = await waitForCondition { bundle.store.sessionPersistenceIssue != nil }
         XCTAssertTrue(writeFailed)
+        await bundle.store.waitForDownloadQueueForTesting()
+        if losesSample {
+            var sample = transfer(records[5], rate: 0, seconds: 111)
+            sample.tasterSample = nil
+            bundle.store.applySnapshotsForTesting([sample])
+        }
         let beforeRecovery = await engine.recordedRemoveCalls()
         XCTAssertTrue(beforeRecovery.isEmpty)
         writer.setFailsAllWrites(false)

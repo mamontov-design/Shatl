@@ -10,6 +10,11 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
     var title: String
     var message: String
     var recoveryOptions: [TorrentErrorState.RecoveryOption]
+    struct StopRetry: Equatable, Sendable {
+        let attempt: UUID
+        let failure: UUID
+    }
+    var stopRetry: StopRetry?
 
     /// `saveFolderPath` lets a card name the folder its error is about;
     /// `metricsMode` writes sizes as the rest of the card does.
@@ -17,6 +22,7 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
     /// about "one or more" of its files.
     init?(
         _ errorState: TorrentErrorState?,
+        attempt: UUID? = nil,
         saveFolderPath: String? = nil,
         hasOneFile: Bool = false,
         metricsMode: MetricsPresentationMode = .simplified,
@@ -25,6 +31,13 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
         guard let errorState else { return nil }
 
         self.kind = errorState.kind
+        if errorState.recoveryOptions == [.retryStop] {
+            title = L10n.string("session.persistence.stop_unconfirmed.title", localeOverride: localeOverride)
+            message = L10n.string("torrent.error.stop_unconfirmed.message", localeOverride: localeOverride)
+            recoveryOptions = errorState.recoveryOptions
+            stopRetry = attempt.map { StopRetry(attempt: $0, failure: errorState.id) }
+            return
+        }
         self.title = Self.localizedTitle(for: errorState, hasOneFile: hasOneFile, localeOverride: localeOverride)
         self.message = Self.localizedMessage(
             for: errorState,
@@ -90,12 +103,24 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
                 fallback: errorState.message
             )
         case .savePathUnavailable:
-            folderMessage(
-                key: "torrent.error.save_path_unavailable",
-                saveFolderPath: saveFolderPath,
-                localeOverride: localeOverride,
-                fallback: errorState.message
-            )
+            if errorState.folderIdentityUnconfirmed == true {
+                L10n.string("torrent.error.folder_unconfirmed.message", localeOverride: localeOverride,
+                            defaultValue: errorState.message)
+            } else if let volumeName = volumeRootName(for: saveFolderPath) {
+                L10n.format(
+                    "torrent.error.save_path_unavailable.volume_message",
+                    localeOverride: localeOverride,
+                    defaultValue: errorState.message,
+                    ErrorCatalog.shortenedTorrentName(volumeName)
+                )
+            } else {
+                folderMessage(
+                    key: "torrent.error.save_path_unavailable",
+                    saveFolderPath: saveFolderPath,
+                    localeOverride: localeOverride,
+                    fallback: errorState.message
+                )
+            }
         case .torrentNotFound:
             L10n.string("torrent.error.not_found.message", localeOverride: localeOverride, defaultValue: errorState.message)
         case .archiveIdentityMismatch:
@@ -115,6 +140,15 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
         default:
             errorState.message
         }
+    }
+
+    /// An offline disk cannot supply its name. Use the standard mount path for copy only.
+    private static func volumeRootName(for path: String?) -> String? {
+        let prefix = "/Volumes/"
+        guard let path, path.hasPrefix(prefix) else { return nil }
+        let name = path.dropFirst(prefix.count)
+        guard !name.isEmpty, name != ".", name != "..", !name.unicodeScalars.contains("/") else { return nil }
+        return String(name)
     }
 
     /// The card names the folder in question, "Загрузки" rather than "the
@@ -207,8 +241,7 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var simplification = CardSimplificationLevel.full
     /// "Проверить снова" or "Повторить" is at work on the card's error.
     var isRecovering = false
-    /// Saved to the list for lack of room and not started yet: the card is
-    /// outlined with dashes and its badge is a bookmark.
+    /// Saved without starting. The bookmark badge has a dashed outline.
     var isSavedForLater = false
     var isWaitingInDownloadQueue = false
     var showsSpeedProbe = false

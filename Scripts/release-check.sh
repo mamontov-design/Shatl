@@ -10,12 +10,20 @@ Scripts/release-check.sh --only Suite[/test]    Один класс тестов
 Scripts/release-check.sh --ui                   Только пользовательские действия в отдельном приложении
 Scripts/release-check.sh --performance          Измерения интерфейса в отдельном окне
 Scripts/release-check.sh --report ПАПКА         Пересоздать список результатов из завершённого прогона
+Scripts/release-check.sh --hosted-probe         Изолированный опыт G/H на ревизии S00, отдельный отчёт
+Scripts/release-check.sh --hosted-probe-self-test  Проверка самого опыта без запуска Xcode
+Scripts/release-check.sh --hosted-candidate-prepare  Проверить состав кандидата без Xcode
+Scripts/release-check.sh --hosted-candidate-build SHA  Проверить сборку без исполнения
+Scripts/release-check.sh --hosted-candidate SHA ОПЫТ SHA_ОТЧЁТА  Только после отдельного допуска владельца
 
 Для запуска нужны рабочий стол macOS, Xcode и зависимости проекта закреплённых версий.
-Каждый прогон сохраняет итог в summary.txt, результаты каждого теста в cases.txt,
+Обычные прогоны сохраняют итог в summary.txt, результаты каждого теста в cases.txt,
 снимок TestingGuide.md, отчёт по возможностям capabilities.md, журналы Xcode и .xcresult. Команда печатает путь к папке отчёта.
 SHATL_CHECK_RESULTS задаёт родительскую папку отчётов. По умолчанию она временная.
 SHATL_CHECK_PACKAGES позволяет использовать готовую папку Xcode SourcePackages.
+Для --hosted-probe эти переменные не используются. Отчёт в /private/tmp содержит
+summary.txt и verdict.json. Точное воспроизведение нарушения G/H возвращает 1.
+--hosted-probe-self-test печатает результат автономной проверки в терминал.
 Коды завершения: 0 — выбранные проверки прошли, 1 — ошибка, 2 — проверка неполная.
 USAGE
 }
@@ -258,6 +266,23 @@ filter=
 case "$1" in
     '') [ "$#" -eq 0 ] || { usage; exit 2; } ;;
     --help|-h) usage; exit 0 ;;
+    --hosted-probe|--hosted-probe-self-test)
+        [ "$#" -eq 1 ] || { usage; exit 2; }
+        # Replace the shell. The probe holds the same ShatlReleaseCheck.lock
+        # through preflight, both launches, result extraction and cleanup.
+        root=$(cd "$(dirname "$0")/.." && pwd -P)
+        exec /usr/bin/python3 -I -B "$root/Scripts/Diagnostics/HostedXCTest/hosted_xctest.py" "$1"
+        ;;
+    --hosted-candidate-prepare|--hosted-candidate-build|--hosted-candidate)
+        case "$1" in
+            --hosted-candidate-prepare) [ "$#" -eq 1 ] || exit 2 ;;
+            --hosted-candidate-build) [ "$#" -eq 2 ] && [[ "$2" =~ ^[0-9a-f]{64}$ ]] || exit 2 ;;
+            --hosted-candidate) [ "$#" -eq 4 ] && [[ "$2" =~ ^[0-9a-f]{64}$ &&
+                "$3" =~ ^Shatl-S00-2\.[a-z0-9_]{8}$ && "$4" =~ ^[0-9a-f]{64}$ ]] || exit 2 ;;
+        esac
+        root=$(cd "$(dirname "$0")/.." && pwd -P)
+        exec /usr/bin/python3 -I -B "$root/Scripts/Diagnostics/HostedXCTest/hosted_xctest.py" "$@"
+        ;;
     --report)
         [ "$#" -eq 2 ] && [ -r "$2/profile.txt" ] || {
             echo "Укажите папку прогона, в которой есть profile.txt." >&2; exit 2;

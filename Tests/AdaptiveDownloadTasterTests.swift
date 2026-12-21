@@ -233,6 +233,71 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         XCTAssertEqual(wideGrants, [23])
     }
 
+    func testUnusableWinnerCannotPreemptAnotherScoutsCapsOrDeadline() {
+        let ids = (0..<7).map { _ in UUID() }
+        let first = ids[5], second = ids[6]
+        let target = ids[0].uuidString < ids[1].uuidString ? ids[0] : ids[1]
+        typealias Step = (second: Int, action: AdaptiveDownloadTaster.Action)
+
+        func trial(remaining: Int64?, recovers: Bool = false, silentSecond: Bool = false,
+                   secondContact: Int = 29) -> [Step] {
+            var model = AdaptiveDownloadTaster()
+            var waiting = [Candidate(id: first, fifoOrder: 1), Candidate(id: second, fifoOrder: 2)]
+            var steps: [Step] = []
+            var bytes = [UUID: Int64]()
+            for t in 0...49 {
+                var active = ids.prefix(5).enumerated().map { index, id in
+                    AdaptiveDownloadTaster.Input(id: id, bytes: index < 2 ? 0 : Int64(3_145_728 * t),
+                        remaining: 9_000_000_000, connected: index >= 2, canYield: true)
+                }
+                let left: Int64? = t < 31 || (recovers && t > 31) ? 4_000_000_000 : remaining
+                for (id, probe) in model.probes {
+                    let amount = id == first ? (t < 22 ? 0 : (t == 22 ? 32_768 : 300_000))
+                                             : (t >= secondContact + 6 && !silentSecond ? 16_384 : 0)
+                    XCTAssertLessThanOrEqual(amount, probe.cap)
+                    bytes[id, default: 0] += Int64(amount)
+                    active.append(.init(id: id, bytes: bytes[id], remaining: id == first ? left : 4_000_000_000,
+                                        connected: t >= (id == first ? 21 : secondContact), canYield: false))
+                }
+                for action in model.observe(at: Double(t), active: active, waiting: waiting, limit: 5, profile: .balanced) {
+                    steps.append((t, action))
+                    if case .keep = action.operation, action.id == first, (left ?? -1) < 0 {
+                        XCTFail("Rejected exchange preempted the other scout at \(t)")
+                        continue
+                    }
+                    model.acknowledge(action, at: Double(t))
+                    if action.operation == .start { waiting.removeAll { $0.id == action.id } }
+                    if case .keep = action.operation {
+                        if secondContact == 22 { XCTAssertNotNil(model.probes[first]) }
+                        return steps
+                    }
+                }
+            }
+            return steps
+        }
+
+        for left in [nil, Int64(-1)] {
+            let steps = trial(remaining: left)
+            let other = steps.filter { $0.action.id == second }
+            XCTAssertEqual(other.map(\.second), [21, 29, 31, 34, 37, 39, 48])
+            XCTAssertEqual(other.map { $0.action.operation },
+                           [.start, .cap(65_536), .cap(1_024), .cap(65_536), .cap(256_000), .cap(512_000), .keep(target)])
+            XCTAssertEqual(steps.filter { $0.action.id == first && $0.action.reason == .probeExpired }.map(\.second), [43])
+        }
+        // An earlier peer can take the ordinary slot while the first scout is still measuring.
+        let early = trial(remaining: nil, secondContact: 22)
+        XCTAssertEqual(early.filter { $0.action.id == second && $0.action.operation == .keep(target) }.map(\.second), [41])
+        let silent = trial(remaining: nil, silentSecond: true)
+        XCTAssertEqual(silent.filter { $0.action.id == second && $0.action.reason == .probeExpired }.map(\.second), [49])
+        for (left, expected) in [(Int64?.none, 32), (0, 31), (4_000_000_000, 31)] {
+            let steps = trial(remaining: left, recovers: true)
+            XCTAssertEqual(steps.filter { $0.action.id == first && $0.action.operation == .keep(target) }.map(\.second), [expected])
+            if left == nil {
+                XCTAssertTrue(steps.contains { $0.second == 31 && $0.action.id == second && $0.action.operation == .cap(1_024) })
+            }
+        }
+    }
+
     func testNearFinishedSlowOrdinaryHandleIsProtected() {
         XCTAssertEqual(run(limit: 5, weak: 1, profile: .maximum, nearFinish: true).peakProbeCount, 0)
     }

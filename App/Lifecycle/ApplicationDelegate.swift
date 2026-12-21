@@ -38,7 +38,18 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
     private var systemIsQuitting = false
     private var relaunchRequest = RelaunchRequest()
     private var windowObserver: NSObjectProtocol?
-    private let notificationCenterDelegate = UserNotificationCenterDelegate()
+    private let notificationCenter: MacNotificationCenterAccess?
+    private var notificationCenterDelegate: UserNotificationCenterDelegate?
+
+    override convenience init() {
+        let services = DesktopServices(for: LaunchMode.current)
+        self.init(notificationCenter: services.notifications)
+    }
+
+    init(notificationCenter: MacNotificationCenterAccess?) {
+        self.notificationCenter = notificationCenter
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
@@ -50,7 +61,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
             canStartMainWindow = true
         }
         NSWindow.allowsAutomaticWindowTabbing = false
-        UNUserNotificationCenter.current().delegate = notificationCenterDelegate
+        if let notificationCenter {
+            // The center holds a weak reference. Keep the receiver for the app's lifetime.
+            let receiver = notificationCenterDelegate ?? UserNotificationCenterDelegate()
+            notificationCenterDelegate = receiver
+            notificationCenter.current().delegate = receiver
+        }
 
         windowObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
@@ -114,7 +130,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, ObservableObje
                 presenter: presenter,
                 confirmQuit: confirmQuit,
                 willFinish: { self?.leaveScreen() },
-                canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false }
+                canFinishAutomaticQuit: { self?.automaticQuitIsStillValid() ?? false },
+                hasNewOpens: { ExternalOpenRouter.shared.receivedOpenDuringQuit }
             )
             if shouldTerminate {
                 await self?.relaunchRequest.finish(after: source, launch: Relauncher.relaunch)

@@ -20,10 +20,6 @@ extension RuntimeEnvironment {
             archiveStore: archiveStore,
             bookmarkStore: bookmarkStore
         )
-        let usageTelemetryCoordinator = UsageTelemetryLocalCoordinator(
-            store: UsageTelemetryStore(directories: directories)
-        )
-
         return AppStore(
             engine: engine,
             queueJournal: isolatedDirectories == nil ? DownloadQueueJournal.shared : nil,
@@ -54,8 +50,6 @@ extension RuntimeEnvironment {
             externalOpenRouter: ExternalOpenRouter(),
             userEventNotifier: nil,
             userEventBadgeDisplay: nil,
-            usageTelemetryCoordinator: isolatedDirectories == nil ? usageTelemetryCoordinator : nil,
-            usageTelemetrySender: nil,
             torrents: torrents,
             preferences: preferences,
             hasLoadedInitialSession: true
@@ -125,7 +119,8 @@ private actor PreviewTorrentEngine: TorrentEngine {
     func addTorrent(
         using draft: AddTorrentDraft,
         recordID: UUID,
-        attemptID: UUID
+        attemptID: UUID,
+        firstFolder: FirstStartFolder
     ) async throws -> TorrentRecord {
         let selectedFiles = draft.files.filter(\.isSelected)
 

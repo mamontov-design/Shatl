@@ -14,6 +14,120 @@ import XCTest
 /// change, and lookups by ID use an index.
 @MainActor
 final class TorrentRowCacheTests: XCTestCase {
+    func testStopFeedbackOnlyChangesAfterDelayAndBelongsToOneAttempt() async throws {
+        var feedback = AppStore.StopFeedback()
+        let start = ContinuousClock.now
+        let a = makeTestRecord(status: .downloading)
+        var b = makeTestRecord(status: .stopped)
+        b.downloadQueueOrder = 7
+        let quick = feedback.begin(a, at: start)
+        let waiting = feedback.begin(b, at: start + .milliseconds(20))
+        let early = feedback.advance(to: start + .milliseconds(299))
+        XCTAssertTrue(early.rows.isEmpty)
+        feedback.finish(quick)
+        let first = feedback.advance(to: start + .milliseconds(300))
+        XCTAssertTrue(first.rows.isEmpty)
+        XCTAssertEqual(feedback.nextDeadline, start + .milliseconds(320))
+        let due = feedback.advance(to: start + .milliseconds(320))
+        XCTAssertEqual(due.rows.map(\.id), [b.id])
+        XCTAssertEqual(feedback.visible, [b.id: b.attemptID])
+        XCTAssertTrue(due.diskChecks.isEmpty)
+        XCTAssertEqual(feedback.nextDeadline, start + .seconds(60) + .milliseconds(20))
+
+        b.attemptID = UUID()
+        let retry = feedback.begin(b, at: start + .seconds(1))
+        XCTAssertTrue(feedback.visible.isEmpty)
+        feedback.finish(waiting)
+        let replacement = feedback.advance(to: start + .seconds(2))
+        XCTAssertEqual(replacement.rows.map(\.attempt), [b.attemptID])
+        let same = feedback.begin(b, at: start + .seconds(3))
+        feedback.finish(retry)
+        XCTAssertTrue(feedback.visible.isEmpty)
+        let repeated = feedback.advance(to: start + .seconds(4))
+        XCTAssertEqual(repeated.rows.count, 1)
+        XCTAssertTrue(repeated.rows.first === same)
+        let late = feedback.advance(to: start + .seconds(63))
+        XCTAssertTrue(late.rows.isEmpty)
+        XCTAssertEqual(late.diskChecks.count, 1)
+        XCTAssertTrue(late.diskChecks.first === same)
+        feedback.waitIfReading(same, at: start + .seconds(63)) { XCTFail("Not waiting for disk") }
+        XCTAssertFalse(feedback.showsDiskWait)
+        XCTAssertEqual(feedback.visible, [b.id: b.attemptID])
+        XCTAssertNil(feedback.nextDeadline)
+        feedback.finish(same)
+        XCTAssertTrue(feedback.visible.isEmpty)
+    }
+
+    func testOnlyTheActualDiskReadCanExplainADelayedStop() async throws {
+        var feedback = AppStore.StopFeedback()
+        let start = ContinuousClock.now
+        let a = makeTestRecord(status: .downloading)
+        let b = makeTestRecord(status: .checking)
+        let check = feedback.begin(a, at: start)
+        let other = feedback.begin(b, at: start)
+        let until = feedback.advance(to: start + .seconds(59))
+        XCTAssertEqual(until.rows.count, 2)
+        XCTAssertTrue(until.diskChecks.isEmpty)
+        let due = feedback.advance(to: start + .seconds(60))
+        XCTAssertEqual(due.diskChecks.count, 2)
+        XCTAssertNil(feedback.nextDeadline)
+        let callbacks = Mutex(0)
+        check.disk.observe {
+            feedback.waitIfReading(check, at: start + .seconds(59)) { XCTFail("Too early") }
+            XCTAssertFalse(feedback.showsDiskWait)
+            feedback.waitIfReading(other, at: start + .seconds(60)) { XCTFail("Wrong row") }
+            XCTAssertFalse(feedback.showsDiskWait)
+            feedback.waitIfReading(check, at: start + .seconds(60)) { callbacks.withLock { $0 += 1 } }
+            XCTAssertTrue(feedback.showsDiskWait)
+            feedback.hideWait()
+            XCTAssertFalse(feedback.showsDiskWait)
+            feedback.waitIfReading(check, at: start + .seconds(80)) { XCTFail("Repeated alert") }
+            XCTAssertFalse(feedback.showsDiskWait)
+            XCTAssertEqual(feedback.visible.count, 2)
+        }
+        for _ in 0..<100 where callbacks.withLock({ $0 }) == 0 { await Task.yield() }
+        XCTAssertEqual(callbacks.withLock { $0 }, 1)
+        feedback.endWait(check)
+        feedback.waitIfReading(check, at: start + .seconds(100)) { XCTFail("Read finished") }
+        XCTAssertFalse(feedback.showsDiskWait)
+        let current = feedback.begin(a, at: start + .seconds(101))
+        current.disk.observe {
+            feedback.waitIfReading(current, at: start + .seconds(161)) { }
+            feedback.endWait(check)
+            XCTAssertTrue(feedback.showsDiskWait)
+            feedback.finish(current)
+            XCTAssertFalse(feedback.showsDiskWait)
+        }
+        feedback.finish(other)
+        XCTAssertTrue(feedback.visible.isEmpty)
+        XCTAssertNil(feedback.nextDeadline)
+    }
+
+    func testStopTimingAdvancesOnlyTheRequestedRowsInClockOrder() async throws {
+        var feedback = AppStore.StopFeedback()
+        let start = ContinuousClock.now
+        var tickets: [AppStore.StopFeedback.Request] = []
+        for n in 0..<1_000 {
+            let record = makeTestRecord(status: .downloading)
+            tickets.append(feedback.begin(record, at: start + .milliseconds(n)))
+        }
+        for n in stride(from: 0, to: tickets.count, by: 2) { feedback.finish(tickets[n]) }
+        var rows: [UUID] = []
+        var disk: [UUID] = []
+        while let deadline = feedback.nextDeadline {
+            let due = feedback.advance(to: deadline)
+            rows += due.rows.map(\.id)
+            disk += due.diskChecks.map(\.id)
+        }
+        XCTAssertEqual(rows, tickets.enumerated().compactMap { $0.offset.isMultiple(of: 2) ? nil : $0.element.id })
+        XCTAssertEqual(disk, rows)
+        XCTAssertEqual(feedback.visible.count, 500)
+        for ticket in tickets { feedback.finish(ticket) }
+        XCTAssertTrue(feedback.visible.isEmpty)
+        XCTAssertFalse(feedback.showsDiskWait)
+        XCTAssertNil(feedback.nextDeadline)
+    }
+
     func testBadgeAndBarUseTheSameWholePercentWithoutRoundingTwice() throws {
         // These whole percentages lose a unit when converted back to a fraction and truncated again.
         let cases = [(0.295, 29, 28, 25), (0.575, 57, 56, 55), (0.585, 58, 58, 55)]
@@ -116,6 +230,171 @@ final class TorrentRowCacheTests: XCTestCase {
             XCTAssertEqual(store.torrents[0].metrics.etaSeconds, seconds)
             XCTAssertEqual(row.state.progress, snapshot.progress)
         }
+    }
+
+    func testLongETAChangesRawSecondsWithoutPublishingTheSameBucketOrOtherCards() throws {
+        for count in [1, 6, 25] {
+            for mode in [MetricsPresentationMode.simplified, .detailed] {
+                let records = (0..<count).map { _ in makeTestRecord() }
+                var preferences = Preferences.defaultValue
+                preferences.metricsMode = mode
+                preferences.localeOverride = .russian
+                let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+                defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+                let store = bundle.store
+                let row = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+                let start = ContinuousClock.now
+                var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: records[0].progress,
+                    metrics: records[0].metrics, errorState: nil)
+                sample.metrics.downloadSpeedBytesPerSecond = 10
+                sample.metrics.etaSeconds = 120
+                store.applySnapshotsForTesting([sample], at: start)
+                func eta() -> MetricItemPresentation? {
+                    row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }
+                }
+                XCTAssertEqual(eta()?.number, "2")
+                XCTAssertEqual(eta()?.unit, "мин")
+                let speed = try XCTUnwrap(row.state.compactTransferMetricSet?.items.first)
+                let builds = store.recordRowStateBuildCountForTesting
+                var updates = 0, unrelated = 0, global = 0
+                var observations = Set<AnyCancellable>()
+                store.objectWillChange.sink { _ in global += 1 }.store(in: &observations)
+                row.objectWillChange.sink { _ in updates += 1 }.store(in: &observations)
+                for sibling in records.dropFirst() {
+                    let model = try XCTUnwrap(store.torrentRowPresentationModel(for: sibling.id))
+                    model.objectWillChange.sink { _ in unrelated += 1 }.store(in: &observations)
+                }
+                defer { observations.removeAll() }
+                let readings: [(Int?, Int)] = [
+                    (4_294_967_416, 1), (9_007_199_254_740_993, 1), (Int.max, 1), (Int.max, 1),
+                    (nil, 2), (2_147_483_648, 3), (2_147_483_648, 3)
+                ]
+                for (i, reading) in readings.enumerated() {
+                    let (seconds, changes) = reading
+                    let inputs = store.recordRowInputEvaluationCountForTesting
+                    let identical = sample.metrics.etaSeconds == seconds
+                    sample.metrics.etaSeconds = seconds
+                    store.applySnapshotsForTesting([sample], at: start + .seconds(i + 1))
+                    let label = "\(mode) \(count) tick \(i)"
+                    XCTAssertEqual(store.torrentRecord(for: row.id)?.metrics.etaSeconds, seconds, label)
+                    XCTAssertEqual(eta()?.number, seconds == nil ? nil : ">1", label)
+                    XCTAssertEqual(eta()?.unit, seconds == nil ? nil : "нед", label)
+                    XCTAssertEqual(row.state.compactTransferMetricSet?.items.first, speed, label)
+                    XCTAssertEqual(row.state, store.rowState(for: row.id), label)
+                    XCTAssertLessThanOrEqual(store.recordRowInputEvaluationCountForTesting - inputs, identical ? 0 : count, label)
+                    XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, changes, label)
+                    XCTAssertEqual(updates, changes, label)
+                    XCTAssertEqual(unrelated, 0, label)
+                    XCTAssertEqual(global, 0, label)
+                }
+                if count == 25 {
+                    XCTAssertTrue(row.state.foldsDownloadSpeed)
+                    XCTAssertNil(speed.number)
+                    let hovered = row.foldedDownloadSpeed.displayItem(speed, isFolded: false)
+                    store.expandedTorrentID = row.id
+                    XCTAssertEqual(row.state.compactTransferMetricSet?.items.first, hovered)
+                    XCTAssertEqual(eta()?.number, ">1")
+                    store.expandedTorrentID = nil
+                    XCTAssertEqual(row.state.compactTransferMetricSet?.items.first, speed)
+                }
+            }
+        }
+    }
+
+    func testWeekBoundaryWaitsThreeSecondsForTheSameDirectionAndModeUsesLatestETA() throws {
+        for mode in [MetricsPresentationMode.simplified, .detailed] {
+            var preferences = Preferences.defaultValue
+            preferences.metricsMode = mode
+            preferences.localeOverride = .russian
+            let record = makeTestRecord()
+            let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record], preferences: preferences)
+            defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let store = bundle.store
+            let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+            let start = ContinuousClock.now
+            var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: record.progress,
+                metrics: record.metrics, errorState: nil)
+            sample.metrics.downloadSpeedBytesPerSecond = 10
+            func show(_ seconds: Int, at ms: Int) -> String? {
+                sample.metrics.etaSeconds = seconds
+                store.applySnapshotsForTesting([sample], at: start + .milliseconds(ms))
+                XCTAssertEqual(store.torrentRecord(for: row.id)?.metrics.etaSeconds, seconds)
+                return row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.number
+            }
+            XCTAssertEqual(show(864_000, at: 0), "1")
+            XCTAssertEqual(show(864_001, at: 1_000), "1")
+            XCTAssertEqual(show(864_001, at: 3_990), "1")
+            XCTAssertEqual(show(864_001, at: 4_000), ">1")
+            XCTAssertEqual(show(864_000, at: 5_000), ">1")
+            XCTAssertEqual(show(864_000, at: 7_990), ">1")
+            XCTAssertEqual(show(864_000, at: 8_000), "1")
+            XCTAssertEqual(show(864_001, at: 9_000), "1")
+            XCTAssertEqual(show(7_200, at: 10_000), "1")
+            XCTAssertEqual(show(864_000, at: 12_000), "1")
+            XCTAssertEqual(show(864_001, at: 13_000), "1")
+            XCTAssertEqual(show(864_001, at: 15_990), "1")
+            XCTAssertEqual(show(864_001, at: 16_000), ">1")
+            XCTAssertEqual(show(599, at: 17_000), "10")
+            XCTAssertEqual(show(600, at: 18_000), "10")
+            XCTAssertEqual(show(601, at: 19_000), "10")
+            XCTAssertEqual(show(4_294_967_416, at: 20_000), "10")
+            store.preferences.metricsMode = mode == .simplified ? .detailed : .simplified
+            XCTAssertEqual(row.state.compactTransferMetricSet?.items.last?.number, ">1")
+            XCTAssertEqual(row.state.compactTransferMetricSet?.items.last?.unit, "нед")
+        }
+    }
+
+    func testFoldedETAWaitsForVisibilityAndRestartsWithFreshSecondsAfterIdle() throws {
+        let (store, live, initial) = try foldedSpeedFixture()
+        let displayed = TorrentRowPresentationModel(state: live.state)
+        let start = ContinuousClock.now
+        var now = start
+        var visible = false
+        let conductor = TorrentRowUpdateConductor(now: { now }, schedulesWakes: false)
+        conductor.arrange([live.id])
+        conductor.useViewport { _ in visible ? TorrentListVisibleRows(visible: [live.id]) : nil }
+        conductor.setScrollPhase(.holding)
+        var sample = initial
+        var published = 0
+        let observation = displayed.objectWillChange.sink { _ in published += 1 }
+        defer { observation.cancel() }
+        for (time, eta) in [Int?.none, 120, 2_147_483_648].enumerated() {
+            now = start + .seconds(time)
+            sample.metrics.etaSeconds = eta
+            store.applySnapshotsForTesting([sample], at: now)
+            conductor.offer(live.state, to: displayed)
+            conductor.publishDue()
+        }
+        XCTAssertEqual(published, 0)
+        XCTAssertEqual(conductor.waitingCount, 1)
+        conductor.setScrollPhase(.idle)
+        conductor.publishDue()
+        XCTAssertEqual(published, 0)
+        visible = true
+        now += .seconds(1)
+        conductor.publishDue()
+        XCTAssertEqual(published, 1)
+        XCTAssertEqual(displayed.state.compactTransferMetricSet?.items.last?.number, ">1")
+        XCTAssertEqual(conductor.waitingCount, 0)
+
+        // Keep samples distinct without advancing the download. Progress alone resets the idle timer.
+        func tick(_ seconds: Int, speed: Int64, eta: Int?) {
+            sample.metrics.peers = seconds
+            sample.metrics.downloadSpeedBytesPerSecond = speed
+            sample.metrics.etaSeconds = eta
+            store.applySnapshotsForTesting([sample], at: start + .seconds(seconds))
+            XCTAssertEqual(store.torrentRecord(for: live.id)?.metrics.etaSeconds, eta)
+        }
+        tick(4, speed: 0, eta: nil)
+        tick(8, speed: 0, eta: nil)
+        XCTAssertEqual(live.state.compactTransferMetricSet?.items.last?.number, ">1")
+        tick(9, speed: 0, eta: nil)
+        XCTAssertNil(live.state.compactTransferMetricSet)
+        tick(10, speed: 600_000, eta: 120)
+        XCTAssertNil(live.state.compactTransferMetricSet)
+        tick(13, speed: 600_000, eta: 60)
+        XCTAssertEqual(live.state.compactTransferMetricSet?.items.last?.number, "1")
+        XCTAssertEqual(live.foldedDownloadSpeed.formattedSpeed, "600 KB/s")
     }
 
     func testLongETAWaitsForDirectionAndKeepsTheRawEstimateForQueueDecisions() throws {

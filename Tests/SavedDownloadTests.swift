@@ -364,10 +364,8 @@ final class SavedDownloadTests: XCTestCase {
         XCTAssertFalse(fixture.store.selectedTorrentsHaveOwnFiles)
     }
 
-    /// What lies at a saved download's paths is someone else's — an earlier
-    /// download of the same torrent, say. Removed with its files, as among
-    /// several, the saved one leaves the list and those files stay.
-    func testRemovingASavedDownloadWithFilesKeepsWhatLiesAtItsPaths() async throws {
+    /// Saving a download without starting it gives no claim to existing files.
+    func testRemovingASavedDownloadKeepsExistingFiles() async throws {
         let fixture = try makeFixture()
         let earlierFile = fixture.saveURL.appendingPathComponent("Northstar/A.bin")
         try FileManager.default.createDirectory(
@@ -377,10 +375,16 @@ final class SavedDownloadTests: XCTestCase {
         try Data("an earlier download".utf8).write(to: earlierFile)
         let id = try await saveDraft(in: fixture)
 
-        await fixture.store.removeTorrent(id: id, policy: .removeFromListAndDeleteFiles)
+        let current = try XCTUnwrap(fixture.store.torrentRecord(for: id))
+        guard case .interrupted = await fixture.store.prepareFolderRemoval(for: [current]) else {
+            return XCTFail("A saved download only allows removal from the list")
+        }
+        await fixture.store.removeTorrent(id: id, policy: .removeFromListOnly)
 
         XCTAssertTrue(fixture.store.torrents.isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: earlierFile.path))
+        XCTAssertEqual(try Data(contentsOf: earlierFile), Data("an earlier download".utf8))
+        let groups = await fixture.engine.payloadDetachGroups
+        XCTAssertTrue(groups.isEmpty)
         XCTAssertNil(fixture.store.payloadDeletionAlert)
     }
 
@@ -469,7 +473,9 @@ final class SavedDownloadTests: XCTestCase {
         XCTAssertTrue(didReport)
 
         // A folder on a disk as full: the download moves there and waits.
-        let crampedURL = fixture.bundle.rootURL.appendingPathComponent("Cramped", isDirectory: true)
+        let root = URL(fileURLWithPath: NSString(string: fixture.bundle.rootURL.path).standardizingPath,
+                       isDirectory: true)
+        let crampedURL = root.appendingPathComponent("Cramped", isDirectory: true)
         try FileManager.default.createDirectory(at: crampedURL, withIntermediateDirectories: true)
         fixture.disk.setAvailableBytes(200 * Self.megabyte, volumeName: "Cramped Disk", atPath: crampedURL.path)
         fixture.store.redownloadTorrent(id: id, toSaveLocation: crampedURL, bookmarkData: nil)
@@ -485,7 +491,7 @@ final class SavedDownloadTests: XCTestCase {
         XCTAssertEqual(waiting.runtimeErrorState?.spaceCheck?.volumeName, "Cramped Disk")
 
         // A folder on a disk with room: the download starts there.
-        let roomyURL = fixture.bundle.rootURL.appendingPathComponent("Roomy", isDirectory: true)
+        let roomyURL = root.appendingPathComponent("Roomy", isDirectory: true)
         try FileManager.default.createDirectory(at: roomyURL, withIntermediateDirectories: true)
         fixture.disk.setAvailableBytes(5 * Self.selectedBytes, volumeName: "Roomy Disk", atPath: roomyURL.path)
         fixture.store.redownloadTorrent(id: id, toSaveLocation: roomyURL, bookmarkData: nil)

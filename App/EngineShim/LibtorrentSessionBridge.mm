@@ -3,6 +3,9 @@
 
 #import "LibtorrentSessionBridge.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <ifaddrs.h>
 #include <libproc.h>
 #include <netinet/in.h>
@@ -31,6 +34,7 @@
 #include "libtorrent/add_torrent_params.hpp"
 #include "libtorrent/alert_types.hpp"
 #include "libtorrent/download_priority.hpp"
+#include "libtorrent/extensions.hpp"
 #include "libtorrent/file_storage.hpp"
 #include "libtorrent/hex.hpp"
 #include "libtorrent/magnet_uri.hpp"
@@ -60,6 +64,8 @@ typedef NS_ENUM(NSInteger, ShatlLibtorrentErrorCode) {
     ShatlLibtorrentErrorCodeDraftPreparationLost = 8,
     ShatlLibtorrentErrorCodePreviousInstanceClosing = 9,
     ShatlLibtorrentErrorCodeArchiveIdentityMismatch = 10,
+    ShatlLibtorrentErrorCodeFirstFolderUnconfirmed = 11,
+    ShatlLibtorrentErrorCodeFirstFolderUnavailable = 12,
 };
 
 static lt::status_flags_t LTMinimalStatusQueryFlags();
@@ -195,7 +201,7 @@ static lt::settings_pack LTMakePerformanceSettingsPack(LTPerformanceProfile prof
     }
     case LTPerformanceProfileBalanced:
     default: {
-        lt::settings_pack pack = lt::default_settings();
+        lt::settings_pack pack;
         // Closer to qBittorrent (500 in all, 30 new a second; Transmission
         // 240 and 18): with dozens of downloads 1 000 connections and 100 new
         // ones a second kept the engine's network thread busy (the owner,
@@ -224,6 +230,27 @@ static lt::settings_pack LTMakePerformanceSettingsPack(LTPerformanceProfile prof
         LTApplyNetworkDiscoverySettings(pack, true);
         return pack;
     }
+    }
+}
+
+/// apply_settings only changes explicitly supplied keys. Restore the defaults
+/// for the other profiles' options without resetting unrelated session settings.
+static void LTCompleteProfileSettings(lt::settings_pack& pack) {
+    static std::set<int> const keys = [] {
+        std::set<int> result;
+        for (auto profile : {LTPerformanceProfileEconomical, LTPerformanceProfileBalanced, LTPerformanceProfileMaximum}) {
+            LTMakePerformanceSettingsPack(profile).for_each([&](int key, auto const&) { result.insert(key); });
+        }
+        return result;
+    }();
+    // An unset settings_pack entry reads as its libtorrent default.
+    for (int key : keys) {
+        if (pack.has_val(key)) continue;
+        switch (key & lt::settings_pack::type_mask) {
+            case lt::settings_pack::int_type_base: pack.set_int(key, pack.get_int(key)); break;
+            case lt::settings_pack::bool_type_base: pack.set_bool(key, pack.get_bool(key)); break;
+            case lt::settings_pack::string_type_base: pack.set_str(key, pack.get_str(key)); break;
+        }
     }
 }
 
@@ -499,14 +526,68 @@ static int LTDownloadingPeerCount(lt::torrent_status const& status) {
     return std::max(0, status.num_peers - status.num_seeds);
 }
 
-static NSNumber * _Nullable LTBoxedETA(lt::torrent_status const& status) {
-    if (status.download_rate <= 0 || status.total_wanted <= status.total_wanted_done) {
-        return nil;
+// For a fresh v1 selection, local checking goes straight to finished if
+// all wanted pieces are present. A later unselected piece must not arm it.
+struct LTFirstV1Completion final : lt::torrent_plugin {
+    bool downloading = false; // session thread only
+    std::atomic<bool> completed{false};
+
+    void on_state(lt::torrent_status::state_t state) override {
+        if (state == lt::torrent_status::seeding) { return; }
+        completed = downloading && state == lt::torrent_status::finished;
+        downloading = state == lt::torrent_status::downloading;
     }
 
-    auto remainingBytes = status.total_wanted - status.total_wanted_done;
-    auto etaSeconds = int(remainingBytes / std::max(status.download_rate, 1));
-    return etaSeconds > 0 ? @(etaSeconds) : nil;
+    bool on_resume() override {
+        // Keep the result through auto-stop and clear it on actual resume.
+        completed = false;
+        return false;
+    }
+};
+
+static std::shared_ptr<LTFirstV1Completion> LTObserveFirstV1(lt::add_torrent_params& params, bool usesResumeData) {
+    if (usesResumeData || params.last_download != 0 || !params.ti->info_hashes().has_v1()
+        || params.ti->info_hashes().has_v2()) { return {}; }
+    auto result = std::make_shared<LTFirstV1Completion>();
+    params.extensions.emplace_back([result](lt::torrent_handle const&, lt::client_data_t) { return result; });
+    return result;
+}
+
+static bool LTHasUsefulDownloadPayload(lt::torrent_status const& status,
+                                       LTTorrentRuntimeStatus runtimeStatus,
+                                       bool heldForVerification,
+                                       LTFirstV1Completion const *firstV1) {
+    if (heldForVerification || !status.is_finished || status.total_wanted <= 0
+        || status.total_wanted_done != status.total_wanted
+        || (runtimeStatus != LTTorrentRuntimeStatusCompleted && runtimeStatus != LTTorrentRuntimeStatusSeeding)) {
+        return false;
+    }
+
+    auto const payload = status.total_payload_download;
+    auto const failed = status.total_failed_bytes;
+    auto const redundant = status.total_redundant_bytes;
+    if (firstV1) {
+        // With no prior history, last_download first changes in we_have() outside file checking.
+        // Failed bytes can include padding which was never received from a peer.
+        return firstV1->completed.load() && failed >= 0 && redundant >= 0
+            && payload > redundant && status.last_download != lt::time_point{};
+    }
+    // Subtract only after the bounds check. The sum of the deductions can overflow.
+    return failed >= 0 && redundant >= 0 && payload > failed && payload - failed > redundant;
+}
+
+static std::optional<std::int64_t> LTSelectedRemainingBytes(lt::torrent_status const& status) {
+    if (status.total_wanted_done < 0 || status.total_wanted < status.total_wanted_done) {
+        return std::nullopt;
+    }
+    return status.total_wanted - status.total_wanted_done;
+}
+
+static std::optional<std::int64_t> LTETASeconds(std::optional<std::int64_t> remainingBytes, int downloadRate) {
+    if (!remainingBytes || downloadRate <= 0 || *remainingBytes < downloadRate) {
+        return std::nullopt;
+    }
+    return *remainingBytes / downloadRate;
 }
 
 /// A file error's POSIX code, which names the cause (a full disk, no write
@@ -625,6 +706,63 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 @property (nonatomic, readonly, nullable) NSUUID *checkpointID;
 @end
 
+static bool LTAbsoluteFolderPath(NSString *path) {
+    auto const bytes = path.UTF8String;
+    return bytes && bytes[0] == '/' && std::strlen(bytes) == [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+
+@implementation LTFirstFolder {
+    NSString *_chosen;
+    NSString *_resolved;
+    int _directory;
+    dev_t _device;
+    ino_t _inode;
+}
+
+- (instancetype)initWithChosenPath:(NSString *)chosenPath
+                      resolvedPath:(NSString *)resolvedPath
+                            device:(int32_t)device
+                             inode:(uint64_t)inode {
+    if ((self = [super init])) {
+        _chosen = [chosenPath copy];
+        _resolved = [resolvedPath copy];
+        _device = device;
+        _inode = inode;
+        // An open failure leaves a rejecting proof. Never silently treat it as an older request.
+        _directory = LTAbsoluteFolderPath(_resolved)
+            ? open(_resolved.UTF8String, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    if (_directory >= 0) close(_directory);
+}
+
+- (NSError *)failureForSavePath:(std::string const&)path {
+    auto directory = [](char const *name, struct stat& info) {
+        return stat(name, &info) == 0 && S_ISDIR(info.st_mode);
+    };
+    auto matches = [&](struct stat const& info) {
+        return info.st_dev == _device && info.st_ino == _inode;
+    };
+    struct stat held{}, chosen{}, resolved{}, actual{};
+    bool const pinned = _directory >= 0 && fstat(_directory, &held) == 0 && S_ISDIR(held.st_mode);
+    bool const hasChosen = LTAbsoluteFolderPath(_chosen) && directory(_chosen.UTF8String, chosen);
+    bool const hasResolved = LTAbsoluteFolderPath(_resolved) && directory(_resolved.UTF8String, resolved);
+    bool const hasPath = !path.empty() && path.front() == '/' && path.find('\0') == std::string::npos
+        && directory(path.c_str(), actual);
+    if (pinned && matches(held) && hasChosen && matches(chosen) && hasResolved && matches(resolved)
+        && hasPath && matches(actual)) return nil;
+
+    if ((pinned && !matches(held)) || (hasChosen && !matches(chosen)) || (hasResolved && !matches(resolved))
+        || (hasPath && !matches(actual)) || hasChosen != hasResolved || hasResolved != hasPath) {
+        return LTMakeError(ShatlLibtorrentErrorCodeFirstFolderUnconfirmed, @"first-folder-unconfirmed");
+    }
+    return LTMakeError(ShatlLibtorrentErrorCodeFirstFolderUnavailable, @"first-folder-unavailable");
+}
+@end
+
 @implementation LTArchiveIdentity
 
 - (instancetype)initWithV1:(NSString *)v1 v2:(NSString *)v2 {
@@ -724,6 +862,7 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 @end
 
 @interface LTTorrentSnapshot ()
+@property (nonatomic, readwrite) BOOL hasUsefulDownloadPayload;
 @property (nonatomic, readwrite) BOOL verifiedRestoreReady;
 @end
 
@@ -990,13 +1129,14 @@ static constexpr int LTRequestedPortLeaseSeconds = 3600;
 
 /// The only settings the session gets, at boot and on every profile switch.
 /// libtorrent caps connections to the limit only when the session is created,
-/// and never caps the file pool. A profile pack alone would also reset port
-/// forwarding and the alert mask: `default_settings()` turns UPnP on.
+/// and never caps the file pool. Port forwarding and the alert mask
+/// are controlled independently of the performance profile.
 static lt::settings_pack LTMakeSessionSettingsPack(LTPerformanceProfile profile,
                                                    int openFileLimit,
                                                    BOOL portForwarding,
                                                    BOOL diagnostics) {
     lt::settings_pack pack = LTMakePerformanceSettingsPack(profile);
+    LTCompleteProfileSettings(pack);
     LTDescriptorBudget const budget = LTFitProfileIntoOpenFileLimit(pack, openFileLimit);
     pack.set_int(lt::settings_pack::connections_limit, budget.connectionsLimit);
     pack.set_int(lt::settings_pack::file_pool_size, budget.filePoolSize);
@@ -1269,13 +1409,25 @@ struct LTCompletionCheckpoint {
     int retrySeconds = 1;
 };
 
+// The engine actor registers every payload attachment before returning it.
+// A missed close survives the ordinary closing-handle pruning and reattach.
+struct LTWriterReceipt {
+    std::string recordID;
+    bool requested = false;
+    bool removed = false;
+    bool uncertain = false;
+};
+
 @interface LibtorrentSessionBridge () {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
     std::set<lt::torrent_handle> _restoresAwaitingDecision;
+    std::map<lt::torrent_handle, std::shared_ptr<LTFirstV1Completion>> _firstV1Completions;
     // torrent_handle is weak. The last disk job may outlive remove_torrent().
     std::map<std::string, lt::torrent_handle> _closingHandlesByRecordID;
+    std::map<lt::torrent_handle, LTWriterReceipt> _payloadWriters;
+    std::set<std::string> _unconfirmedWriterIDs;
 #if DEBUG
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
@@ -1576,7 +1728,10 @@ struct LTCompletionCheckpoint {
     _session.reset();
     _handlesByRecordID.clear();
     _restoresAwaitingDecision.clear();
+    _firstV1Completions.clear();
     _closingHandlesByRecordID.clear();
+    _payloadWriters.clear();
+    _unconfirmedWriterIDs.clear();
     _magnetMetadataFetchesByToken.clear();
     _queueTrackerHints.clear();
     _queueTrackerCooldowns.clear();
@@ -1716,6 +1871,18 @@ struct LTCompletionCheckpoint {
 }
 
 #if DEBUG
+- (BOOL)matchesFreshPerformanceProfile:(LTPerformanceProfile)profile {
+    if (!_session) return NO;
+    auto const fresh = LTMakePerformanceSettingsPack(profile);
+    auto const applied = _session->get_settings();
+    for (auto key : {lt::settings_pack::tick_interval, lt::settings_pack::send_socket_buffer_size,
+                     lt::settings_pack::recv_socket_buffer_size, lt::settings_pack::send_buffer_watermark_factor,
+                     lt::settings_pack::send_buffer_low_watermark}) {
+        if (applied.get_int(key) != fresh.get_int(key)) return NO;
+    }
+    return YES;
+}
+
 - (nullable NSNumber *)downloadLimitForTorrentWithIdentifier:(NSString *)recordIdentifier {
     auto iterator = _handlesByRecordID.find(LTToStdString(recordIdentifier));
     if (iterator == _handlesByRecordID.end() || !iterator->second.is_valid()) {
@@ -2201,6 +2368,23 @@ struct LTCompletionCheckpoint {
                               recordIdentifier:(NSString *)recordIdentifier
                              attemptIdentifier:(NSString *)attemptIdentifier
                                          error:(NSError * _Nullable __autoreleasing *)error {
+    return [self addTorrentWithSourceKind:sourceKind draftIdentifier:draftIdentifier
+                        suggestedSavePath:suggestedSavePath stopAfterDownload:stopAfterDownload
+                       sequentialDownload:sequentialDownload selectedFileIndices:selectedFileIndices
+                         recordIdentifier:recordIdentifier attemptIdentifier:attemptIdentifier
+                              firstFolder:nil error:error];
+}
+
+- (LTAddedTorrent *)addTorrentWithSourceKind:(NSString *)sourceKind
+                             draftIdentifier:(NSString *)draftIdentifier
+                           suggestedSavePath:(NSString *)suggestedSavePath
+                            stopAfterDownload:(BOOL)stopAfterDownload
+                           sequentialDownload:(BOOL)sequentialDownload
+                           selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                              recordIdentifier:(NSString *)recordIdentifier
+                             attemptIdentifier:(NSString *)attemptIdentifier
+                                   firstFolder:(LTFirstFolder *)firstFolder
+                                         error:(NSError * _Nullable __autoreleasing *)error {
     auto addStartedAt = std::chrono::steady_clock::now();
     if (![self boot:error]) {
         LT_BRIDGE_LOG(@"add.boot.failed", recordIdentifier, nil, YES);
@@ -2272,6 +2456,11 @@ struct LTCompletionCheckpoint {
 
     params.max_connections = LTConnectionsPerTorrent(self->_performanceProfile);
     lt::error_code ec;
+    auto completion = LTObserveFirstV1(params, false);
+    if (NSError *failure = [firstFolder failureForSavePath:params.save_path]) {
+        if (error) *error = failure;
+        return nil;
+    }
     lt::torrent_handle handle = self->_session->add_torrent(params, ec);
     if (ec || !handle.is_valid()) {
         LT_BRIDGE_LOG(
@@ -2290,6 +2479,8 @@ struct LTCompletionCheckpoint {
     }
 
     self->_handlesByRecordID[LTToStdString(recordIdentifier)] = handle;
+    _payloadWriters[handle] = {LTToStdString(recordIdentifier)};
+    if (completion) { _firstV1Completions[handle] = std::move(completion); }
     self->_stopAfterDownloadByRecordID[LTToStdString(recordIdentifier)] = stopAfterDownload;
 
     // A fresh add needs the same explicit start kick as restore and start.
@@ -2463,6 +2654,29 @@ struct LTCompletionCheckpoint {
                                         probeDownloadLimit:(int)probeDownloadLimit
                                   expectsCompletedSelection:(BOOL)expectsCompletedSelection
                                                      error:(NSError * _Nullable __autoreleasing *)error {
+    return [self restoreTorrentWithTorrentFilePath:torrentFilePath archiveIdentity:archiveIdentity
+                                       directPeers:directPeers suggestedSavePath:suggestedSavePath
+                                  stopAfterDownload:stopAfterDownload sequentialDownload:sequentialDownload
+                               selectedFileIndices:selectedFileIndices recordIdentifier:recordIdentifier
+                                       shouldStart:shouldStart usesResumeData:usesResumeData
+                                probeDownloadLimit:probeDownloadLimit expectsCompletedSelection:expectsCompletedSelection
+                                       firstFolder:nil error:error];
+}
+
+- (LTTorrentSnapshot *)restoreTorrentWithTorrentFilePath:(NSString *)torrentFilePath
+                                          archiveIdentity:(LTArchiveIdentity *)archiveIdentity
+                                              directPeers:(NSArray<NSString *> *)directPeers
+                                       suggestedSavePath:(NSString *)suggestedSavePath
+                                        stopAfterDownload:(BOOL)stopAfterDownload
+                                       sequentialDownload:(BOOL)sequentialDownload
+                                       selectedFileIndices:(NSArray<NSNumber *> *)selectedFileIndices
+                                          recordIdentifier:(NSString *)recordIdentifier
+                                               shouldStart:(BOOL)shouldStart
+                                            usesResumeData:(BOOL)usesResumeData
+                                        probeDownloadLimit:(int)probeDownloadLimit
+                                  expectsCompletedSelection:(BOOL)expectsCompletedSelection
+                                               firstFolder:(LTFirstFolder *)firstFolder
+                                                     error:(NSError * _Nullable __autoreleasing *)error {
     auto restoreStartedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(
         @"restore.begin",
@@ -2512,9 +2726,12 @@ struct LTCompletionCheckpoint {
                 // A foreign checkpoint can carry file mappings and paths for another torrent.
                 resumeError = lt::errors::mismatching_info_hash;
             }
+            // The same record ID can outlive a folder change or a failed list write.
+            if (!resumeError && (resumed.save_path.empty() || resumed.save_path != params.save_path)) {
+                resumeError = lt::errors::invalid_save_path;
+            }
             if (!resumeError) {
                 resumed.ti = torrentInfo;
-                resumed.save_path = LTToStdString(normalizedSavePath);
                 resumed.storage_mode = lt::storage_mode_sparse;
                 resumed.flags &= ~lt::torrent_flags::auto_managed;
                 // Saved while the disk refused writes: a download never
@@ -2600,6 +2817,11 @@ struct LTCompletionCheckpoint {
     params.max_connections = LTConnectionsPerTorrent(self->_performanceProfile);
     if (![self canAttachRecordIdentifier:recordIdentifier error:error]) { return nil; }
     [self supersedeTemporaryHandlesForInfoHashes:torrentInfo->info_hashes()];
+    auto completion = LTObserveFirstV1(params, usesResumeData);
+    if (NSError *failure = [firstFolder failureForSavePath:params.save_path]) {
+        if (error) *error = failure;
+        return nil;
+    }
     lt::torrent_handle handle = self->_session->add_torrent(params, ec);
     if (ec || !handle.is_valid()) {
         LT_BRIDGE_LOG(
@@ -2619,6 +2841,8 @@ struct LTCompletionCheckpoint {
 
     auto key = LTToStdString(recordIdentifier);
     self->_handlesByRecordID[key] = handle;
+    _payloadWriters[handle] = {key};
+    if (completion) { _firstV1Completions[handle] = std::move(completion); }
     self->_stopAfterDownloadByRecordID[key] = stopAfterDownload;
 
     if (guardCompletedSelection) {
@@ -2924,12 +3148,44 @@ struct LTCompletionCheckpoint {
     return results;
 }
 
+// 2.0.14 posts torrent_removed_alert in on_torrent_aborted after the
+// stop_torrent disk fence. A cache flush or an expired weak handle alone
+// is insufficient. operator< compares weak owners even after expiration.
+- (void)retireWriterIfClosed:(lt::torrent_handle const&)handle {
+    auto const writer = _payloadWriters.find(handle);
+    if (writer == _payloadWriters.end() || !writer->second.requested || handle.is_valid()) { return; }
+    if (!writer->second.removed) { return; }
+    if (writer->second.uncertain) {
+        // A confirmed close with a known error vetoes only this ID.
+        _unconfirmedWriterIDs.insert(writer->second.recordID);
+    }
+    _payloadWriters.erase(writer);
+}
+
 - (void)pruneClosingHandles {
-    std::erase_if(_closingHandlesByRecordID, [](auto const& entry) {
+    std::erase_if(_closingHandlesByRecordID, [&](auto const& entry) {
         if (entry.second.is_valid()) { return false; }
+        [self retireWriterIfClosed:entry.second];
         LT_BRIDGE_LOG(@"remove.instance-released", LTToNSString(entry.first), nil, NO);
         return true;
     });
+}
+
+- (NSArray<NSString *> *)unresolvedPayloadWriterIdentifiers {
+    if (_isShutDown) { return nil; }
+    if (_session) { [self drainAlerts]; }
+    [self pruneClosingHandles];
+    NSMutableSet<NSString *> *pending = [NSMutableSet set];
+    for (auto const& entry : _payloadWriters) { [pending addObject:LTToNSString(entry.second.recordID)]; }
+    return pending.allObjects;
+}
+
+- (NSArray<NSString *> *)unreleasedPayloadIdentifiers {
+    NSArray<NSString *> *pending = [self unresolvedPayloadWriterIdentifiers];
+    if (!pending || _unconfirmedWriterIDs.empty()) { return pending; }
+    NSMutableSet<NSString *> *vetoes = [NSMutableSet setWithArray:pending];
+    for (auto const& key : _unconfirmedWriterIDs) { [vetoes addObject:LTToNSString(key)]; }
+    return vetoes.allObjects;
 }
 
 - (NSArray<NSString *> *)closingTorrentIdentifiers {
@@ -2952,6 +3208,17 @@ struct LTCompletionCheckpoint {
 
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable __autoreleasing *)error {
+    return [self detachTorrent:recordIdentifier checkpoint:YES error:error];
+}
+
+- (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
+                                   error:(NSError * _Nullable __autoreleasing *)error {
+    return [self detachTorrent:recordIdentifier checkpoint:NO error:error];
+}
+
+- (BOOL)detachTorrent:(NSString *)recordIdentifier
+            checkpoint:(BOOL)checkpoint
+                 error:(NSError * _Nullable __autoreleasing *)error {
     auto startedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(@"remove.begin", recordIdentifier, nil, YES);
     auto key = LTToStdString(recordIdentifier);
@@ -2964,14 +3231,20 @@ struct LTCompletionCheckpoint {
         return NO;
     }
 
-    [self saveResumeDataForHandle:iterator->second recordIdentifier:recordIdentifier];
+    if (checkpoint) {
+        [self saveResumeDataForHandle:iterator->second recordIdentifier:recordIdentifier];
+    }
 
     LT_BRIDGE_LOG(@"remove.session-call", recordIdentifier, nil, YES);
     // No `delete_files`: libtorrent never deletes payload in Shatl.
     _closingHandlesByRecordID.emplace(key, iterator->second);
+    auto& writer = _payloadWriters.try_emplace(iterator->second, LTWriterReceipt{key, false, false, true}).first->second;
+    writer.requested = true;
     try {
         self->_session->remove_torrent(iterator->second);
     } catch (std::exception const& exception) {
+        writer.requested = false;
+        writer.uncertain = true;
         _closingHandlesByRecordID.erase(key);
         if (error != nullptr) {
             *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
@@ -2980,6 +3253,7 @@ struct LTCompletionCheckpoint {
     }
     self->_restoresAwaitingDecision.erase(iterator->second);
     _completionCheckpoints.erase(iterator->second);
+    _firstV1Completions.erase(iterator->second);
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
     self->_lastSnapshotStatusByRecordID.erase(key);
@@ -3185,6 +3459,30 @@ struct LTCompletionCheckpoint {
 }
 
 - (void)noteAlerts:(std::vector<lt::alert *>&)alerts {
+    // All consumers report through here before removing their own replies.
+    // In 2.0.14 the removal receipt is unconditional, including in a quiet
+    // session. File, torrent and queue-loss errors use the existing error mask.
+    std::vector<lt::torrent_handle> closed;
+    for (lt::alert *alert : alerts) {
+        if (lt::alert_cast<lt::alerts_dropped_alert>(alert)) {
+            for (auto& entry : _payloadWriters) { entry.second.uncertain = true; }
+        } else if (auto *removed = lt::alert_cast<lt::torrent_removed_alert>(alert)) {
+            auto writer = _payloadWriters.find(removed->handle);
+            if (writer != _payloadWriters.end() && writer->second.requested) {
+                writer->second.removed = true;
+                closed.push_back(removed->handle);
+            }
+        } else if (auto *file = lt::alert_cast<lt::file_error_alert>(alert)) {
+            auto writer = _payloadWriters.find(file->handle);
+            if (writer != _payloadWriters.end()) { writer->second.uncertain = true; }
+        } else if (auto *error = lt::alert_cast<lt::torrent_error_alert>(alert)) {
+            auto writer = _payloadWriters.find(error->handle);
+            if (writer != _payloadWriters.end()) { writer->second.uncertain = true; }
+        }
+    }
+    // Process the whole batch, including a possible trailing loss report,
+    // before retiring even a handle already pruned by ordinary Stop.
+    for (auto const& handle : closed) { [self retireWriterIfClosed:handle]; }
     [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
     [self notePortMappingAlerts:alerts];
@@ -3883,6 +4181,8 @@ struct LTCompletionCheckpoint {
         );
     }
 
+    auto const remainingBytes = LTSelectedRemainingBytes(status);
+    auto const etaSeconds = LTETASeconds(remainingBytes, status.download_rate);
     LTTorrentSnapshot *snapshot = [[LTTorrentSnapshot alloc] initWithRecordIdentifier:recordIdentifier
                                                         status:runtimeStatus
                                                       progress:visibleProgress
@@ -3890,10 +4190,10 @@ struct LTCompletionCheckpoint {
                                       uploadSpeedBytesPerSecond:status.upload_payload_rate
                                            downloadPayloadBytes:status.total_payload_download
                                   downloadPayloadBytesPerSecond:status.download_payload_rate
-                                         selectedRemainingBytes:std::max<std::int64_t>(0, status.total_wanted - status.total_wanted_done)
+                                         selectedRemainingBytes:remainingBytes.value_or(-1)
                                                    trackerSeeds:status.num_complete
                                                 trackerLeechers:status.num_incomplete
-                                                     etaSeconds:LTBoxedETA(status)
+                                                     etaSeconds:(etaSeconds ? @(*etaSeconds) : nil)
                                                           seeds:LTBoxedIntIfPositive(status.num_seeds)
                                                           peers:LTBoxedIntIfPositive(LTDownloadingPeerCount(status))
                                                   uploadedBytes:status.all_time_upload
@@ -3903,6 +4203,11 @@ struct LTCompletionCheckpoint {
                                                       errorCode:LTPOSIXErrorCode(reportedError)
                                                resumeDataStatus:resumeDataStatus];
     snapshot.verifiedRestoreReady = verifiedRestoreReady;
+    if (status.is_finished) {
+        auto const completion = _firstV1Completions.find(handle);
+        snapshot.hasUsefulDownloadPayload = LTHasUsefulDownloadPayload(status, runtimeStatus, heldForVerification,
+            completion == _firstV1Completions.end() ? nullptr : completion->second.get());
+    }
     return snapshot;
 }
 

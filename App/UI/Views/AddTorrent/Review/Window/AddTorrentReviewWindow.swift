@@ -149,7 +149,11 @@ private struct AddTorrentReviewWindowContent: View {
     /// what waits to the list first.
     private func reviewWindowShouldClose(_ window: NSWindow) -> Bool {
         guard !isAskingToClose, window.attachedSheet == nil else { return false }
-        guard let loss = review.closingLoss else { return true }
+        guard let loss = review.closingLoss else {
+            store.noteReviewWindowClosing()
+            return true
+        }
+        guard review.beginQuestion(loss) else { return false }
         isAskingToClose = true
         Task { @MainActor in
             defer { isAskingToClose = false }

@@ -143,7 +143,7 @@ final class DockIconAppearanceTests: XCTestCase {
             changes.append($0)
             changed?.fulfill()
         })
-        weak var weakObserver = observer
+        weak let weakObserver = observer
         XCTAssertEqual(observer?.current, .light)
 
         NSApp.appearance = NSAppearance(named: .darkAqua)

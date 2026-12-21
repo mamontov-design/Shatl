@@ -97,6 +97,25 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
         XCTAssertEqual(conductor.waitingCount, 2)
     }
 
+    func testViewportNotifiesOncePerPublishingBeat() throws {
+        let conductor = makeConductor()
+        let rows = try makeStates(6).map { TorrentRowPresentationModel(state: $0) }
+        let ids = rows.map(\.id)
+        conductor.arrange(ids)
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: ids) }
+        for row in rows { conductor.offer(withProgress(row.state, 0.6), to: row) }
+
+        var counts: [Int] = []
+        conductor.onWaitingCountChange = { counts.append($0) }
+        conductor.publishDue()
+        XCTAssertEqual(counts, [4])
+        for beat in 1...3 {
+            clock.at(Double(beat) * 0.2)
+            conductor.publishDue()
+        }
+        XCTAssertEqual(counts, [4, 2, 0])
+    }
+
     func testNormalBeatsUseOneMotionDecisionPerBatchWithoutHoldingStatuses() throws {
         let conductor = makeConductor()
         let rows = try makeStates(6).map { TorrentRowPresentationModel(state: $0) }

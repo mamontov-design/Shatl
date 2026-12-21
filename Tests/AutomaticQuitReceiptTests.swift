@@ -73,17 +73,24 @@ final class AutomaticQuitReceiptTests: XCTestCase {
                 let bundle = makeTestStoreBundle(engine: engine, userEventNotifier: notifier)
                 defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
                 let store = bundle.store
-                let folder = bundle.rootURL.appendingPathComponent("first")
+                let folder = bundle.rootURL.appendingPathComponent("first", isDirectory: true)
+                let otherFolder = bundle.rootURL.appendingPathComponent("other", isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true)
                 let file = folder.appendingPathComponent("sample.bin")
+                let otherFile = otherFolder.appendingPathComponent("sample.bin")
                 try Data([1]).write(to: file)
-                let first = makeTestRecord(infoHash: "first", savePath: folder.path)
-                let other = makeTestRecord(infoHash: "second", savePath: bundle.rootURL.appendingPathComponent("other").path)
+                try Data([2]).write(to: otherFile)
+                let first = makeTestRecord(infoHash: "first", savePath: folder.path, selectedFileRelativePaths: ["sample.bin"])
+                let other = makeTestRecord(infoHash: "second", savePath: otherFolder.path, selectedFileRelativePaths: ["sample.bin"])
                 store.torrents = [first, other]
-                _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: store.torrents)
-                let archive = try await bundle.archiveStore.destinationURL(for: first.id)
-                try Data("archive".utf8).write(to: archive)
-                await bundle.bookmarkStore.saveBookmark(for: first.id, url: folder)
+                let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: store.torrents)
+                XCTAssertEqual(saved, .saved)
+                for item in [first, other] {
+                    let archive = try await bundle.archiveStore.destinationURL(for: item.id)
+                    try Data("archive".utf8).write(to: archive)
+                    await bundle.bookmarkStore.saveBookmark(for: item.id, url: URL(fileURLWithPath: item.canonicalSavePath))
+                }
                 store.automaticQuit.requestQuit = { XCTFail("Still downloading") }
                 store.preferences.quitsAfterDownloads = enabled
 
@@ -91,9 +98,20 @@ final class AutomaticQuitReceiptTests: XCTestCase {
                 XCTAssertEqual(notifier.notifications, [message(first)], "Before removal, auto quit = \(enabled)")
                 XCTAssertNil(store.automaticQuit.presentationID)
                 store.selectTorrent(id: first.id)
-                await store.removeTorrent(id: first.id, policy: deleteFiles ? .removeFromListAndDeleteFiles : .removeFromListOnly)
+                if deleteFiles {
+                    let completed = try XCTUnwrap(store.torrentRecord(for: first.id))
+                    let prepared = await store.preparedTestFolder(for: [completed])
+                    let request = try XCTUnwrap(prepared)
+                    XCTAssertEqual(try Data(contentsOf: file), Data([1]))
+                    await store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+                    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+                } else {
+                    await store.removeTorrent(id: first.id)
+                    XCTAssertEqual(try Data(contentsOf: file), Data([1]))
+                }
+                XCTAssertNil(store.payloadDeletionAlert)
                 XCTAssertEqual(store.torrents.map(\.id), [other.id])
-                XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), !deleteFiles)
+                XCTAssertEqual(try Data(contentsOf: otherFile), Data([2]))
                 XCTAssertEqual(notifier.notifications, [message(first)])
             }
         }
@@ -196,6 +214,117 @@ final class AutomaticQuitReceiptTests: XCTestCase {
         XCTAssertNotNil(store.automaticQuit.presentationID)
         store.cancelAutomaticQuitByUser()
         XCTAssertEqual(notifier.notifications, [message(last)])
+    }
+
+    @MainActor
+    func testUnsafeRemovalReleasesLastCompletionOnceAndPreventsQuitEvenAfterAcknowledgement() async throws {
+        for closed in [true, false] {
+            try await checkCompletionDuringRemoval(closed: closed, replaced: true)
+        }
+    }
+
+    @MainActor
+    func testSafeRemovalStillAllowsOneClosedWindowQuitAfterCleanup() async throws {
+        try await checkCompletionDuringRemoval(closed: true, replaced: false)
+    }
+
+    @MainActor
+    private func checkCompletionDuringRemoval(closed: Bool, replaced: Bool) async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setInspectContents([.init(relativePath: "sample.bin", sizeBytes: 1, fileIndex: 0)])
+        let notifier = SpyTorrentUserEventNotifier()
+        let bundle = makeTestStoreBundle(engine: engine, userEventNotifier: notifier)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let folder = bundle.rootURL.appendingPathComponent("Removed", isDirectory: true)
+        let other = bundle.rootURL.appendingPathComponent("Last", isDirectory: true)
+        let target = folder.appendingPathComponent("sample.bin")
+        let neighbor = folder.appendingPathComponent("personal.bin")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data([42]).write(to: target)
+        try Data([43]).write(to: neighbor)
+        let old = makeTestRecord(infoHash: "old", savePath: folder.path, selectedFileRelativePaths: ["sample.bin"],
+                                 status: .completed, progress: 1)
+        let last = makeTestRecord(infoHash: "last", savePath: other.path, selectedFileRelativePaths: ["sample.bin"])
+        store.torrents = [old, last]
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: store.torrents)
+        XCTAssertEqual(saved, .saved)
+        for item in [old, last] {
+            let archive = try await bundle.archiveStore.destinationURL(for: item.id)
+            try Data("synthetic".utf8).write(to: archive)
+            await bundle.bookmarkStore.saveBookmark(for: item.id, url: URL(fileURLWithPath: item.canonicalSavePath))
+        }
+        store.preferences.quitsAfterDownloads = true
+        if closed { store.automaticQuit.mainWindowWillClose() }
+        var requests = 0
+        store.automaticQuit.requestQuit = { requests += 1 }
+
+        let prepared = await store.preparedTestFolder(for: [old])
+        let request = try XCTUnwrap(prepared)
+        // The list has changed, but the engine has yet to release the files.
+        await engine.setNextRemoveSuspended(true)
+        let removal = Task {
+            await store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+        }
+        let reachedDetach = await waitForAsyncCondition { await engine.recordedRemoveCalls().contains { $0.id == old.id } }
+        XCTAssertTrue(reachedDetach)
+        XCTAssertNil(store.torrentRecord(for: old.id))
+        XCTAssertTrue(store.mainWindowAlerts.waitingForCleanup)
+        XCTAssertNil(store.payloadDeletionAlert)
+        store.applySnapshotsForTesting([completion(last)])
+        XCTAssertNil(store.automaticQuit.presentationID)
+        XCTAssertTrue(notifier.notifications.isEmpty)
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(try Data(contentsOf: target), Data([42]))
+        let previous = bundle.rootURL.appendingPathComponent("Previous", isDirectory: true)
+        do {
+            if replaced {
+                try FileManager.default.moveItem(at: folder, to: previous)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                try Data([9]).write(to: target)
+            }
+        } catch {
+            await engine.setNextRemoveSuspended(false)
+            await removal.value
+            throw error
+        }
+        await engine.setNextRemoveSuspended(false)
+        await removal.value
+        XCTAssertFalse(store.mainWindowAlerts.waitingForCleanup)
+        let retained = replaced ? previous : folder
+        XCTAssertEqual(try Data(contentsOf: retained.appendingPathComponent("personal.bin")), Data([43]))
+
+        if replaced {
+            XCTAssertEqual(try Data(contentsOf: previous.appendingPathComponent("sample.bin")), Data([42]))
+            XCTAssertEqual(try Data(contentsOf: target), Data([9]))
+            let warning = try XCTUnwrap(store.payloadDeletionAlert)
+            XCTAssertEqual(warning.message, L10n.string("payload_deletion.verification_failed.message",
+                                                        localeOverride: store.preferences.localeOverride))
+            XCTAssertNil(warning.revealURL)
+            XCTAssertEqual(notifier.notifications, [message(last)])
+            XCTAssertFalse(store.canFinishAutomaticQuit())
+            if closed { store.automaticQuit.mainWindowBecameKey(onReopen: nil) }
+            let sheet = try XCTUnwrap(store.mainWindowAlerts.present())
+            XCTAssertEqual(sheet.warning?.id, warning.id)
+            store.mainWindowAlerts.respond(to: sheet.id, with: .ok)
+            XCTAssertNil(store.payloadDeletionAlert)
+            XCTAssertFalse(store.canFinishAutomaticQuit())
+            XCTAssertNil(store.automaticQuit.presentationID)
+            XCTAssertFalse(store.automaticQuit.shouldDeferCompletionNotification)
+            await store.loadAutomaticQuitReceipt()
+            XCTAssertNil(store.automaticQuitReceipt)
+            XCTAssertEqual(requests, 0)
+            XCTAssertEqual(notifier.notifications, [message(last)])
+        } else {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+            XCTAssertNil(store.payloadDeletionAlert)
+            let requested = await waitForCondition { requests > 0 }
+            XCTAssertTrue(requested)
+            XCTAssertTrue(store.canFinishAutomaticQuit())
+            XCTAssertEqual(requests, 1)
+            XCTAssertTrue(notifier.notifications.isEmpty)
+        }
     }
 
     @MainActor

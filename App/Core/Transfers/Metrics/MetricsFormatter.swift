@@ -27,6 +27,14 @@ nonisolated enum MetricsBytePurpose: Sendable {
 
 /// Defines metric presentation rules independently from view code.
 nonisolated enum MetricsFormatter {
+    nonisolated static func formatWindowSpeed(
+        _ bytesPerSecond: Int64,
+        mode: MetricsPresentationMode,
+        localeOverride: LocaleOverride = .russian
+    ) -> String {
+        MetricsDisplayRules.rules(for: mode, localeOverride: localeOverride).formatWindowSpeed(bytesPerSecond)
+    }
+
     nonisolated static func formatSpeed(
         _ bytesPerSecond: Int64,
         mode: MetricsPresentationMode,

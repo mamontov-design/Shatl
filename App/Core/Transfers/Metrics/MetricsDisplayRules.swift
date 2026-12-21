@@ -25,6 +25,15 @@ nonisolated struct MetricsDisplayRules: Sendable {
         }
     }
 
+    /// The live values in the window share a lower display bound. The
+    /// speed legend and the Dock keep their independent spellings.
+    nonisolated func formatWindowSpeed(_ bytesPerSecond: Int64) -> String {
+        if mode == .detailed, (1..<10_000).contains(bytesPerSecond) {
+            return "<10 \(L10n.string("unit.speed.kilobytes_per_second", localeOverride: localeOverride, defaultValue: "КБ/с"))"
+        }
+        return formatSpeed(bytesPerSecond)
+    }
+
     /// The Dock has a separate, short spelling: one localized unit letter,
     /// whole hundreds of megabytes, and gigabytes for higher speeds.
     /// Window metric rules stay intact.

@@ -4,6 +4,8 @@
 "common.choose" = "Choisir";
 "common.ok" = "OK";
 "common.cancel" = "Annuler";
+"folder.picker.failure.title" = "Impossible de mémoriser le dossier sélectionné";
+"folder.picker.failure.message" = "Impossible d’enregistrer l’accès à ce dossier. Cliquez sur « Réessayer » ou annulez la sélection et choisissez un autre dossier.";
 "common.delete" = "Supprimer";
 "common.or" = "Ou";
 
@@ -49,6 +51,29 @@
 "session.load.unreadable.message" = "La liste des téléchargements enregistrée est endommagée ou indisponible. Les fichiers téléchargés sont toujours sur le disque. Si vous démarrez avec une liste vide, la liste précédente sera supprimée définitivement.";
 "session.load.unsupported.title" = "Impossible d’ouvrir la liste des téléchargements.";
 "session.load.unsupported.message" = "La liste a été enregistrée par une autre version de Shatl. Installez la dernière version, et la liste s’ouvrira. Les fichiers téléchargés sont toujours sur le disque. Si vous démarrez avec une liste vide, la liste enregistrée sera supprimée.";
+"session.stop.disk_wait.title" = "L’arrêt prend plus de temps que d’habitude";
+"session.stop.disk_wait.message" = "Le disque n’est peut-être pas encore prêt. Vérifiez sa connexion ou patientez encore un peu.";
+"session.persistence.unconfirmed.title" = "Impossible de vérifier si les modifications ont été enregistrées";
+"session.persistence.unconfirmed.message" = "Le dossier contenant la liste des téléchargements est peut-être inaccessible. Cliquez sur « Vérifier à nouveau ».";
+"session.persistence.quit_dialog.unconfirmed_message" = "Le dossier contenant la liste des téléchargements est peut-être inaccessible. Si vous quittez l’app maintenant, certains téléchargements risquent de revenir à leur état précédent à la prochaine ouverture.";
+"session.persistence.stop_unconfirmed.title" = "Impossible de vérifier si le téléchargement s’est arrêté";
+"session.persistence.stops_unconfirmed.title" = "Impossible de vérifier si tous les téléchargements se sont arrêtés";
+"session.persistence.stop_changed.title" = "L’état du téléchargement a changé";
+"session.persistence.stop_changed.message" = "L’état du téléchargement a changé pendant la vérification de la liste. Consultez la fiche du téléchargement et cliquez à nouveau sur « Arrêter » si nécessaire.";
+"session.persistence.stops_changed.title" = "L’état de certains téléchargements a changé";
+"session.persistence.stops_changed.message" = "Consultez les fiches des téléchargements et cliquez à nouveau sur « Arrêter » si nécessaire.";
+"session.persistence.stop.title" = "Le téléchargement ne s’est pas arrêté";
+"session.persistence.stop.named_title" = "Impossible d’arrêter le téléchargement « %@ »";
+"session.persistence.stops.title.one" = "Impossible d’arrêter %lld téléchargement";
+"session.persistence.stops.title.other" = "Impossible d’arrêter %lld téléchargements";
+"session.persistence.stop.message" = "Impossible d’enregistrer les modifications de la liste des téléchargements. Vérifiez l’espace libre et vos droits d’accès au dossier contenant la liste. Cliquez ensuite sur « Vérifier à nouveau » et réessayez d’arrêter le transfert.";
+"session.persistence.full.title" = "Impossible d’enregistrer la liste des téléchargements";
+"session.persistence.full.message" = "Il n’y a pas assez d’espace sur le disque. Libérez de l’espace et cliquez sur « Vérifier à nouveau ».";
+"session.persistence.stop_full.message" = "Il n’y a pas assez d’espace sur le disque pour enregistrer la liste des téléchargements. Libérez de l’espace et arrêtez à nouveau le téléchargement.";
+"session.persistence.stops_full.message" = "Il n’y a pas assez d’espace sur le disque pour enregistrer la liste des téléchargements. Libérez de l’espace et arrêtez à nouveau ces téléchargements.";
+"session.persistence.full.named_message" = "Il n’y a pas assez d’espace sur le disque « %@ ». Libérez de l’espace et cliquez sur « Vérifier à nouveau ».";
+"session.persistence.stop_full.named_message" = "Il n’y a pas assez d’espace sur le disque « %@ » pour enregistrer la liste des téléchargements. Libérez de l’espace et arrêtez à nouveau le téléchargement.";
+"session.persistence.stops_full.named_message" = "Il n’y a pas assez d’espace sur le disque « %@ » pour enregistrer la liste des téléchargements. Libérez de l’espace et arrêtez à nouveau ces téléchargements.";
 "session.persistence.save_failed.title" = "Impossible d’enregistrer les modifications";
 "session.persistence.background_failed.message" = "Le disque est plein ou le dossier de données est inaccessible. Libérez de l’espace et cliquez sur « Vérifier à nouveau ».";
 "session.persistence.line.check_again" = "Vérifier à nouveau";
@@ -76,8 +101,6 @@
 "session.persistence.change_folder_failed.message" = "L’accès au dossier choisi n’a pas pu être enregistré. Le dossier précédent reste sélectionné pour le téléchargement. Vérifiez l’espace libre et les droits d’écriture, puis cliquez sur « Choisir un autre dossier… ».";
 
 "onboarding.action.next" = "Suivant";
-"onboarding.action.not_now" = "Pas maintenant";
-"onboarding.action.help_development" = "Aider au développement";
 "onboarding.action.close" = "Fermer";
 "onboarding.action.settings" = "Réglages";
 "onboarding.action.get_started" = "Commencer";
@@ -88,8 +111,6 @@
 "onboarding.expanded_card.description.prefix" = "Cliquez sur le bouton ";
 "onboarding.expanded_card.description.suffix" = " en haut à droite pour voir plus de données : seeds, peers, taille et envoi. Cliquez à nouveau pour réduire la carte.";
 "onboarding.expanded_card.demo_title" = "À quoi ressemble un téléchargement";
-"onboarding.data.title" = "Partager des statistiques anonymes ?";
-"onboarding.data.description" = "Vous pouvez aider à savoir si Shatl est utile aux utilisateurs. Un rapport est envoyé au plus une fois par semaine.";
 "onboarding.done.title" = "Tout est prêt.";
 "onboarding.done.description" = "Vous trouverez aussi dans Réglages :";
 "onboarding.done.metrics.caption" = "Choisissez l’affichage des nombres : arrondis ou exacts.";
@@ -110,10 +131,12 @@
 "torrent.action.download_to_another_folder" = "Choisir un autre dossier…";
 "torrent.action.recheck_folder" = "Vérifier à nouveau";
 "torrent.action.checking" = "Vérification…";
+"torrent.action.retry_stop" = "Arrêter à nouveau";
 "torrent.action.retry" = "Réessayer";
 "torrent.action.starting" = "Démarrage…";
 
 "torrent.status.downloading" = "Téléchargement";
+"torrent.status.stopping" = "Arrêt en cours…";
 "torrent.status.stopped" = "Arrêté";
 "torrent.status.saved" = "Enregistré";
 "torrent.status.seeding" = "Envoi";
@@ -150,12 +173,15 @@
 "torrent.error.missing_content.single.named_message" = "Le fichier de ce téléchargement n’est pas dans le dossier « %@ » : il a peut-être été déplacé, renommé ou supprimé. Téléchargez-le à nouveau ou retirez le téléchargement de la liste.";
 "torrent.error.missing_content.single.notification" = "Il a peut-être été déplacé, renommé ou supprimé. Vous pouvez le télécharger à nouveau depuis la liste des téléchargements.";
 "torrent.error.save_path_unavailable.title" = "Dossier de téléchargement indisponible";
+"torrent.error.folder_unconfirmed.message" = "Impossible de vérifier le dossier de téléchargement. Il a peut-être été déplacé ou remplacé. Vérifiez à nouveau le dossier ou choisissez-en un autre.";
 "torrent.error.save_path_unavailable.message" = "Le dossier de téléchargement est indisponible : le disque qui le contient est peut-être déconnecté, ou le dossier a été supprimé. Connectez le disque et vérifiez à nouveau, ou choisissez un autre dossier.";
 "torrent.error.save_path_unavailable.named_message" = "Le dossier « %@ » est indisponible : le disque qui le contient est peut-être déconnecté, ou le dossier a été supprimé. Connectez le disque et vérifiez à nouveau, ou choisissez un autre dossier.";
+"torrent.error.save_path_unavailable.volume_message" = "Le disque « %@ » est indisponible. Connectez-le et cliquez sur « Vérifier à nouveau » ou téléchargez dans un autre dossier";
 "torrent.error.save_path_unavailable.notification" = "Le disque qui le contient est peut-être déconnecté. Vous pouvez vérifier le dossier à nouveau ou en choisir un autre dans la liste des téléchargements.";
 "torrent.error.archive_identity.message" = "Impossible de vérifier que les informations enregistrées sur le torrent correspondent à ce téléchargement. Retirez le téléchargement de la liste et ajoutez à nouveau le fichier .torrent ou le lien magnet d’origine.";
 "torrent.error.not_found.title" = "Téléchargement indisponible";
 "torrent.error.not_found.message" = "Pour qu’un téléchargement puisse reprendre après un redémarrage, les informations sur son torrent sont conservées sur votre Mac. Elles ont disparu, ce téléchargement ne peut donc pas reprendre. Retirez-le de la liste et ajoutez à nouveau le fichier .torrent ou le lien magnet.";
+"torrent.error.stop_unconfirmed.message" = "Impossible de confirmer l’arrêt du téléchargement. Le transfert de données est peut-être encore en cours. Essayez à nouveau d’arrêter le téléchargement.";
 "torrent.error.runtime.title" = "Téléchargement arrêté";
 "torrent.error.runtime.disk_full.message" = "Le disque est plein, et le téléchargement s’est arrêté. Libérez de l’espace et relancez-le.";
 "torrent.error.runtime.disk_full.named_message" = "Le disque contenant le dossier « %@ » est plein, et le téléchargement s’est arrêté. Libérez de l’espace et relancez-le.";
@@ -186,21 +212,37 @@
 "remove_dialog.choice.several.title.one" = "Supprimer %lld téléchargement ?";
 "remove_dialog.choice.several.title.other" = "Supprimer %lld téléchargements ?";
 "remove_dialog.choice.several.message" = "Si vous les retirez seulement de la liste, les fichiers téléchargés resteront sur le disque. Si vous les supprimez avec les fichiers, ceux-ci seront définitivement supprimés du disque.";
+"remove_dialog.choice.partial.message" = "Les fichiers resteront sur le disque. Pour les vérifier dans le Finder, ouvrez les dossiers des téléchargements avant de retirer les téléchargements de la liste.";
 "remove_dialog.delete_with_files.several.title.one" = "Supprimer %lld téléchargement avec les fichiers ?";
 "remove_dialog.delete_with_files.several.title.other" = "Supprimer %lld téléchargements avec les fichiers ?";
 "remove_dialog.delete_with_files.several.message" = "Les téléchargements disparaîtront de la liste et leurs fichiers seront définitivement supprimés du disque : ils n’iront pas dans la corbeille.";
 "add_torrent.cancel.title" = "Supprimer « %@ » ?";
 "add_torrent.cancel.message" = "Le téléchargement est encore en cours d’ajout. Si vous le supprimez maintenant, l’ajout s’arrêtera ; pour le télécharger, il faudra ajouter à nouveau le fichier .torrent ou le lien magnet.";
 
+"payload_deletion.detach_failed.title" = "Impossible de confirmer l’arrêt du téléchargement";
+"payload_deletion.detach_failed_group.title" = "Impossible de confirmer l’arrêt de tous les téléchargements";
+"payload_deletion.detach_failed.message" = "Le téléchargement a été retiré de la liste. Le transfert de données peut se poursuivre. Quittez Shatl avant de supprimer les fichiers.";
+"payload_deletion.detach_failed_group.message" = "Les téléchargements ont été retirés de la liste. Le transfert de données peut se poursuivre. Quittez Shatl avant de supprimer les fichiers.";
+"payload_deletion.checked.message" = "Le téléchargement a été retiré de la liste après vérification. Les fichiers sont toujours sur le disque. Ouvrez le dossier manuellement.";
+"payload_deletion.checked_group.message" = "Les téléchargements ont été retirés de la liste après vérification. Les fichiers sont toujours sur le disque. Ouvrez le dossier manuellement.";
 "payload_deletion.files_not_deleted.title" = "Les fichiers n’ont pas été supprimés";
+"payload_deletion.protected.title" = "Certains fichiers sont restés sur le disque";
+"payload_deletion.protected.message" = "Le téléchargement a été retiré de la liste. Les fichiers dont d’autres téléchargements pourraient avoir besoin ont été laissés en place.";
+"payload_deletion.protected_group.message" = "Les téléchargements ont été retirés de la liste. Les fichiers dont d’autres téléchargements pourraient avoir besoin ont été laissés en place.";
 "payload_deletion.partial_failure.title.one" = "%lld fichier n’a pas été supprimé";
 "payload_deletion.partial_failure.title.other" = "%lld fichiers n’ont pas été supprimés";
 "payload_deletion.partial_failure.message" = "Le téléchargement a été retiré de la liste, mais ces fichiers sont inaccessibles ou ont été modifiés après le téléchargement. Vous pouvez les supprimer dans le Finder.";
-"payload_deletion.cleanup_failure.title" = "Des dossiers vides sont restés";
+"payload_deletion.cleanup_failure.title" = "Impossible de vérifier le dossier du téléchargement";
 "payload_deletion.engine_stop_failed.message" = "Le téléchargement a été retiré de la liste, mais ses fichiers sont toujours sur le disque : il n’a pas pu être arrêté en toute sécurité avant la suppression. Vous pouvez les supprimer dans le Finder.";
 "payload_deletion.unresolved.message" = "Le téléchargement a été retiré de la liste, mais ses fichiers sont toujours sur le disque : impossible de savoir exactement quels fichiers lui appartiennent. Vous pouvez les supprimer dans le Finder.";
 "payload_deletion.safety_refused.message" = "Le téléchargement a été retiré de la liste, mais ses fichiers sont toujours sur le disque : ils ont été modifiés après le téléchargement, les supprimer automatiquement n’est donc pas sûr. Vous pouvez les supprimer dans le Finder.";
-"payload_deletion.cleanup_failure.message" = "Les fichiers du téléchargement ont été supprimés, mais quelques dossiers vides sont restés : ils sont inaccessibles ou ont été modifiés. Vous pouvez les supprimer dans le Finder.";
+"payload_deletion.cleanup_failure.message" = "Le téléchargement a été retiré de la liste. Le dossier a peut-être changé ou est devenu inaccessible. Si vous ne savez pas quels fichiers appartiennent au téléchargement, laissez-les en place.";
+"payload_deletion.verification_failed.message" = "Le téléchargement a été retiré de la liste. Impossible de confirmer que les fichiers et le dossier sont restés inchangés. En cas de doute, laissez les fichiers en place.";
+"payload_deletion.verification_and_removal_failed.message" = "Le téléchargement a été retiré de la liste. Certains fichiers n’ont pas pu être vérifiés et d’autres n’ont pas pu être supprimés. Ils sont peut-être inaccessibles. En cas de doute, laissez les fichiers en place.";
+"payload_deletion.several_verification.title" = "Des fichiers sont peut-être encore sur le disque";
+"payload_deletion.several_verification.message" = "Les téléchargements ont été retirés de la liste. Certains fichiers n’ont pas pu être vérifiés ou supprimés. Les dossiers ont peut-être changé ou sont devenus inaccessibles. Si vous ne savez pas quels fichiers appartiennent à ces téléchargements, laissez-les en place.";
+"payload_deletion.several_folders.title" = "Impossible de vérifier les dossiers des téléchargements";
+"payload_deletion.several_folders.message" = "Les téléchargements ont été retirés de la liste. Les dossiers ont peut-être changé ou sont devenus inaccessibles. Si vous ne savez pas quels fichiers appartiennent à ces téléchargements, laissez-les en place.";
 "payload_deletion.several.title" = "Certains fichiers n’ont pas été supprimés";
 "payload_deletion.several.message" = "Les téléchargements ont été retirés de la liste, mais certains de leurs fichiers ou dossiers sont toujours sur le disque : ils sont inaccessibles, ont été modifiés après le téléchargement ou un téléchargement n’a pas pu être arrêté en toute sécurité. Vous pouvez les supprimer dans le Finder.";
 
@@ -310,6 +352,8 @@
 "add_torrent.error.duplicate.named_message" = "Le téléchargement « %@ » est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : fermez cette fenêtre et retrouvez le téléchargement dans la liste.";
 "add_torrent.error.duplicate.in_list.message" = "Ce téléchargement est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : cliquez sur « Afficher dans la liste » pour y accéder.";
 "add_torrent.error.duplicate.in_list.named_message" = "Le téléchargement « %@ » est déjà dans la liste. Ce fichier ou ce lien a peut-être déjà été ouvert. Inutile de l’ajouter à nouveau : cliquez sur « Afficher dans la liste » pour y accéder.";
+"add_torrent.error.list_save.title" = "Impossible d’enregistrer le téléchargement dans la liste";
+"add_torrent.error.list_save.message" = "Vérifiez l’espace disponible et vos droits d’écriture dans le dossier contenant la liste des téléchargements. Cliquez ensuite sur « Réessayer ».";
 "add_torrent.error.archive.message" = "Le fichier .torrent de ce téléchargement n’a pas pu être enregistré. Vérifiez l’espace disponible sur le disque et les droits d’écriture du dossier de données, puis réessayez.";
 "add_torrent.error.generic.title" = "Impossible de préparer le téléchargement.";
 "add_torrent.error.generic.title.several" = "Impossible de préparer « %@ ».";
@@ -340,36 +384,16 @@
 "menu.debug.runtime_error.files_missing" = "Fichiers manquants";
 "menu.debug.runtime_error.other" = "Erreur interne";
 
-"settings.data.section" = "Statistiques d’utilisation";
-"settings.data.help_development" = "Envoyer des statistiques anonymes";
-"settings.data.sent_data" = "Données envoyées";
-"settings.data.sent_data.description" = "Vous pouvez voir ce que contient le rapport";
-"settings.data.sent_data.show" = "Afficher";
-"settings.data.status.never_sent.enabled" = "Aucun rapport n’a encore été envoyé.";
-"settings.data.status.never_sent.disabled" = "Aucun rapport envoyé : l’envoi est désactivé.";
-"settings.data.status.sent_today.enabled" = "Dernier rapport envoyé aujourd’hui.";
-"settings.data.status.sent_today.disabled" = "Dernier rapport envoyé aujourd’hui. L’envoi est désactivé.";
-"settings.data.status.sent_yesterday.enabled" = "Dernier rapport envoyé hier.";
-"settings.data.status.sent_yesterday.disabled" = "Dernier rapport envoyé hier. L’envoi est désactivé.";
-"settings.data.status.sent_two_days_ago.enabled" = "Dernier rapport envoyé avant-hier.";
-"settings.data.status.sent_two_days_ago.disabled" = "Dernier rapport envoyé avant-hier. L’envoi est désactivé.";
-"settings.data.status.sent_earlier.enabled" = "Dernier rapport envoyé %@ (%@).";
-"settings.data.status.sent_earlier.disabled" = "Dernier rapport envoyé %@ (%@). L’envoi est désactivé.";
+"settings.data.retirement.title" = "Les statistiques de lancement ne sont plus collectées.";
+"settings.data.retirement.message" = "Grâce à votre soutien, il est clair que Shatl a trouvé son public. Il n’est plus nécessaire de collecter des statistiques de lancement.";
+"settings.data.retirement.thanks" = "Si vous avez autorisé l’envoi de statistiques, un grand merci !";
+"settings.data.retirement.deleted" = "Tous les rapports reçus précédemment ont été supprimés du serveur le %@.";
+"settings.data.retirement.hide" = "Masquer la rubrique « Données »";
 "settings.data.status.age.week" = "il y a une semaine";
 "settings.data.status.age.month" = "il y a un mois";
 "settings.data.status.age.half_year" = "il y a six mois";
 "settings.data.status.age.year" = "il y a un an";
 "settings.data.status.age.year_and_half" = "il y a un an et demi";
-"settings.data.collects.title" = "Envoyé :";
-"settings.data.collects.launch_count" = "Nombre de lancements";
-"settings.data.collects.app_version" = "Version de l’app";
-"settings.data.collects.interface_language" = "Langue de l’interface";
-"settings.data.does_not_collect.title" = "Non envoyé :";
-"settings.data.does_not_collect.torrents_and_links" = "Torrents et liens";
-"settings.data.does_not_collect.file_names_and_paths" = "Chemins des fichiers";
-"settings.data.does_not_collect.file_contents" = "Contenu des fichiers";
-"settings.data.caption" = "Les statistiques montrent combien de personnes utilisent Shatl — cela aide à décider s’il faut continuer à maintenir l’app et à publier des mises à jour.";
-"settings.data.caption.technical" = "Le rapport contient aussi un identifiant d’installation aléatoire et la semaine du rapport — ils servent à regrouper les rapports hebdomadaires en statistiques globales.";
 
 "settings.downloads.performance.section" = "Mode de performance";
 "settings.downloads.performance.profile.economical" = "Halo";
@@ -535,6 +559,17 @@
 "settings.behavior.remove_torrent.permanently" = "Définitivement";
 
 /* Original .torrent file removal. */
+"original_removal.kept.title" = "Le fichier « %@ » a été conservé";
+"original_removal.kept.count.one" = "%d fichier a été conservé";
+"original_removal.kept.count.few" = "%d fichiers ont été conservés";
+"original_removal.kept.count.many" = "%d fichiers ont été conservés";
+"original_removal.kept.count.other" = "%d fichiers ont été conservés";
+"original_removal.kept.otherDownload.one" = "Le téléchargement a été ajouté. Un autre téléchargement nécessite ce fichier.";
+"original_removal.kept.otherDownload.several" = "Les téléchargements ont été ajoutés. D’autres téléchargements nécessitent ces fichiers.";
+"original_removal.kept.addedDownload.one" = "Le téléchargement a été ajouté. Le nouveau téléchargement nécessite ce fichier.";
+"original_removal.kept.addedDownload.several" = "Les téléchargements ont été ajoutés. Les nouveaux téléchargements nécessitent ces fichiers.";
+"original_removal.kept.unconfirmedRemoval.one" = "Le téléchargement a été ajouté. Impossible de vérifier si ce fichier peut être supprimé sans perte de données.";
+"original_removal.kept.unconfirmedRemoval.several" = "Les téléchargements ont été ajoutés. Impossible de vérifier si ces fichiers peuvent être supprimés sans perte de données.";
 "original_removal.title.trash.one" = "Impossible de placer le fichier .torrent dans la corbeille";
 "original_removal.title.trash.several" = "Impossible de placer les fichiers .torrent dans la corbeille";
 "original_removal.title.permanently.one" = "Impossible de supprimer le fichier .torrent";

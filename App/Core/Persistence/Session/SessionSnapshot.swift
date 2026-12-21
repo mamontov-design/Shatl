@@ -54,6 +54,9 @@ nonisolated struct SessionTorrentRecord: Codable, Equatable, Sendable {
     var downloadQueueOverride: Bool? = nil
     var hasUnstartedQueuePayload: Bool? = nil
     var destinationBookmarkID: UUID? = nil
+    /// Binds a deferred first start to the bookmark actually stored for it.
+    /// Earlier path-only rows do not have this field.
+    var firstStartBookmarkDigest: Data? = nil
     var hasVerifiedPayloadSelection: Bool? = nil
     var bookmarkID: UUID { destinationBookmarkID ?? torrentID }
 }

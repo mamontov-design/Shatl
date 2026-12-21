@@ -21,7 +21,7 @@ final class OriginalTorrentRemovalNoticeLayoutTests: XCTestCase {
     }
 
     func testMixedNoticeFitsItsTextInEveryLanguage() throws {
-        let failures = OriginalTorrentRemovalReason.allCases.enumerated().map {
+        let failures = OriginalTorrentRemovalReason.allCases.filter { !$0.keepsOriginal }.enumerated().map {
             OriginalTorrentRemovalFailure(url: URL(fileURLWithPath: "/tmp/\($0.offset).torrent"), mode: .trash, reason: $0.element)
         }
         let notice = OriginalTorrentRemovalNotice(mode: .trash, failures: failures)

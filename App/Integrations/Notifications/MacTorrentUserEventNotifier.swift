@@ -7,11 +7,17 @@ import UserNotifications
 @MainActor
 final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
     private static var logger: DiagnosticLogger { .ui }
+    private let center: MacNotificationCenterAccess?
+
+    init(center: MacNotificationCenterAccess?) {
+        self.center = center
+    }
 
     func notify(_ notification: TorrentUserNotification, badgeCount: Int) {
+        guard let center else { return }
         Task {
             do {
-                try await UNUserNotificationCenter.current().add(
+                try await center.current().add(
                     Self.request(for: notification, badgeCount: badgeCount)
                 )
             } catch {
@@ -22,9 +28,10 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
 
     // Bound the wait even if the notification service does not respond.
     func notifyBeforeTermination(_ notification: TorrentUserNotification, badgeCount: Int) async {
+        guard let center else { return }
         await withCheckedContinuation { continuation in
             let completion = Completion(continuation)
-            UNUserNotificationCenter.current().add(Self.request(for: notification, badgeCount: badgeCount)) { error in
+            center.current().add(Self.request(for: notification, badgeCount: badgeCount)) { error in
                 Task { @MainActor in
                     if let error { Self.logger.error("Failed to schedule exit notification: \(error)") }
                     completion.finish()
@@ -96,11 +103,17 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
 @MainActor
 final class MacTorrentUserEventBadgeDisplay: TorrentUserEventBadgeDisplaying {
     private static var logger: DiagnosticLogger { .ui }
+    private let center: MacNotificationCenterAccess?
+
+    init(center: MacNotificationCenterAccess?) {
+        self.center = center
+    }
 
     func setBadgeCount(_ count: Int) {
+        guard let center else { return }
         Task {
             do {
-                try await UNUserNotificationCenter.current().setBadgeCount(count)
+                try await center.current().setBadgeCount(count)
             } catch {
                 Self.logger.error("Failed to update user notification badge count: \((error as NSError).localizedDescription)")
             }

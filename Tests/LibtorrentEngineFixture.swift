@@ -192,7 +192,9 @@ struct EngineFixture {
             resume.append(try XCTUnwrap(UInt8(hex.prefix(2), radix: 16)))
             hex = hex.dropFirst(2)
         }
-        resume.append(Data("6:pieces\(pieces.count):".utf8) + Data(pieces) + Data("e".utf8))
+        let path = (entry.suggestedSavePath as NSString).standardizingPath
+        resume.append(Data("6:pieces\(pieces.count):".utf8) + Data(pieces))
+        resume.append(contentsOf: "9:save_path\(path.utf8.count):\(path)e".utf8)
         try resume.write(to: resumeDataURL)
     }
 

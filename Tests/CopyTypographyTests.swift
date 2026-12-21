@@ -70,8 +70,9 @@ final class CopyTypographyTests: XCTestCase {
             "session.load.unsupported.message",       // a list saved by another version
             "single_instance.already_running.title",  // a second copy
             "single_instance.already_running.message",
-            "onboarding.data.description",            // supporting the project
-            "settings.data.caption",
+            "payload_deletion.detach_failed.message", // quit Shatl before deleting files in Finder
+            "payload_deletion.detach_failed_group.message",
+            "settings.data.retirement.message",       // thanks for supporting the project
             "update_message.1_0_7.title",             // identifies the updated application
             "update_message.1_0_6.title",             // a note of thanks from the author
             "update_message.1_0_6.downloads",         // identifies the drop destination

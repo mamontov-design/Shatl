@@ -25,6 +25,8 @@ nonisolated struct TorrentErrorState: Identifiable, Equatable, Codable, Sendable
 
     enum RecoveryOption: String, Codable, Sendable {
         case retry
+        /// Only detach the handle for the saved Stop. Never start it.
+        case retryStop
         case redownload
         case removeFromList
         case chooseAnotherFolder
@@ -61,6 +63,7 @@ nonisolated struct TorrentErrorState: Identifiable, Equatable, Codable, Sendable
     var title: String
     var message: String
     var recoveryOptions: [RecoveryOption]
+    var folderIdentityUnconfirmed: Bool? = nil
     /// For an error the engine reported while the download ran.
     var cause: Cause?
     /// For `notEnoughSpace`: the disk and what it lacks.

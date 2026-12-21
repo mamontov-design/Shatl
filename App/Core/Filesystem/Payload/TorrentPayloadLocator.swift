@@ -35,6 +35,9 @@ nonisolated struct ManagedTorrentPayload: Sendable, Equatable {
     var saveURL: URL
     var managedFiles: [ManagedTorrentFile]
     var source: ManagedTorrentPayloadSource
+    // A different position in this archive may denote the same name on
+    // this volume. It can veto that name, never authorize an extra file.
+    var ambiguousFileURLs: [URL] = []
 
     var managedFileURLs: [URL] {
         managedFiles.map(\.fileURL)
@@ -45,6 +48,8 @@ nonisolated struct ManagedTorrentFile: Sendable, Equatable {
     var relativePath: String
     var relativePathComponents: [String]
     var fileURL: URL
+    var expectedSize: Int64? = nil
+    var fileIndex: Int? = nil
 }
 
 nonisolated struct ManagedTorrentLocation: Sendable, Equatable {
@@ -75,6 +80,46 @@ actor TorrentPayloadLocator {
         self.fileManager = fileManager
     }
 
+    // A saved or never-started selection can veto another deletion but
+    // cannot authorize one. Never pass these roots to open, reveal or start.
+    func deferredProtection(for record: TorrentRecord) async -> (files: [URL], roots: [URL]) {
+        guard let paths = await bookmarkStore.deferredProtectionPaths(for: record) else {
+            return ([], [URL(fileURLWithPath: "/", isDirectory: true)])
+        }
+        let roots = paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        guard let first = roots.first,
+              case .resolved(let selection) = await resolveSelection(for: record, saveURL: first) else {
+            return ([], roots)
+        }
+        return (roots.flatMap { root in
+            selection.managedFiles.map { root.appendingPathComponent($0.relativePath, isDirectory: false) }
+        }, [])
+    }
+
+    // Only for a different, not-yet-started owner. A failed first start
+    // cannot establish independence. Require both live roots and the
+    // verified selection, and keep both roots for the final source check.
+    func deferredOriginalProtection(for record: TorrentRecord)
+        async -> (folders: [BookmarkStore.FolderIdentity], files: [URL])? {
+        guard record.isSavedForLater || record.hasUnstartedQueuePayload,
+              record.firstStartBookmarkDigest != nil, record.hasVerifiedPayloadSelection,
+              let paths = await bookmarkStore.deferredProtectionPaths(for: record), paths.count == 2 else { return nil }
+        let roots = paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        guard let chosen = BookmarkStore.FolderIdentity(roots[0]),
+              let moved = BookmarkStore.FolderIdentity(roots[1]),
+              chosen.device != moved.device || chosen.inode != moved.inode,
+              case .resolved(let selection) = await resolveSelection(for: record, saveURL: roots[0]),
+              let stored = managedPayloadFromStoredManifest(for: record, saveURL: roots[0]),
+              selection.managedFiles == stored.managedFiles,
+              let current = await bookmarkStore.deferredProtectionPaths(for: record),
+              current.elementsEqual(paths, by: { $0.utf8.elementsEqual($1.utf8) }),
+              chosen.matches(chosen.url), moved.matches(moved.url) else { return nil }
+        let files = roots.flatMap { root in
+            selection.managedFiles.map { root.appendingPathComponent($0.relativePath, isDirectory: false) }
+        }
+        return ([chosen, moved], files)
+    }
+
     func managedPayloadResolution(for record: TorrentRecord) async -> ManagedTorrentPayloadResolution {
         guard let saveURL = await resolvedSaveURL(for: record) else {
             return .unresolved(
@@ -89,12 +134,56 @@ actor TorrentPayloadLocator {
             )
         }
 
+        return await resolveSelection(for: record, saveURL: saveURL)
+    }
+
+    nonisolated var protectedApplicationFolders: [URL] {
+        [archiveStore.directories.applicationSupportURL, archiveStore.directories.cachesURL]
+    }
+
+    // The caller holds an independent witness for the destination. Do not
+    // use destination(for:) here: it can refresh a stale bookmark or return
+    // a path without the grant that was present when the question appeared.
+    func deletionSelection(for record: TorrentRecord, at saveURL: URL) async -> ManagedTorrentPayloadResolution {
+        let archive = await archivePath(for: record)
+        func failure(_ reason: ManagedTorrentPayloadUnresolvedReason) -> ManagedTorrentPayloadResolution {
+            .unresolved(resolutionFailure(reason: reason, record: record, saveURL: saveURL,
+                                          archivePath: archive, inspectedFileCount: nil))
+        }
+        guard record.runtimeErrorState?.kind != .archiveIdentityMismatch else {
+            return failure(.archiveIdentityMismatch)
+        }
+        guard record.selectedFileCount > 0, record.totalFileCount >= record.selectedFileCount,
+              record.selectedFileCount == record.selectedFileIndices.count,
+              record.selectedFileIndices.allSatisfy({ $0 >= 0 }),
+              Set(record.selectedFileIndices).count == record.selectedFileCount else {
+            return failure(.selectedFilesUnresolved)
+        }
+        // A previously verified selection can stand in for a missing archive.
+        // A substituted directory, link or conflicting identity is different.
+        let state = await archiveStore.inspectArchive(for: record.id)
+        guard state.isComplete, state.unverifiedCount == 1 || state.missingCount == 1 else {
+            return failure(.archiveInspectFailed)
+        }
+        let result = await resolveSelection(for: record, saveURL: saveURL, deleting: true)
+        if case .resolved(let payload) = result, payload.source == .storedManifest {
+            guard record.hasVerifiedPayloadSelection,
+                  payload.managedFiles.elementsEqual(record.selectedFileRelativePaths, by: {
+                      $0.relativePath.utf8.elementsEqual($1.utf8)
+                  }) else { return failure(.unsafeManifest) }
+        }
+        return result
+    }
+
+    private func resolveSelection(
+        for record: TorrentRecord, saveURL: URL, deleting: Bool = false
+    ) async -> ManagedTorrentPayloadResolution {
         let archiveURL = await archiveStore.resolveArchiveURL(
             relativePath: archiveStore.relativeArchivePath(for: record.id)
         )
         guard fileManager.fileExists(atPath: archiveURL.path) else {
             if record.hasVerifiedPayloadSelection, !record.selectedFileRelativePaths.isEmpty {
-                guard let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL) else {
+                guard let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL, deleting: deleting) else {
                     return .unresolved(
                         resolutionFailure(
                             reason: .unsafeManifest,
@@ -138,7 +227,7 @@ actor TorrentPayloadLocator {
                                                      archivePath: archiveURL.path, inspectedFileCount: nil))
             }
             if !record.selectedFileRelativePaths.isEmpty,
-               let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL) {
+               let payload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL, deleting: deleting) {
                 Self.logger.notice(
                     "Managed payload resolved from stored manifest for torrent id=\(record.id.uuidString) reason=archive-inspect-failed fileCount=\(payload.managedFiles.count)"
                 )
@@ -185,7 +274,7 @@ actor TorrentPayloadLocator {
                                                  archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
         }
 
-        guard let managedFiles = makeManagedFiles(
+        guard var managedFiles = makeManagedFiles(
             relativePaths: selectedContentFiles.map(\.relativePath),
             saveURL: saveURL
         ) else {
@@ -200,11 +289,57 @@ actor TorrentPayloadLocator {
             )
         }
 
+        var ambiguous: [URL] = []
+        if deleting {
+            guard selection.totalFileCount == layout.files.count,
+                  layout.files.allSatisfy({ $0.fileIndex >= 0 && $0.sizeBytes >= 0
+                      && !layout.paddingIndices.contains($0.fileIndex) }),
+                  Set(layout.files.map(\.fileIndex)).count == layout.files.count else {
+                return .unresolved(resolutionFailure(reason: .selectedFilesUnresolved, record: record, saveURL: saveURL,
+                                                     archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
+            }
+            // Keep native indices, including gaps from virtual padding. Compare
+            // an existing list by index, not by the order of the layout.
+            let paths = Dictionary(uniqueKeysWithValues: selectedContentFiles.map { ($0.fileIndex, $0.relativePath) })
+            if !record.selectedFileRelativePaths.isEmpty {
+                guard record.selectedFileRelativePaths.count == record.selectedFileCount,
+                      zip(record.selectedFileIndices, record.selectedFileRelativePaths).allSatisfy({ index, path in
+                          (!record.hasVerifiedPayloadSelection && layout.paddingIndices.contains(index))
+                              || paths[index]?.utf8.elementsEqual(path.utf8) == true
+                      }) else {
+                    return .unresolved(resolutionFailure(reason: .selectedFilesUnresolved, record: record, saveURL: saveURL,
+                                                         archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
+                }
+            }
+            for index in managedFiles.indices {
+                guard managedFiles[index].relativePath.utf8.elementsEqual(selectedContentFiles[index].relativePath.utf8) else {
+                    return .unresolved(resolutionFailure(reason: .unsafeManifest, record: record, saveURL: saveURL,
+                                                         archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
+                }
+                managedFiles[index].expectedSize = selectedContentFiles[index].sizeBytes
+                managedFiles[index].fileIndex = selectedContentFiles[index].fileIndex
+            }
+            if layout.files.count > selectedIndices.count {
+                let locale = Locale(identifier: "en_US_POSIX")
+                let selectedNames = Set(managedFiles.map { $0.relativePath.folding(options: .caseInsensitive, locale: locale) })
+                for file in layout.files where !selectedIndices.contains(file.fileIndex) {
+                    guard let parts = TorrentPathSafety.normalizedRelativePathComponents(file.relativePath) else {
+                        return .unresolved(resolutionFailure(reason: .unsafeManifest, record: record, saveURL: saveURL,
+                                                             archivePath: archiveURL.path, inspectedFileCount: layout.files.count))
+                    }
+                    let path = parts.joined(separator: "/")
+                    if selectedNames.contains(path.folding(options: .caseInsensitive, locale: locale)) {
+                        ambiguous.append(saveURL.appendingPathComponent(path, isDirectory: false))
+                    }
+                }
+            }
+        }
         return .resolved(
             ManagedTorrentPayload(
                 saveURL: saveURL,
                 managedFiles: managedFiles,
-                source: .archive
+                source: .archive,
+                ambiguousFileURLs: ambiguous
             )
         )
     }
@@ -229,7 +364,7 @@ actor TorrentPayloadLocator {
 
         // A never-started download owns no payload, even after a manual Stop.
         // A matching name may already belong to another file in this folder.
-        if record.hasUnstartedQueuePayload {
+        if record.hasUnstartedQueuePayload || record.isSavedForLater {
             return ManagedTorrentLocation(saveURL: saveURL, openItemURL: nil, revealItemURL: saveURL)
         }
         var resolvedPayload = managedPayloadFromStoredManifest(for: record, saveURL: saveURL)
@@ -256,7 +391,7 @@ actor TorrentPayloadLocator {
 
             if fileExists, !isDirectory.boolValue,
                !hasTorrentRootFolder || record.allowsOpeningIncompleteFile {
-                openItemURL = (record.isFinishedForOpening || record.allowsOpeningIncompleteFile) ? onlyFileURL : nil
+                openItemURL = record.permitsPayloadOpening ? onlyFileURL : nil
                 revealItemURL = onlyFileURL
             } else {
                 let parentFolderURL = commonAncestorURL(
@@ -289,10 +424,7 @@ actor TorrentPayloadLocator {
     }
 
     private func resolvedSaveURL(for record: TorrentRecord) async -> URL? {
-        await bookmarkStore.resolveURL(
-            for: record.bookmarkID,
-            fallbackPath: record.canonicalSavePath
-        )
+        await bookmarkStore.destination(for: record)
     }
 
     private func archivePath(for record: TorrentRecord) async -> String {
@@ -343,17 +475,33 @@ actor TorrentPayloadLocator {
 
     private func managedPayloadFromStoredManifest(
         for record: TorrentRecord,
-        saveURL: URL
+        saveURL: URL,
+        deleting: Bool = false
     ) -> ManagedTorrentPayload? {
         guard record.hasVerifiedPayloadSelection,
               record.selectedFileRelativePaths.count == record.selectedFileCount,
-              let managedFiles = makeManagedFiles(
+              var managedFiles = makeManagedFiles(
                 relativePaths: record.selectedFileRelativePaths,
                 saveURL: saveURL
               ) else {
             return nil
         }
 
+        if deleting {
+            // New additions persist paths in native index order. A normalized
+            // legacy selection retains its old index order. Only bind these
+            // arrays when the two orders agree, including any padding gaps.
+            let indices = record.selectedFileIndices
+            let ordered = indices.count == managedFiles.count
+                && zip(indices, indices.dropFirst()).allSatisfy { $0.0 < $0.1 }
+            // Without the archive we know no individual size for a group.
+            // A single file cannot be larger than the entire selection.
+            let selected = record.metrics.selectedBytes
+            for position in managedFiles.indices {
+                if ordered { managedFiles[position].fileIndex = indices[position] }
+                if selected > 0 { managedFiles[position].expectedSize = selected }
+            }
+        }
         return ManagedTorrentPayload(
             saveURL: saveURL,
             managedFiles: managedFiles,

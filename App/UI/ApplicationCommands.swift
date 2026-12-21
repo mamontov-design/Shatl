@@ -224,7 +224,7 @@ struct ApplicationCommands: Commands {
 
     private var isRemoveWithFilesEnabled: Bool {
         if hasSeveralSelected {
-            return store.isToolbarRemoveEnabled && store.selectedTorrentsHaveOwnFiles
+            return store.canRemoveSelectionWithFiles
         }
         guard let selectedTorrentID else { return false }
         return store.canRemoveWithFiles(for: selectedTorrentID)

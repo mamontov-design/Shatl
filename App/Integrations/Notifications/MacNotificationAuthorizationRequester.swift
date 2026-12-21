@@ -3,9 +3,19 @@
 
 import UserNotifications
 
-enum MacNotificationAuthorizationRequester {
-    @MainActor
-    static func requestNativeAuthorization() async -> Bool {
+/// Resolve the system center only at the point of an authorized operation.
+@MainActor
+struct MacNotificationCenterAccess {
+    func current() -> UNUserNotificationCenter {
+        UNUserNotificationCenter.current()
+    }
+}
+
+@MainActor
+struct MacNotificationAuthorizationRequester {
+    let center: MacNotificationCenterAccess
+
+    func requestNativeAuthorization() async -> Bool {
         #if DEBUG
         if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
             return false
@@ -13,7 +23,7 @@ enum MacNotificationAuthorizationRequester {
         #endif
 
         do {
-            return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            return try await center.current().requestAuthorization(options: [.alert, .sound, .badge])
         } catch {
             return false
         }

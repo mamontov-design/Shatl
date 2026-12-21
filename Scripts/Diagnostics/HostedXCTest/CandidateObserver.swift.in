@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: 2026 Mamontov Design
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The admission and file checks above come verbatim from HostObserver.
+// Sources are attached to instances or fixture paths, never to a time window.
+    @inline(never) static func linked(_ stamp: String) {
+        if !stamp.hasSuffix(bundle) { deny("compilation") }
+    }
+    static func scopedOwner(_ path: String) -> String {
+        for name in ["session", "stats", "engine", "lock", "views", "onboarding", "direct"] {
+            if path.hasPrefix(root.path + "/Control/" + name + "/") { return name }
+        }
+        if path.hasPrefix(root.path + "/Temp/ShatlPreview/") { return "host" }
+        return "unknown"
+    }
+    static func record(_ input: UnsafePointer<CChar>, path: UnsafePointer<CChar>) {
+        hit(String(cString: input), owner: scopedOwner(String(cString: path)))
+    }
+    @MainActor static weak var desktopUpdate: UpdateController?
+    @MainActor static weak var desktopStore: AppStore?
+    @MainActor static weak var desktopDelegate: ApplicationDelegate?
+    @MainActor static weak var systemDelegate: ApplicationDelegate?
+    @MainActor static weak var positiveStore: AppStore?
+    @MainActor static weak var negativeStore: AppStore?
+    @MainActor static func attached(_ store: AppStore) -> AppStore {
+        guard count("store.attached") == 0 else { fatalError("Repeated host store") }
+        desktopStore = store
+        hit("store.attached", owner: "host")
+        return store
+    }
+    @MainActor static func attachDelegate(_ delegate: ApplicationDelegate) {
+        guard count("delegate.attached") == 0 else { fatalError("Repeated host delegate") }
+        desktopDelegate = delegate
+        hit("delegate.attached", owner: "host")
+    }
+    @MainActor static func owner(_ delegate: ApplicationDelegate) -> String {
+        if desktopDelegate === delegate { return "host" }
+        if systemDelegate === delegate { return "system" }
+        return "unknown"
+    }
+    @MainActor static func stopBootstrap(_ store: AppStore) -> Bool {
+        let name = store === positiveStore ? "onboarding" : (store === negativeStore ? "direct" :
+                   (store === desktopStore ? "host" : "unknown"))
+        hit("bootstrap.attempt", owner: name)
+        return true
+    }
+    @MainActor static func installed(_ controller: UpdateController) -> UpdateController {
+        let source = controller.s00Owner
+        if source == "host" {
+            guard count("controller.attached") == 0 else { fatalError("Repeated host controller") }
+            desktopUpdate = controller
+            hit("controller.attached", owner: source)
+        }
+        hit("controller.ready.\(controller.s00Backend != nil).\(controller.s00Subscriptions)", owner: source)
+        return controller
+    }
+    static func notAllowed(_ cause: String) -> Bool {
+        hit(cause)
+        return true
+    }
+}
+
+extension UpdateController {
+    var s00Backend: S00Sparkle? { standardUpdaterController?.updater }
+    var s00Subscriptions: Int { cancellables.count }
+    var s00Tokens: [S00Token] { cancellables.map { S00Token($0) } }
+}
+
+@MainActor
+final class S00Token {
+    private weak var object: AnyObject?
+    var alive: Bool { object != nil }
+    init(_ value: AnyObject) { object = value }
+}
+
+@_cdecl("S00BridgeNote")
+nonisolated func s00BridgeNote(_ input: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>) {
+    S00.record(input, path: path)
+}
+
+@SPARKLE@
+
+@MainActor
+final class SPUStandardUpdaterController {
+    let updater: S00Sparkle
+
+    init(startingUpdater: Bool, updaterDelegate: AnyObject?, userDriverDelegate: AnyObject?, s00Owner: String) {
+        S00.hit("spu.construct.\(startingUpdater)", owner: s00Owner)
+        updater = S00Sparkle(owner: s00Owner)
+        if startingUpdater { startUpdater() }
+    }
+    func startUpdater() { S00.hit("spu.start", owner: updater.owner) }
+    func checkForUpdates(_ sender: Any?) { S00.hit("spu.manual", owner: updater.owner) }
+}
+
+@MainActor
+final class S00NotificationCenter {
+    private(set) var owner = "unknown"
+    private var reply: CheckedContinuation<Bool, Never>?
+    private var delayed: ((Error?) -> Void)?
+    private(set) var sawRequest = false
+    var grant = false
+    var holdAuthorization = false
+    var holdExit = false
+    var idle: Bool { reply == nil && delayed == nil }
+    var hasDelegate: Bool { delegate != nil }
+    weak var delegate: (any UNUserNotificationCenterDelegate)? {
+        didSet { S00.hit(delegate == nil ? "un.reset" : "un.delegate", owner: owner) }
+    }
+
+    func bind(_ source: String) {
+        precondition(owner == "unknown" && !sawRequest && delegate == nil)
+        owner = source
+    }
+    func current() -> S00NotificationCenter {
+        sawRequest = true
+        S00.hit("un.current", owner: owner)
+        return self
+    }
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+        precondition(options == [.alert, .sound, .badge])
+        S00.hit("un.authorization.begin", owner: owner)
+        let answer: Bool
+        if holdAuthorization {
+            answer = await withCheckedContinuation { continuation in
+                precondition(reply == nil)
+                reply = continuation
+            }
+        } else {
+            answer = grant
+        }
+        S00.hit("un.authorization.\(answer)", owner: owner)
+        return answer
+    }
+    func finishAuthorization() {
+        precondition(reply != nil)
+        holdAuthorization = false
+        let pending = reply
+        reply = nil
+        pending?.resume(returning: grant)
+    }
+    func abortPendingAuthorization() {
+        holdAuthorization = false
+        if let pending = reply {
+            S00.hit("un.authorization.aborted", owner: owner)
+            reply = nil
+            pending.resume(returning: false)
+        }
+    }
+    private func check(_ request: UNNotificationRequest) {
+        precondition(request.trigger == nil && request.identifier == "automatic-quit" &&
+                     request.content.badge == 0 && request.content.sound != nil &&
+                     !request.content.title.isEmpty && !request.content.body.isEmpty)
+    }
+    func add(_ request: UNNotificationRequest) async throws {
+        check(request)
+        S00.hit("un.add", owner: owner)
+    }
+    func add(_ request: UNNotificationRequest, withCompletionHandler callback: @escaping (Error?) -> Void) {
+        check(request)
+        precondition(delayed == nil)
+        S00.hit("un.addExit", owner: owner)
+        if holdExit { delayed = callback } else { callback(nil) }
+    }
+    func finishExit() {
+        precondition(delayed != nil)
+        let pending = delayed
+        delayed = nil
+        pending?(nil)
+    }
+    func setBadgeCount(_ count: Int) async throws { S00.hit("un.badge.\(count)", owner: owner) }
+}
