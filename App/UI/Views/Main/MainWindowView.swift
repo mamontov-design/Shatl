@@ -421,8 +421,12 @@ struct MainWindowView: View {
                     .accessibilityHidden(store.showsUpdateMessage)
 
                     if store.showsUpdateMessage {
-                        UpdateNoticeView()
-                            .padding(24)
+                        ScrollView {
+                            UpdateNoticeView()
+                                .padding(24)
+                        }
+                            .defaultScrollAnchor(.center, for: .alignment)
+                            .scrollBounceBehavior(.basedOnSize)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(stageTransition)
                             .zIndex(1)

@@ -732,15 +732,19 @@
 "torrent.behavior.body.removal_disabled" = "Die Downloadkarte bleibt nach dem Download in der Liste.";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "Passen Sie das Verhalten von Downloads an";
-"behavior_intro.settings" = "Konfigurieren Sie das Entfernen von .torrent-Dateien, das Seeden nach dem Herunterladen, die automatische Warteschlangenverwaltung und weitere Optionen.";
-"behavior_intro.badge" = "Das Symbol „Verhalten“ erscheint links neben dem Downloadnamen, wenn Sie eine Einstellung wählen, die von der allgemeinen Einstellung abweicht.";
-"behavior_intro.analysis" = "Bei aktivierter automatischer Warteschlangenverwaltung erscheint das Symbol auch während der Geschwindigkeitsanalyse.";
+"behavior_intro.title" = "Lernen Sie „Verhalten“ kennen";
+"behavior_intro.settings" = "„Verhalten“ ist ein tief in Shatl integriertes Automatisierungssystem. Konfigurieren Sie das Entfernen von .torrent-Dateien, das Seeden nach dem Download, die automatische Verwaltung der Download-Warteschlange und mehr.";
+"behavior_intro.badge" = "An der Farbe Türkis und am Symbol {badge} erkennen Sie die Elemente von „Verhalten“ in der gesamten App.";
+"behavior_intro.badge_neutral" = "Am Symbol {badge} erkennen Sie die Elemente von „Verhalten“ in der gesamten App.";
+"behavior_intro.stages" = "Die Einstellungen folgen dem Ablauf eines Downloads vom Hinzufügen bis zum Abschluss.";
+"behavior_intro.indicators" = "Einige Einstellungen beeinflussen die Funktionsweise der App spürbar. Wenn sie aktiv sind, erscheint unten im Hauptfenster eine Leiste mit Anzeigen. Klicken Sie auf eine Anzeige, um mehr zu erfahren.";
 "behavior_intro.got_it" = "Verstanden";
-"update_message.1_0_7.title" = "Neu in Shatl 1.0.7: Pulsar";
-"update_message.1_0_7.features" = "Sie können jetzt das Verhalten von Downloads anpassen: das Entfernen von .torrent-Dateien, das Seeden nach dem Herunterladen, die automatische Warteschlangenverwaltung und weitere Optionen.";
-"update_message.1_0_7.location" = "Alle diese Einstellungen finden Sie im Bereich „Verhalten“.";
-"update_message.1_0_7.configure" = "Verhalten konfigurieren";
+"update_message.1_0_7.title" = "Vielen Dank für das Update auf 1.0.7: Pulsar";
+"update_message.1_0_7.features" = "Im neuen Bereich „Verhalten“ können Sie Aktionen für Ihre Downloads automatisieren.";
+"update_message.1_0_7.speeds" = "Sie können jetzt die Download- und Uploadgeschwindigkeit begrenzen und die Gesamtgeschwindigkeiten in der Menüleiste oder im Dock anzeigen. Die Geschwindigkeitsstufen für Downloads haben neue Farben.";
+"update_message.1_0_7.support" = "Im Bereich „Über“ können Sie jetzt das Projekt unterstützen.";
+"update_message.1_0_7.improvements" = "Dieses Update enthält viele weitere Verbesserungen und Fehlerbehebungen.";
+"update_message.1_0_7.configure" = "Einstellungen öffnen";
 
 "menu.debug.preview_behavior_introduction" = "Einführung für „Verhalten“ anzeigen";
 

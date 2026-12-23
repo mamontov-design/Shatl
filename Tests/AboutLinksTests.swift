@@ -115,6 +115,17 @@ final class AboutLinksTests: XCTestCase {
         }
     }
 
+    func testBehaviorIntroductionHasOneInlineBadgeInBothPalettes() {
+        for language in languages {
+            let brand = L10n.string("behavior_intro.badge", localeOverride: language)
+            let neutral = L10n.string("behavior_intro.badge_neutral", localeOverride: language)
+            XCTAssertNotEqual(brand, neutral, language.rawValue)
+            for copy in [brand, neutral] {
+                XCTAssertEqual(copy.components(separatedBy: "{badge}").count, 2, language.rawValue)
+            }
+        }
+    }
+
     func testSignatureFitsTwoLinesInEveryLanguage() {
         for language in languages {
             let signature = L10n.string("settings.about.footer", localeOverride: language)

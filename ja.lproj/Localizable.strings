@@ -723,15 +723,19 @@
 "torrent.behavior.body.removal_disabled" = "ダウンロード後もダウンロードカードはリストに残ります。";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "ダウンロードの動作を設定しましょう";
-"behavior_intro.settings" = ".torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
-"behavior_intro.badge" = "ダウンロード名の左側にある「動作」アイコンは、そのダウンロードに全体設定とは異なる設定を指定すると表示されます。";
-"behavior_intro.analysis" = "自動キュー管理が有効な場合は、速度の分析中にもアイコンが表示されます。";
+"behavior_intro.title" = "「動作」のご紹介";
+"behavior_intro.settings" = "「動作」はShatlに深く組み込まれた自動化システムです。.torrentファイルの削除、ダウンロード後のシード、ダウンロードキューの自動管理などを設定できます。";
+"behavior_intro.badge" = "アプリのさまざまな場所に「動作」の機能があります。ターコイズブルーの色とアイコン{badge}が目印です。";
+"behavior_intro.badge_neutral" = "アプリのさまざまな場所に「動作」の機能があります。アイコン{badge}が目印です。";
+"behavior_intro.stages" = "設定は、ダウンロードの追加から完了までの流れに沿って並んでいます。";
+"behavior_intro.indicators" = "アプリの動作に大きく影響する設定が有効なときは、メインウインドウの下部にインジケータパネルが表示されます。インジケータをクリックすると詳細を確認できます。";
 "behavior_intro.got_it" = "了解";
-"update_message.1_0_7.title" = "Shatl 1.0.7：Pulsar の新機能";
-"update_message.1_0_7.features" = "ダウンロードの動作を設定できるようになりました。.torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
-"update_message.1_0_7.location" = "これらの設定はすべて「動作」セクションにあります。";
-"update_message.1_0_7.configure" = "動作を設定";
+"update_message.1_0_7.title" = "1.0.7：Pulsarへのアップデートありがとうございます";
+"update_message.1_0_7.features" = "新しい「動作」セクションでダウンロードに関する操作を自動化できます。";
+"update_message.1_0_7.speeds" = "ダウンロード速度とアップロード速度に上限を設定し、合計速度をメニューバーまたはDockに表示できるようになりました。ダウンロード速度の段階を示す色も変わりました。";
+"update_message.1_0_7.support" = "「情報」セクションからプロジェクトを支援できるようになりました。";
+"update_message.1_0_7.improvements" = "このほかにも、多くの改善と修正が含まれています。";
+"update_message.1_0_7.configure" = "設定を開く";
 
 "menu.debug.preview_behavior_introduction" = "「動作」の紹介を表示";
 

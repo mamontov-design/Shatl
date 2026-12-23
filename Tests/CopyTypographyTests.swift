@@ -73,7 +73,7 @@ final class CopyTypographyTests: XCTestCase {
             "payload_deletion.detach_failed.message", // quit Shatl before deleting files in Finder
             "payload_deletion.detach_failed_group.message",
             "settings.data.retirement.message",       // thanks for supporting the project
-            "update_message.1_0_7.title",             // identifies the updated application
+            "behavior_intro.settings",                // identifies the host of the automation system
             "update_message.1_0_6.title",             // a note of thanks from the author
             "update_message.1_0_6.downloads",         // identifies the drop destination
             "settings.about.licenses.popover.gpl",    // the licence names the program

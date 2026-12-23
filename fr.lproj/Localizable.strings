@@ -732,15 +732,19 @@
 "torrent.behavior.body.removal_disabled" = "La carte du téléchargement restera dans la liste après le téléchargement.";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "Personnalisez le comportement des téléchargements";
-"behavior_intro.settings" = "Configurez la suppression des fichiers .torrent, le partage après téléchargement, la gestion automatique de la file et les autres options.";
-"behavior_intro.badge" = "L’icône « Comportement » à gauche du nom apparaît lorsque vous choisissez pour ce téléchargement un réglage différent du réglage général.";
-"behavior_intro.analysis" = "Lorsque la gestion automatique de la file est activée, le symbole apparaît aussi pendant l’analyse de la vitesse.";
+"behavior_intro.title" = "Découvrez « Comportement »";
+"behavior_intro.settings" = "« Comportement » est un système d’automatisation profondément intégré à Shatl. Configurez la suppression des fichiers .torrent, le partage après téléchargement, la gestion automatique de la file de téléchargements et bien plus encore.";
+"behavior_intro.badge" = "La couleur turquoise et l’icône {badge} vous permettent de repérer les éléments de « Comportement » dans toute l’app.";
+"behavior_intro.badge_neutral" = "L’icône {badge} vous permet de repérer les éléments de « Comportement » dans toute l’app.";
+"behavior_intro.stages" = "Les réglages suivent les étapes du téléchargement, de son ajout à sa fin.";
+"behavior_intro.indicators" = "Certains réglages modifient sensiblement le fonctionnement de l’app. Lorsqu’ils sont actifs, une barre d’indicateurs apparaît en bas de la fenêtre principale. Cliquez sur un indicateur pour en savoir plus.";
 "behavior_intro.got_it" = "Compris";
-"update_message.1_0_7.title" = "Nouveautés de Shatl 1.0.7 : Pulsar";
-"update_message.1_0_7.features" = "Vous pouvez maintenant personnaliser le comportement des téléchargements : suppression des fichiers .torrent, partage après téléchargement, gestion automatique de la file et autres options.";
-"update_message.1_0_7.location" = "Tous ces réglages se trouvent dans la section « Comportement ».";
-"update_message.1_0_7.configure" = "Configurer le comportement";
+"update_message.1_0_7.title" = "Merci d’avoir installé la mise à jour 1.0.7 : Pulsar";
+"update_message.1_0_7.features" = "La nouvelle rubrique « Comportement » vous permet d’automatiser des actions liées aux téléchargements.";
+"update_message.1_0_7.speeds" = "Vous pouvez désormais limiter les débits de téléchargement et d’envoi et afficher les débits globaux dans la barre des menus ou le Dock. Les niveaux de débit de téléchargement changent aussi de couleur.";
+"update_message.1_0_7.support" = "Vous pouvez désormais soutenir le projet dans la rubrique « À propos ».";
+"update_message.1_0_7.improvements" = "Cette mise à jour comprend de nombreuses autres améliorations et corrections.";
+"update_message.1_0_7.configure" = "Ouvrir les réglages";
 
 "menu.debug.preview_behavior_introduction" = "Afficher la présentation de la section « Comportement »";
 

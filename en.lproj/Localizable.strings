@@ -732,15 +732,19 @@
 "torrent.behavior.body.removal_disabled" = "The download card will stay in the list after the download finishes.";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "Customize download behavior.";
-"behavior_intro.settings" = "Configure .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"behavior_intro.badge" = "The Behavior icon appears to the left of a download’s name when you choose a setting that differs from the default.";
-"behavior_intro.analysis" = "With automatic queue management enabled, the badge also appears while download speed is being analyzed.";
+"behavior_intro.title" = "Introducing Behavior";
+"behavior_intro.settings" = "Behavior is an automation system deeply integrated into Shatl. Configure .torrent file removal, seeding after downloads finish, automatic download queue management, and more.";
+"behavior_intro.badge" = "You’ll find Behavior throughout the app. Look for the turquoise color and the {badge} icon.";
+"behavior_intro.badge_neutral" = "You’ll find Behavior throughout the app. Look for the {badge} icon.";
+"behavior_intro.stages" = "Settings follow the stages of a download, from the moment you add it until it finishes.";
+"behavior_intro.indicators" = "Some settings noticeably change how the app works. When they’re active, a panel with indicators appears at the bottom of the main window. Click an indicator to learn more.";
 "behavior_intro.got_it" = "Got It";
-"update_message.1_0_7.title" = "New in Shatl 1.0.7: Pulsar";
-"update_message.1_0_7.features" = "You can now customize download behavior: .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"update_message.1_0_7.location" = "All these settings are in the Behavior section.";
-"update_message.1_0_7.configure" = "Configure Behavior";
+"update_message.1_0_7.title" = "Thanks for Updating to 1.0.7: Pulsar";
+"update_message.1_0_7.features" = "The new Behavior tab lets you automate actions for your downloads.";
+"update_message.1_0_7.speeds" = "You can now limit download and upload speeds and show overall speeds in the menu bar or Dock. Download speed levels also have new colors.";
+"update_message.1_0_7.support" = "You can now support the project in the About tab.";
+"update_message.1_0_7.improvements" = "This update also includes many other improvements and fixes.";
+"update_message.1_0_7.configure" = "Open Settings";
 
 "menu.debug.preview_behavior_introduction" = "Show the Behavior Introduction";
 

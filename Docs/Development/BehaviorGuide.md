@@ -104,7 +104,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   known origin below the corresponding explanation. Analysis follows the
   origins as a separate section. Analysis alone uses its own title once.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
-  its consumers are the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
+  its consumers are the Behavior introduction (scaled to 18 × 18 pt in an 18 × 14 pt slot),
+  the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
   `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
   diagnostics and popover lifetime. `SavedDownloadInfoPopover` also lives in
   that card file; its existing two-second refresh remains active only while open.
@@ -1853,9 +1854,14 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   Optional hero images occupy a 132 pt edge-to-edge header; text and buttons retain
   their own insets and independent blurReplace transitions. Behavior Settings uses
   brand/monochrome hero assets (system accent also uses monochrome) until its own
-  persisted acknowledgement. The 1.0.7 update notice is for older preferences only;
-  Configure Behavior acknowledges that notice and routes to the Behavior tab without
-  acknowledging the introduction. New installs only see the Settings introduction.
+  persisted acknowledgement. The introduction uses one localized {badge} slot.
+  Only the branded inline badge uses teal5 / tealDark6. Its 90% scale and 1 pt
+  downward offset leave the text baseline unchanged. Monochrome and system
+  accent use the neutral copy without a color reference.
+  The 1.0.7 update notice is for older preferences only. It scrolls with the
+  list or in its own scroll view when the empty window is too short.
+  Open Settings selects Downloads and leaves both messages unacknowledged.
+  Close and Got It acknowledge only their respective messages. New installs only see the Settings introduction.
   Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
   digits and a separately replaced plural suffix. It uses door.left.hand.open in
   the block's default icon color. Its progress is one linear animation per run or

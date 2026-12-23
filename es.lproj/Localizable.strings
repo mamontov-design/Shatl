@@ -732,15 +732,19 @@
 "torrent.behavior.body.removal_disabled" = "Al finalizar la descarga, la tarjeta permanecerá en la lista.";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "Personaliza el comportamiento de las descargas";
-"behavior_intro.settings" = "Configura la eliminación de archivos .torrent, la distribución tras la descarga, la gestión automática de la cola y otras opciones.";
-"behavior_intro.badge" = "El icono «Comportamiento», a la izquierda del nombre de la descarga, aparece cuando eliges para ella un ajuste distinto del general.";
-"behavior_intro.analysis" = "Con la gestión automática de la cola activada, el icono también aparece durante el análisis de velocidad.";
+"behavior_intro.title" = "Descubre «Comportamiento»";
+"behavior_intro.settings" = "«Comportamiento» es un sistema de automatización profundamente integrado en Shatl. Configura la eliminación de archivos .torrent, la distribución tras la descarga, la gestión automática de la cola de descargas y mucho más.";
+"behavior_intro.badge" = "Encontrarás elementos de «Comportamiento» en distintas partes de la app. Los reconocerás por el color turquesa y el icono {badge}.";
+"behavior_intro.badge_neutral" = "Encontrarás elementos de «Comportamiento» en distintas partes de la app. Los reconocerás por el icono {badge}.";
+"behavior_intro.stages" = "Los ajustes siguen las etapas de la descarga, desde que la añades hasta que finaliza.";
+"behavior_intro.indicators" = "Algunos ajustes cambian de forma notable el funcionamiento de la app. Cuando están activos, aparece un panel con indicadores en la parte inferior de la ventana principal. Haz clic en un indicador para obtener más información.";
 "behavior_intro.got_it" = "Entendido";
-"update_message.1_0_7.title" = "Novedades de Shatl 1.0.7: Pulsar";
-"update_message.1_0_7.features" = "Ahora puedes personalizar el comportamiento de las descargas: eliminación de archivos .torrent, distribución tras la descarga, gestión automática de la cola y otras opciones.";
-"update_message.1_0_7.location" = "Todos estos ajustes están en la sección «Comportamiento».";
-"update_message.1_0_7.configure" = "Configurar comportamiento";
+"update_message.1_0_7.title" = "Gracias por actualizar a la versión 1.0.7: Pulsar";
+"update_message.1_0_7.features" = "En la nueva sección «Comportamiento» puedes automatizar acciones relacionadas con las descargas.";
+"update_message.1_0_7.speeds" = "Ahora puedes limitar la velocidad de descarga y de subida y mostrar las velocidades totales en la barra de menús o en el Dock. También han cambiado los colores de los niveles de velocidad de descarga.";
+"update_message.1_0_7.support" = "Ahora puedes apoyar el proyecto en la sección «Acerca de».";
+"update_message.1_0_7.improvements" = "Esta actualización incluye muchas otras mejoras y correcciones.";
+"update_message.1_0_7.configure" = "Abrir Ajustes";
 
 "menu.debug.preview_behavior_introduction" = "Mostrar la introducción de la sección «Comportamiento»";
 

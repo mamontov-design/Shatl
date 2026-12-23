@@ -7,6 +7,7 @@ import SwiftUI
 struct BehaviorBadge: View {
     let monochrome: Bool
     var isHovered = false
+    var backgroundOverride: Color? = nil
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,6 +28,7 @@ struct BehaviorBadge: View {
         if usesNeutralPalette {
             return isHovered ? Colors.statusBadgeBehaviorHoverMonochrome : Colors.statusBadgeBehaviorDefaultMonochrome
         }
+        if let backgroundOverride { return backgroundOverride }
         return isHovered ? Colors.statusBadgeBehaviorHover : Colors.statusBadgeBehaviorDefault
     }
     private var foreground: Color {

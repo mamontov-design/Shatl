@@ -605,6 +605,7 @@ extension Colors {
 extension Colors {
     static let messageHeroBackground = Color(light: Palette.gray2, dark: Color(rgb: 0x2A2A2A))
 
+    static let statusBadgeBehaviorIntroduction = Color(light: Palette.teal5, dark: Palette.tealDark6)
     static let statusBadgeBehaviorDefault = Color(light: Palette.teal3, dark: Palette.tealDark7)
     static let statusBadgeBehaviorHover = Color(light: Palette.teal4, dark: Palette.tealDark8)
     static let statusBadgeBehaviorDefaultMonochrome = Color(light: Palette.gray11, dark: Palette.grayDark11)
