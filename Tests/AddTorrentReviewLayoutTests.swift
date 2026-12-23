@@ -8,6 +8,38 @@ import XCTest
 
 @MainActor
 final class AddTorrentReviewLayoutTests: XCTestCase {
+    func testSaveFolderButtonsShareSpaceInEitherDirection() throws {
+        for (a, b, left, right): (CGFloat, CGFloat, CGFloat, CGFloat) in [
+            (73, 96, 162, 162), (200, 80, 200, 124), (77, 217, 107, 217), (160, 164, 160, 164)
+        ] {
+            let widths = try XCTUnwrap(SaveFolderButtonsLayout.widths(available: 332, first: a, second: b))
+            XCTAssertEqual(widths.0, left)
+            XCTAssertEqual(widths.1, right)
+        }
+        XCTAssertNil(SaveFolderButtonsLayout.widths(available: 332, first: 170, second: 170))
+    }
+
+    func testSaveFolderButtonsFitOneRowInEachLanguage() {
+        for language in LocaleOverride.allCases where language != .system {
+            for scale: CGFloat in [1, 2] {
+                let profile = language.shatlTypographyProfile(backingScaleFactor: scale)
+                let left = ShatlButton(title: L10n.string("common.change", localeOverride: language),
+                                       role: .borderedNeutral, fillsWidth: true) {}
+                let right = ShatlButton(title: L10n.string("add_torrent.review.set_as_default_folder", localeOverride: language),
+                                        role: .borderedNeutral, isDisabled: true, fillsWidth: true) {}
+                let row = SaveFolderButtonsLayout {
+                    left
+                    right
+                }
+                .frame(width: 320)
+                .environment(\.shatlTypographyProfile, profile)
+                let height = NSHostingView(rootView: row).fittingSize.height
+                let button = left.environment(\.shatlTypographyProfile, profile)
+                XCTAssertEqual(height, NSHostingView(rootView: button).fittingSize.height, accuracy: 1, language.rawValue)
+            }
+        }
+    }
+
     func testNativeFolderHeaderPrototypeRendersNestedSections() throws {
         let levels = [0] + Array(repeating: 1, count: 5) + [1]
             + Array(repeating: 2, count: 9) + Array(repeating: 1, count: 10)

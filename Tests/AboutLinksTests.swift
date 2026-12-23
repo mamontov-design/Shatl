@@ -5,15 +5,13 @@ import SwiftUI
 import XCTest
 @testable import Shatl
 
-/// The foot of "О программе": where its links lead and that it stays as
-/// low as it is drawn. Settings never scroll, so a second line there would
-/// make the window taller in that language alone.
+/// About uses a single row of links and two lines for the signature.
 @MainActor
 final class AboutLinksTests: XCTestCase {
     private let languages = LocaleOverride.allCases.filter { $0 != .system }
     private let site = "https://mamontov-design.github.io/Shatl/"
-    /// The 440 pt window less its 16 pt sides.
-    private let contentWidth: CGFloat = 440 - 16 * 2
+    /// The settings column less its 16 pt sides.
+    private let contentWidth = SettingsPageLayout.contentWidth - 16 * 2
 
     func testWebsiteLinkLeavesTheLanguageToTheSite() {
         for language in languages {
@@ -79,15 +77,59 @@ final class AboutLinksTests: XCTestCase {
         }
     }
 
-    func testSignatureFitsOneLineInEveryLanguage() {
+    func testAboutUsesTheSharedSettingsHeight() {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let tab = AboutSettingsTab()
+            .environmentObject(bundle.store)
+            .environmentObject(AccentState())
+            .environmentObject(UpdateController(configuration: .inert))
+            .environment(\.shatlTabIsShown, false)
+            .modifier(SettingsWindowWidth())
+        let size = NSHostingView(rootView: tab).fittingSize
+        XCTAssertEqual(size.height, SettingsPageLayout.viewportHeight, accuracy: 1)
+        XCTAssertEqual(size.width, SettingsPageLayout.windowWidth(for: NSScroller.preferredScrollerStyle))
+    }
+
+    func testOnlyPopoverLinksReserveArrowSpace() {
+        let button = LinkButton(title: "Website") {}
+        let link = LinkButton(title: "Website", url: ExternalLinks.website)
+        let plain = NSHostingView(rootView: button).fittingSize
+        XCTAssertEqual(NSHostingView(rootView: link).fittingSize, plain)
+        let popover = NSHostingView(rootView: link.onPopover()).fittingSize
+        XCTAssertGreaterThan(popover.width, plain.width)
+        XCTAssertEqual(popover.height, plain.height)
+    }
+
+    func testSupportOpensTheAuthorPage() {
+        XCTAssertEqual(ExternalLinks.supportAuthor.absoluteString, "https://donatepay.ru/don/1547823")
+    }
+
+    func testPulsarVersionMatchesTheLocalizedReleaseHeading() {
+        for language in languages {
+            let version = L10n.format("settings.about.version.pulsar", localeOverride: language,
+                                      defaultValue: "", "1.0.7")
+            let heading = L10n.string("update_message.1_0_7.title", localeOverride: language)
+            XCTAssertTrue(version.hasPrefix("1.0.7") && version.hasSuffix("Pulsar"))
+            XCTAssertTrue(heading.contains(version), language.rawValue)
+        }
+    }
+
+    func testSignatureFitsTwoLinesInEveryLanguage() {
         for language in languages {
             let signature = L10n.string("settings.about.footer", localeOverride: language)
-            let line = Text(signature)
-                .shatlTypography(Typography.captionRegular)
-                .fixedSize()
-                .shatlTypographyProfile(localeOverride: language)
-            let width = NSHostingView(rootView: line).fittingSize.width
-            XCTAssertLessThanOrEqual(width, contentWidth, "\(language.rawValue): \(signature)")
+            let lines = signature.components(separatedBy: "\n")
+            XCTAssertEqual(lines.count, 2)
+            XCTAssertEqual(lines.last?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " "),
+                           "© 2026 Mamontov Design")
+            for scale: CGFloat in [1, 2] {
+                let text = Text(verbatim: signature)
+                    .shatlTypography(Typography.captionRegular)
+                    .fixedSize()
+                    .environment(\.shatlTypographyProfile, language.shatlTypographyProfile(backingScaleFactor: scale))
+                let width = NSHostingView(rootView: text).fittingSize.width
+                XCTAssertLessThanOrEqual(width, contentWidth, "\(language.rawValue): \(signature)")
+            }
         }
     }
 }

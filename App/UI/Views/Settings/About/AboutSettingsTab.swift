@@ -14,9 +14,16 @@ struct AboutSettingsTab: View {
     @State private var isLicensesPopoverPresented = false
 
     var body: some View {
+        ScrollView {
+            contents
+                .settingsPageWidth()
+        }
+        .frame(height: SettingsPageLayout.viewportHeight)
+    }
+
+    private var contents: some View {
         VStack(spacing: 8) {
             aboutWordmarkContainer
-
 
             SettingsParameter {
                 HStack(spacing: 16) {
@@ -66,32 +73,40 @@ struct AboutSettingsTab: View {
             }
 
             SettingsParameterHeader(localizedTitle: "settings.about.contact_section")
+            authorAction("settings.about.contact_row", button: "settings.about.write") {
+                composeFeedbackEmail()
+            }
 
-            SettingsParameter {
-                HStack(spacing: 16) {
-                    Text("settings.about.contact_row")
-                        .shatlTypography(Typography.bodyRegular)
-                        .foregroundStyle(Colors.typographyPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Spacer(minLength: 0)
-
-                    ShatlButton(localizedTitle: "settings.about.write", role: .borderedNeutral) {
-                        composeFeedbackEmail()
-                    }
-                }
-                .shatlSettingsRow()
+            SettingsParameterHeader(localizedTitle: "settings.about.support_section")
+            authorAction("settings.about.support_row", button: "settings.about.support_button") {
+                NSWorkspace.shared.open(ExternalLinks.supportAuthor)
             }
 
             AboutSettingsFooter(localeOverride: store.preferences.localeOverride)
         }
         .padding(.horizontal, 16)
         .padding(.top, 0)
-        .padding(.bottom, 16)
+        .padding(.bottom, 18)
         .animation(
             Motion.cardState,
             value: updaterController.automaticallyChecksForUpdates
         )
+    }
+
+    private func authorAction(_ label: LocalizedStringKey, button: String, action: @escaping () -> Void) -> some View {
+        SettingsParameter {
+            HStack(spacing: 16) {
+                Text(label)
+                    .shatlTypography(Typography.bodyRegular)
+                    .foregroundStyle(Colors.typographyPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 0)
+
+                ShatlButton(localizedTitle: button, role: .borderedNeutral, action: action)
+            }
+            .shatlSettingsRow()
+        }
     }
 
     /// The logomark needs a name beside the licences; the wordmark carries its own.
@@ -161,7 +176,9 @@ struct AboutSettingsTab: View {
 
     private var appVersionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        return version == "1.0.7" ? "\(version) — Pulsar" : version
+        guard version == "1.0.7" else { return version }
+        return L10n.format("settings.about.version.pulsar", localeOverride: store.preferences.localeOverride,
+                           defaultValue: "%@", version)
     }
 
     private func composeFeedbackEmail() {

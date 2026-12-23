@@ -199,9 +199,9 @@ final class SettingsBuiltInCardTests: XCTestCase {
                 .environmentObject(bundle.store)
                 .environment(\.locale, Locale(identifier: "ru"))
                 .environment(\.colorScheme, scheme)
-                .frame(width: 440)
+                .modifier(SettingsWindowWidth())
                 .background(Colors.backgroundWindow))
-            host.frame = NSRect(x: 0, y: 0, width: 440, height: 485)
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
@@ -211,6 +211,7 @@ final class SettingsBuiltInCardTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
             func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
             let scroll = try XCTUnwrap(descendants(host).compactMap { $0 as? NSScrollView }.first)
+            XCTAssertEqual(scroll.contentSize.width, SettingsPageLayout.contentWidth, accuracy: 0.5)
             let document = try XCTUnwrap(scroll.documentView)
             XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
             for bottom in [false, true] {
@@ -235,8 +236,8 @@ final class SettingsBuiltInCardTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         bundle.store.preferences.hasDismissedBehaviorIntroduction = true
         let host = NSHostingView(rootView: BehaviorSettingsTab(preferenceValues: bundle.store.preferenceValues)
-            .environmentObject(bundle.store).frame(width: 440))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
+            .environmentObject(bundle.store).modifier(SettingsWindowWidth()))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: host.fittingSize.width, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

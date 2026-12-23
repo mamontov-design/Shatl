@@ -49,7 +49,7 @@ struct InfoPopoverSection: View {
         VStack(alignment: .leading, spacing: InfoPopoverLayout.headingSpacing) {
             if let title {
                 title
-                    .shatlTypography(Typography.bodySemibold)
+                    .shatlTypography(Typography.bodyBold)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: InfoPopoverLayout.paragraphSpacing) {

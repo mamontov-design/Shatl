@@ -817,6 +817,13 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
 [original files](#original-files-and-payload-deletion), [queue](#queue-and-adaptive-taster),
 [automatic actions](#automatic-actions-and-lifecycle), or [metrics](#metrics-and-transfer-limits).
 
+- Settings keeps a 440 pt content column, including 16 pt side insets.
+  `SettingsWindowWidth` asks AppKit for the extra space the preferred
+  vertical scroller needs and follows system style changes. Keep the
+  window width independent of the selected tab. Apply `settingsPageWidth()`
+  inside the scroll views of Downloads, Behavior, Display and About, and
+  directly to Data and Debug. Pages without a visible gutter center the column.
+
 - The port indicator tracks confirmations by local address, mapper and mapping ID.
   A refusal or withdrawal removes that rule. Another confirmed rule can keep the
   indicator green. The bridge asks for a fresh confirmation after the last known
@@ -840,9 +847,10 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
   Theme selectors use SF Symbols. `MacDeviceSymbol` reads the
   hardware family once off the UI thread, retaining only the symbol and falling
   back to desktopcomputer; tests do not launch its hardware probe. The Display
-  tab has a 485 pt scrolling viewport (owner's adjustment), reduced on smaller
-  screens. A caption under the themes explains that System follows macOS and
-  separates their labels from the Total speeds group.
+  tab shares `SettingsPageLayout.viewportHeight` with Downloads, Behavior, Data
+  and About (up to 525 pt, reduced on smaller screens). A caption under the
+  themes explains that System follows macOS and separates their labels from
+  the Total speeds group.
 
 - Settings groups (including the add window’s right-hand panel, for single and
   queued additions) share SettingsParameter and SettingsToggleRow.
@@ -870,8 +878,9 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
 Settings uses adding / downloading / after-downloading groups (Figma 5586:15346).
 Removal selectors hide visible labels but retain help and accessibility names;
 only the row title changes with native blurReplace. Queue has a noninteractive
-beta badge (extra/beta-status-badge tokens), three 4 pt-spaced caption paragraphs,
-and SF Pro monospaced digits with numericText for the chosen count. Sleep,
+beta badge (extra/beta-status-badge tokens). Its caption explains speed,
+estimated time remaining, time spent waiting and temporary extra downloads.
+The count follows 4 pt below in SF Pro with monospaced digits and numericText. Sleep,
 sequential, removal and quit details use shatlPopover; seeding-conflict and quit
 consequences remain outside. Start Now is temporarily hidden in both menus through
 QueueCommandPresentation; keep the command/model and old manual scenarios.
@@ -1048,7 +1057,15 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   The row is always visible for a file source, including when the global default
   is off, and hidden for magnets. Its divider follows it as the first Behavior row.
 
-- The first add-window group contains only destination and alias. Alias help uses
+- The empty screen gives up magnet focus when review opens, including for
+  files and links opened externally. Keep the text while dragging or reviewing.
+  After confirmation, remove the native field before the list fades in, even
+  if review closes before the first row commits. Restore focus only after
+  the last review or error closes with no pending additions and no rows.
+
+- The first add-window group contains only destination and alias. The two
+  folder buttons share their row equally with an 8 pt gap. Either can grow
+  to fit its label and padding. Stack them if both cannot fit together. Alias help uses
   shatlPopover, titled «Псевдоним». The second group is «Поведение»: original-file
   removal, sequential downloading, continued sharing, completed-card removal.
   Sharing says «Продолжать делиться с участниками раздачи после скачивания»;
@@ -1805,7 +1822,7 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   in Add, and all the information popovers in Appearance, Behavior and About.
   Use `Typography.popoverTitle` (16 pt semibold, 20 pt in the CJK profile)
   for regular titles, bodyBold for the bottom indicators. Titles wrap.
-  Each optional bodySemibold heading sits 2 pt above its text. Body paragraphs
+  Each optional bodyBold heading sits 2 pt above its text. Body paragraphs
   use 4 pt gaps. Sections and shared notes have 12 pt gaps. All prose uses
   typographyPrimary, including captionRegular notes. Live content, the speed
   legend and license links remain views. Preserve the saved-space refresh
@@ -1888,8 +1905,12 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   Its four hues also tint the Settings option cards' wink
   (`Colors.InputCardActivationPulse`).
 
+- About places the DonatePay action below author contact. Both use the same
+  settings row with a neutral ShatlButton. Match the localized version separator
+  to the Pulsar update heading. The signature uses one line break before ©.
 - Link button (`LinkButton`): the About footer and the "Лицензии"
-  button (name alone, no symbol); on a popover, `onPopover()`, Figma's
+  button show only their names. Footer links retain their link trait.
+  Inside a popover, `onPopover()` keeps the arrow and Figma's
   "Contrast on Transparent" variants in the licences and monochrome popovers.
   InfoPopover uses a 340 pt width with 16 pt padding. InfoPopoverLink offsets
   the button's own 8 pt label inset to align it with the heading and paragraphs.

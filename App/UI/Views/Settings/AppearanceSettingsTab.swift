@@ -27,8 +27,9 @@ struct AppearanceSettingsTab: View {
                     speedLocationSection
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding(.bottom, SettingsPageLayout.bottomPadding)
             }
+            .settingsPageWidth()
         }
         // At the top, the lower edge crosses the theme plates near their middle,
         // inviting a scroll. Reserve room for chrome on smaller displays too.

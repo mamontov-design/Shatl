@@ -4,9 +4,9 @@
 import Foundation
 import SwiftUI
 
-/// A small capsule with a name and, on a link, an arrow after it that says
-/// the page opens outside the app; a button that opens a popover has its
-/// name alone. Under the pointer it wears the "Скачивается" badge's colours
+/// Only links inside popovers show an arrow. Footer links keep their
+/// link trait and use the same insets as the Licences button.
+/// Under the pointer the capsule wears the "Скачивается" badge's colours
 /// with our accent; in the monochrome appearance the monochrome accent with
 /// inverted text, and with an accent picked in macOS, Graphite too, the
 /// primary text colour, inverted text on it: a violet one sat ill with a
@@ -20,7 +20,6 @@ struct LinkButton: View {
     }
 
     let title: TextContent
-    private let systemImage: String?
     private let action: Action
     private var isOnPopover = false
 
@@ -35,13 +34,11 @@ struct LinkButton: View {
 
     init(title: String, url: URL) {
         self.title = .verbatim(title)
-        self.systemImage = "arrow.up.right.circle.fill"
         self.action = .open(url)
     }
 
     init(title: String, action: @escaping () -> Void) {
         self.title = .verbatim(title)
-        self.systemImage = nil
         self.action = .perform(action)
     }
 
@@ -55,6 +52,8 @@ struct LinkButton: View {
     private var isLink: Bool {
         if case .open = action { true } else { false }
     }
+
+    private var showsArrow: Bool { isOnPopover && isLink }
 
     var body: some View {
         Button {
@@ -71,8 +70,8 @@ struct LinkButton: View {
                     .lineLimit(1)
                     .fixedSize()
 
-                if let systemImage {
-                    Image(systemName: systemImage)
+                if showsArrow {
+                    Image(systemName: "arrow.up.right.circle.fill")
                         .font(Typography.bodyRegular.variant(for: typographyProfile).font)
                         .frame(width: Self.iconSize, height: Self.iconSize)
                         .accessibilityHidden(true)
@@ -82,7 +81,7 @@ struct LinkButton: View {
             .frame(height: Self.iconSize)
             .foregroundStyle(label)
             .padding(.leading, 8)
-            .padding(.trailing, systemImage == nil ? 8 : 3)
+            .padding(.trailing, showsArrow ? 3 : 8)
             .padding(.vertical, 3)
             .background(background)
             .clipShape(Capsule(style: .continuous))

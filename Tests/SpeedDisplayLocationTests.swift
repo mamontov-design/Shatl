@@ -119,7 +119,7 @@ final class SpeedDisplayLocationTests: XCTestCase {
                 .environmentObject(bundle.store)
                 .environment(\.locale, Locale(identifier: locale.rawValue))
                 .shatlTypographyProfile(localeOverride: locale)
-                .frame(width: 440)
+                .modifier(SettingsWindowWidth())
             let host = NSHostingView(rootView: view)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -130,6 +130,7 @@ final class SpeedDisplayLocationTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
             let scroll = try XCTUnwrap(findScroll(in: host))
+            XCTAssertEqual(scroll.contentSize.width, SettingsPageLayout.contentWidth, accuracy: 0.5)
             XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).frame.height, scroll.contentView.bounds.height)
             for bottom in [false, true] {
                 if bottom, let document = scroll.documentView {

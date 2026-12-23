@@ -1172,6 +1172,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var failedQueueDetaches: Set<UUID> = []
     private var orphanQueueDetachTask: Task<Void, Never>?
     private var pendingTorrentAdditions: [PendingTorrentAddition] = []
+    var hasPendingTorrentAdditions: Bool { !pendingTorrentAdditions.isEmpty }
     @Published private(set) var originalTorrentRemovalNotices: [OriginalTorrentRemovalNotice] = []
     private var pendingTorrentAdditionTasks: [UUID: Task<Void, Never>] = [:]
     // Key by attempt, since the session may replace the provisional record ID.

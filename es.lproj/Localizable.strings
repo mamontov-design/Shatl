@@ -447,12 +447,16 @@
 "settings.appearance.metrics.popover.unchanged" = "Con el modo simplificado desactivado, todos los valores se muestran con exactitud. El progreso y la propia descarga no dependen del modo.";
 
 "settings.about.application_version" = "Versión de la app";
+"settings.about.version.pulsar" = "%@: Pulsar";
 "settings.about.check_updates" = "Buscar actualizaciones…";
 "settings.about.check_for_updates_automatically" = "Buscar actualizaciones automáticamente";
 "settings.about.install_updates_automatically" = "Instalar actualizaciones automáticamente";
-"settings.about.contact_section" = "Contactar con el desarrollador";
+"settings.about.contact_section" = "Contactar con el autor";
 "settings.about.contact_row" = "Enviar comentarios o informar de un problema";
 "settings.about.write" = "Escribir…";
+"settings.about.support_section" = "Apoyar al autor";
+"settings.about.support_row" = "Dar las gracias a través de DonatePay";
+"settings.about.support_button" = "Ir al sitio…";
 "settings.about.links.website" = "Sitio web";
 "settings.about.links.privacy" = "Privacidad";
 "settings.about.links.terms" = "Condiciones de uso";
@@ -462,7 +466,7 @@
 "settings.about.licenses.popover.source" = "Código fuente: GitHub";
 "settings.about.licenses.popover.components" = "Componentes de terceros:";
 "settings.about.licenses.popover.footnote" = "Los textos completos de las licencias están dentro de la aplicación y en GitHub.";
-"settings.about.footer" = "2026, Mamontov Design. Hecho con cariño, al segundo intento.";
+"settings.about.footer" = "Hecho con cariño al segundo intento.\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "Idioma de la interfaz";
 "settings.localization.app_language" = "Idioma de Shatl";
@@ -642,7 +646,7 @@
 "settings.behavior.section.completion" = "Al finalizar una descarga";
 "settings.behavior.section.all_completed" = "Al finalizar todas las descargas";
 "settings.behavior.queue" = "Gestionar la cola automáticamente";
-"settings.behavior.queue.caption" = "Las descargas rápidas tienen prioridad y las lentas pueden esperar su turno. Para comparar velocidades, las descargas en espera se inician brevemente por encima del número elegido.";
+"settings.behavior.queue.caption" = "El orden de las descargas depende de la velocidad, del tiempo que falta para terminar y del tiempo de espera en la cola. Durante el análisis se inician brevemente descargas en espera por encima del límite elegido.";
 "settings.behavior.allow_sleep" = "Permitir que el Mac entre en reposo";
 "settings.behavior.allow_sleep.help" = "Más sobre el reposo durante las descargas";
 "settings.behavior.allow_sleep.title" = "Reposo durante las descargas";
@@ -692,7 +696,7 @@
 
 "torrent.status.analyzing" = "Analizando…";
 "torrent.behavior.title.analysis" = "Análisis de la descarga";
-"torrent.behavior.body.analysis" = "El análisis mide la velocidad de esta descarga. Si se mantiene por encima de la de una descarga activa, ocupa su lugar y la más lenta vuelve a la cola.";
+"torrent.behavior.body.analysis" = "El análisis estima la velocidad de esta descarga y el tiempo que falta para que termine. Según el resultado, puede ocupar el lugar de una descarga activa, que volverá a la cola.";
 
 "settings.behavior.section.during" = "Durante la descarga";
 

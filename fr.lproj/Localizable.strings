@@ -447,12 +447,16 @@
 "settings.appearance.metrics.popover.unchanged" = "Mode simplifié désactivé, toutes les valeurs sont affichées exactement. La progression et le téléchargement lui-même ne dépendent pas du mode.";
 
 "settings.about.application_version" = "Version de l’app";
+"settings.about.version.pulsar" = "%@ : Pulsar";
 "settings.about.check_updates" = "Rechercher les mises à jour…";
 "settings.about.check_for_updates_automatically" = "Rechercher automatiquement les mises à jour";
 "settings.about.install_updates_automatically" = "Installer les mises à jour automatiquement";
-"settings.about.contact_section" = "Contacter le développeur";
+"settings.about.contact_section" = "Contacter l’auteur";
 "settings.about.contact_row" = "Envoyer un avis ou signaler un problème";
 "settings.about.write" = "Écrire…";
+"settings.about.support_section" = "Soutenir l’auteur";
+"settings.about.support_row" = "Dire merci via DonatePay";
+"settings.about.support_button" = "Accéder au site…";
 "settings.about.links.website" = "Site web";
 "settings.about.links.privacy" = "Confidentialité";
 "settings.about.links.terms" = "Conditions d’utilisation";
@@ -462,7 +466,7 @@
 "settings.about.licenses.popover.source" = "Code source : GitHub";
 "settings.about.licenses.popover.components" = "Composants tiers :";
 "settings.about.licenses.popover.footnote" = "Les textes complets des licences se trouvent dans l’application et sur GitHub.";
-"settings.about.footer" = "2026, Mamontov Design. Créé avec amour, au deuxième essai.";
+"settings.about.footer" = "Créé avec amour au deuxième essai.\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "Langue de l’interface";
 "settings.localization.app_language" = "Langue de Shatl";
@@ -642,7 +646,7 @@
 "settings.behavior.section.completion" = "À la fin d’un téléchargement";
 "settings.behavior.section.all_completed" = "À la fin de tous les téléchargements";
 "settings.behavior.queue" = "Gérer automatiquement la file";
-"settings.behavior.queue.caption" = "Les téléchargements rapides sont prioritaires, les plus lents peuvent attendre. Pour comparer les vitesses, les téléchargements en attente démarrent brièvement au-delà du nombre choisi.";
+"settings.behavior.queue.caption" = "L’ordre des téléchargements dépend de leur vitesse, du temps restant estimé et du temps passé en file d’attente. Pour l’analyse, des téléchargements en attente démarrent brièvement au-delà de la limite choisie.";
 "settings.behavior.allow_sleep" = "Autoriser la mise en veille du Mac";
 "settings.behavior.allow_sleep.help" = "En savoir plus sur la veille pendant le téléchargement";
 "settings.behavior.allow_sleep.title" = "Veille pendant le téléchargement";
@@ -692,7 +696,7 @@
 
 "torrent.status.analyzing" = "Analyse…";
 "torrent.behavior.title.analysis" = "Analyse du téléchargement";
-"torrent.behavior.body.analysis" = "L’analyse mesure la vitesse de ce téléchargement. Si elle reste supérieure à celle d’un téléchargement actif, il prend sa place et le plus lent retourne dans la file d’attente.";
+"torrent.behavior.body.analysis" = "L’analyse estime la vitesse de ce téléchargement et le temps restant. Selon le résultat, il peut prendre la place d’un téléchargement en cours, qui retourne alors dans la file d’attente.";
 
 "settings.behavior.section.during" = "Pendant le téléchargement";
 

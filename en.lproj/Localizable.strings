@@ -447,12 +447,16 @@
 "settings.appearance.metrics.popover.unchanged" = "With simplified mode off, all values are shown exactly. Progress and the download itself don’t depend on the mode.";
 
 "settings.about.application_version" = "App Version";
+"settings.about.version.pulsar" = "%@: Pulsar";
 "settings.about.check_updates" = "Check for Updates…";
 "settings.about.check_for_updates_automatically" = "Check for updates automatically";
 "settings.about.install_updates_automatically" = "Install updates automatically";
-"settings.about.contact_section" = "Contact the Developer";
+"settings.about.contact_section" = "Contact the Author";
 "settings.about.contact_row" = "Send feedback or report a problem";
 "settings.about.write" = "Write…";
+"settings.about.support_section" = "Support the Author";
+"settings.about.support_row" = "Say thank you via DonatePay";
+"settings.about.support_button" = "Visit Site…";
 "settings.about.links.website" = "Website";
 "settings.about.links.privacy" = "Privacy";
 "settings.about.links.terms" = "Terms of Use";
@@ -462,7 +466,7 @@
 "settings.about.licenses.popover.source" = "Source Code: GitHub";
 "settings.about.licenses.popover.components" = "Third-party components:";
 "settings.about.licenses.popover.footnote" = "The full license texts are inside the app and on GitHub.";
-"settings.about.footer" = "2026, Mamontov Design. Made with love, on the second try.";
+"settings.about.footer" = "Made with love on the second try.\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "Interface Language";
 "settings.localization.app_language" = "Shatl Language";
@@ -642,7 +646,7 @@
 "settings.behavior.section.completion" = "When a Download Finishes";
 "settings.behavior.section.all_completed" = "When All Downloads Finish";
 "settings.behavior.queue" = "Manage the queue automatically";
-"settings.behavior.queue.caption" = "Faster downloads get priority, while slower ones may wait their turn. Waiting downloads briefly start beyond the selected number to compare speeds.";
+"settings.behavior.queue.caption" = "Download order depends on speed, estimated time remaining, and how long each download has been waiting. For analysis, queued downloads briefly start in addition to the number you selected.";
 "settings.behavior.allow_sleep" = "Allow the Mac to sleep";
 "settings.behavior.allow_sleep.help" = "More about sleep while downloading";
 "settings.behavior.allow_sleep.title" = "Sleep While Downloading";
@@ -692,7 +696,7 @@
 
 "torrent.status.analyzing" = "Analyzing…";
 "torrent.behavior.title.analysis" = "Download Analysis";
-"torrent.behavior.body.analysis" = "Analysis measures this download’s speed. If it stays higher than the speed of an active download, this download takes its place and the slower one returns to the queue.";
+"torrent.behavior.body.analysis" = "The analysis estimates this download’s speed and time remaining. Depending on the results, it may take the place of an active download, which then returns to the queue.";
 
 "settings.behavior.section.during" = "While Downloading";
 

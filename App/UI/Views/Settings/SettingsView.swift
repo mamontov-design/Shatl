@@ -193,7 +193,8 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 0)
-            .padding(.bottom, 16)
+            .padding(.bottom, SettingsPageLayout.bottomPadding)
+            .settingsPageWidth()
             .animation(Motion.cardState, value: store.preferences.performanceProfile)
             .animation(Motion.cardState, value: store.preferences.namesHaloSpeedLimitInSettings)
         }
@@ -301,7 +302,8 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 0)
-        .padding(.bottom, 16)
+        .padding(.bottom, SettingsPageLayout.bottomPadding)
+        .settingsPageWidth()
     }
 
     private func binding<Value>(for keyPath: WritableKeyPath<Preferences, Value>) -> Binding<Value> {

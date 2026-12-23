@@ -138,7 +138,7 @@ struct AddTorrentReviewParametersView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 8) {
+                SaveFolderButtonsLayout {
                     ShatlButton(
                         title: L10n.string(
                             "common.change",
@@ -159,7 +159,8 @@ struct AddTorrentReviewParametersView: View {
                             defaultValue: "Сделать по умолчанию"
                         ),
                         role: .borderedNeutral,
-                        isDisabled: !areSettingsControlsEnabled || isSuggestedSavePathDefault
+                        isDisabled: !areSettingsControlsEnabled || isSuggestedSavePathDefault,
+                        fillsWidth: true
                     ) {
                         onSetSavePathAsDefault()
                     }
@@ -322,6 +323,47 @@ struct AddTorrentBehaviorIndicator: View {
         .accessibilityLabel(Text(LocalizedStringKey(explanation.helpKey)))
         .shatlPopover(isPresented: $isPresented) {
             AddTorrentBehaviorPopover(explanation: explanation)
+        }
+    }
+}
+
+/// Share the row equally until one localized button needs more room.
+/// Measure the complete labels, including each button's own padding.
+struct SaveFolderButtonsLayout: Layout {
+    static let spacing: CGFloat = 8
+
+    static func widths(available: CGFloat, first: CGFloat, second: CGFloat) -> (CGFloat, CGFloat)? {
+        let usable = available - spacing
+        guard first + second <= usable else { return nil }
+        let left = min(max(usable / 2, first), usable - second)
+        return (left, usable - left)
+    }
+
+    private func frames(width: CGFloat?, subviews: Subviews) -> (CGRect, CGRect) {
+        let first = subviews[0].sizeThatFits(.unspecified)
+        let second = subviews[1].sizeThatFits(.unspecified)
+        let ideal = first.width + Self.spacing + second.width
+        let available = width.flatMap { $0.isFinite ? $0 : nil } ?? ideal
+        if let (left, right) = Self.widths(available: available, first: first.width, second: second.width) {
+            let height = max(first.height, second.height)
+            return (CGRect(x: 0, y: 0, width: left, height: height),
+                    CGRect(x: left + Self.spacing, y: 0, width: right, height: height))
+        }
+        let full = max(available, first.width, second.width)
+        return (CGRect(x: 0, y: 0, width: full, height: first.height),
+                CGRect(x: 0, y: first.height + Self.spacing, width: full, height: second.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (_, second) = frames(width: proposal.width, subviews: subviews)
+        return CGSize(width: second.maxX, height: second.maxY)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (first, second) = frames(width: bounds.width, subviews: subviews)
+        for (view, frame) in zip(subviews, [first, second]) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.midY),
+                       anchor: .leading, proposal: ProposedViewSize(frame.size))
         }
     }
 }

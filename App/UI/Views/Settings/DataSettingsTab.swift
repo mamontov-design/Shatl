@@ -63,6 +63,7 @@ struct DataSettingsTab: View {
             primaryButton: MessageBlockPrimaryButton(title: content.hideTitle, action: hide)
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .settingsPageWidth()
         .frame(height: SettingsPageLayout.viewportHeight)
     }
 }

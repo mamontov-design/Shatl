@@ -438,12 +438,16 @@
 "settings.appearance.metrics.popover.unchanged" = "簡易モードをオフにすると、すべての値が正確に表示されます。進行状況とダウンロード自体はモードによって変わりません。";
 
 "settings.about.application_version" = "アプリのバージョン";
+"settings.about.version.pulsar" = "%@：Pulsar";
 "settings.about.check_updates" = "アップデートを確認…";
 "settings.about.check_for_updates_automatically" = "アップデートを自動的に確認";
 "settings.about.install_updates_automatically" = "アップデートを自動的にインストール";
-"settings.about.contact_section" = "開発者に連絡";
+"settings.about.contact_section" = "作者に連絡";
 "settings.about.contact_row" = "フィードバックを送信、または問題を報告";
 "settings.about.write" = "送信…";
+"settings.about.support_section" = "作者を応援";
+"settings.about.support_row" = "DonatePayで感謝を伝える";
+"settings.about.support_button" = "サイトを開く…";
 "settings.about.links.website" = "Webサイト";
 "settings.about.links.privacy" = "プライバシー";
 "settings.about.links.terms" = "利用規約";
@@ -453,7 +457,7 @@
 "settings.about.licenses.popover.source" = "ソースコード：GitHub";
 "settings.about.licenses.popover.components" = "サードパーティ製コンポーネント：";
 "settings.about.licenses.popover.footnote" = "ライセンスの全文は、アプリ内とGitHubにあります。";
-"settings.about.footer" = "2026, Mamontov Design. 愛を込めて、二度目の挑戦で作りました。";
+"settings.about.footer" = "愛を込めて、二度目の挑戦で完成。\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "インターフェイスの言語";
 "settings.localization.app_language" = "Shatlの言語";
@@ -633,7 +637,7 @@
 "settings.behavior.section.completion" = "ダウンロードの完了時";
 "settings.behavior.section.all_completed" = "すべてのダウンロードの完了時";
 "settings.behavior.queue" = "キューを自動管理";
-"settings.behavior.queue.caption" = "速いダウンロードを優先し、遅いものは順番を待つことがあります。速度を比較するため、待機中のダウンロードが選択した数を一時的に超えて開始されます。";
+"settings.behavior.queue.caption" = "ダウンロードの順番は、速度、完了までの予想時間、待機時間によって決まります。分析のため、選択した数を超えて待機中のダウンロードが一時的に始まります。";
 "settings.behavior.allow_sleep" = "Macのスリープを許可";
 "settings.behavior.allow_sleep.help" = "ダウンロード中のスリープについて";
 "settings.behavior.allow_sleep.title" = "ダウンロード中のスリープ";
@@ -683,7 +687,7 @@
 
 "torrent.status.analyzing" = "分析中…";
 "torrent.behavior.title.analysis" = "ダウンロードの分析";
-"torrent.behavior.body.analysis" = "分析では、このダウンロードの速度を測定します。進行中のダウンロードより速い状態が続くと、そのダウンロードと交代し、遅い方は待機列に戻ります。";
+"torrent.behavior.body.analysis" = "分析では、このダウンロードの速度と完了までの時間を推定します。結果によっては、進行中のダウンロードと交代することがあります。交代したダウンロードは待機列に戻ります。";
 
 "settings.behavior.section.during" = "ダウンロード中";
 

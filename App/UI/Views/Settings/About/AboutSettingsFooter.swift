@@ -44,13 +44,12 @@ struct AboutSettingsFooter: View {
     let localeOverride: LocaleOverride
 
     var body: some View {
-        // Spaced as the tab's groups are.
-        VStack(spacing: 8) {
+        VStack(spacing: 16) {
             // The line is as wide as a group's rows; without it the links
             // read as part of the group above.
             SettingsParameterDivider()
                 .padding(.horizontal, 4)
-                .padding(.vertical, 8)
+                .padding(.top, 8)
 
             HStack(spacing: Self.linkSpacing) {
                 ForEach(AboutLink.allCases) { link in

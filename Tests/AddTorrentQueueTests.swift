@@ -275,6 +275,66 @@ final class AddTorrentQueueTests: XCTestCase {
 
     // MARK: - Coming in
 
+    func testEmptyMagnetFieldStaysUnfocusedUntilExternalAdditionFinishes() async {
+        let router = ExternalOpenRouter()
+        let (engine, bundle) = await makeBundle(router: router)
+        let store = bundle.store
+        store.bootstrapRuntimeState()
+        func field() -> EmptyMagnetFieldState {
+            .current(in: store, dragging: false)
+        }
+        XCTAssertEqual(field(), .available)
+        router.receive(urls: [fileURL("First")])
+        let ready = await waitUntilReady(store.addTorrentReview, count: 1)
+        XCTAssertTrue(ready)
+        XCTAssertEqual(field(), .unfocused)
+        await engine.setAddSuspended(true)
+        addTeardownBlock { await engine.setAddSuspended(false) }
+        store.confirmDraft()
+        store.addTorrentReviewWindowDidClose()
+        let held = await waitForAsyncCondition { await engine.addCallCount() == 1 }
+        XCTAssertTrue(held)
+        XCTAssertNil(store.presentedModal)
+        XCTAssertTrue(store.torrentRowIDs.isEmpty)
+        XCTAssertEqual(field(), .hidden, "Closing review must not give focus back during a pending add")
+        await engine.setAddSuspended(false)
+        let committed = await waitForCondition { !store.torrentRowIDs.isEmpty }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(field(), .hidden)
+    }
+
+    func testEmptyMagnetFieldReturnsAfterCancelledMagnetReviewAndDrag() async {
+        let router = ExternalOpenRouter()
+        let (_, bundle) = await makeBundle(router: router)
+        let store = bundle.store
+        store.bootstrapRuntimeState()
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: true), .hidden)
+        router.receive(urls: [URL(string: "magnet:?xt=urn:btih:cancel-first")!])
+        let ready = await waitUntilReady(store.addTorrentReview, count: 1)
+        XCTAssertTrue(ready)
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: false), .unfocused)
+        store.dismissModal()
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: false), .unfocused)
+        store.addTorrentReviewWindowDidClose()
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: false), .available)
+    }
+
+    func testEmptyMagnetFieldWaitsForFailedReviewToClose() async {
+        let (engine, bundle) = await makeBundle()
+        let store = bundle.store
+        await engine.setAddError(TorrentEngineError(kind: .duplicateTorrent, debugReason: "duplicate"))
+        open(["Failed"], in: store)
+        let ready = await waitUntilReady(store.addTorrentReview, count: 1)
+        XCTAssertTrue(ready)
+        store.confirmDraft()
+        store.addTorrentReviewWindowDidClose()
+        let reopened = await waitForCondition { store.currentAddTorrentDraft?.errorState != nil }
+        XCTAssertTrue(reopened)
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: false), .unfocused)
+        store.addTorrentReviewWindowDidClose()
+        XCTAssertEqual(EmptyMagnetFieldState.current(in: store, dragging: false), .available)
+    }
+
     func testSeveralFilesOpenedFromFinderWaitInOneWindow() async throws {
         let router = ExternalOpenRouter()
         let (engine, bundle) = await makeBundle(router: router)

@@ -447,12 +447,16 @@
 "settings.appearance.metrics.popover.unchanged" = "Ist der vereinfachte Modus aus, werden alle Werte genau angezeigt. Fortschritt und der Download selbst hängen nicht vom Modus ab.";
 
 "settings.about.application_version" = "App-Version";
+"settings.about.version.pulsar" = "%@: Pulsar";
 "settings.about.check_updates" = "Nach Updates suchen…";
 "settings.about.check_for_updates_automatically" = "Automatisch nach Updates suchen";
 "settings.about.install_updates_automatically" = "Updates automatisch installieren";
-"settings.about.contact_section" = "Entwickler kontaktieren";
+"settings.about.contact_section" = "Autor kontaktieren";
 "settings.about.contact_row" = "Feedback senden oder ein Problem melden";
 "settings.about.write" = "Schreiben…";
+"settings.about.support_section" = "Autor unterstützen";
+"settings.about.support_row" = "Über DonatePay Danke sagen";
+"settings.about.support_button" = "Öffnen…";
 "settings.about.links.website" = "Website";
 "settings.about.links.privacy" = "Datenschutz";
 "settings.about.links.terms" = "Nutzungsbedingungen";
@@ -462,7 +466,7 @@
 "settings.about.licenses.popover.source" = "Quellcode: GitHub";
 "settings.about.licenses.popover.components" = "Komponenten von Drittanbietern:";
 "settings.about.licenses.popover.footnote" = "Die vollständigen Lizenztexte liegen in der App und auf GitHub.";
-"settings.about.footer" = "2026, Mamontov Design. Mit Liebe gemacht, im zweiten Anlauf.";
+"settings.about.footer" = "Mit Liebe im zweiten Anlauf gemacht.\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "Sprache der Oberfläche";
 "settings.localization.app_language" = "Sprache von Shatl";
@@ -642,7 +646,7 @@
 "settings.behavior.section.completion" = "Beim Abschluss eines Downloads";
 "settings.behavior.section.all_completed" = "Beim Abschluss aller Downloads";
 "settings.behavior.queue" = "Warteschlange automatisch verwalten";
-"settings.behavior.queue.caption" = "Schnellere Downloads haben Vorrang, langsamere können warten. Zum Geschwindigkeitsvergleich starten wartende Downloads kurzzeitig über die gewählte Anzahl hinaus.";
+"settings.behavior.queue.caption" = "Die Reihenfolge hängt von der Geschwindigkeit, der geschätzten Restzeit und der Wartezeit der Downloads ab. Zur Analyse starten kurzzeitig mehr Downloads als ausgewählt.";
 "settings.behavior.allow_sleep" = "Ruhezustand des Mac erlauben";
 "settings.behavior.allow_sleep.help" = "Mehr zum Ruhezustand beim Herunterladen";
 "settings.behavior.allow_sleep.title" = "Ruhezustand beim Herunterladen";
@@ -692,7 +696,7 @@
 
 "torrent.status.analyzing" = "Analyse…";
 "torrent.behavior.title.analysis" = "Download-Analyse";
-"torrent.behavior.body.analysis" = "Bei der Analyse wird die Geschwindigkeit dieses Downloads gemessen. Ist sie dauerhaft höher als die eines aktiven Downloads, nimmt dieser Download dessen Platz ein und der langsamere kehrt in die Warteschlange zurück.";
+"torrent.behavior.body.analysis" = "Bei der Analyse werden Geschwindigkeit und Restzeit dieses Downloads geschätzt. Je nach Ergebnis kann er einen laufenden Download ersetzen. Dieser kehrt dann in die Warteschlange zurück.";
 
 "settings.behavior.section.during" = "Während des Downloads";
 

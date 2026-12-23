@@ -438,12 +438,16 @@
 "settings.appearance.metrics.popover.unchanged" = "关闭简化模式后，所有数值都会精确显示。进度和下载本身都不受模式影响。";
 
 "settings.about.application_version" = "App 版本";
+"settings.about.version.pulsar" = "%@：Pulsar";
 "settings.about.check_updates" = "检查更新…";
 "settings.about.check_for_updates_automatically" = "自动检查更新";
 "settings.about.install_updates_automatically" = "自动安装更新";
-"settings.about.contact_section" = "联系开发者";
+"settings.about.contact_section" = "联系作者";
 "settings.about.contact_row" = "发送反馈或报告问题";
 "settings.about.write" = "撰写…";
+"settings.about.support_section" = "支持作者";
+"settings.about.support_row" = "通过 DonatePay 表达谢意";
+"settings.about.support_button" = "前往…";
 "settings.about.links.website" = "网站";
 "settings.about.links.privacy" = "隐私";
 "settings.about.links.terms" = "使用条款";
@@ -453,7 +457,7 @@
 "settings.about.licenses.popover.source" = "源代码：GitHub";
 "settings.about.licenses.popover.components" = "第三方组件：";
 "settings.about.licenses.popover.footnote" = "完整的许可证文本位于应用内和 GitHub 上。";
-"settings.about.footer" = "2026, Mamontov Design. 用心打造，第二次才成功。";
+"settings.about.footer" = "用心打造，第二次尝试才成功。\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "界面语言";
 "settings.localization.app_language" = "Shatl 语言";
@@ -633,7 +637,7 @@
 "settings.behavior.section.completion" = "下载完成时";
 "settings.behavior.section.all_completed" = "所有下载完成时";
 "settings.behavior.queue" = "自动管理队列";
-"settings.behavior.queue.caption" = "优先下载速度较快的任务，较慢的任务可能需要等待。为比较速度，等待中的下载会短暂启动，超出所选数量。";
+"settings.behavior.queue.caption" = "下载顺序取决于下载速度、预计剩余时间和排队等候的时间。分析时，队列中等待的下载会短暂启动，同时下载的数量可能超出所选数量。";
 "settings.behavior.allow_sleep" = "允许 Mac 进入睡眠";
 "settings.behavior.allow_sleep.help" = "了解下载期间的睡眠";
 "settings.behavior.allow_sleep.title" = "下载期间的睡眠";
@@ -683,7 +687,7 @@
 
 "torrent.status.analyzing" = "分析中…";
 "torrent.behavior.title.analysis" = "下载分析";
-"torrent.behavior.body.analysis" = "分析会测量此下载的速度。如果它持续快于某个正在进行的下载，就会取代该下载，而较慢的下载将返回队列。";
+"torrent.behavior.body.analysis" = "分析时会估算此下载的速度和剩余时间。根据分析结果，此下载可能会取代某个正在进行的下载，后者将返回队列。";
 
 "settings.behavior.section.during" = "下载期间";
 

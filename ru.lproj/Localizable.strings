@@ -465,12 +465,16 @@
 "settings.appearance.metrics.popover.unchanged" = "Если выключить упрощённый режим, все значения показываются точно. Прогресс и сама загрузка от режима не зависят.";
 
 "settings.about.application_version" = "Версия приложения";
+"settings.about.version.pulsar" = "%@ — Pulsar";
 "settings.about.check_updates" = "Проверить обновления…";
 "settings.about.check_for_updates_automatically" = "Проверять обновления автоматически";
 "settings.about.install_updates_automatically" = "Устанавливать обновления автоматически";
-"settings.about.contact_section" = "Связаться с разработчиком";
+"settings.about.contact_section" = "Связаться с автором";
 "settings.about.contact_row" = "Отправить отзыв или сообщить о проблеме";
 "settings.about.write" = "Написать…";
+"settings.about.support_section" = "Поддержать автора";
+"settings.about.support_row" = "Поблагодарить через DonatePay";
+"settings.about.support_button" = "Перейти…";
 "settings.about.links.website" = "Сайт";
 "settings.about.links.privacy" = "Конфиденциальность";
 "settings.about.links.terms" = "Условия использования";
@@ -480,7 +484,7 @@
 "settings.about.licenses.popover.source" = "Исходный код — GitHub";
 "settings.about.licenses.popover.components" = "Сторонние компоненты:";
 "settings.about.licenses.popover.footnote" = "Полные тексты лицензий лежат внутри приложения и на GitHub.";
-"settings.about.footer" = "2026, Mamontov Design. Сделано с любовью, со второй попытки.";
+"settings.about.footer" = "Сделано с любовью, со второй попытки.\n© 2026 Mamontov Design";
 
 "settings.localization.section" = "Язык интерфейса";
 "settings.localization.app_language" = "Язык Shatl";
@@ -660,7 +664,7 @@
 "settings.behavior.section.completion" = "При завершении загрузки";
 "settings.behavior.section.all_completed" = "При завершении всех загрузок";
 "settings.behavior.queue" = "Управлять очередью автоматически";
-"settings.behavior.queue.caption" = "Более быстрые загрузки получают приоритет, а медленные могут ждать своей очереди. Для сравнения скорости ожидающие загрузки ненадолго запускаются сверх выбранного количества.";
+"settings.behavior.queue.caption" = "Очерёдность скачивания зависит от скорости загрузок, оставшегося времени до завершения и времени ожидания в очереди. Для анализа ожидающие загрузки ненадолго запускаются сверх выбранного количества.";
 "settings.behavior.allow_sleep" = "Разрешать Mac засыпать";
 "settings.behavior.allow_sleep.help" = "Подробнее о сне во время скачивания";
 "settings.behavior.allow_sleep.title" = "Сон во время скачивания";
@@ -710,7 +714,7 @@
 
 "torrent.status.analyzing" = "Анализ…";
 "torrent.behavior.title.analysis" = "Анализ загрузки";
-"torrent.behavior.body.analysis" = "Во время анализа измеряется скорость этой загрузки. Если она устойчиво выше скорости одной из скачиваемых загрузок, эта загрузка занимает её место, а более медленная возвращается в очередь.";
+"torrent.behavior.body.analysis" = "Во время анализа оцениваются скорость скачивания и время до завершения этой загрузки. По результатам анализа она может занять место одной из скачиваемых загрузок. Та вернётся в очередь.";
 
 "settings.behavior.section.during" = "Во время скачивания";
 

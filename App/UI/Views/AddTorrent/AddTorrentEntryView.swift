@@ -10,6 +10,24 @@ enum AddTorrentEntryPlacement: Equatable {
     case modal
 }
 
+/// Review can close before the first addition commits. The native focus ring
+/// must leave before the empty screen fades, even with no preceding drag.
+enum EmptyMagnetFieldState {
+    case available, unfocused, hidden
+
+    @MainActor
+    static func current(in store: AppStore, dragging: Bool) -> Self {
+        if dragging || store.showsUpdateMessage || store.hasPendingTorrentAdditions { return .hidden }
+        #if DEBUG
+        if !store.debugShowsEmptyList && !store.torrentRowIDs.isEmpty { return .hidden }
+        #else
+        if !store.torrentRowIDs.isEmpty { return .hidden }
+        #endif
+        if store.presentedModal != nil || store.isAddTorrentReviewWindowActive { return .unfocused }
+        return .available
+    }
+}
+
 struct AddTorrentEntryView: View {
     @EnvironmentObject private var store: AppStore
     @State private var magnetInput: String = ""
@@ -39,8 +57,8 @@ struct AddTorrentEntryView: View {
         self.onValidationError = onValidationError
     }
 
-    private var hidesMagnetField: Bool {
-        placement == .emptyState && (hidesMagnetFieldForDrag || store.showsUpdateMessage)
+    private var fieldState: EmptyMagnetFieldState {
+        placement == .modal ? .available : .current(in: store, dragging: hidesMagnetFieldForDrag)
     }
 
     /// The modal's padding; the window's corners are rounder on macOS 26.
@@ -63,17 +81,11 @@ struct AddTorrentEntryView: View {
         .onChange(of: magnetInput) { _, _ in
             dismissValidationToast()
         }
-        .onChange(of: store.presentedModal?.id) { oldModalID, newModalID in
-            guard oldModalID != nil, newModalID == nil else { return }
-            scheduleRefocus()
-        }
-        .onChange(of: hidesMagnetField) { _, isHidden in
-            if isHidden {
-                blurMagnetField()
+        .onChange(of: fieldState) { _, state in
+            if state == .available {
+                focusMagnetField(afterTransition: true)
             } else {
-                // Once the window's content has faded back in: the focus
-                // ring would otherwise show at full strength ahead of it.
-                scheduleRefocus()
+                blurMagnetField()
             }
         }
         .onDisappear {
@@ -225,10 +237,10 @@ struct AddTorrentEntryView: View {
 
     private var magnetContainer: some View {
         HStack(spacing: 8) {
-            // Taken out for a drag and put back in one frame, whatever
+            // Taken out and put back in one frame, whatever
             // animation the window around it is running.
             Group {
-                if hidesMagnetField {
+                if fieldState == .hidden {
                     Color.clear
                         .frame(maxWidth: .infinity)
                         .frame(height: magnetFieldHeight)
@@ -248,7 +260,7 @@ struct AddTorrentEntryView: View {
                         .transition(.identity)
                 }
             }
-            .animation(nil, value: hidesMagnetField)
+            .animation(nil, value: fieldState == .hidden)
 
             Button {
                 continueWithMagnet()
@@ -445,9 +457,16 @@ struct AddTorrentEntryView: View {
         store.continueFromEntry(with: magnetInput)
     }
 
-    private func focusMagnetField() {
-        DispatchQueue.main.async {
-            guard !hidesMagnetField else { return }
+    private func focusMagnetField(afterTransition: Bool = false) {
+        refocusTask?.cancel()
+        guard fieldState == .available else { return }
+        refocusTask = Task { @MainActor in
+            // Only delay the return after a fade. Eligibility follows the
+            // review and the pending additions, regardless of their duration.
+            if afterTransition {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard !Task.isCancelled, fieldState == .available else { return }
             isMagnetFieldFocused = true
         }
     }
@@ -455,25 +474,6 @@ struct AddTorrentEntryView: View {
     private func blurMagnetField() {
         refocusTask?.cancel()
         isMagnetFieldFocused = false
-    }
-
-    /// Gives the link field its focus back a moment after a modal has
-    /// closed or a drag has ended, if the empty list is still what is shown.
-    private func scheduleRefocus() {
-        guard placement == .emptyState else { return }
-
-        refocusTask?.cancel()
-        refocusTask = Task { @MainActor in
-            do {
-                try await Task.sleep(nanoseconds: 250_000_000)
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled else { return }
-            guard store.presentedModal == nil, store.torrents.isEmpty, !hidesMagnetField else { return }
-            focusMagnetField()
-        }
     }
 
     private func resetFocusState() {

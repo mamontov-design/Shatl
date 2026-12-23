@@ -126,7 +126,8 @@ struct BehaviorSettingsTab: View {
                 SettingsParameterCaption(localizedText: "settings.behavior.quit.seeding")
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+            .padding(.bottom, SettingsPageLayout.bottomPadding)
+            .settingsPageWidth()
         }
         .frame(height: SettingsPageLayout.viewportHeight)
         .onAppear {

@@ -136,7 +136,7 @@ struct DesktopApplication: App {
                 .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
                 .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-                .frame(width: 440)
+                .modifier(SettingsWindowWidth())
                 #if DEBUG
                 // Keep scrolling content behind the native toolbar background.
                 .toolbarBackgroundVisibility(.visible, for: .windowToolbar)

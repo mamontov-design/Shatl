@@ -8,6 +8,8 @@ enum ExternalLinks {
     /// language.
     static let website = URL(string: "https://mamontov-design.github.io/Shatl/")!
 
+    static let supportAuthor = URL(string: "https://donatepay.ru/don/1547823")!
+
     /// The source code, which the GPL promises to whoever has the app.
     static let sourceCode = URL(string: "https://github.com/mamontov-design/Shatl")!
 
