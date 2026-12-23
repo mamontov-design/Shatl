@@ -8,12 +8,12 @@ import SwiftUI
 /// First Dock mockup: Figma Иконка / app-icon-speed-badges (5325:7648).
 /// Its two plates deliberately cover 82 of the icon's 128 points.
 enum DockSpeedBadgeLayout {
-    static let canvas: CGFloat = 120
+    static let canvas: CGFloat = 116
     static let height: CGFloat = 40
     static let gap: CGFloat = 2
     static let bottom: CGFloat = 1
     static let radius: CGFloat = 20
-    static let numberSize: CGFloat = 28
+    static let numberSize: CGFloat = 26
     static let arrowSize: CGFloat = 18
     static let unitSize: CGFloat = 20
     static let sideInset: CGFloat = 7
