@@ -112,7 +112,7 @@ struct SessionLoadBlockingView: View {
             return L10n.string(
                 "session.load.failure.title",
                 localeOverride: localeOverride,
-                defaultValue: "Не удалось восстановить список загрузок."
+                defaultValue: "Не удалось восстановить список загрузок"
             )
         case .unsupportedVersion:
             return L10n.string(

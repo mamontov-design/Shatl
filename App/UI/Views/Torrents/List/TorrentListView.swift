@@ -11,7 +11,7 @@ struct TorrentListView: View {
     /// Delete in the list: the same choice as the toolbar's trash button.
     let onRemoveSelected: () -> Void
 
-    private nonisolated static let horizontalContentPadding: CGFloat = 8
+    private nonisolated static let horizontalContentPadding = BottomChipLayout.cardGap
     @State private var usesCompactExpandedMetricsLayout = false
     @FocusState private var isListFocused: Bool
     /// Moves the list with a card and after cards that leave; see the type.
@@ -21,9 +21,7 @@ struct TorrentListView: View {
     @State private var scrollSpeedometer = TorrentListScrollSpeedometer()
     /// Counts the expansions, each of which the list follows.
     @State private var expansionCount = 0
-    /// Room added under the content while it shrinks: cards leave, or the
-    /// speed chips go and the room under the last card with them; see
-    /// `TorrentListScrollDriver.settleAfterRemoval`.
+    /// Temporary room for departing rows and the update message only.
     @State private var roomWhileContentShrinks: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -185,7 +183,6 @@ struct TorrentListView: View {
                 .padding(.top, 8)
                 .padding(.horizontal, Self.horizontalContentPadding)
                 .padding(.bottom, bottomContentPadding)
-                .animation(Motion.mainContentMode, value: bottomContentPadding)
                 .animation(Motion.cardListMutation, value: ids)
                 .animation(Motion.cardListMutation, value: showsUpdateMessage)
                 // Added and taken away in one step, never animated: it only
@@ -231,9 +228,7 @@ struct TorrentListView: View {
             // With nothing selected Esc stays with the system: it leaves
             // full screen.
             .onKeyPress(.escape) {
-                guard store.selectedTorrentCount > 0 else { return .ignored }
-                store.clearTorrentSelection()
-                return .handled
+                TorrentSelectionActions.handleEscape(in: store) ? .handled : .ignored
             }
             .onCommand(#selector(NSResponder.selectAll(_:))) {
                 store.selectAllTorrents(visibleTorrentIDs: visibleTorrentIDs)
@@ -242,9 +237,7 @@ struct TorrentListView: View {
                 #if DEBUG
                 if store.benchPolicy != nil { return .ignored }
                 #endif
-                guard store.isToolbarStartStopEnabled else { return .ignored }
-                store.toggleSelectedTorrentsRunningState()
-                return .handled
+                return TorrentSelectionActions.handleSpace(in: store) ? .handled : .ignored
             }
             .onDeleteCommand {
                 // A disabled ⌥⌘⌫ must never fall through to plain Delete.
@@ -287,7 +280,7 @@ struct TorrentListView: View {
                         title: L10n.format(
                             "search.empty.title",
                             localeOverride: store.preferences.localeOverride,
-                            defaultValue: "Нет результатов для «%@».",
+                            defaultValue: "Нет результатов для «%@»",
                             displayedSearchText
                         ),
                         message: L10n.string(
@@ -301,6 +294,7 @@ struct TorrentListView: View {
                 }
             }
             .onAppear {
+                scrollDriver.bottomMargin = bottomContentPadding
                 store.clearHiddenSelection(visibleTorrentIDs: visibleTorrentIDs)
             }
             .onChange(of: showsUpdateMessage) { wasShown, isShown in
@@ -324,19 +318,6 @@ struct TorrentListView: View {
                     scrollDriver.keepToTheEnd(duration: scrollDuration(Motion.cardListMutationDuration))
                 }
             }
-            // The room under the last card follows the speed chips. SwiftUI
-            // animates it, but the scroll view takes the new height at once:
-            // a list at its end was pushed to its new end in one frame when
-            // the chips went, and lost its last card under them when they
-            // came. It glides both ways now, at the chips' pace.
-            .onChange(of: bottomContentPadding, initial: true) { oldPadding, padding in
-                scrollDriver.bottomMargin = padding
-                if padding < oldPadding {
-                    keepListInPlaceWhileContentShrinks(over: Motion.mainContentModeDuration)
-                } else if padding > oldPadding, scrollDriver.position?.isAtItsEnd == true {
-                    scrollDriver.keepToTheEnd(duration: scrollDuration(Motion.mainContentModeDuration))
-                }
-            }
             .onChange(of: store.expandedTorrentID) { _, expandedTorrentID in
                 guard expandedTorrentID != nil else { return }
                 // A little longer than the card takes to grow.
@@ -358,12 +339,8 @@ struct TorrentListView: View {
         reduceMotion ? 0 : duration
     }
 
-    /// Called as the content shrinks, before it has lost the height: cards
-    /// leave the list, or the room under the last card goes with the speed
-    /// chips. A list scrolled down would be pushed to its new end in one
-    /// frame; room under the content holds it where it is, the scroll driver
-    /// takes it down over `duration`, and the room goes once the list stands
-    /// at its new end.
+    /// Keep AppKit from clamping the clip in one frame as rows leave.
+    /// Release the temporary room once the driver reaches the new end.
     private func keepListInPlaceWhileContentShrinks(over duration: TimeInterval) {
         guard let position = scrollDriver.position else { return }
         // At its top the list has nowhere to be pushed; with room under it

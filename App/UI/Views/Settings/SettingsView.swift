@@ -19,7 +19,7 @@ struct SettingsView: View {
             downloadsTab
                 .environment(\.shatlTabIsShown, selectedTab == .downloads)
                 .tabItem {
-                    Label("settings.tab.downloads", systemImage: "arrow.up.and.down")
+                    Label("settings.tab.downloads", systemImage: "arrow.down")
                 }
                 .tag(SettingsTab.downloads)
 
@@ -32,7 +32,7 @@ struct SettingsView: View {
             appearanceTab
                 .environment(\.shatlTabIsShown, selectedTab == .appearance)
                 .tabItem {
-                    Label("settings.tab.appearance", systemImage: "bubbles.and.sparkles")
+                    Label("settings.tab.appearance", systemImage: "sparkles")
                 }
                 .tag(SettingsTab.appearance)
 
@@ -52,7 +52,7 @@ struct SettingsView: View {
             aboutTab
                 .environment(\.shatlTabIsShown, selectedTab == .about)
                 .tabItem {
-                    Label("settings.tab.about", systemImage: "info.circle")
+                    Label("settings.tab.about", systemImage: "info")
                         .symbolRenderingMode(.hierarchical)
                 }
                 .tag(SettingsTab.about)

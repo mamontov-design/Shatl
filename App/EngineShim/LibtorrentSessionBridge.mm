@@ -90,6 +90,10 @@ static NSString *LTInfoHashString(lt::info_hash_t const& hashes) {
     return LTHexHash(hashes.get_best());
 }
 
+static NSString *LTPartfileName(lt::info_hash_t const& hashes) {
+    return [NSString stringWithFormat:@".%@.parts", LTInfoHashString(hashes)];
+}
+
 static LTArchiveIdentity *LTFullArchiveIdentity(lt::info_hash_t const& hashes) {
     return [[LTArchiveIdentity alloc] initWithV1:hashes.has_v1() ? LTHexHash(hashes.v1) : nil
                                              v2:hashes.has_v2() ? LTHexHash(hashes.v2) : nil];
@@ -397,8 +401,7 @@ static inline void LTSnapshotDiagnosticsLog(NSString *, NSDictionary<NSString *,
         } \
     } while (0)
 
-// Diagnostics alerts exist only while the Debug log is on; Release asks
-// libtorrent for errors and router answers alone.
+// Only diagnostic categories follow the Debug log. Pause receipts stay on.
 #if DEBUG
 #define LT_DIAGNOSTIC_ALERTS_ENABLED (self->_diagnosticAlertsEnabled)
 #else
@@ -709,6 +712,26 @@ static bool LTHasAllSelectedPieces(lt::add_torrent_params const& params, lt::fil
 static bool LTAbsoluteFolderPath(NSString *path) {
     auto const bytes = path.UTF8String;
     return bytes && bytes[0] == '/' && std::strlen(bytes) == [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+
+// Swift checks ownership and pins the destination. Check the exact entry
+// libtorrent will use, including the actual live handle's save path.
+static bool LTPartfileTargetIsSafe(NSString *name, NSString *savePath,
+                                   lt::info_hash_t const& hashes, std::string const& actual) {
+    if (!LTAbsoluteFolderPath(savePath) || ![name isEqualToString:LTPartfileName(hashes)]
+        || actual != LTToStdString(savePath.stringByStandardizingPath)) { return false; }
+    struct stat chosen{}, directory{}, entry{};
+    if (lstat(savePath.UTF8String, &chosen) != 0 || !S_ISDIR(chosen.st_mode)
+        || lstat(actual.c_str(), &directory) != 0 || !S_ISDIR(directory.st_mode)
+        || chosen.st_dev != directory.st_dev || chosen.st_ino != directory.st_ino) { return false; }
+    auto const target = actual + "/" + LTToStdString(name);
+    if (lstat(target.c_str(), &entry) != 0) { return errno == ENOENT; }
+    return S_ISREG(entry.st_mode) && entry.st_nlink == 1 && entry.st_size > 0;
+}
+
+static BOOL LTRejectPartfile(NSError **error) {
+    if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"partfile-unconfirmed"); }
+    return NO;
 }
 
 @implementation LTFirstFolder {
@@ -1101,20 +1124,18 @@ static LTDescriptorBudget LTFitProfileIntoOpenFileLimit(lt::settings_pack const&
     return {connectionsLimit, filePoolSize};
 }
 
-/// Alert categories the session posts. Router answers are posted only while
-/// port forwarding is on; tracker replies, peer connections and listen sockets
-/// only while the log is on, so a quiet session queues no alerts nobody reads.
-/// A Debug build always takes tracker replies: its tracker probe reads the
-/// scrape answers from them, a handful an hour per torrent otherwise.
+/// Every profile needs pause receipts, even with all logging switched off.
+/// Router answers follow port forwarding. Debug also takes tracker replies
+/// for its tracker probe and connection events for the diagnostic log.
 static int LTSessionAlertMask(BOOL diagnostics, BOOL portForwarding) {
-    lt::alert_category_t mask = lt::alert_category::error;
+    lt::alert_category_t mask = lt::alert_category::error | lt::alert_category::status;
     if (portForwarding) {
         mask |= lt::alert_category::port_mapping;
     }
 #if DEBUG
     mask |= lt::alert_category::tracker;
     if (diagnostics) {
-        mask |= lt::alert_category::tracker | lt::alert_category::connect | lt::alert_category::status;
+        mask |= lt::alert_category::connect;
     }
 #else
     (void)diagnostics;
@@ -1407,27 +1428,52 @@ struct LTCompletionCheckpoint {
     Phase phase = ready;
     std::chrono::steady_clock::time_point nextAttempt{};
     int retrySeconds = 1;
+    bool forPause = false;
+};
+
+// libtorrent sends one receipt per actual pause, with no command ID.
+// A native stop_when_ready receipt can precede the user's decision. Keep
+// delivering that verification until the actor explicitly parks the handle.
+struct LTPauseCycle {
+    bool requested = false;
+    bool confirmed = false;
+    bool needsCheckpoint = false;
+    LTTorrentSnapshot *finalSnapshot = nil;
+    lt::time_point resumedAt{};
 };
 
 // The engine actor registers every payload attachment before returning it.
 // A missed close survives the ordinary closing-handle pruning and reattach.
 struct LTWriterReceipt {
     std::string recordID;
+    lt::info_hash_t hashes;
     bool requested = false;
     bool removed = false;
-    bool uncertain = false;
+};
+
+// The deletion receipt can arrive on either side of the writer's close.
+struct LTPartfileRequest {
+    std::string token;
+    std::string recordID;
+    lt::info_hash_t hashes;
 };
 
 @interface LibtorrentSessionBridge () {
     NSURL *_resumeDataDirectoryURL;
     std::unique_ptr<lt::session> _session;
     std::map<std::string, lt::torrent_handle> _handlesByRecordID;
+    // Keep the same record order as the owner map without walking parked
+    // attachments on every tick. A held verification is still being polled.
+    std::set<std::string> _polledRecordIDs;
     std::set<lt::torrent_handle> _restoresAwaitingDecision;
+    std::map<lt::torrent_handle, LTPauseCycle> _pauseCycles;
+    std::set<lt::torrent_handle> _timedOutCheckpoints;
     std::map<lt::torrent_handle, std::shared_ptr<LTFirstV1Completion>> _firstV1Completions;
     // torrent_handle is weak. The last disk job may outlive remove_torrent().
     std::map<std::string, lt::torrent_handle> _closingHandlesByRecordID;
     std::map<lt::torrent_handle, LTWriterReceipt> _payloadWriters;
-    std::set<std::string> _unconfirmedWriterIDs;
+    std::map<lt::torrent_handle, LTPartfileRequest> _pendingPartfiles;
+    std::map<std::string, std::optional<bool>> _partfileResults;
 #if DEBUG
     std::map<std::string, LTTrackerScrapeProbe> _trackerScrapesByRecordID;
 #endif
@@ -1545,8 +1591,48 @@ struct LTWriterReceipt {
                                                    errorMessage:errorMessage];
 }
 
+// All save replies for a handle share one untagged channel. A synchronous
+// session read fences previous async submissions without waiting on disk.
+// Drain before a batch, never between submissions to its pending table.
+- (void)drainCheckpointReplyForHandle:(lt::torrent_handle const&)handle {
+    auto const prior = _completionCheckpoints.find(handle);
+    if (prior != _completionCheckpoints.end()
+        && (prior->second.phase == LTCompletionCheckpoint::requested
+            || prior->second.phase == LTCompletionCheckpoint::discardReply)) {
+        try { (void)handle.flags(); } catch (...) { return; }
+        [self drainAlerts];
+    }
+}
+
+// A lost reply still owns its slot. A check interrupted by Stop has no
+// authoritative piece map. In either case preserve the old file.
+- (BOOL)canCheckpointHandle:(lt::torrent_handle const&)handle {
+    auto const prior = _completionCheckpoints.find(handle);
+    if (prior != _completionCheckpoints.end()
+        && (prior->second.phase == LTCompletionCheckpoint::requested
+            || prior->second.phase == LTCompletionCheckpoint::discardReply)) { return NO; }
+    if (_timedOutCheckpoints.count(handle)) { return NO; }
+    auto const pause = _pauseCycles.find(handle);
+    if (pause == _pauseCycles.end() || !pause->second.requested) { return YES; }
+    if (!pause->second.confirmed) { return NO; }
+    if (auto const last = pause->second.finalSnapshot) {
+        return last.status != LTTorrentRuntimeStatusChecking && last.status != LTTorrentRuntimeStatusError;
+    }
+    try {
+        auto const status = handle.status(lt::status_flags_t{});
+        return !status.errc && status.state != lt::torrent_status::checking_files
+            && status.state != lt::torrent_status::checking_resume_data;
+    } catch (...) {
+        return NO;
+    }
+}
+
 - (void)saveResumeDataForHandle:(lt::torrent_handle const&)handle
                recordIdentifier:(NSString *)recordIdentifier {
+    if (_session && handle.is_valid()) {
+        [self drainCheckpointReplyForHandle:handle];
+        if (![self canCheckpointHandle:handle]) { return; }
+    }
     auto const previous = _completionCheckpoints.find(handle);
     bool const completionWasUnsaved = previous != _completionCheckpoints.end()
         && previous->second.phase != LTCompletionCheckpoint::saved;
@@ -1639,6 +1725,7 @@ struct LTWriterReceipt {
         }
     }
 
+    _timedOutCheckpoints.insert(handle);
     LT_BRIDGE_LOG(
         @"resume.timeout",
         recordIdentifier,
@@ -1727,11 +1814,15 @@ struct LTWriterReceipt {
     lt::session_proxy proxy = _session->abort();
     _session.reset();
     _handlesByRecordID.clear();
+    _polledRecordIDs.clear();
     _restoresAwaitingDecision.clear();
+    _pauseCycles.clear();
+    _timedOutCheckpoints.clear();
     _firstV1Completions.clear();
     _closingHandlesByRecordID.clear();
     _payloadWriters.clear();
-    _unconfirmedWriterIDs.clear();
+    _pendingPartfiles.clear();
+    _partfileResults.clear();
     _magnetMetadataFetchesByToken.clear();
     _queueTrackerHints.clear();
     _queueTrackerCooldowns.clear();
@@ -2334,6 +2425,16 @@ struct LTWriterReceipt {
     return info ? LTFullArchiveIdentity(info->info_hashes()) : nil;
 }
 
+- (NSString *)partfileNameAtPath:(NSString *)path expecting:(LTArchiveIdentity *)identity
+                           error:(NSError * _Nullable __autoreleasing *)error {
+    if (!identity) {
+        if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeArchiveIdentityMismatch, @"archive-identity-mismatch"); }
+        return nil;
+    }
+    auto info = [self readArchiveAtPath:path expecting:identity verifiedCheckpoint:nullptr error:error];
+    return info ? LTPartfileName(info->info_hashes()) : nil;
+}
+
 - (NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
                                                       error:(NSError * _Nullable __autoreleasing *)error {
     return [self inspectTorrentContentsAtPath:torrentFilePath archiveIdentity:nil error:error];
@@ -2478,10 +2579,12 @@ struct LTWriterReceipt {
         return nil;
     }
 
-    self->_handlesByRecordID[LTToStdString(recordIdentifier)] = handle;
-    _payloadWriters[handle] = {LTToStdString(recordIdentifier)};
+    auto const key = LTToStdString(recordIdentifier);
+    self->_handlesByRecordID[key] = handle;
+    _polledRecordIDs.insert(key);
+    _payloadWriters[handle] = {key, torrentInfo->info_hashes()};
     if (completion) { _firstV1Completions[handle] = std::move(completion); }
-    self->_stopAfterDownloadByRecordID[LTToStdString(recordIdentifier)] = stopAfterDownload;
+    self->_stopAfterDownloadByRecordID[key] = stopAfterDownload;
 
     // A fresh add needs the same explicit start kick as restore and start.
     // On external drives, clearing the paused flag in add_torrent_params is not
@@ -2841,7 +2944,8 @@ struct LTWriterReceipt {
 
     auto key = LTToStdString(recordIdentifier);
     self->_handlesByRecordID[key] = handle;
-    _payloadWriters[handle] = {key};
+    if (shouldStart) { _polledRecordIDs.insert(key); }
+    _payloadWriters[handle] = {key, torrentInfo->info_hashes()};
     if (completion) { _firstV1Completions[handle] = std::move(completion); }
     self->_stopAfterDownloadByRecordID[key] = stopAfterDownload;
 
@@ -2857,13 +2961,18 @@ struct LTWriterReceipt {
         handle.resume();
         handle.unset_flags(lt::torrent_flags::paused);
     } else {
-        handle.pause();
-        handle.set_flags(lt::torrent_flags::paused);
+        // Added paused, never active. There is no transition or disk-stop
+        // receipt to wait for. Only this path can start out confirmed.
+        _pauseCycles[handle] = {.confirmed = true};
     }
 
     LTTorrentSnapshot *snapshot = [self snapshotFromHandle:handle
                                           recordIdentifier:recordIdentifier
                                           resumeDataStatus:resumeDataStatus];
+    if (!shouldStart) {
+        _pauseCycles[handle].finalSnapshot = snapshot;
+        _polledRecordIDs.erase(key);
+    }
     [self recordSnapshotStatus:snapshot key:key];
     LT_BRIDGE_LOG(
         @"restore.end",
@@ -2887,6 +2996,10 @@ struct LTWriterReceipt {
         return nil;
     }
     self->_stopAfterDownloadByRecordID[key] = enabled;
+    auto const pause = _pauseCycles.find(iterator->second);
+    if (pause != _pauseCycles.end() && pause->second.finalSnapshot) {
+        return nil;
+    }
     return [self snapshotFromHandle:iterator->second
                   recordIdentifier:recordIdentifier
                   resumeDataStatus:nil];
@@ -2922,6 +3035,77 @@ struct LTWriterReceipt {
     return NO;
 }
 
+- (BOOL)requestPauseWithIdentifier:(NSString *)recordIdentifier
+                             error:(NSError * _Nullable __autoreleasing *)error {
+    auto const owner = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (!_session || owner == _handlesByRecordID.end() || !owner->second.is_valid()) {
+        if (error) *error = LTMakeError(ShatlLibtorrentErrorCodeTorrentNotFound, @"missing-pause-handle");
+        return NO;
+    }
+    [self drainAlerts];
+    auto const& handle = owner->second;
+    auto& pause = _pauseCycles[handle];
+    if (pause.requested) { return YES; }
+    try {
+        // stop_when_ready may have set the flag before its disk receipt.
+        // Join that transition, never treating the flag itself as success.
+        if (!pause.confirmed && !(_restoresAwaitingDecision.count(handle)
+                                && LTFlagEnabled(handle.flags(), lt::torrent_flags::paused))) {
+            handle.pause();
+        }
+        pause.requested = true;
+        return YES;
+    } catch (std::exception const& exception) {
+        if (error) *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
+        return NO;
+    }
+}
+
+- (BOOL)hasPendingPauseForIdentifier:(NSString *)recordIdentifier {
+    auto const owner = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (!_session || owner == _handlesByRecordID.end() || !owner->second.is_valid()) { return NO; }
+    [self drainAlerts];
+    auto const pause = _pauseCycles.find(owner->second);
+    if (pause != _pauseCycles.end() && pause->second.confirmed) { return NO; }
+    return (pause != _pauseCycles.end() && pause->second.requested)
+        || _restoresAwaitingDecision.count(owner->second)
+        || _writeErrorStopByRecordID.count(owner->first);
+}
+
+- (BOOL)isPauseConfirmedForIdentifier:(NSString *)recordIdentifier {
+    auto const owner = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+    if (!_session || owner == _handlesByRecordID.end() || !owner->second.is_valid()) { return NO; }
+    [self drainAlerts];
+    auto const pause = _pauseCycles.find(owner->second);
+    return pause != _pauseCycles.end() && pause->second.confirmed;
+}
+
+- (BOOL)canResumePausedTorrentWithIdentifier:(NSString *)recordIdentifier
+                                   savePath:(NSString *)savePath
+                  expectsCompletedSelection:(BOOL)expectsCompletedSelection {
+    if (![self isPauseConfirmedForIdentifier:recordIdentifier]) { return NO; }
+    auto const& owner = *_handlesByRecordID.find(LTToStdString(recordIdentifier));
+    auto const& pause = _pauseCycles.at(owner.second);
+    if (!pause.requested || _writeErrorStopByRecordID.count(owner.first)) { return NO; }
+    if (pause.finalSnapshot.status == LTTorrentRuntimeStatusChecking
+        || pause.finalSnapshot.status == LTTorrentRuntimeStatusError) { return NO; }
+    if (_restoresAwaitingDecision.count(owner.second)
+        && !(pause.finalSnapshot.verifiedRestoreReady && pause.finalSnapshot.status == LTTorrentRuntimeStatusSeeding)) {
+        return NO;
+    }
+    try {
+        auto const status = owner.second.status(lt::torrent_handle::query_save_path);
+        return !status.errc && LTFlagEnabled(status.flags, lt::torrent_flags::paused)
+            && !LTFlagEnabled(status.flags, lt::torrent_flags::stop_when_ready)
+            && status.save_path == LTToStdString(savePath.stringByStandardizingPath)
+            && (status.state == lt::torrent_status::downloading || status.state == lt::torrent_status::finished
+                || status.state == lt::torrent_status::seeding)
+            && status.is_finished == bool(expectsCompletedSelection);
+    } catch (...) {
+        return NO;
+    }
+}
+
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier
                              error:(NSError * _Nullable __autoreleasing *)error {
     auto startedAt = std::chrono::steady_clock::now();
@@ -2935,6 +3119,27 @@ struct LTWriterReceipt {
         return NO;
     }
 
+    // No second transfer may start while the previous disk receipt could
+    // still arrive. Resuming retires exactly this handle's confirmed cycle.
+    if ([self hasPendingPauseForIdentifier:recordIdentifier]) {
+        if (error) *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, @"pause-pending");
+        return NO;
+    }
+    auto const pause = _pauseCycles.find(iterator->second);
+    if (pause != _pauseCycles.end()) {
+        auto const last = pause->second.finalSnapshot;
+        if (last.status == LTTorrentRuntimeStatusCompleted
+            || (last.verifiedRestoreReady && last.status == LTTorrentRuntimeStatusSeeding)) {
+            _stopAfterDownloadByRecordID[iterator->first] = false;
+        }
+        auto const save = _completionCheckpoints.find(iterator->second);
+        if (save != _completionCheckpoints.end() && save->second.forPause) {
+            [self cancelCompletionCheckpoint:iterator->second];
+        }
+        pause->second = {.resumedAt = lt::clock_type::now()};
+    }
+    _lastSnapshotStatusByRecordID.erase(iterator->first);
+
     // A torrent libtorrent stopped with an error stays stopped until the
     // error is cleared; "Повторить" may reach a handle that was kept. One
     // the disk refused a write to also leaves upload mode, or it would seed
@@ -2946,6 +3151,7 @@ struct LTWriterReceipt {
     self->_writeErrorStopByRecordID.erase(iterator->first);
     iterator->second.unset_flags(lt::torrent_flags::paused);
     iterator->second.resume();
+    _polledRecordIDs.insert(iterator->first);
     LT_BRIDGE_LOG(
         @"start.end",
         recordIdentifier,
@@ -2968,7 +3174,17 @@ struct LTWriterReceipt {
         return NO;
     }
 
+    auto const pause = _pauseCycles.find(iterator->second);
+    if (pause != _pauseCycles.end()) {
+        // An initially paused attachment also gets one new observation.
+        // Rechecking it does not grant permission to transfer.
+        if (pause->second.finalSnapshot) { pause->second.requested = true; }
+        pause->second.finalSnapshot = nil;
+        pause->second.needsCheckpoint = false;
+        [self cancelCompletionCheckpoint:iterator->second];
+    }
     iterator->second.force_recheck();
+    _polledRecordIDs.insert(iterator->first);
     LT_BRIDGE_LOG(
         @"recheck.end",
         recordIdentifier,
@@ -2976,6 +3192,48 @@ struct LTWriterReceipt {
         YES
     );
     return YES;
+}
+
+- (void)requestPausedCheckpointWithIdentifier:(NSString *)recordIdentifier {
+    if (![self isPauseConfirmedForIdentifier:recordIdentifier]) { return; }
+    auto const& owner = *_handlesByRecordID.find(LTToStdString(recordIdentifier));
+    auto const& handle = owner.second;
+    auto& pause = _pauseCycles.at(handle);
+    [self drainCheckpointReplyForHandle:handle];
+    if (!pause.requested || pause.needsCheckpoint) { return; }
+    if (![self canCheckpointHandle:handle]) {
+        // A late reply may still arrive before quit. Only a settled pause
+        // can be retried then, never an interrupted verification.
+        pause.needsCheckpoint = pause.finalSnapshot
+            && pause.finalSnapshot.status != LTTorrentRuntimeStatusChecking
+            && pause.finalSnapshot.status != LTTorrentRuntimeStatusError;
+        return;
+    }
+    auto& save = _completionCheckpoints.try_emplace(handle, owner.first).first->second;
+    if (save.forPause && save.phase == LTCompletionCheckpoint::saved) { return; }
+    pause.needsCheckpoint = true;
+    save.forPause = true;
+    save.phase = LTCompletionCheckpoint::ready;
+    try {
+        handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        save.phase = LTCompletionCheckpoint::requested;
+    } catch (...) {
+        // Keep the last installed map and let the final batch retry.
+    }
+}
+
+- (NSArray<NSString *> *)pendingPausedCheckpointIdentifiers {
+    if (!_session) { return @[]; }
+    [self drainAlerts];
+    NSMutableArray<NSString *> *pending = [NSMutableArray array];
+    for (auto const& [handle, pause] : _pauseCycles) {
+        if (!pause.needsCheckpoint) { continue; }
+        auto const writer = _payloadWriters.find(handle);
+        if (writer != _payloadWriters.end() && !writer->second.requested) {
+            [pending addObject:LTToNSString(writer->second.recordID)];
+        }
+    }
+    return pending;
 }
 
 - (NSArray<LTResumeCheckpoint *> *)checkpointTorrentsWithIdentifiers:(NSArray<NSString *> *)recordIdentifiers
@@ -2997,6 +3255,11 @@ struct LTWriterReceipt {
 
     NSMutableArray<LTResumeCheckpoint *> *results = [[NSMutableArray alloc] init];
     std::map<std::string, lt::torrent_handle> pending;
+    for (NSString *recordIdentifier in recordIdentifiers) {
+        auto const owner = _handlesByRecordID.find(LTToStdString(recordIdentifier));
+        if (owner != _handlesByRecordID.end()) { [self drainCheckpointReplyForHandle:owner->second]; }
+    }
+    [self drainAlerts];
 
     for (NSString *recordIdentifier in recordIdentifiers) {
         auto key = LTToStdString(recordIdentifier);
@@ -3009,6 +3272,20 @@ struct LTWriterReceipt {
             continue;
         }
 
+        if (pending.count(key)) { continue; }
+        if (![self canCheckpointHandle:iterator->second]) {
+            [results addObject:[self checkpointResultForRecordIdentifier:recordIdentifier
+                                                                  status:@"failed"
+                                                            errorMessage:@"checkpoint-unavailable"]];
+            continue;
+        }
+        auto const previous = _completionCheckpoints.find(iterator->second);
+        if (previous != _completionCheckpoints.end() && previous->second.forPause
+            && previous->second.phase == LTCompletionCheckpoint::saved) {
+            [results addObject:[self checkpointResultForRecordIdentifier:recordIdentifier
+                                                                  status:@"saved" errorMessage:nil]];
+            continue;
+        }
         try {
             [self cancelCompletionCheckpoint:iterator->second];
             iterator->second.save_resume_data();
@@ -3080,6 +3357,13 @@ struct LTWriterReceipt {
                         break;
                     }
 
+                    auto const pause = _pauseCycles.find(iterator->second);
+                    if (pause != _pauseCycles.end() && pause->second.needsCheckpoint) {
+                        pause->second.needsCheckpoint = false;
+                        auto& save = _completionCheckpoints.try_emplace(iterator->second, iterator->first).first->second;
+                        save.phase = LTCompletionCheckpoint::saved;
+                        save.forPause = true;
+                    }
                     [results addObject:[self checkpointResultForRecordIdentifier:recordIdentifier
                                                                           status:@"saved"
                                                                     errorMessage:nil]];
@@ -3123,6 +3407,7 @@ struct LTWriterReceipt {
     }
 
     for (auto const& entry : pending) {
+        _timedOutCheckpoints.insert(entry.second);
         NSString *recordIdentifier = LTToNSString(entry.first);
         [results addObject:[self checkpointResultForRecordIdentifier:recordIdentifier
                                                               status:@"timed-out"
@@ -3155,10 +3440,6 @@ struct LTWriterReceipt {
     auto const writer = _payloadWriters.find(handle);
     if (writer == _payloadWriters.end() || !writer->second.requested || handle.is_valid()) { return; }
     if (!writer->second.removed) { return; }
-    if (writer->second.uncertain) {
-        // A confirmed close with a known error vetoes only this ID.
-        _unconfirmedWriterIDs.insert(writer->second.recordID);
-    }
     _payloadWriters.erase(writer);
 }
 
@@ -3178,14 +3459,6 @@ struct LTWriterReceipt {
     NSMutableSet<NSString *> *pending = [NSMutableSet set];
     for (auto const& entry : _payloadWriters) { [pending addObject:LTToNSString(entry.second.recordID)]; }
     return pending.allObjects;
-}
-
-- (NSArray<NSString *> *)unreleasedPayloadIdentifiers {
-    NSArray<NSString *> *pending = [self unresolvedPayloadWriterIdentifiers];
-    if (!pending || _unconfirmedWriterIDs.empty()) { return pending; }
-    NSMutableSet<NSString *> *vetoes = [NSMutableSet setWithArray:pending];
-    for (auto const& key : _unconfirmedWriterIDs) { [vetoes addObject:LTToNSString(key)]; }
-    return vetoes.allObjects;
 }
 
 - (NSArray<NSString *> *)closingTorrentIdentifiers {
@@ -3208,16 +3481,162 @@ struct LTWriterReceipt {
 
 - (BOOL)removeTorrentWithIdentifier:(NSString *)recordIdentifier
                               error:(NSError * _Nullable __autoreleasing *)error {
-    return [self detachTorrent:recordIdentifier checkpoint:YES error:error];
+    return [self detachTorrent:recordIdentifier checkpoint:YES partfileRequest:nil error:error];
 }
 
 - (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
                                    error:(NSError * _Nullable __autoreleasing *)error {
-    return [self detachTorrent:recordIdentifier checkpoint:NO error:error];
+    return [self detachTorrent:recordIdentifier checkpoint:NO partfileRequest:nil error:error];
+}
+
+// An expired writer can still lack its close receipt. Keep its original
+// hashes available even when this download is attached under another ID.
+- (BOOL)hasConflictingPartfileOwner:(std::string const&)key
+                             hashes:(lt::info_hash_t const&)hashes
+                          excluding:(lt::torrent_handle const&)owner {
+    auto conflicts = [&](auto const& other) {
+        return other.recordID == key || LTInfoHashesOverlap(other.hashes, hashes)
+            || other.hashes.get_best() == hashes.get_best();
+    };
+    for (auto const& [handle, writer] : _payloadWriters) {
+        if (handle != owner && conflicts(writer)) { return YES; }
+    }
+    for (auto const& pending : _pendingPartfiles) {
+        if (conflicts(pending.second)) { return YES; }
+    }
+    return NO;
+}
+
+- (BOOL)submitRemovalForHandle:(lt::torrent_handle const&)handle
+                      recordID:(std::string const&)key
+               partfileRequest:(NSUUID *)request
+                         error:(NSError **)error {
+    auto& writer = _payloadWriters.try_emplace(handle, LTWriterReceipt{key, {}}).first->second;
+    if (request) {
+        auto const token = LTToStdString(request.UUIDString);
+        if (_partfileResults.contains(token) || _pendingPartfiles.contains(handle)) {
+            return LTRejectPartfile(error);
+        }
+        _pendingPartfiles.emplace(handle, LTPartfileRequest{token, key, writer.hashes});
+        _partfileResults.emplace(token, std::nullopt);
+    }
+    _closingHandlesByRecordID.emplace(key, handle);
+    writer.requested = true;
+    try {
+        if (request) {
+            _session->remove_torrent(handle, lt::session_handle::delete_partfile);
+        } else {
+            _session->remove_torrent(handle);
+        }
+    } catch (std::exception const& exception) {
+        writer.requested = false;
+        _closingHandlesByRecordID.erase(key);
+        if (request) { [self forgetPartfileRequest:request]; }
+        if (error) { *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what())); }
+        return NO;
+    }
+    return YES;
+}
+
+- (BOOL)removeColdPartfileWithIdentifier:(NSString *)recordIdentifier
+                          torrentFilePath:(NSString *)path
+                          archiveIdentity:(LTArchiveIdentity *)identity
+                             partfileName:(NSString *)name
+                                 savePath:(NSString *)savePath
+                                  request:(NSUUID *)request
+                                    error:(NSError * _Nullable __autoreleasing *)error {
+    // Never boot networking for cleanup or allow a checkpoint to supply peers,
+    // file mappings, flags or the destination.
+    if (!_session || !request || !identity || !recordIdentifier.length || !LTAbsoluteFolderPath(savePath)
+        || (identity.checkpointID && ![identity.checkpointID.UUIDString isEqualToString:recordIdentifier])
+        || _partfileResults.contains(LTToStdString(request.UUIDString))) {
+        return LTRejectPartfile(error);
+    }
+    auto info = [self readArchiveAtPath:path expecting:identity verifiedCheckpoint:nullptr error:error];
+    if (!info) { return NO; }
+    auto const hashes = info->info_hashes();
+    auto const key = LTToStdString(recordIdentifier);
+    lt::torrent_handle handle;
+    try {
+        [self drainAlerts];
+        [self pruneClosingHandles];
+        if (_handlesByRecordID.contains(key) || _closingHandlesByRecordID.contains(key)
+            || [self hasConflictingPartfileOwner:key hashes:hashes excluding:handle]
+            || (hashes.has_v1() && _session->find_torrent(hashes.v1).is_valid())
+            || (hashes.has_v2() && _session->find_torrent(hashes.v2).is_valid())) {
+            return LTRejectPartfile(error);
+        }
+
+        // In 2.0.14 even a paused torrent can supply bootstrap nodes to the
+        // session. Drain all three lists from this verified metadata object.
+        (void)info->_internal_drain();
+        if (!info->trackers().empty() || !info->web_seeds().empty() || !info->nodes().empty()) {
+            return LTRejectPartfile(error);
+        }
+        lt::add_torrent_params params;
+        params.ti = std::move(info);
+        params.save_path = LTToStdString(savePath.stringByStandardizingPath);
+        params.flags = lt::torrent_flags::paused | lt::torrent_flags::duplicate_is_error
+            | lt::torrent_flags::no_verify_files | lt::torrent_flags::disable_dht
+            | lt::torrent_flags::disable_lsd | lt::torrent_flags::disable_pex
+            | lt::torrent_flags::override_trackers | lt::torrent_flags::override_web_seeds
+            | lt::torrent_flags::apply_ip_filter;
+        if (!LTPartfileTargetIsSafe(name, savePath, hashes, params.save_path)) { return LTRejectPartfile(error); }
+        lt::error_code ec;
+        handle = _session->add_torrent(params, ec);
+        if (ec || !handle.is_valid() || _payloadWriters.contains(handle)) { return LTRejectPartfile(error); }
+    } catch (std::exception const&) {
+        return LTRejectPartfile(error);
+    }
+
+    // This handle never enters the lists used by Start, polling or checkpoints.
+    // Even a failed cleanup must close through the ordinary writer barrier.
+    _payloadWriters.emplace(handle, LTWriterReceipt{key, hashes});
+    bool eligible = false;
+    try {
+        auto const status = handle.status(lt::torrent_handle::query_save_path);
+        eligible = status.info_hashes == hashes && LTFlagEnabled(status.flags, lt::torrent_flags::paused)
+            && !LTFlagEnabled(status.flags, lt::torrent_flags::auto_managed)
+            && LTPartfileTargetIsSafe(name, savePath, hashes, status.save_path);
+    } catch (std::exception const&) {
+        // Only plain removal is allowed if the attachment cannot be verified.
+    }
+    if (eligible && [self submitRemovalForHandle:handle recordID:key partfileRequest:request error:error]) { return YES; }
+    [self submitRemovalForHandle:handle recordID:key partfileRequest:nil error:nullptr];
+    return eligible ? NO : LTRejectPartfile(error);
+}
+
+- (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
+                         deletingPartfile:(NSString *)name
+                                 savePath:(NSString *)savePath
+                                  request:(NSUUID *)request
+                                    error:(NSError * _Nullable __autoreleasing *)error {
+    auto const key = LTToStdString(recordIdentifier);
+    auto const owner = _handlesByRecordID.find(key);
+    if (!request || !_session || owner == _handlesByRecordID.end() || !owner->second.is_valid()) {
+        return LTRejectPartfile(error);
+    }
+    auto const& handle = owner->second;
+    auto const writer = _payloadWriters.find(handle);
+    if (writer == _payloadWriters.end() || writer->second.recordID != key || writer->second.requested
+        || [self hasConflictingPartfileOwner:key hashes:writer->second.hashes excluding:handle]) {
+        return LTRejectPartfile(error);
+    }
+    try {
+        auto const status = handle.status(lt::torrent_handle::query_save_path);
+        if (status.info_hashes != writer->second.hashes
+            || !LTPartfileTargetIsSafe(name, savePath, status.info_hashes, status.save_path)) {
+            return LTRejectPartfile(error);
+        }
+    } catch (std::exception const&) {
+        return LTRejectPartfile(error);
+    }
+    return [self detachTorrent:recordIdentifier checkpoint:NO partfileRequest:request error:error];
 }
 
 - (BOOL)detachTorrent:(NSString *)recordIdentifier
             checkpoint:(BOOL)checkpoint
+       partfileRequest:(NSUUID *)request
                  error:(NSError * _Nullable __autoreleasing *)error {
     auto startedAt = std::chrono::steady_clock::now();
     LT_BRIDGE_LOG(@"remove.begin", recordIdentifier, nil, YES);
@@ -3236,24 +3655,12 @@ struct LTWriterReceipt {
     }
 
     LT_BRIDGE_LOG(@"remove.session-call", recordIdentifier, nil, YES);
-    // No `delete_files`: libtorrent never deletes payload in Shatl.
-    _closingHandlesByRecordID.emplace(key, iterator->second);
-    auto& writer = _payloadWriters.try_emplace(iterator->second, LTWriterReceipt{key, false, false, true}).first->second;
-    writer.requested = true;
-    try {
-        self->_session->remove_torrent(iterator->second);
-    } catch (std::exception const& exception) {
-        writer.requested = false;
-        writer.uncertain = true;
-        _closingHandlesByRecordID.erase(key);
-        if (error != nullptr) {
-            *error = LTMakeError(ShatlLibtorrentErrorCodeEngineFailure, LTToNSString(exception.what()));
-        }
-        return NO;
-    }
+    if (![self submitRemovalForHandle:iterator->second recordID:key partfileRequest:request error:error]) { return NO; }
     self->_restoresAwaitingDecision.erase(iterator->second);
     _completionCheckpoints.erase(iterator->second);
     _firstV1Completions.erase(iterator->second);
+    [self forgetPauseForHandle:iterator->second];
+    _polledRecordIDs.erase(key);
     self->_handlesByRecordID.erase(iterator);
     self->_stopAfterDownloadByRecordID.erase(key);
     self->_lastSnapshotStatusByRecordID.erase(key);
@@ -3286,8 +3693,7 @@ struct LTWriterReceipt {
         _peerEventsWindowStartedAt = std::chrono::steady_clock::now();
     }
 #endif
-    // Read every tick: a file error arrives only as an alert. A quiet
-    // session posts errors alone, so the queue is mostly empty.
+    // Status receipts and file errors are shared with every other reader.
     std::vector<lt::alert *> alerts;
     _session->pop_alerts(&alerts);
     [self noteAlerts:alerts];
@@ -3403,6 +3809,9 @@ struct LTWriterReceipt {
     if (owner == _handlesByRecordID.end()) { return; }
     auto const& handle = owner->second;
     if (snapshot.verifiedRestoreReady) { return; }
+    auto const pause = _pauseCycles.find(handle);
+    if (_timedOutCheckpoints.count(handle)
+        || (pause != _pauseCycles.end() && pause->second.requested && pause->second.confirmed)) { return; }
     if (snapshot.status != LTTorrentRuntimeStatusSeeding) {
         auto const previous = _completionCheckpoints.find(handle);
         if (snapshot.status != LTTorrentRuntimeStatusChecking || (previous != _completionCheckpoints.end()
@@ -3419,6 +3828,7 @@ struct LTWriterReceipt {
     try {
         // Metadata lets the response validate selected piece ranges without a
         // second synchronous handle call. The archive already stores it.
+        save.forPause = false;
         handle.save_resume_data(lt::torrent_handle::save_info_dict);
         save.phase = LTCompletionCheckpoint::requested;
     } catch (...) {
@@ -3430,10 +3840,11 @@ struct LTWriterReceipt {
     auto *reply = lt::alert_cast<lt::save_resume_data_alert>(alert);
     auto const *failure = lt::alert_cast<lt::save_resume_data_failed_alert>(alert);
     if (!reply && !failure) { return false; }
-    // Only the live request asked for save_info_dict. Even a late success
-    // from an earlier timed-out batch remains distinguishable.
-    if (reply && !reply->params.ti) { return false; }
     auto const& handle = reply ? reply->handle : failure->handle;
+    // A timed-out batch retains its reply slot. No newer save can use it.
+    if (_timedOutCheckpoints.erase(handle)) { return true; }
+    // Only the asynchronous completion and pause saves ask for metadata.
+    if (reply && !reply->params.ti) { return false; }
     auto it = _completionCheckpoints.find(handle);
     if (it == _completionCheckpoints.end()) { return reply != nullptr; }
     auto& save = it->second;
@@ -3449,42 +3860,84 @@ struct LTWriterReceipt {
         _completionCheckpoints.erase(it);
         return true;
     }
-    if (reply && LTHasAllSelectedPieces(reply->params, reply->params.ti->files())) {
+    auto const pause = _pauseCycles.find(handle);
+    if (save.forPause && (pause == _pauseCycles.end() || !pause->second.needsCheckpoint)) { return true; }
+    if (reply && (save.forPause || LTHasAllSelectedPieces(reply->params, reply->params.ti->files()))) {
         reply->params.ti.reset();
         if ([self persistResumeDataFromParams:reply->params forRecordIdentifier:LTToNSString(save.recordID) error:nullptr]) {
             save.phase = LTCompletionCheckpoint::saved;
+            if (save.forPause) { pause->second.needsCheckpoint = false; }
         }
     }
     return true;
 }
 
-- (void)noteAlerts:(std::vector<lt::alert *>&)alerts {
-    // All consumers report through here before removing their own replies.
-    // In 2.0.14 the removal receipt is unconditional, including in a quiet
-    // session. File, torrent and queue-loss errors use the existing error mask.
-    std::vector<lt::torrent_handle> closed;
-    for (lt::alert *alert : alerts) {
-        if (lt::alert_cast<lt::alerts_dropped_alert>(alert)) {
-            for (auto& entry : _payloadWriters) { entry.second.uncertain = true; }
-        } else if (auto *removed = lt::alert_cast<lt::torrent_removed_alert>(alert)) {
-            auto writer = _payloadWriters.find(removed->handle);
-            if (writer != _payloadWriters.end() && writer->second.requested) {
-                writer->second.removed = true;
-                closed.push_back(removed->handle);
-            }
-        } else if (auto *file = lt::alert_cast<lt::file_error_alert>(alert)) {
-            auto writer = _payloadWriters.find(file->handle);
-            if (writer != _payloadWriters.end()) { writer->second.uncertain = true; }
-        } else if (auto *error = lt::alert_cast<lt::torrent_error_alert>(alert)) {
-            auto writer = _payloadWriters.find(error->handle);
-            if (writer != _payloadWriters.end()) { writer->second.uncertain = true; }
-        }
+- (void)forgetPauseForHandle:(lt::torrent_handle const&)handle {
+    _pauseCycles.erase(handle);
+    _timedOutCheckpoints.erase(handle);
+}
+
+- (void)notePauseAlerts:(std::vector<lt::alert *> const&)alerts {
+    for (auto const *alert : alerts) {
+        auto const *paused = lt::alert_cast<lt::torrent_paused_alert>(alert);
+        if (!paused) { continue; }
+        auto const writer = _payloadWriters.find(paused->handle);
+        if (writer == _payloadWriters.end() || writer->second.requested) { continue; }
+        auto const owner = _handlesByRecordID.find(writer->second.recordID);
+        if (owner == _handlesByRecordID.end() || owner->second != paused->handle) { continue; }
+        auto& pause = _pauseCycles[paused->handle];
+        if (paused->timestamp() >= pause.resumedAt) { pause.confirmed = true; }
     }
-    // Process the whole batch, including a possible trailing loss report,
-    // before retiring even a handle already pruned by ordinary Stop.
-    for (auto const& handle : closed) { [self retireWriterIfClosed:handle]; }
+}
+
+- (void)notePartfileAlerts:(std::vector<lt::alert *> const&)alerts {
+    if (_pendingPartfiles.empty()) { return; }
+    for (lt::alert *alert : alerts) {
+        auto const *deleted = lt::alert_cast<lt::torrent_deleted_alert>(alert);
+        auto const *failed = lt::alert_cast<lt::torrent_delete_failed_alert>(alert);
+        if (!deleted && !failed) { continue; }
+        // Weak ownership survives expiry. A late reply from an older handle
+        // must never resolve a new request for the same record or hashes.
+        auto const pending = _pendingPartfiles.find(deleted ? deleted->handle : failed->handle);
+        if (pending == _pendingPartfiles.end()) { continue; }
+        _partfileResults.at(pending->second.token) = deleted || LTPOSIXErrorCode(failed->error) == ENOENT;
+        _pendingPartfiles.erase(pending);
+    }
+}
+
+- (NSNumber *)takePartfileResultForRequest:(NSUUID *)request {
+    if (!_session) { return nil; }
+    auto const result = _partfileResults.find(LTToStdString(request.UUIDString));
+    if (result == _partfileResults.end()) { return nil; }
+    if (!result->second.has_value()) { [self drainAlerts]; }
+    if (!result->second.has_value()) { return nil; }
+    BOOL const success = *result->second;
+    _partfileResults.erase(result);
+    return @(success);
+}
+
+- (void)forgetPartfileRequest:(NSUUID *)request {
+    auto const token = LTToStdString(request.UUIDString);
+    _partfileResults.erase(token);
+    std::erase_if(_pendingPartfiles, [&](auto const& entry) { return entry.second.token == token; });
+}
+
+- (void)noteAlerts:(std::vector<lt::alert *>&)alerts {
+    // Every consumer sees the same close receipts here. An earlier I/O
+    // error or a dropped alert cannot invalidate a matching receipt.
+    // If that receipt itself is lost, the writer stays pending.
+    for (lt::alert *alert : alerts) {
+        auto *removed = lt::alert_cast<lt::torrent_removed_alert>(alert);
+        if (!removed) { continue; }
+        auto writer = _payloadWriters.find(removed->handle);
+        if (writer == _payloadWriters.end() || !writer->second.requested) { continue; }
+        writer->second.removed = true;
+        [self retireWriterIfClosed:removed->handle];
+    }
+    [self notePauseAlerts:alerts];
     [self noteQueueTrackerHintAlerts:alerts];
     [self noteFileErrorAlerts:alerts];
+    [self notePartfileAlerts:alerts];
     [self notePortMappingAlerts:alerts];
 #if DEBUG
     [self noteTrackerScrapeAlerts:alerts];
@@ -3987,7 +4440,8 @@ struct LTWriterReceipt {
         @{
             @"source": @"active",
             @"tickID": [NSString stringWithFormat:@"%llu", static_cast<unsigned long long>(tickID)],
-            @"handleCount": [NSString stringWithFormat:@"%lu", static_cast<unsigned long>(self->_handlesByRecordID.size())]
+            @"handleCount": [NSString stringWithFormat:@"%lu", static_cast<unsigned long>(self->_handlesByRecordID.size())],
+            @"pollCount": [NSString stringWithFormat:@"%lu", static_cast<unsigned long>(_polledRecordIDs.size())]
         },
         YES
     );
@@ -3995,12 +4449,17 @@ struct LTWriterReceipt {
     NSMutableArray<LTTorrentSnapshot *> *snapshots = [[NSMutableArray alloc] init];
     NSUInteger handleIndex = 0;
 
-    for (auto const& entry : self->_handlesByRecordID) {
-        if (!entry.second.is_valid()) {
+    for (auto next = _polledRecordIDs.begin(); next != _polledRecordIDs.end();) {
+        // The final snapshot can erase this ID. Advance before building it.
+        auto const current = next++;
+        auto const owner = _handlesByRecordID.find(*current);
+        if (owner == _handlesByRecordID.end() || !owner->second.is_valid()) {
+            _polledRecordIDs.erase(current);
             handleIndex += 1;
             continue;
         }
 
+        auto const& entry = *owner;
         NSString *recordIdentifier = LTToNSString(entry.first);
         LTTorrentSnapshot *snapshot = [self snapshotFromHandle:entry.second
                                               recordIdentifier:recordIdentifier
@@ -4058,6 +4517,12 @@ struct LTWriterReceipt {
             continue;
         }
 
+        auto const pause = _pauseCycles.find(iterator->second);
+        if (pause != _pauseCycles.end() && pause->second.finalSnapshot) {
+            [snapshots addObject:pause->second.finalSnapshot];
+            handleIndex += 1;
+            continue;
+        }
         LTTorrentSnapshot *snapshot = [self snapshotFromHandle:iterator->second
                                               recordIdentifier:recordIdentifier
                                               resumeDataStatus:nil
@@ -4112,7 +4577,7 @@ struct LTWriterReceipt {
         && self->_stopAfterDownloadByRecordID[recordKey]
         && !LTFlagEnabled(status.flags, lt::torrent_flags::paused)) {
         handleIterator->second.pause();
-        handleIterator->second.set_flags(lt::torrent_flags::paused);
+        _pauseCycles[handle].requested = true;
         // Auto-stop is a one-shot rule applied when a download completes.
         // After it fires, the user can manually start the finished torrent
         // for seeding without triggering another immediate pause.
@@ -4207,6 +4672,13 @@ struct LTWriterReceipt {
         auto const completion = _firstV1Completions.find(handle);
         snapshot.hasUsefulDownloadPayload = LTHasUsefulDownloadPayload(status, runtimeStatus, heldForVerification,
             completion == _firstV1Completions.end() ? nullptr : completion->second.get());
+    }
+    // Freeze only a requested, confirmed pause. A native verification hold
+    // keeps reporting its result until the actor decides what to do with it.
+    auto const pause = _pauseCycles.find(handle);
+    if (pause != _pauseCycles.end() && pause->second.requested && pause->second.confirmed) {
+        pause->second.finalSnapshot = snapshot;
+        _polledRecordIDs.erase(recordKey);
     }
     return snapshot;
 }

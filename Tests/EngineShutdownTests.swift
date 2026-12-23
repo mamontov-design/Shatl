@@ -88,7 +88,7 @@ final class EngineShutdownTests: XCTestCase {
         XCTAssertEqual(cold.snapshot?.torrents.map(\.status), [.downloading, .downloading])
     }
 
-    func testLateDetachErrorDoesNotChangeTheCompletedRowOrDetachAnotherAfterShutdown() async throws {
+    func testLatePauseErrorDoesNotChangeTheCompletedRowOrPauseAnotherAfterShutdown() async throws {
         let engine = FakeTorrentEngine()
         let rows = ["first", "second"].map { makeTestRecord(infoHash: $0, progress: 0.9, stopAfterDownload: true) }
         let writer = ControllableSessionDataWriter()
@@ -99,25 +99,27 @@ final class EngineShutdownTests: XCTestCase {
         await engine.enqueueActiveSnapshots(rows.map {
             EngineTorrentSnapshot(id: $0.id, status: .completed, progress: 1, metrics: $0.metrics, errorState: nil)
         })
-        await engine.setNextRemoveSuspended(true)
-        await engine.failNextDetachKeepingHandle()
+        await engine.setNextPauseSuspended(true)
+        await engine.failNextPauseKeepingHandle()
         let poll = Task { await store.refreshActiveSnapshotsForTesting() }
         addTeardownBlock {
-            await engine.setNextRemoveSuspended(false)
+            await engine.setNextPauseSuspended(false)
             await poll.value
             await store.finishTermination()
             try? FileManager.default.removeItem(at: root)
         }
         let reached = await waitForAsyncCondition(timeoutNanoseconds: 3_000_000_000) {
-            await engine.recordedRemoveCalls().count == 1 && writer.writeCount > 0
+            await engine.recordedPauseCalls().count == 1 && writer.writeCount > 0
         }
-        guard reached else { return XCTFail("Expected two saved completions and one pending detach") }
+        guard reached else { return XCTFail("Expected two saved completions and one pending pause") }
         await store.finishTermination()
         let atQuit = try RestoreArtifactSample(bundle.directories.sessionSnapshotURL)
-        await engine.setNextRemoveSuspended(false)
+        await engine.setNextPauseSuspended(false)
         await poll.value
-        let calls = await engine.recordedRemoveCalls()
+        let calls = await engine.recordedPauseCalls()
         XCTAssertEqual(calls.count, 1)
+        let removals = await engine.recordedRemoveCalls()
+        XCTAssertTrue(removals.isEmpty)
         XCTAssertEqual(rows.map { store.torrentRecord(for: $0.id)?.status }, [.completed, .completed])
         XCTAssertEqual(try RestoreArtifactSample(bundle.directories.sessionSnapshotURL), atQuit)
     }

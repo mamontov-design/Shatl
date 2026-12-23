@@ -48,10 +48,10 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   attempt. `AppStore.StopFeedback` schedules one shared wakeup for the next
   outstanding deadline. Keep the current status for the first 300 ms, then
   show “Stopping…” in the status line through `TorrentRowInputs`. Show the
-  final status when the transfer confirms the detach. Cancelling a waiting
+  final status when the transfer confirms its pause or fallback closure. Cancelling a waiting
   place only needs its saved result. The inline message takes over from the
   temporary title when the installed list is unknown.
-  If the detach failed after the Stop was saved, `TorrentCardView` offers
+  If neither was confirmed after the Stop was saved, `TorrentCardView` offers
   one retry for that handle. Keep the card out of selection, reserve the
   occupied queue slot and never turn this retry into Start. Preserve Stop
   across recovery of a missing folder. See [session saves](#session-saves).
@@ -266,12 +266,17 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   holds the previous content height at the first layout. This keeps AppKit
   from clamping the clip before the driver sees the removal. The usual
   spring and temporary room then carry the viewport to the new end, even
-  when all remaining cards fit. When the side chips appear at the end, the
-  driver takes it down to the new end, so the last card stays clear of them.
-  If the padding shrinks during that move, register one cleanup for the
-  temporary room. Keep it when the target changes again. Finishing the move,
-  interrupting it or reaching the existing deadline releases the room once.
-  The cleanup uses the existing driver and adds no timer or frame callback.
+  when all remaining cards fit. Keep one cleanup for the temporary room
+  across changes of target. Finishing the move, interrupting it or reaching
+  the existing deadline releases the room once.
+
+- The scrolling document always ends with an 8 pt card gap, the 27 pt
+  chip height and the platform edge inset. This totals 41 pt on macOS 27
+  and 47 pt on macOS 26. The scroll driver uses this margin to bring an
+  expanding card into view. The full clip still counts for visible numeric
+  updates. The viewport has no subscription to speed or panel visibility.
+  Showing, hiding or resizing the floating controls leaves the document
+  height and reading position unchanged, including during card removal.
 
 - In Debug and Release the list attaches `TorrentRowUpdateConductor` to
   the AppKit clip through `TorrentListScrollSpeedometer` and
@@ -306,8 +311,19 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
 - Arrow keys do not select cards. Every step drew the whole list anew, and
   with 15 active downloads a held arrow gave one frame of 60-70 ms per step
   (measured in October 2026; the figures are in the owner's chronicle). ⌘A,
-  Esc, Space and Delete work on the list as before. Do not bring the arrows
-  back before the list stops being rebuilt on every change of the store.
+  Esc, Space and Delete work on the list as before. Esc and Space decide
+  immediately whether to consume a key. `TorrentSelectionActions` defers
+  changes to the main queue in key order because SwiftUI can deliver keys
+  during an update. A changed selection cancels the pending action. Space
+  keeps only the original download attempts that still accept the requested
+  Start or Stop. A selected neighbour finishing in between cannot be started.
+  Do not bring the arrows back before the list stops being rebuilt on every
+  change of the store.
+
+- A plain click on the body of an error card clears the previous selection
+  and range anchor. The error card stays unselected. A quick second click
+  still gives refusal feedback. Command and Shift preserve the selection.
+  Ignore stale clicks from a row that has left the list.
 
 - From two to nine selected cards wear their numbers in place of the check
   mark, in the order they were selected; from ten the bar under the toolbar
@@ -699,10 +715,11 @@ when changing shared formats or rolling numbers.
   explicit, with no native pressed dimming or scaling. Button actions and
   keyboard activation remain native.
   Panel insets match the side chips (6 pt on macOS 27, 12 pt on macOS 26).
-  Only the side speed chips participate in bottom clearance under the
-  existing rules for each system version. Side-chip
-  rows keep a fixed height even when empty, so their centered scale/opacity
-  transition no longer also moves vertically through geometryGroup.
+  The chip row and the interactive center panel float over the scrolling
+  list. Only the panel accepts input. Chips stay visible on hover on both
+  systems. The row keeps a fixed height even when empty so the centered
+  scale and opacity transition stays at the same vertical position.
+  The [list](#download-cards-and-selection) owns all bottom clearance.
   Tests cover semantic deduplication, real store events and lease state,
   debounce, stale animation targets, focus/hover/popover closure and hidden
   windows, exact localized limits and hosted light/dark rendering. Live visual
@@ -882,7 +899,7 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   [session saves](#session-saves) and
   [DownloadQueueStoreTests](../../Tests/DownloadQueueStoreTests.swift).
 
-- Settings → Behavior enables the download queue and adaptive taster v23 in live
+- Settings → Behavior enables the download queue and adaptive taster v24 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
@@ -906,9 +923,25 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   in list order one second apart, with their analysis actions already inactive.
   Every probe card shows its current status as soon as analysis ends.
   A healthy full group scouts periodically. Slow places can open urgent probes.
-  A scout can win by a confirmed 35% speed advantage or by completing at least
-  25% and 30 seconds earlier than the earliest ordinary completion forecast
-  captured before its trial. Protect a download within three minutes of finishing.
+  In ordinary comparisons freeze the preceding 30 s of ordinary payload
+  per target (fall back to 10 s on cold starts). Overlapping probes share the
+  first reference. Require +35% against both the reference and live delivery
+  in two consecutive four-second windows and the final two seconds.
+  Compare remaining selected bytes pairwise. Use the higher of the frozen,
+  eight-second and final two-second rates for the incumbent and the lowest
+  of the three measured rates for the scout. For incumbent ETA T, use margin
+  max(0.10T, min(600 s, 0.25T)). A scout finishing at least that much earlier
+  wins, one finishing that much later cannot win on speed. Eight seconds
+  without ordinary payload still allow a productive replacement. Protect
+  downloads within three minutes of finishing. Saturated-cap ETA trials
+  retain the pre-probe group forecast and the 25% and 30 s thresholds.
+  If the incumbent rate at rejection has at least halved and the scout
+  delivered at least 35% more, observe ten seconds without any probes.
+  Allow one early retry for that pair if the drop persists, the finish
+  comparison still permits a win and ordinary limits allow it. Recheck
+  recovery through the final two seconds and do not clear other cooldowns.
+  Log retryAfterDrop on actual start and report the pre-probe reference in
+  affectedReferenceBytesPerSecond for ordinary pair decisions.
   Vacancy selection uses fresh useful rates and remaining selected bytes.
   When the default scout is still seeking first contact, a candidate with
   fresh measured payload can take the ordinary place while the scout continues.
@@ -933,6 +966,15 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   manual priority and ordinary vacancy admission still apply. Model details
   and the manual scenarios live in the internal Shatl Download Taster reference.
 
+- A manual Stop and the one-shot stop after completion use a normal pause.
+  Keep `auto_managed` off. Reuse the same handle only after its
+  `torrent_paused_alert`, with the same attempt, verified archive, selection,
+  sequential setting and physical destination. Set the current probe limit
+  before resuming. An interrupted check of a completed selection needs a
+  fresh verdict. Release the old writer before changing its access grant
+  or parking a new attempt, even when the new attempt will wait in the queue.
+  A paused handle still owns its files. Suspending the taster or parking
+  an active transfer for a queue exchange retains its existing detach path.
 - After detach, the bridge tracks the old libtorrent handle by the card’s record
   ID. While that handle is valid, the card keeps its queue rank and the scheduler
   can choose another eligible candidate for a probe or an ordinary vacancy.
@@ -1077,9 +1119,11 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   code was not captured. No app-level full-size preallocation stage is active.
 
 - Seed after download (UI is the inverse of persisted `stopAfterDownload`): the add window, Settings → Behavior
-  (default for new downloads), and unfinished cards’ context menus. Group menus
-  show a native on/off/mixed Toggle only when all selected downloads are unfinished;
-  mixed clicks enable seeding for all. Targets are captured when the menu acts,
+  (default for new downloads), and unfinished cards’ context menus. An error
+  hides the control and blocks changes even from a menu opened earlier.
+  Recovery restores access to the saved choice. Group menus show a native
+  on/off/mixed Toggle only when every selected download is eligible.
+  Mixed clicks enable seeding for all. Targets are captured when the menu acts,
   group changes save in one transaction before reaching the engine, and completion
   consumes the rule so manual Start can seed again. The group presentation is
   computed once per row refresh; row inputs carry it only for selected cards.
@@ -1166,6 +1210,11 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   The Download button's identity follows the review item ID to re-register
   its default keyboard action on batch advancement. Otherwise Return can retain
   the departing item's callback while mouse clicks already use the new one.
+  Within an item, replace only the label when switching between Download
+  and Save to List. `ShatlButton` uses its title transition and the action row
+  resizes with it. Recheck the click's original choice against current
+  readiness and capacity before acting. A pending Download cannot become
+  a Save to List during the transition.
   The regression also sends Return for three dropped files without field focus
   or intervening clicks; Save to List stays excluded in both focus paths.
 
@@ -1230,12 +1279,37 @@ have their own rules. Neither authorizes deleting downloaded files.
   See [session persistence tests](../../Tests/SessionPersistenceIssueTests.swift)
   and [group tests](../../Tests/TorrentMultiSelectionStoreTests.swift).
 - Wait for the matching writers to release the files. Disappearance from
-  the engine list alone is insufficient. Retain the files of any unconfirmed
-  member, including entries shared with another member. A writer without
-  a known destination can block the batch. Match the attempt and attachment
-  through release. The engine need not report per-file byte counts for
-  deletion. Never request deletion from
-  libtorrent. List-only removal and automatic removal need no file action.
+  the engine list alone is insufficient. After a detach request the
+  [bridge](../../App/EngineShim/LibtorrentSessionBridge.mm) requires both
+  the matching `torrent_removed_alert` and expiry of that handle, in either
+  order. Earlier file errors and lost alerts do not override a confirmed
+  close. If the close receipt itself is lost, that writer stays pending
+  even after another attachment of the same download closes. See the
+  [engine tests](../../Tests/LibtorrentEngineResumeDataTests.swift).
+  Retain the files of any unconfirmed member, including entries shared
+  with another member. A writer without a known destination can block
+  the batch. Match the attempt and attachment through release. The engine
+  need not report per-file byte counts for deletion. Only Shatl's payload
+  service may remove selected files. Never request `delete_files`.
+- The one engine cleanup allowed after a direct, confirmed removal from the
+  list is `delete_partfile`. This applies to list-only, automatic and manual
+  removal with files. Never run it on Stop, quit, a destination change, a
+  cancelled or uncertain commit, or a later readback. Use the single native
+  name in the confirmed folder. Exclude unstarted cards, shared destinations
+  with conflicting owners, protected payloads and open originals. Do not
+  enumerate old files or remove anything by suffix. A list-only or automatic
+  removal keeps its shared access when an addition already uses the folder.
+  Skip the partfile in that case. Only an exclusive grant permits cleanup.
+  Never wait for a shared grant to become exclusive.
+  For an existing handle bind the request to its generation. After relaunch
+  the bridge can register verified metadata paused, without resume data,
+  peers, discovery, trackers, web seeds or calls to Start. A duplicate
+  disqualifies cleanup. This short-lived registration never enters polling.
+  Correlate the disk result with the handle and the individual request.
+  A partfile failure has a separate diagnostic and no additional dialog.
+  A pending writer still blocks unsafe deletion even if the partfile is gone.
+  See [removal tests](../../Tests/AutomaticRemovalTests.swift) and
+  [engine tests](../../Tests/LibtorrentEngineResumeDataTests.swift).
 - The [filesystem service](../../App/Core/Filesystem/Payload/SecureTorrentPayloadFileSystem.swift)
   acts on individual verified names relative to pinned directories. Protect
   surviving owners, open originals, pending additions and both possible
@@ -1490,14 +1564,17 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   Apply the same rule to a completion held by Stop. Only a confirmed transfer
   can trigger these effects when checking goes directly to completion.
   If the first successful response after manual Start is already completed,
-  detach the owned sleeping handle without waiting for another poll.
+  confirm the owned handle's pause without waiting for another poll.
   For a fresh v1 add, require a piece accepted after local verification and
   payload beyond redundant bytes. Padding can skew the failed-byte count.
   Do not reuse a previous download timestamp as proof after a restart.
   A downloading sample can already read 100% while the last block awaits
   verification. Preserve evidence of a real transfer on the subsequent
   completion of the same attempt. A manual Stop can consume that completion
-  once and must never initiate automatic quit.
+  once and must never initiate automatic quit. A Stop before the verdict
+  leaves even 100% stopped. A confirmed completion on the pause receipt
+  consumes the one-shot stop rule in the card and saved list, so the next
+  manual Start after relaunch can seed.
 
 - `AutomaticRemovalCoordinator` holds the affected attempt and its current
   step while a Stop or its save is unresolved. Recheck eligibility before
@@ -1600,6 +1677,8 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   “Got it” acknowledges that ID; hidden launches and reopening preserve it.
   RelativeDateFormatter owns the calendar-day and age labels without an exact
   time. Visibility and day changes refresh the date without polling.
+  Deliver `NSCalendarDayChanged` on the main queue before SwiftUI's
+  `onReceive` since the midnight notification can arrive on a background thread.
 
 - Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
   preferences. Only when off, downloading/checking records without errors or
@@ -1621,7 +1700,10 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   open drafts or existing records. Neither choice changes sequential downloading.
   AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore
   only adapts existing session/removal operations. Persist the pending bit before
-  waiting, resume after bootstrap, and never remove payload. Pending cards skip
+  waiting, resume after bootstrap, and never remove payload. Once the shorter
+  list is committed, relinquish the timer task before publishing that list.
+  This keeps the task alive for writer retirement and native partfile cleanup.
+  Pending cards skip
   compact completion layout, use the Behavior badge palette with trash.fill and
   the removing caption, and cannot start/stop or be removed manually. Group
   commands skip them. Persistence failures keep the card and restore ordinary
@@ -1639,8 +1721,19 @@ verified ownership of the fastresume destination before live adoption.
 - Apply each Stop to its own attempt on the current list. A group can have
   both saved and refused members. Keep unrelated changes and report only the
   outstanding failures. A delayed sample must reacquire live rows and respect
-  transitions. A terminal sample for a stopping transfer must not detach the
-  same handle twice.
+  transitions. Coalesce a terminal sample and a manual Stop on the same
+  attachment into one pause. Missing confirmation triggers a bounded
+  fallback close. Keep the queue slot if neither operation is confirmed.
+- Reopen stopped and completed cards from the durable list without starting
+  a transfer or registering a handle. Only an admitted Start can use a
+  checkpoint to resume data. Never use the checkpoint's paused bit to decide
+  whether a transfer should run. A previously active seed goes through the
+  existing verification and queue admission rules.
+- Take a final sample on confirmed pause, then exclude the handle from
+  regular snapshots. Request an asynchronous checkpoint when the state
+  can be saved. Preserve the last good map on failure. At normal termination
+  retry only unfinished saves for the same paused attempt. Checkpoint
+  failures do not reopen a transfer or undo the user's Stop.
 - When Stop is accepted, capture the latest progress for that attachment
   before closing it to further replies. Ordinary progress can advance the
   stored maximum. Only a matching restore check can lower it. If the check
@@ -1659,7 +1752,7 @@ verified ownership of the fastresume destination before live adoption.
   reply is still in transit. Keep that poll.
   Preserve samples for other downloads. The taster needs a complete poll
   to judge missing participants. Retrying an unconfirmed Stop only
-  detaches the handle and never starts a transfer.
+  confirms the pause or closure and never starts a transfer.
 - On an installation error, verify the directory identity and compare exact
   old and proposed bytes before reopening writes. Unknown content keeps
   writes closed. A read confirms the original command once and never repeats

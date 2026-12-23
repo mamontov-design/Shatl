@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -83,21 +84,24 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let store = makeBundle(records).store
         let ids = records.map(\.id)
 
-        // A plain click changes nothing and is no refusal; the second of a
-        // quick pair is answered.
+        // The second click of a quick pair still receives feedback.
         XCTAssertTrue(store.clickTorrent(id: failed.id, .plain, visibleTorrentIDs: ids))
         XCTAssertFalse(store.clickTorrent(id: failed.id, .plain, isRepeated: true, visibleTorrentIDs: ids))
         XCTAssertEqual(store.selectedTorrentCount, 0)
 
         store.clickTorrent(id: ids[0], .plain, visibleTorrentIDs: ids)
         XCTAssertTrue(store.clickTorrent(id: failed.id, .plain, visibleTorrentIDs: ids))
-        XCTAssertEqual(store.selectedTorrentID, ids[0])
+        XCTAssertEqual(store.selectedTorrentCount, 0)
+        XCTAssertFalse(try rowState(ids[0], in: store).isSelected)
 
         // With ⌘ or Shift it refuses aloud.
+        store.clickTorrent(id: ids[0], .plain, visibleTorrentIDs: ids)
         XCTAssertFalse(store.clickTorrent(id: failed.id, .toggle, visibleTorrentIDs: ids))
         XCTAssertFalse(store.clickTorrent(id: failed.id, .range, visibleTorrentIDs: ids))
         XCTAssertEqual(store.selectedTorrentID, ids[0])
-        XCTAssertFalse(try rowState(failed.id, in: store).isSelected)
+        let errorRow = try rowState(failed.id, in: store)
+        XCTAssertFalse(errorRow.isSelected)
+        XCTAssertFalse(errorRow.showsStopAfterDownloadSetting)
 
         // ⌘A leaves it out.
         store.selectAllTorrents(visibleTorrentIDs: ids)
@@ -106,6 +110,25 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         // Asked for by name, it clears the selection instead of joining it.
         store.selectTorrent(id: failed.id)
         XCTAssertEqual(store.selectedTorrentCount, 0)
+    }
+
+    func testOnlyALiveErrorCardClearsTheGroupOnPlainClick() throws {
+        let failed = failedRecord()
+        let records = [makeTestRecord(), failed, makeTestRecord()]
+        let store = makeBundle(records).store
+        let ids = records.map(\.id)
+        store.selectAllTorrents(visibleTorrentIDs: ids)
+
+        // A departing row may still carry the IDs from an earlier layout.
+        let departedID = UUID()
+        XCTAssertTrue(store.clickTorrent(id: departedID, .plain, visibleTorrentIDs: ids + [departedID]))
+        XCTAssertEqual(store.selectedTorrentCount, 2)
+        XCTAssertTrue(store.clickTorrent(id: failed.id, .plain, visibleTorrentIDs: ids))
+        XCTAssertEqual(store.selection, TorrentListSelection())
+        XCTAssertFalse(store.isToolbarRemoveEnabled)
+        for id in ids {
+            XCTAssertFalse(try rowState(id, in: store).isSelected)
+        }
     }
 
     #if DEBUG
@@ -183,6 +206,81 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertEqual(store.toolbarRunAction, .stop)
         XCTAssertFalse(store.canStartSelectedTorrents)
         XCTAssertTrue(store.canStopSelectedTorrents)
+    }
+
+    func testMixedGroupPausesOnlyActiveTransfersAndRestartsEligibleMembersInListOrder() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func download(_ name: String, _ status: TorrentStatus, _ progress: Double) throws -> TorrentRecord {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(count: 10_000).write(to: folder.appendingPathComponent("test-file.bin"))
+            var record = makeTestRecord(infoHash: name, savePath: folder.path,
+                                        selectedFileRelativePaths: ["test-file.bin"], status: status, progress: progress)
+            record.hasVerifiedPayloadSelection = true
+            return record
+        }
+        let active = try download("active", .downloading, 0.4)
+        let completed = try download("complete", .completed, 1)
+        let stopped = try download("stopped", .stopped, 0.2)
+        var waiting = try download("waiting", .stopped, 0.3)
+        waiting.downloadQueueOrder = 1
+        let failed = try download("seed", .seeding, 1)
+        let records = [active, completed, stopped, waiting, failed]
+        let engine = FakeTorrentEngine()
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        preferences.downloadQueueLimit = 1
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                         torrents: records, preferences: preferences)
+        let store = bundle.store
+        for record in records {
+            let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+            try Data("archive".utf8).write(to: archive)
+            if record.status.isActive { await engine.setHandleActive(true, for: record.id) }
+        }
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: records)
+        XCTAssertEqual(saved, .saved)
+        await engine.failNextPauseKeepingHandle(id: failed.id)
+        store.selectAllTorrents(visibleTorrentIDs: records.map(\.id))
+        XCTAssertTrue(store.canStopSelectedTorrents)
+        store.stopSelectedTorrent()
+        let settled = await waitForCondition { store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(settled)
+        await store.waitForDownloadQueueForTesting()
+        XCTAssertEqual(store.selectedTorrents.map(\.id), [active.id, completed.id, stopped.id, waiting.id])
+        XCTAssertEqual(store.selectedTorrents.map(\.status), [.stopped, .completed, .stopped, .stopped])
+        XCTAssertNil(store.torrentRecord(for: waiting.id)?.downloadQueueOrder)
+        let retry = try XCTUnwrap(store.rowState(for: failed.id)?.errorState?.stopRetry)
+        let startsBeforeCommand = await engine.recordedRestoreSessionEntries()
+        XCTAssertTrue(startsBeforeCommand.isEmpty)
+
+        await engine.setRestoreSnapshot(.init(id: active.id, status: .downloading, progress: active.progress,
+                                              metrics: active.metrics, errorState: nil), for: active.id)
+        await engine.setRestoreSnapshot(.init(id: completed.id, status: .seeding, progress: 1,
+                                              metrics: completed.metrics, errorState: nil), for: completed.id)
+        XCTAssertTrue(store.canStartSelectedTorrents)
+        store.startSelectedTorrent()
+        let started = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            store.transitioningTorrentIDs.isEmpty && store.torrentRecord(for: active.id)?.status == .downloading
+                && store.torrentRecord(for: completed.id)?.status == .seeding
+        }
+        XCTAssertTrue(started)
+        await store.waitForDownloadQueueForTesting()
+        let earlier = try XCTUnwrap(store.torrentRecord(for: stopped.id)?.downloadQueueOrder)
+        let later = try XCTUnwrap(store.torrentRecord(for: waiting.id)?.downloadQueueOrder)
+        XCTAssertLessThan(earlier, later)
+        XCTAssertEqual(store.rowState(for: failed.id)?.errorState?.stopRetry, retry)
+        let starts = await engine.recordedRestoreSessionEntries()
+        let reused = await engine.recordedReusedTorrentIDs()
+        let pauses = await engine.recordedPauseCalls()
+        let removals = await engine.recordedRemoveCalls()
+        XCTAssertEqual(starts.count, 2)
+        XCTAssertEqual(Set(starts.map(\.attemptID)), [active.attemptID, completed.attemptID])
+        XCTAssertEqual(reused, [active.id])
+        XCTAssertEqual(pauses.count, 2)
+        XCTAssertEqual(Set(pauses.map(\.id)), [active.id, failed.id])
+        XCTAssertTrue(removals.isEmpty)
     }
 
     func testCardsHiddenByASearchLeaveTheSelection() {
@@ -979,6 +1077,8 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         XCTAssertTrue(bundle.store.transitioningTorrentIDs.isEmpty)
         let cleanupCalls = await engine.recordedRemoveCalls()
         XCTAssertTrue(cleanupCalls.isEmpty)
+        let pauses = await engine.recordedPauseCalls()
+        XCTAssertTrue(pauses.isEmpty)
         let snapshot = await bundle.sessionStore.load().snapshot
         XCTAssertEqual(snapshot?.torrents.map(\.torrentID), ids)
     }
@@ -1085,5 +1185,91 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
                 XCTAssertLessThanOrEqual(size.width, 440, "\(locale.rawValue), \(count)")
             }
         }
+    }
+
+    private func drainListKeys() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    func testSpaceThenEscapePublishAfterKeyHandlingInPressOrder() async throws {
+        var waiting = makeTestRecord(status: .stopped)
+        waiting.downloadQueueOrder = 1
+        let bundle = makeBundle([waiting])
+        await bundle.sessionStore.replaceAllRecordsForTesting(from: [waiting])
+        let store = bundle.store
+        XCTAssertFalse(TorrentSelectionActions.handleEscape(in: store))
+        XCTAssertFalse(TorrentSelectionActions.handleSpace(in: store))
+
+        store.selectTorrent(id: waiting.id)
+        XCTAssertEqual(store.toolbarRunAction, .stop)
+        XCTAssertTrue(TorrentSelectionActions.handleSpace(in: store))
+        XCTAssertTrue(TorrentSelectionActions.handleEscape(in: store))
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+        XCTAssertTrue(try rowState(waiting.id, in: store).isSelected)
+
+        await drainListKeys()
+        XCTAssertFalse(try rowState(waiting.id, in: store).isSelected)
+        let stopped = await waitForCondition { store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(store.torrents.first?.isWaitingInDownloadQueue, false)
+    }
+
+    func testDeferredKeysCannotActOnAChangedSelectionOrReverseSpace() async throws {
+        let a = makeTestRecord(status: .downloading)
+        let b = makeTestRecord(status: .downloading)
+        let store = makeBundle([a, b]).store
+        store.selectTorrent(id: a.id)
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: a.id))
+        let watch = row.$state.sink { state in
+            XCTAssertTrue(state.canToggleRunningState, "A stale key started a transition")
+        }
+        defer { watch.cancel() }
+        XCTAssertTrue(TorrentSelectionActions.handleSpace(in: store))
+        XCTAssertTrue(TorrentSelectionActions.handleEscape(in: store))
+        store.selectTorrent(id: b.id)
+        store.selectTorrent(id: a.id)
+        await drainListKeys()
+        XCTAssertEqual(store.selectedTorrentID, a.id)
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+
+        XCTAssertTrue(TorrentSelectionActions.handleSpace(in: store))
+        store.torrents[0].status = .stopped
+        XCTAssertEqual(store.toolbarRunAction, .start)
+        await drainListKeys()
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+        XCTAssertEqual(store.torrents[0].status, .stopped)
+
+        XCTAssertTrue(TorrentSelectionActions.handleEscape(in: store))
+        XCTAssertTrue(TorrentSelectionActions.handleSpace(in: store))
+        await drainListKeys()
+        XCTAssertEqual(store.selectedTorrentCount, 0)
+        XCTAssertTrue(store.transitioningTorrentIDs.isEmpty)
+    }
+
+    func testSpaceDoesNotRestartANeighbourThatFinishedAfterTheKeyPress() async throws {
+        let stopped = makeTestRecord(status: .stopped)
+        var running = makeTestRecord(status: .downloading)
+        let store = makeBundle([stopped, running]).store
+        store.selectAllTorrents(visibleTorrentIDs: [stopped.id, running.id])
+        let first = try XCTUnwrap(store.torrentRowPresentationModel(for: stopped.id))
+        let second = try XCTUnwrap(store.torrentRowPresentationModel(for: running.id))
+        var started = false
+        let start = first.$state.sink { if !$0.canToggleRunningState { started = true } }
+        let keep = second.$state.sink { XCTAssertTrue($0.canToggleRunningState) }
+        defer { start.cancel(); keep.cancel() }
+
+        XCTAssertTrue(TorrentSelectionActions.handleSpace(in: store))
+        XCTAssertFalse(started)
+        running.progress = 1
+        running.status = .completed
+        store.torrents[1] = running
+        XCTAssertEqual(store.toolbarRunAction, .start)
+        await drainListKeys()
+        XCTAssertTrue(started)
+        let settled = await waitForCondition { store.transitioningTorrentIDs.isEmpty }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(store.torrentRecord(for: running.id)?.status, .completed)
     }
 }

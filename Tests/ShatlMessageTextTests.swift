@@ -22,9 +22,9 @@ final class ShatlMessageTextTests: XCTestCase {
         XCTAssertEqual(shortened.count, 40)
     }
 
-    /// Every error of the add window titles its message block with a full
-    /// stop, in every language.
-    func testAddWindowErrorTitlesEndWithAFullStop() {
+    /// English sentence titles keep a final period. Headings in the other
+    /// languages stand on their own line and take no final period.
+    func testAddWindowErrorTitlesFollowEachLanguageHeadingStop() {
         let source = AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/test.torrent")
         let kinds: [TorrentEngineError.Kind] = [
             .notImplemented, .invalidMagnet, .invalidTorrentFile, .duplicateTorrent,
@@ -37,10 +37,18 @@ final class ShatlMessageTextTests: XCTestCase {
                     source: source,
                     localeOverride: locale
                 ).title
-                XCTAssertTrue(title.hasSuffix(".") || title.hasSuffix("。"), "\(locale) \(kind): \(title)")
+                assertHeadingStop(title, locale: locale, label: "\(kind)")
             }
             let offline = ErrorCatalog.offlineMetadataError(localeOverride: locale).title
-            XCTAssertTrue(offline.hasSuffix(".") || offline.hasSuffix("。"), "\(locale) offline: \(offline)")
+            assertHeadingStop(offline, locale: locale, label: "offline")
+        }
+    }
+
+    private func assertHeadingStop(_ title: String, locale: LocaleOverride, label: String) {
+        if locale == .english {
+            XCTAssertTrue(title.hasSuffix("."), "\(locale) \(label): \(title)")
+        } else {
+            XCTAssertFalse(title.hasSuffix(".") || title.hasSuffix("。"), "\(locale) \(label): \(title)")
         }
     }
 
@@ -70,7 +78,7 @@ final class ShatlMessageTextTests: XCTestCase {
             "Загрузка «Northstar.S01» уже есть в\u{00A0}списке. Возможно, этот файл или\u{00A0}ссылку уже открывали "
                 + "раньше. Добавлять её\u{00A0}заново не\u{00A0}нужно\u{00A0}— закройте окно и\u{00A0}найдите загрузку в\u{00A0}списке."
         )
-        XCTAssertEqual(named.title, "Такая загрузка уже есть.")
+        XCTAssertEqual(named.title, "Такая загрузка уже есть")
 
         for name in [nil, "", "  "] as [String?] {
             let unnamed = ErrorCatalog.duplicateDraftError(torrentName: name, localeOverride: .russian)

@@ -36,5 +36,7 @@ nonisolated struct SessionRestoreEntry: Sendable {
     var probeDownloadLimit: Int? = nil
     /// The same attempt previously finished its selected files.
     var expectsCompletedSelection = false
+    /// Progress alone cannot authorize seeding after an interrupted check.
+    var needsFreshVerification = false
     var firstFolder: FirstStartFolder? = nil
 }

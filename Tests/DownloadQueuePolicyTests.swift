@@ -137,6 +137,70 @@ final class DownloadQueuePolicyTests: XCTestCase {
         XCTAssertTrue(restored.allSatisfy(\.shouldStart))
     }
 
+    func testTwoColdStartsKeepSleepingCardsAndAdmitOnlyTheRunningDownloadAndSeed() async throws {
+        let setup = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: setup.rootURL) }
+        func card(_ name: String, _ status: TorrentStatus, _ progress: Double) async throws -> TorrentRecord {
+            let folder = setup.rootURL.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let row = makeTestRecord(infoHash: name, originalName: name, savePath: folder.path,
+                                     selectedFileRelativePaths: ["test-file.bin"], status: status, progress: progress)
+            let archive = try await setup.archiveStore.destinationURL(for: row.id)
+            try Data(name.utf8).write(to: archive)
+            if progress > 0 {
+                try Data(repeating: 42, count: 1_024).write(to: folder.appendingPathComponent("test-file.bin"))
+            }
+            return row
+        }
+        let stopped = try await card("Stopped", .stopped, 0.52)
+        let finished = try await card("Finished", .completed, 1)
+        let seed = try await card("Seed", .seeding, 1)
+        var waiting = try await card("Waiting", .stopped, 0.25)
+        waiting.downloadQueueOrder = 41
+        var saved = try await card("Saved", .stopped, 0)
+        saved.isSavedForLater = true
+        let running = try await card("Running", .downloading, 0.4)
+        let rows = [stopped, finished, seed, waiting, saved, running]
+        let written = await setup.sessionStore.replaceAllRecordsForTesting(from: rows)
+        XCTAssertEqual(written, .saved)
+        var preferences = Preferences.defaultValue
+        preferences.downloadQueueEnabled = true
+        preferences.downloadQueueLimit = 1
+        for _ in 0..<2 {
+            let engine = FakeTorrentEngine()
+            await engine.setRestoreSnapshot(.init(id: seed.id, status: .checking, progress: 0,
+                                                  metrics: seed.metrics, errorState: nil), for: seed.id)
+            await engine.setRestoreSnapshot(.init(id: running.id, status: .downloading, progress: running.progress,
+                                                  metrics: running.metrics, errorState: nil), for: running.id)
+            let store = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: setup.rootURL,
+                                            preferences: preferences, sessionStoreStartupMode: .requiresInitialLoad).store
+            store.bootstrapRuntimeState()
+            let loaded = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+                store.hasLoadedInitialSession && !store.isRestoringSession
+            }
+            XCTAssertTrue(loaded)
+            await store.waitForDownloadQueueForTesting()
+            XCTAssertNil(store.sessionLoadIssue)
+            XCTAssertNil(store.sessionPersistenceIssue)
+            XCTAssertEqual(store.torrents.map(\.id), rows.map(\.id))
+            XCTAssertEqual(store.torrents.map(\.attemptID), rows.map(\.attemptID))
+            XCTAssertEqual(store.torrents.map(\.progress), rows.map(\.progress))
+            XCTAssertEqual(store.torrents.map(\.status), [.stopped, .completed, .checking, .stopped, .stopped, .downloading])
+            XCTAssertEqual(store.torrentRecord(for: saved.id)?.isSavedForLater, true)
+            XCTAssertEqual(store.torrentRecord(for: waiting.id)?.downloadQueueOrder, 41)
+            XCTAssertEqual(store.torrents.filter(DownloadQueuePolicy.occupiesSlot).map(\.id), [running.id])
+            let entries = await engine.recordedRestoreSessionEntries()
+            XCTAssertEqual(entries.map(\.torrentID), [seed.id, running.id])
+            XCTAssertEqual(entries.map(\.expectsCompletedSelection), [true, false])
+            XCTAssertTrue(entries.allSatisfy(\.shouldStart))
+            let releases = await engine.startedTorrentIDs
+            XCTAssertTrue(releases.isEmpty)
+            let committed = await store.prepareForTermination()
+            XCTAssertTrue(committed)
+            await store.finishTermination()
+        }
+    }
+
     func testRecoveriesWaitBehindOccupiedSlotsAndFreshAttemptForgetsPriorProgress() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }

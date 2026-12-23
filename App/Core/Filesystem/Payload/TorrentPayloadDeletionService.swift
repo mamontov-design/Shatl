@@ -44,6 +44,8 @@ actor TorrentPayloadDeletionService {
     fileprivate nonisolated final class Passes: Sendable {
         private let next = Mutex(0)
 
+        func isCurrent(_ expected: Int) -> Bool { next.withLock { $0 == expected } }
+
         func consume(_ expected: Int) -> Bool {
             next.withLock { step in
                 guard step == expected else { return false }
@@ -234,7 +236,8 @@ actor TorrentPayloadDeletionService {
     // unknown, keep its subtree rather than withholding unrelated downloads.
     private func protect(
         _ record: TorrentRecord, using bookmarks: BookmarkStore, initial: [URL] = [],
-        selectionUnknown: Bool = false, excludeFromReveal: Bool = false, in restrictions: inout Restrictions,
+        selectionUnknown: Bool = false, requireArchive: Bool = false,
+        excludeFromReveal: Bool = false, in restrictions: inout Restrictions,
         shouldStop: @Sendable () -> Bool
     ) async {
         guard let current = await destinationRoots(for: record, using: bookmarks),
@@ -248,7 +251,8 @@ actor TorrentPayloadDeletionService {
         // folder, or the other location to which its bookmark now points.
         if excludeFromReveal { restrictions.excludedFolders.formUnion(roots) }
         guard !selectionUnknown, !Task.isCancelled, !shouldStop(),
-              case .resolved(let payload) = await payloadLocator.deletionSelection(for: record, at: root) else {
+              case .resolved(let payload) = await payloadLocator.deletionSelection(for: record, at: root),
+              !requireArchive || payload.source == .archive else {
             restrictions.uncertain.append(contentsOf: roots)
             return
         }
@@ -264,6 +268,103 @@ actor TorrentPayloadDeletionService {
                 restrictions.files.append(folder.appendingPathComponent(file.relativePath, isDirectory: false))
             }
         }
+    }
+
+    // AppStore holds access and the retiring records through the engine call.
+    // Only a direct list commit can reach this pass. It neither consumes the
+    // separate payload plan nor unlocks any selected file for the engine.
+    func partfileRemovals(
+        for records: [TorrentRecord], plan: Plan?, bookmarkStore: BookmarkStore,
+        archiveStore: TorrentArchiveStore, engine: any TorrentEngine,
+        protecting survivors: [TorrentRecord], pendingFiles: [URL], openOriginals: [URL],
+        shouldStop: @Sendable () -> Bool
+    ) async -> [UUID: EnginePartfileRemoval] {
+        let ids = Set(records.map(\.id))
+        guard !Task.isCancelled, !shouldStop(), !ids.isEmpty, ids.count == records.count,
+              ids.isDisjoint(with: survivors.map(\.id)) else { return [:] }
+        if let plan {
+            guard plan.owner === self, plan.bookmarks === bookmarkStore, plan.step == 2, plan.passes.isCurrent(plan.step),
+                  records.elementsEqual(plan.records, by: { SessionStore.matchesRemoval($0, expected: $1) })
+            else { return [:] }
+        }
+
+        // Resolve exactly one engine-supplied name. Most downloads have no
+        // partfile, so avoid reading every other manifest in that case.
+        var candidates: [UUID: (request: EnginePartfileRemoval, hash: String, initial: stat)] = [:]
+        for record in records {
+            guard !Task.isCancelled, !shouldStop() else { return [:] }
+            guard !record.isSavedForLater, !record.hasUnstartedQueuePayload,
+                  record.errorState == nil, record.status != .error else { continue }
+            let id = record.id
+            let witness: BookmarkStore.RemovalFolder?
+            if let plan {
+                guard plan.refused[id] == nil, plan.payloads[id]?.source == .archive else { continue }
+                witness = plan.folders[id]
+            } else {
+                witness = await bookmarkStore.capturePayloadFolder(for: record)
+            }
+            guard let folder = witness, !Task.isCancelled, !shouldStop(),
+                  let root = await bookmarkStore.validRemovalDirectory(folder, requireLiveKey: true),
+                  let roots = await destinationRoots(for: record, using: bookmarkStore),
+                  roots.allSatisfy({ $0.path.utf8.elementsEqual(root.path.utf8) }) else { continue }
+            let archive = await archiveStore.inspectArchive(for: id)
+            guard archive.isComplete, archive.unverifiedCount == 1, !Task.isCancelled, !shouldStop() else { continue }
+            let url = await archiveStore.resolveArchiveURL(relativePath: archiveStore.relativeArchivePath(for: id))
+            guard let name = try? await engine.partfileName(at: url.path, expecting: record.archiveExpectation),
+                  name.hasPrefix("."), name.hasSuffix(".parts") else { continue }
+            let hash = name.dropFirst().dropLast(".parts".count)
+            guard hash.count == 40, hash.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+                  !Task.isCancelled, !shouldStop(), folder.matches() else { continue }
+            var initial = stat()
+            guard Darwin.lstat(root.appendingPathComponent(name, isDirectory: false).path, &initial) == 0,
+                  initial.st_mode & S_IFMT == S_IFREG, initial.st_nlink == 1 else { continue }
+            let request = EnginePartfileRemoval(archivedTorrentPath: url.path, savePath: root.path,
+                                                partfileName: name, folder: folder)
+            candidates[id] = (request, hash.lowercased(), initial)
+        }
+        guard !candidates.isEmpty else { return [:] }
+
+        // All selections, even the removal group's own files, are vetoes.
+        // A paused or detached owner may also share the engine's best hash.
+        var restrictions = Restrictions(files: pendingFiles + payloadLocator.protectedApplicationFolders)
+        var ownersByHash: [String: Set<UUID>] = [:]
+        for record in records + survivors {
+            guard !Task.isCancelled, !shouldStop() else { return [:] }
+            let id = record.id
+            let candidate = candidates[id]
+            let hash = record.archiveIdentity?.v2 ?? record.archiveIdentity?.v1 ?? record.infoHash
+            if let hash { ownersByHash[hash.prefix(40).lowercased(), default: []].insert(id) }
+            if let candidate { ownersByHash[candidate.hash, default: []].insert(id) }
+            // Preserve every prior veto, including an unreadable archive or
+            // unknown destination which has since become readable again.
+            if let plan, ids.contains(id), plan.initialRoots[id] == nil { return [:] }
+            if let payload = plan?.payloads[id] {
+                restrictions.files.append(contentsOf: payload.managedFileURLs)
+            }
+            var unknown = hash == nil && candidate == nil && !record.isSavedForLater && !record.hasUnstartedQueuePayload
+            if case .unresolved = plan?.refused[id] { unknown = true }
+            await protect(record, using: bookmarkStore, initial: plan?.initialRoots[id] ?? [],
+                          selectionUnknown: unknown, requireArchive: candidate != nil,
+                          in: &restrictions, shouldStop: shouldStop)
+        }
+        guard !Task.isCancelled, !shouldStop() else { return [:] }
+        let owners = secureFileSystem.protection(
+            for: restrictions.files, uncertainRoots: restrictions.uncertain, openOriginals: openOriginals,
+            startingWith: plan?.originalProtection ?? .init(), shouldStop: { Task.isCancelled || shouldStop() }
+        )
+        var result: [UUID: EnginePartfileRemoval] = [:]
+        for (id, candidate) in candidates {
+            guard !Task.isCancelled, !shouldStop() else { return [:] }
+            let request = candidate.request
+            guard ownersByHash[candidate.hash] == [id],
+                  let root = await bookmarkStore.validRemovalDirectory(request.folder, requireLiveKey: true),
+                  secureFileSystem.permitsPartfile(named: request.partfileName, in: root, matching: candidate.initial,
+                                                  protection: owners, shouldStop: { Task.isCancelled || shouldStop() }),
+                  request.folder.matches() else { continue }
+            result[id] = request
+        }
+        if let plan, !plan.passes.isCurrent(plan.step) { return [:] }
+        return Task.isCancelled || shouldStop() ? [:] : result
     }
 
     // Call only under exclusive access, after a direct session commit and
@@ -837,6 +938,7 @@ actor TorrentPayloadAccess {
     private struct Waiter {
         let token: UUID
         let claim: Claim
+        let mayCleanPartfiles: Bool
         let continuation: CheckedContinuation<Void, Never>
     }
 
@@ -849,6 +951,17 @@ actor TorrentPayloadAccess {
         let token = UUID()
         await wait(for: token, directories: directories, deletingFiles: deletingFiles, cancellable: false)
         return token
+    }
+
+    /// List removal can share a folder with an addition. Only an exclusive
+    /// grant also permits optional partfile cleanup. Never wait for an upgrade.
+    func acquireForListRemoval(
+        directories: [URL?], mayCleanPartfiles: Bool
+    ) async -> (token: UUID, canCleanPartfiles: Bool) {
+        let token = UUID()
+        await wait(for: token, directories: directories, deletingFiles: false,
+                   cancellable: false, mayCleanPartfiles: mayCleanPartfiles)
+        return (token, active[token]?.deletingFiles == true)
     }
 
     func acquireForAddition(in directory: URL) async -> UUID? {
@@ -888,7 +1001,8 @@ actor TorrentPayloadAccess {
         return token
     }
 
-    private func wait(for token: UUID, directories: [URL?], deletingFiles: Bool, cancellable: Bool) async {
+    private func wait(for token: UUID, directories: [URL?], deletingFiles: Bool,
+                      cancellable: Bool, mayCleanPartfiles: Bool = false) async {
         await withCheckedContinuation { continuation in
             // Cancellation may have reached the actor before registration.
             guard !cancellable || !Task.isCancelled else {
@@ -898,7 +1012,8 @@ actor TorrentPayloadAccess {
             let resolved = directories.compactMap(Directory.init)
             let known = !resolved.isEmpty && resolved.count == directories.count
             let claim = Claim(directories: known ? resolved : nil, deletingFiles: deletingFiles)
-            waiting.append(Waiter(token: token, claim: claim, continuation: continuation))
+            waiting.append(Waiter(token: token, claim: claim, mayCleanPartfiles: mayCleanPartfiles,
+                                  continuation: continuation))
             admitWaiters()
         }
     }
@@ -916,14 +1031,22 @@ actor TorrentPayloadAccess {
 
     private func admitWaiters() {
         var deferred: [Waiter] = []
+        func isBlocked(_ claim: Claim) -> Bool {
+            active.values.contains(where: claim.conflicts)
+                || deferred.contains(where: { claim.conflicts(with: $0.claim) })
+        }
         for waiter in waiting {
             // An older conflicting waiter has priority, even when it is still
             // waiting for existing readers. Independent directories can pass it.
-            if active.values.contains(where: waiter.claim.conflicts)
-                || deferred.contains(where: { waiter.claim.conflicts(with: $0.claim) }) {
+            if isBlocked(waiter.claim) {
                 deferred.append(waiter)
             } else {
-                active[waiter.token] = waiter.claim
+                var grant = waiter.claim
+                if waiter.mayCleanPartfiles {
+                    let exclusive = Claim(directories: grant.directories, deletingFiles: true)
+                    if !isBlocked(exclusive) { grant = exclusive }
+                }
+                active[waiter.token] = grant
                 waiter.continuation.resume()
             }
         }

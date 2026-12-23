@@ -30,7 +30,7 @@ struct AddTorrentFolderSummary: Equatable {
                         value: L10n.string(
                             "add_torrent.review.folder.files.none",
                             localeOverride: localeOverride,
-                            defaultValue: "No files selected"
+                            defaultValue: "No Files Selected"
                         ),
                         animatesNumericChange: false
                     ),

@@ -80,9 +80,8 @@ nonisolated struct TorrentListSelection: Equatable, Sendable {
     /// was clicked with ⌘ or Shift while something it cannot join is
     /// selected. The selection then stays as it was.
     ///
-    /// A plain click on a card with an error changes nothing and is not a
-    /// refusal. Clicked again at once (`isRepeated`), the card does answer,
-    /// so the first click is not taken for a broken selection.
+    /// A plain click on an error clears the selection. The second click
+    /// of a quick pair still explains why the card cannot be selected.
     @discardableResult
     mutating func click(
         _ id: UUID,
@@ -93,10 +92,13 @@ nonisolated struct TorrentListSelection: Equatable, Sendable {
         alone: Set<UUID>
     ) -> Bool {
         guard joinable.contains(id) || alone.contains(id) else {
-            if isRepeated {
-                return false
+            guard visibleIDs.contains(id) else { return true }
+            if isRepeated { return false }
+            if click == .plain {
+                clear()
+                return true
             }
-            return click == .plain || !hasJoinableSelection(joinable)
+            return !hasJoinableSelection(joinable)
         }
 
         switch click {

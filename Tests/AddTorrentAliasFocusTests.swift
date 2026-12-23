@@ -162,6 +162,44 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         }
     }
 
+    func testReturnDuringTitleChangesOnlyConfirmsAnEnabledDownload() async throws {
+        let engine = FakeTorrentEngine()
+        let disk = AliasTestDisk(bytes: 100_000_000)
+        let bundle = makeTestStoreBundle(engine: engine, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var draft = makeDraft(isReady: true)
+        let large = draft.files[0]
+        let small = AddTorrentFileOption(name: "Northstar/Notes.txt", sizeBytes: 100, fileIndex: 1, isSelected: false)
+        draft.files.append(small)
+        bundle.store.currentAddTorrentDraft = draft
+        let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        let measured = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(measured)
+        try await Task.sleep(for: .milliseconds(600))
+
+        // Reverse the title change before it settles. Neither the disabled
+        // Download action nor Save to List may accept Return.
+        for selected in [false, true, false] {
+            bundle.store.setDraftFileSelection(id: large.id, isSelected: selected)
+            try await Task.sleep(for: .milliseconds(100))
+            try pressReturn(window: window)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(bundle.store.currentAddTorrentDraft?.id, draft.id)
+            XCTAssertTrue(bundle.store.torrents.isEmpty)
+        }
+
+        // The same item still registers Return when the selected file fits.
+        bundle.store.setDraftFileSelection(id: small.id, isSelected: true)
+        try await Task.sleep(for: .milliseconds(100))
+        try pressReturn(window: window)
+        let added = await waitForCondition { bundle.store.torrents.count == 1 }
+        XCTAssertTrue(added)
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 1)
+    }
+
     func testAliasSubmitInBatchDoesNotConfirmTheFollowingDownload() async throws {
         let engine = FakeTorrentEngine()
         await engine.setNamesDraftsBySource(true)

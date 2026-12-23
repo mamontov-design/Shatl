@@ -49,6 +49,13 @@ final class AutomaticRemovalCoordinator {
 
     deinit { for task in tasks.values { task.cancel() } }
 
+    /// The host has committed this removal and is about to publish the shorter
+    /// list. Its task must finish releasing the writer and any native partfile.
+    func removalCommitted(_ target: AutomaticRemovalTarget) {
+        tasks[target] = nil
+        deferred[target] = nil
+    }
+
     func synchronize(records: [TorrentRecord], suspended: Bool) {
         let pending: Set<AutomaticRemovalTarget> = suspended ? [] :
             Set(records.lazy.filter(\.isAutomaticallyRemoving).map(AutomaticRemovalTarget.init))

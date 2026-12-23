@@ -96,7 +96,7 @@ final class DownloadWorkflowTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(waitUntil { !accept.exists }, "Подтверждение должно закрыть окно согласия.")
 
-        let welcome = app.staticTexts["Welcome."].firstMatch
+        let welcome = app.staticTexts["Welcome"].firstMatch
         // Record both launches, even when the first one fails to display onboarding.
         let welcomeAfterAcceptance = welcome.waitForExistence(timeout: 20)
         let sessionAfterAcceptance = waitUntil({ (try? self.records().isEmpty) == true }, timeout: 5)
@@ -157,7 +157,7 @@ final class DownloadWorkflowTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 20),
                       "The saved download should appear immediately after consent.")
-        XCTAssertFalse(app.staticTexts["Welcome."].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Welcome"].firstMatch.exists)
         let restored = try records()
         XCTAssertEqual(restored.count, 1)
         XCTAssertEqual(restored.first?["torrentID"] as? String, record["torrentID"] as? String)

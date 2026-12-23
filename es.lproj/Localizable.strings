@@ -32,11 +32,11 @@
 "toolbar.delete" = "Eliminar";
 "toolbar.search" = "Buscar";
 
-"search.empty.title" = "No hay resultados para «%@».";
+"search.empty.title" = "No hay resultados para «%@»";
 "search.empty.description" = "Prueba con otro nombre o alias.";
-"main.drop.accept.title" = "Suelta para añadir la descarga.";
-"main.drop.accept.title.several.one" = "Suelta para añadir %lld descarga.";
-"main.drop.accept.title.several.other" = "Suelta para añadir %lld descargas.";
+"main.drop.accept.title" = "Suelta para añadir la descarga";
+"main.drop.accept.title.several.one" = "Suelta para añadir %lld descarga";
+"main.drop.accept.title.several.other" = "Suelta para añadir %lld descargas";
 "main.drop.other_file.message" = "El archivo «%@» no se añadirá: no es un archivo .torrent.";
 "main.drop.other_files.message" = "Los demás archivos no se añadirán: no son archivos .torrent.";
 
@@ -45,11 +45,11 @@
 "selection.bar.count.one" = "%lld descarga seleccionada.";
 "selection.bar.count.other" = "%lld descargas seleccionadas.";
 "selection.bar.hint" = "Pulsa Esc para deseleccionar.";
-"session.load.in_progress.title" = "Abriendo la lista de descargas.";
+"session.load.in_progress.title" = "Abriendo la lista de descargas";
 "session.load.in_progress.message" = "Las descargas vuelven al estado en que estaban al cerrar. Espera, por favor.";
-"session.load.failure.title" = "No se pudo restaurar la lista de descargas.";
+"session.load.failure.title" = "No se pudo restaurar la lista de descargas";
 "session.load.unreadable.message" = "La lista de descargas guardada está dañada o no está disponible. Los archivos descargados siguen en el disco. Si inicias con una lista vacía, la lista anterior se eliminará sin posibilidad de recuperarla.";
-"session.load.unsupported.title" = "No se pudo abrir la lista de descargas.";
+"session.load.unsupported.title" = "No se pudo abrir la lista de descargas";
 "session.load.unsupported.message" = "La lista la guardó otra versión de Shatl. Instala la última versión y la lista se abrirá. Los archivos descargados siguen en el disco. Si inicias con una lista vacía, la lista guardada se eliminará.";
 "session.stop.disk_wait.title" = "La descarga tarda más de lo habitual en detenerse";
 "session.stop.disk_wait.message" = "Es posible que el disco aún no esté listo. Comprueba la conexión o espera un poco más.";
@@ -104,14 +104,14 @@
 "onboarding.action.close" = "Cerrar";
 "onboarding.action.settings" = "Ajustes";
 "onboarding.action.get_started" = "Empezar";
-"onboarding.welcome.title" = "Te damos la bienvenida.";
+"onboarding.welcome.title" = "Te damos la bienvenida";
 "onboarding.welcome.description" = "Un cliente torrent ligero para Mac basado en libtorrent. De código abierto, solo con las funciones esenciales y una interfaz cuidada. Unos pocos pasos y todo estará listo.";
-"onboarding.expanded_card.title" = "Vista ampliada.";
+"onboarding.expanded_card.title" = "Vista ampliada";
 "onboarding.expanded_card.description.lead" = "Así se verán tus descargas, cada una en su propia tarjeta.";
 "onboarding.expanded_card.description.prefix" = "Haz clic en el botón ";
 "onboarding.expanded_card.description.suffix" = " de la esquina superior derecha para ver más datos: seeds, peers, tamaño y subida. Vuelve a hacer clic para contraer la tarjeta.";
 "onboarding.expanded_card.demo_title" = "Así se ve una descarga";
-"onboarding.done.title" = "Todo listo.";
+"onboarding.done.title" = "Todo listo";
 "onboarding.done.description" = "También encontrarás en Ajustes:";
 "onboarding.done.metrics.caption" = "Elige cómo se muestran los números: redondeados o exactos.";
 "onboarding.done.performance.caption" = "Elige Halo, Orbit o Nova, del modo ahorrador al máximo.";
@@ -146,7 +146,7 @@
 "torrent.status.queued" = "En espera…";
 "torrent.status.idle" = "Estancada";
 
-"torrent.card.original_title" = "Nombre del torrent — %@";
+"torrent.card.original_title" = "Nombre del torrent: %@";
 "torrent.card.selection_refusal" = "Esta descarga se gestiona con los botones de abajo";
 "torrent.saved.info.help" = "Más información sobre la descarga guardada";
 "torrent.saved.info.reason" = "Esta descarga no tenía espacio suficiente al añadirla, así que se guardó en la lista y espera a que la inicies. Iníciala manualmente cuando haya espacio suficiente.";
@@ -282,26 +282,26 @@
 "add_torrent.review.search_files" = "Buscar archivos…";
 "add_torrent.review.search.empty.description" = "La búsqueda se hace en los nombres de archivos y carpetas. Prueba con otra palabra o con una parte de ella.";
 "add_torrent.review.invalid_placeholder" = "No se pudo preparar la descarga.";
-"add_torrent.review.loading.title" = "Obteniendo la lista de archivos.";
+"add_torrent.review.loading.title" = "Obteniendo la lista de archivos";
 "add_torrent.review.loading.message" = "La envían los peers, normalmente en unos segundos. Si nadie responde, aquí aparecerá una indicación.";
-"add_torrent.review.no_files.title" = "Este torrent no tiene archivos.";
+"add_torrent.review.no_files.title" = "Este torrent no tiene archivos";
 "add_torrent.review.no_files.message" = "No hay nada que descargar: este torrent no contiene ningún archivo. Puede que se creara con un error; busca otro archivo .torrent u otro enlace magnet del mismo torrent.";
-"add_torrent.review.preparing.title" = "Preparando la descarga.";
+"add_torrent.review.preparing.title" = "Preparando la descarga";
 "add_torrent.review.preparing.message" = "La lista de archivos y los ajustes aparecerán en un momento.";
 "add_torrent.review.alias_caption" = "Este nombre aparece en la tarjeta en lugar del nombre del torrent. Los archivos del disco no cambian de nombre. El nombre original del torrent sigue visible en la tarjeta ampliada.";
 "add_torrent.review.download_to_folder" = "Descargar en «%@»";
 "add_torrent.review.set_as_default_folder" = "Establecer como predeterminada";
 "add_torrent.review.folder_not_selected" = "No se eligió carpeta";
-"add_torrent.review.seed_after_download" = "Compartir después de completar la descarga";
+"add_torrent.review.seed_after_download" = "Seguir compartiendo con otros participantes después de descargar";
 "add_torrent.review.use_alias" = "Nombre en la lista de descargas";
 "add_torrent.review.alias_placeholder" = "Nombra la descarga…";
 "add_torrent.review.confirm" = "Descargar";
 "add_torrent.review.save_to_list" = "Guardar en la lista";
-"add_torrent.review.folder_unavailable.title" = "La carpeta «%@» no está disponible.";
+"add_torrent.review.folder_unavailable.title" = "La carpeta «%@» no está disponible";
 "add_torrent.review.folder_unavailable.fix" = "Puede que su disco esté desconectado o que la carpeta se haya movido. Conecta el disco o elige otra carpeta, y el botón «Descargar» volverá a esta misma ventana.";
 "add_torrent.review.folder_unavailable.save_for_later" = "Si lo prefieres, guarda la descarga en la lista ahora e iníciala manualmente cuando la carpeta vuelva a estar disponible.";
-"add_torrent.review.low_space.title" = "Faltan %2$@ en el disco «%1$@».";
-"add_torrent.review.low_space.title.promised" = "Faltan %2$@ en el disco «%1$@»: otras descargas necesitan %3$@ más.";
+"add_torrent.review.low_space.title" = "Faltan %2$@ en el disco «%1$@»";
+"add_torrent.review.low_space.title.promised" = "Faltan %2$@ en el disco «%1$@»: otras descargas necesitan %3$@ más";
 "add_torrent.review.low_space.fix.one_file" = "Libera espacio o elige una carpeta en otro disco, y el botón «Descargar» volverá a esta misma ventana.";
 "add_torrent.review.low_space.fix.many_files" = "Libera espacio, desmarca algunos archivos o elige una carpeta en otro disco, y el botón «Descargar» volverá a esta misma ventana.";
 "add_torrent.review.low_space.fix.one_file.promised" = "Libera espacio, detén algunas de ellas o elige una carpeta en otro disco, y el botón «Descargar» volverá a esta misma ventana.";
@@ -327,26 +327,26 @@
 "add_torrent.error.empty_magnet.message" = "Copia un enlace magnet, pégalo en el campo y haz clic en «Continuar».";
 "add_torrent.error.unrecognized_link.title" = "No se pudo reconocer el enlace";
 "add_torrent.error.unrecognized_link.message" = "No parece un enlace magnet: estos enlaces empiezan por «magnet:?». Vuelve a copiar el enlace completo y pégalo en el campo.";
-"add_torrent.error.invalid_magnet.title" = "No se pudo reconocer el enlace magnet.";
-"add_torrent.error.invalid_magnet.title.several" = "No se pudo reconocer el enlace «%@».";
+"add_torrent.error.invalid_magnet.title" = "No se pudo reconocer el enlace magnet";
+"add_torrent.error.invalid_magnet.title.several" = "No se pudo reconocer el enlace «%@»";
 "add_torrent.error.invalid_magnet.message" = "Puede que el enlace se cortara al copiarlo: los enlaces magnet son largos y es fácil perder el final. Cierra esta ventana, copia el enlace de nuevo y vuelve a añadirlo.";
 "add_torrent.error.invalid_magnet.message.several" = "Puede que el enlace se cortara al copiarlo: los enlaces magnet son largos y es fácil perder el final. Pasa a otra descarga; luego copia de nuevo el enlace completo y pégalo en esta ventana.";
-"add_torrent.error.invalid_torrent_file.title" = "No se pudo abrir el archivo .torrent.";
-"add_torrent.error.invalid_torrent_file.title.several" = "No se pudo abrir «%@».";
+"add_torrent.error.invalid_torrent_file.title" = "No se pudo abrir el archivo .torrent";
+"add_torrent.error.invalid_torrent_file.title.several" = "No se pudo abrir «%@»";
 "add_torrent.error.invalid_torrent_file.message" = "Puede que el archivo esté dañado o incompleto. Cierra esta ventana, vuelve a descargar el archivo y añádelo de nuevo.";
 "add_torrent.error.invalid_torrent_file.message.several" = "Puede que el archivo esté dañado o incompleto. Pasa a otra descarga; luego vuelve a descargar este archivo y ábrelo de nuevo: aparecerá en esta misma ventana.";
-"add_torrent.error.metadata_timeout.title" = "No se pudo obtener la lista de archivos.";
-"add_torrent.error.metadata_timeout.title.several" = "No se pudo obtener la lista de archivos de «%@».";
+"add_torrent.error.metadata_timeout.title" = "No se pudo obtener la lista de archivos";
+"add_torrent.error.metadata_timeout.title.several" = "No se pudo obtener la lista de archivos de «%@»";
 "add_torrent.error.metadata_timeout.message" = "Los peers no respondieron a tiempo. Ocurre con torrents poco compartidos, sin conexión a internet o con una conexión lenta. Comprueba la conexión o añade el enlace más tarde.";
-"add_torrent.error.offline.title" = "No hay conexión a internet.";
+"add_torrent.error.offline.title" = "No hay conexión a internet";
 "add_torrent.error.offline.message" = "La lista de archivos la envían los peers, y sin internet no se puede contactar con ellos. Cierra esta ventana, conéctate a una red y vuelve a añadir el enlace.";
 "add_torrent.error.offline.message.several" = "La lista de archivos la envían los peers, y sin internet no se puede contactar con ellos. Pasa a otra descarga y vuelve a añadir este enlace cuando te conectes a una red.";
-"add_torrent.error.draft_lost.title" = "La preparación de la descarga se interrumpió.";
-"add_torrent.error.draft_lost.title.several" = "La preparación de «%@» se interrumpió.";
+"add_torrent.error.draft_lost.title" = "La preparación de la descarga se interrumpió";
+"add_torrent.error.draft_lost.title.several" = "La preparación de «%@» se interrumpió";
 "add_torrent.error.draft_lost.message" = "Los datos de la descarga se perdieron antes de añadirla. Cierra esta ventana y vuelve a añadir el archivo o el enlace.";
 "add_torrent.error.draft_lost.message.several" = "Los datos de la descarga se perdieron antes de añadirla. Pasa a otra descarga y vuelve a añadir este archivo o enlace.";
-"add_torrent.error.duplicate.title" = "Esta descarga ya está añadida.";
-"add_torrent.error.duplicate.title.several" = "La descarga «%@» ya está añadida.";
+"add_torrent.error.duplicate.title" = "Esta descarga ya está añadida";
+"add_torrent.error.duplicate.title.several" = "La descarga «%@» ya está añadida";
 "add_torrent.error.duplicate.message" = "Esta descarga ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: cierra esta ventana y búscala en la lista.";
 "add_torrent.error.duplicate.message.several" = "Esta descarga ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: pasa a otra descarga.";
 "add_torrent.error.duplicate.named_message" = "La descarga «%@» ya está en la lista. Puede que este archivo o enlace ya se haya abierto antes. No hace falta añadirla de nuevo: cierra esta ventana y búscala en la lista.";
@@ -355,10 +355,10 @@
 "add_torrent.error.list_save.title" = "No se pudo guardar la descarga en la lista";
 "add_torrent.error.list_save.message" = "Comprueba que haya espacio libre y que tengas permiso para escribir en la carpeta que contiene la lista de descargas. Luego haz clic en «Reintentar».";
 "add_torrent.error.archive.message" = "No se pudo guardar el archivo .torrent de esta descarga. Comprueba que haya espacio libre en el disco y que tengas permiso de escritura en la carpeta de datos. Luego vuelve a guardarlo.";
-"add_torrent.error.generic.title" = "No se pudo preparar la descarga.";
-"add_torrent.error.generic.title.several" = "No se pudo preparar «%@».";
-"add_torrent.error.not_found.title" = "Descarga no disponible.";
-"add_torrent.error.not_found.title.several" = "La descarga «%@» no está disponible.";
+"add_torrent.error.generic.title" = "No se pudo preparar la descarga";
+"add_torrent.error.generic.title.several" = "No se pudo preparar «%@»";
+"add_torrent.error.not_found.title" = "Descarga no disponible";
+"add_torrent.error.not_found.title.several" = "La descarga «%@» no está disponible";
 "add_torrent.error.not_found.message" = "La descarga preparada desapareció mientras la ventana estaba abierta. Cierra la ventana y vuelve a añadir el archivo o el enlace.";
 "add_torrent.error.not_found.message.several" = "La descarga preparada desapareció mientras la ventana estaba abierta. Pasa a otra descarga y vuelve a añadir este archivo o enlace.";
 "add_torrent.error.generic.message" = "Cierra esta ventana y vuelve a añadir el archivo o el enlace. Si el error se repite, descarga el archivo .torrent o copia el enlace magnet de nuevo desde su origen.";
@@ -384,7 +384,7 @@
 "menu.debug.runtime_error.files_missing" = "Faltan archivos";
 "menu.debug.runtime_error.other" = "Error interno";
 
-"settings.data.retirement.title" = "Ya no se recopilan estadísticas de inicio.";
+"settings.data.retirement.title" = "Ya no se recopilan estadísticas de inicio";
 "settings.data.retirement.message" = "Gracias a tu apoyo, está claro que Shatl ha encontrado su público. Ya no hace falta recopilar estadísticas de inicio.";
 "settings.data.retirement.thanks" = "Si permitiste el envío de estadísticas, ¡muchas gracias!";
 "settings.data.retirement.deleted" = "Todos los informes recibidos anteriormente se eliminaron del servidor el %@.";
@@ -459,7 +459,7 @@
 "settings.about.licenses.button" = "Licencias";
 "settings.about.licenses.popover.title" = "Licencias";
 "settings.about.licenses.popover.gpl" = "Shatl es software libre bajo la licencia GNU GPL 3.0.";
-"settings.about.licenses.popover.source" = "Código fuente — GitHub";
+"settings.about.licenses.popover.source" = "Código fuente: GitHub";
 "settings.about.licenses.popover.components" = "Componentes de terceros:";
 "settings.about.licenses.popover.footnote" = "Los textos completos de las licencias están dentro de la aplicación y en GitHub.";
 "settings.about.footer" = "2026, Mamontov Design. Hecho con cariño, al segundo intento.";
@@ -507,19 +507,19 @@
 "session.recovery.open_empty" = "Iniciar con una lista vacía";
 "session.recovery.open_site" = "Descargar del sitio web…";
 
-"update_message.1_0_6.title" = "Gracias por usar Shatl.";
+"update_message.1_0_6.title" = "Gracias por usar Shatl";
 "update_message.1_0_6.thanks" = "Gracias por tus palabras de apoyo, comentarios y sugerencias desde el primer lanzamiento.";
 "update_message.1_0_6.downloads" = "Ahora puedes añadir varias descargas a la vez. Arrastra archivos .torrent o enlaces magnet a la ventana de Shatl.";
 "menu.debug.preview_update_message" = "Mostrar mensaje de actualización";
 "update_message.close" = "Cerrar";
 
-"add_torrent.review.metadata.connecting.title" = "Conectando con los participantes.";
+"add_torrent.review.metadata.connecting.title" = "Conectando con los participantes";
 "add_torrent.review.metadata.connecting.message" = "Los participantes tienen la lista de archivos. Si hay pocos, la conexión puede tardar más.";
-"add_torrent.review.metadata.receiving.title" = "Recibiendo la lista de archivos.";
+"add_torrent.review.metadata.receiving.title" = "Recibiendo la lista de archivos";
 "add_torrent.review.metadata.receiving.message" = "Cuando la lista esté lista, podrás iniciar la descarga.";
-"add_torrent.review.metadata.received.title" = "Lista de archivos recibida.";
+"add_torrent.review.metadata.received.title" = "Lista de archivos recibida";
 "add_torrent.review.metadata.received.message" = "Preparando la descarga…";
-"add_torrent.review.metadata.offline.title" = "Se ha interrumpido la conexión.";
+"add_torrent.review.metadata.offline.title" = "Se ha interrumpido la conexión";
 "add_torrent.review.metadata.offline.message" = "Conéctate a internet para seguir recibiendo la lista de archivos.";
 "add_torrent.review.metadata.timeout.message" = "Los participantes no han respondido a tiempo. Puede ocurrir con torrents poco comunes o una conexión lenta.";
 "add_torrent.review.metadata.stalled.message" = "Solo se ha recibido parte de la lista de archivos. Puede que se haya interrumpido la conexión con los participantes.";
@@ -681,7 +681,7 @@
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "La aplicación se cierra cuando termina la descarga y no quedan otras descargas en curso. Las descargas detenidas y guardadas no se cuentan. La comprobación de archivos y los errores impiden la salida.";
 "settings.behavior.quit.seeding" = "Al salir se dejan de compartir archivos.";
-"automatic_quit.title" = "Las descargas han terminado.";
+"automatic_quit.title" = "Las descargas han terminado";
 "automatic_quit.message" = "El cierre automático está activado en la sección «Comportamiento».";
 "automatic_quit.seeding" = "Se dejarán de compartir archivos.";
 "automatic_quit.stay" = "Permanecer en la aplicación";
@@ -704,7 +704,7 @@
 
 "settings.behavior.queue.analysis" = "El icono «Comportamiento» de la tarjeta de descarga indica cuándo se está realizando el análisis.";
 
-"settings.behavior.queue.count %@" = "Descargas simultáneas — %@.";
+"settings.behavior.queue.count %@" = "Descargas simultáneas: %@.";
 
 "settings.behavior.sequential_download.title" = "Orden de descarga de las partes";
 
@@ -728,12 +728,12 @@
 "torrent.behavior.body.removal_disabled" = "Al finalizar la descarga, la tarjeta permanecerá en la lista.";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "Personaliza el comportamiento de las descargas.";
+"behavior_intro.title" = "Personaliza el comportamiento de las descargas";
 "behavior_intro.settings" = "Configura la eliminación de archivos .torrent, la distribución tras la descarga, la gestión automática de la cola y otras opciones.";
 "behavior_intro.badge" = "El icono «Comportamiento», a la izquierda del nombre de la descarga, aparece cuando eliges para ella un ajuste distinto del general.";
 "behavior_intro.analysis" = "Con la gestión automática de la cola activada, el icono también aparece durante el análisis de velocidad.";
 "behavior_intro.got_it" = "Entendido";
-"update_message.1_0_7.title" = "Novedades de Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.title" = "Novedades de Shatl 1.0.7: Pulsar";
 "update_message.1_0_7.features" = "Ahora puedes personalizar el comportamiento de las descargas: eliminación de archivos .torrent, distribución tras la descarga, gestión automática de la cola y otras opciones.";
 "update_message.1_0_7.location" = "Todos estos ajustes están en la sección «Comportamiento».";
 "update_message.1_0_7.configure" = "Configurar comportamiento";
@@ -796,7 +796,7 @@
 "bench.title" = "Pruebas";
 "bench.menu" = "Pruebas de rendimiento";
 "bench.count" = "Número de descargas";
-"bench.count.split" = "Activas — %lld, descargadas — %lld";
+"bench.count.split" = "Activas: %lld, descargadas: %lld";
 "bench.scenario" = "Escenario";
 "bench.still" = "Estático";
 "bench.stable" = "Estable";

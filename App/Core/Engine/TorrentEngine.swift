@@ -84,12 +84,23 @@ nonisolated struct EnginePayloadWriter: Equatable, Sendable {
     let generation: UUID
 }
 
+/// Authority for one native partfile, held only across a committed removal.
+/// The pinned directory must still be the save path when the request is sent.
+nonisolated struct EnginePartfileRemoval: Sendable {
+    let archivedTorrentPath: String
+    let savePath: String
+    let partfileName: String
+    let folder: BookmarkStore.RemovalFolder
+}
+
 /// Detachment alone does not confirm that native disk work has finished.
 /// A change of attempt or generation rules out release for this request.
 nonisolated struct EnginePayloadRelease: Equatable, Sendable {
     var detached: Set<UUID>
     var released: Set<UUID>
     var changed = Set<UUID>()
+    /// The storage job and the writer-close fence have separate receipts.
+    var unconfirmedPartfiles = Set<UUID>()
 }
 
 /// How many open files the engine may use. An app gets a soft limit of 256
@@ -219,6 +230,11 @@ nonisolated protocol TorrentEngine: Sendable {
     /// Changes only this handle. Passing nil releases its temporary probe limit.
     func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws
     func startTorrent(id: UUID) async throws
+    /// Stop a transfer without giving up its attachment. No payload cleanup.
+    @discardableResult
+    func pauseTorrent(id: UUID, attemptID: UUID) async throws -> EngineTorrentSnapshot?
+    func pendingPausedCheckpoints() async -> [UUID: UUID]
+    func retirePausedTorrent(id: UUID, attemptID: UUID) async throws
     /// Release only the handle that supplied this verification result.
     func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws
     func forceRecheck(id: UUID) async throws
@@ -227,10 +243,13 @@ nonisolated protocol TorrentEngine: Sendable {
     /// `TorrentPayloadDeletionService`, never to the engine.
     func removeTorrent(id: UUID) async throws
     func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter]
-    /// Only for a committed removal with files. Ordinary Stop and list-only
-    /// removal never wait for these receipts.
+    /// Close the prepared writers without removing any files.
     func detachPayloadWriters(for records: [TorrentRecord],
                               prepared: [UUID: EnginePayloadWriter]) async -> EnginePayloadRelease
+    func partfileName(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> String
+    /// Only after the removal has been committed. Payload stays with Shatl.
+    func detachPayloadWriters(for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter],
+                              partfiles: [UUID: EnginePartfileRemoval]) async -> EnginePayloadRelease
     /// Detached cards whose old engine instance still lives in this session.
     func closingTorrentIDs() async -> Set<UUID>
     /// Includes possible writers whose weak handle has already expired.
@@ -259,6 +278,26 @@ nonisolated protocol TorrentEngine: Sendable {
 }
 
 extension TorrentEngine {
+    @discardableResult
+    nonisolated func pauseTorrent(id: UUID, attemptID: UUID) async throws -> EngineTorrentSnapshot? {
+        try await removeTorrent(id: id)
+        return nil
+    }
+
+    nonisolated func pendingPausedCheckpoints() async -> [UUID: UUID] { [:] }
+    nonisolated func retirePausedTorrent(id: UUID, attemptID: UUID) async throws {}
+
+    nonisolated func partfileName(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> String {
+        throw TorrentEngineError(kind: .notImplemented)
+    }
+
+    nonisolated func detachPayloadWriters(for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter],
+                                         partfiles: [UUID: EnginePartfileRemoval]) async -> EnginePayloadRelease {
+        var result = await detachPayloadWriters(for: records, prepared: prepared)
+        result.unconfirmedPartfiles.formUnion(partfiles.keys)
+        return result
+    }
+
     nonisolated func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter] { [:] }
 
     /// A conformer without native close receipts can detach, but cannot

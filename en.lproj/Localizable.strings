@@ -5,7 +5,7 @@
 "common.ok" = "OK";
 "common.cancel" = "Cancel";
 "folder.picker.failure.title" = "Couldn’t remember the selected folder";
-"folder.picker.failure.message" = "Couldn’t save access to this folder. Click “Retry” or cancel and choose a different folder.";
+"folder.picker.failure.message" = "Couldn’t save access to this folder. Click Retry or cancel and choose a different folder.";
 "common.delete" = "Delete";
 "common.or" = "Or";
 
@@ -54,24 +54,24 @@
 "session.stop.disk_wait.title" = "Stopping is taking longer than usual";
 "session.stop.disk_wait.message" = "The disk may not be ready yet. Check the connection or wait a little longer.";
 "session.persistence.unconfirmed.title" = "Couldn’t verify whether changes were saved";
-"session.persistence.unconfirmed.message" = "The folder containing the download list may be inaccessible. Click “Check Again”.";
+"session.persistence.unconfirmed.message" = "The folder containing the download list may be inaccessible. Click Check Again.";
 "session.persistence.quit_dialog.unconfirmed_message" = "The folder containing the download list may be inaccessible. If you quit now, some downloads may revert to their previous state the next time you open the app.";
 "session.persistence.stop_unconfirmed.title" = "Couldn’t verify whether the download stopped";
 "session.persistence.stops_unconfirmed.title" = "Couldn’t verify whether all downloads stopped";
 "session.persistence.stop_changed.title" = "Download status changed";
-"session.persistence.stop_changed.message" = "The download changed status while the list was being checked. Review the download card and click “Stop” again if needed.";
+"session.persistence.stop_changed.message" = "The download changed status while the list was being checked. Review the download card and click Stop again if needed.";
 "session.persistence.stops_changed.title" = "Some downloads changed status";
-"session.persistence.stops_changed.message" = "Review the download cards and click “Stop” again if needed.";
+"session.persistence.stops_changed.message" = "Review the download cards and click Stop again if needed.";
 "session.persistence.stop.title" = "The download didn’t stop";
 "session.persistence.stop.named_title" = "Couldn’t stop the download “%@”";
 "session.persistence.stops.title.one" = "Couldn’t stop %lld download";
 "session.persistence.stops.title.other" = "Couldn’t stop %lld downloads";
-"session.persistence.stop.message" = "Couldn’t save changes to the download list. Check the available disk space and your access to the folder containing the list. Then click “Check Again” and try stopping the transfer again.";
+"session.persistence.stop.message" = "Couldn’t save changes to the download list. Check the available disk space and your access to the folder containing the list. Then click Check Again and try stopping the transfer again.";
 "session.persistence.full.title" = "Couldn’t save the download list";
-"session.persistence.full.message" = "There isn’t enough space on the disk. Free up space and click “Check Again”.";
+"session.persistence.full.message" = "There isn’t enough space on the disk. Free up space and click Check Again.";
 "session.persistence.stop_full.message" = "There isn’t enough space on the disk to save the download list. Free up space and stop the download again.";
 "session.persistence.stops_full.message" = "There isn’t enough space on the disk to save the download list. Free up space and stop these downloads again.";
-"session.persistence.full.named_message" = "There isn’t enough space on the disk “%@”. Free up space and click “Check Again”.";
+"session.persistence.full.named_message" = "There isn’t enough space on the disk “%@”. Free up space and click Check Again.";
 "session.persistence.stop_full.named_message" = "There isn’t enough space on the disk “%@” to save the download list. Free up space and stop the download again.";
 "session.persistence.stops_full.named_message" = "There isn’t enough space on the disk “%@” to save the download list. Free up space and stop these downloads again.";
 "session.persistence.save_failed.title" = "Can’t save changes";
@@ -98,20 +98,20 @@
 "single_instance.lock_unavailable.access" = "You don’t have permission to write data to the folder “%@”. In Finder, check the read and write permissions for the folder and its files, then open the app again.";
 "single_instance.lock_unavailable.space" = "There isn’t enough free space on the disk containing the folder “%@”. Free up space, then open the app again.";
 "session.persistence.redownload_failed.message" = "The download wasn’t restarted: the disk is full or the data folder can’t be accessed. Free up space, click Check Again, and click Download Again once more.";
-"session.persistence.change_folder_failed.message" = "Access to the selected folder couldn’t be saved. The download still uses its previous folder. Check the available disk space and write permissions, then click “Download to Another Folder…”.";
+"session.persistence.change_folder_failed.message" = "Access to the selected folder couldn’t be saved. The download still uses its previous folder. Check the available disk space and write permissions, then click Download to Another Folder…";
 
 "onboarding.action.next" = "Next";
 "onboarding.action.close" = "Close";
 "onboarding.action.settings" = "Settings";
 "onboarding.action.get_started" = "Get Started";
-"onboarding.welcome.title" = "Welcome.";
+"onboarding.welcome.title" = "Welcome";
 "onboarding.welcome.description" = "Meet a lightweight torrent client for Mac powered by libtorrent. Open source, with only the essential features and a polished interface. A few quick steps, and you’ll be all set.";
-"onboarding.expanded_card.title" = "Expanded View.";
+"onboarding.expanded_card.title" = "Expanded View";
 "onboarding.expanded_card.description.lead" = "This is how your downloads will look, each in its own card.";
 "onboarding.expanded_card.description.prefix" = "Click the ";
 "onboarding.expanded_card.description.suffix" = " button in the top-right corner to see more data: seeds, peers, size, and upload. Click it again to collapse the card.";
-"onboarding.expanded_card.demo_title" = "What a download looks like";
-"onboarding.done.title" = "All Set.";
+"onboarding.expanded_card.demo_title" = "What a Download Looks Like";
+"onboarding.done.title" = "All Set";
 "onboarding.done.description" = "Also available in Settings:";
 "onboarding.done.metrics.caption" = "Choose how numbers appear: rounded or exact.";
 "onboarding.done.performance.caption" = "Choose Halo, Orbit, or Nova—from gentle to maximum performance.";
@@ -146,7 +146,7 @@
 "torrent.status.queued" = "Waiting…";
 "torrent.status.idle" = "Stalled";
 
-"torrent.card.original_title" = "Torrent name — %@";
+"torrent.card.original_title" = "Torrent Name: %@";
 "torrent.card.selection_refusal" = "Use the buttons below for this download";
 "torrent.saved.info.help" = "Learn about this saved download";
 "torrent.saved.info.reason" = "This download didn’t have enough space when it was added, so it was saved to the list and is waiting to be started. Start it manually once there’s enough space.";
@@ -155,12 +155,12 @@
 "torrent.saved.info.fits" = "There’s enough space now. You can start the download.";
 "torrent.saved.info.unknown" = "Couldn’t check the available space: the “%@” folder is unavailable right now—the disk may be disconnected.";
 
-"torrent.metric.seeds_and_peers" = "Seeds and peers";
+"torrent.metric.seeds_and_peers" = "Seeds and Peers";
 "torrent.metric.seeds" = "Seeds";
 "torrent.metric.peers" = "Peers";
 "torrent.metric.seed" = "Seed";
 "torrent.metric.peer" = "Peer";
-"torrent.metric.upload_speed" = "Upload speed";
+"torrent.metric.upload_speed" = "Upload Speed";
 "torrent.metric.uploaded" = "Uploaded";
 "torrent.metric.size" = "Size";
 
@@ -176,9 +176,9 @@
 "torrent.error.folder_unconfirmed.message" = "Couldn’t verify the download folder. It may have been moved or replaced. Check the folder again or choose another one.";
 "torrent.error.save_path_unavailable.message" = "The download folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
 "torrent.error.save_path_unavailable.named_message" = "The “%@” folder is unavailable—the disk it’s on may be disconnected, or the folder was deleted. Connect the disk and check again, or download to another folder.";
-"torrent.error.save_path_unavailable.volume_message" = "The drive “%@” is unavailable. Connect it and click “Check Again” or download to another folder";
+"torrent.error.save_path_unavailable.volume_message" = "The drive “%@” is unavailable. Connect it and click Check Again or download to another folder";
 "torrent.error.save_path_unavailable.notification" = "The disk it’s on may be disconnected. You can check the folder again or choose another one in the download list.";
-"torrent.error.archive_identity.message" = "The saved torrent details could not be matched to this download. Remove the download from the list and add the original .torrent file or magnet link again.";
+"torrent.error.archive_identity.message" = "The saved torrent details couldn’t be matched to this download. Remove the download from the list and add the original .torrent file or magnet link again.";
 "torrent.error.not_found.title" = "Download unavailable";
 "torrent.error.not_found.message" = "So that a download can continue after a restart, details of its torrent are kept on your Mac. They’re gone, so this download can’t continue. Remove it from the list and add the .torrent file or magnet link again.";
 "torrent.error.stop_unconfirmed.message" = "Couldn’t confirm that the download stopped. Data may still be transferring. Try stopping the download again.";
@@ -274,7 +274,7 @@
 "add_torrent.quit.message.single.link" = "If you quit Shatl, it won’t appear in the download list, and the chosen files and settings will be lost. To download it later, you’ll need to open the link again.";
 "add_torrent.quit.message.several" = "If you quit Shatl, they won’t appear in the download list. To download them later, you’ll need to open their files or links again.";
 "add_torrent.quit.quit" = "Quit Shatl";
-"add_torrent.entry.empty_title" = "Download list is empty";
+"add_torrent.entry.empty_title" = "Download List Is Empty";
 "add_torrent.entry.subtitle" = "Paste a magnet link below or choose a .torrent file from your Mac.";
 "add_torrent.entry.empty_subtitle" = "Drag a .torrent file or magnet link here, or add one below.";
 "add_torrent.entry.choose_file" = "Choose .torrent File…";
@@ -291,9 +291,9 @@
 "add_torrent.review.alias_caption" = "This name appears on the card instead of the torrent name. Files on disk are not renamed. The original torrent name remains visible on the expanded card.";
 "add_torrent.review.download_to_folder" = "Download to “%@”";
 "add_torrent.review.set_as_default_folder" = "Make Default";
-"add_torrent.review.folder_not_selected" = "No folder selected";
-"add_torrent.review.seed_after_download" = "Seed after download completes";
-"add_torrent.review.use_alias" = "Name in the download list";
+"add_torrent.review.folder_not_selected" = "No Folder Selected";
+"add_torrent.review.seed_after_download" = "Continue Sharing with Peers After Downloading";
+"add_torrent.review.use_alias" = "Name in the Download List";
 "add_torrent.review.alias_placeholder" = "Name your download…";
 "add_torrent.review.confirm" = "Download";
 "add_torrent.review.save_to_list" = "Save to List";
@@ -309,16 +309,16 @@
 "add_torrent.review.low_space.save_for_later" = "For convenience, you can save the download to the list now and start it manually once space is free.";
 "add_torrent.review.close" = "Close Window";
 "add_torrent.review.show_in_list" = "Show in List";
-"add_torrent.review.summary.selected_files" = "Files selected";
+"add_torrent.review.summary.selected_files" = "Files Selected";
 "add_torrent.review.summary.size" = "Size";
 "add_torrent.review.summary.free_space" = "Available";
 "add_torrent.review.summary.unavailable" = "Unavailable";
-"add_torrent.review.summary.selected_file" = "File selected";
-"add_torrent.review.summary.no_files_selected" = "No files selected";
-"add_torrent.review.summary.no_file_selected" = "No file selected";
+"add_torrent.review.summary.selected_file" = "File Selected";
+"add_torrent.review.summary.no_files_selected" = "No Files Selected";
+"add_torrent.review.summary.no_file_selected" = "No File Selected";
 "add_torrent.review.summary.of" = "of";
 "add_torrent.review.summary.all" = "(all)";
-"add_torrent.review.folder.files.none" = "No files selected";
+"add_torrent.review.folder.files.none" = "No Files Selected";
 "add_torrent.review.folder.files.count.one" = "%lld file";
 "add_torrent.review.folder.files.count.other" = "%lld files";
 "add_torrent.review.folder.files.partial.one" = "%lld of %lld files selected";
@@ -353,8 +353,8 @@
 "add_torrent.error.duplicate.in_list.message" = "This download is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
 "add_torrent.error.duplicate.in_list.named_message" = "The download “%@” is already in the list. The same file or link may have been opened before. There’s no need to add it again—click Show in List to go to it.";
 "add_torrent.error.list_save.title" = "Couldn’t save the download to the list";
-"add_torrent.error.list_save.message" = "Check that you have enough free space and can write to the folder containing the download list. Then click “Retry”.";
-"add_torrent.error.archive.message" = "The .torrent file for this download could not be saved. Check that the disk has free space and that you can write to the data folder, then save again.";
+"add_torrent.error.list_save.message" = "Check that you have enough free space and can write to the folder containing the download list. Then click Retry.";
+"add_torrent.error.archive.message" = "The .torrent file for this download couldn’t be saved. Check that the disk has free space and that you can write to the data folder, then save again.";
 "add_torrent.error.generic.title" = "Couldn’t prepare the download.";
 "add_torrent.error.generic.title.several" = "Couldn’t prepare “%@”.";
 "add_torrent.error.not_found.title" = "Download unavailable.";
@@ -388,14 +388,14 @@
 "settings.data.retirement.message" = "Your support showed that Shatl has found its audience. There’s no longer a need to collect launch statistics.";
 "settings.data.retirement.thanks" = "If you chose to share your statistics, thank you very much!";
 "settings.data.retirement.deleted" = "All previously received reports were deleted from the server on %@.";
-"settings.data.retirement.hide" = "Hide the “Data” Tab";
+"settings.data.retirement.hide" = "Hide the Data Tab";
 "settings.data.status.age.week" = "a week ago";
 "settings.data.status.age.month" = "a month ago";
 "settings.data.status.age.half_year" = "half a year ago";
 "settings.data.status.age.year" = "a year ago";
 "settings.data.status.age.year_and_half" = "a year and a half ago";
 
-"settings.downloads.performance.section" = "Performance mode";
+"settings.downloads.performance.section" = "Performance Mode";
 "settings.downloads.performance.profile.economical" = "Halo";
 "settings.downloads.performance.profile.balanced" = "Orbit";
 "settings.downloads.performance.profile.maximum" = "Nova";
@@ -406,7 +406,7 @@
 "halo_notice.got_it" = "Got It";
 "halo_notice.switch_to_orbit" = "Turn On Orbit";
 "halo_notice.never_show" = "Don’t Show Again";
-"settings.downloads.folder.section" = "Downloads folder";
+"settings.downloads.folder.section" = "Downloads Folder";
 "settings.downloads.network.section" = "Network";
 "settings.downloads.network.port_forwarding" = "Open a port on the router automatically";
 "settings.downloads.network.port_forwarding.caption" = "Your router opens a port so other peers can connect to your Mac directly. This usually speeds up downloads and uploads.";
@@ -418,7 +418,7 @@
 "settings.appearance.theme.caption" = "With “System” selected, the theme changes with the macOS appearance.";
 "settings.appearance.monochrome.toggle" = "Use monochrome appearance";
 "settings.appearance.monochrome.info.help" = "Learn about shades of gray";
-"settings.appearance.monochrome.popover.title" = "Shades of gray";
+"settings.appearance.monochrome.popover.title" = "Shades of Gray";
 "settings.appearance.monochrome.popover.scope" = "The download list, Settings, and the logo turn to shades of gray, and the accent turns black in light mode and white in dark mode, whichever accent color is chosen in macOS. Only errors keep their color.";
 "settings.appearance.monochrome.popover.speed_colors" = "The “Color-code download speed levels” switch turns off at the same time. You can turn it back on, and then only the speed icon is colored.";
 "settings.appearance.monochrome.popover.graphite" = "To turn the window buttons gray too, choose the “Graphite” accent color in System Settings.";
@@ -426,31 +426,31 @@
 "settings.appearance.theme.system" = "System";
 "settings.appearance.theme.light" = "Light";
 "settings.appearance.theme.dark" = "Dark";
-"settings.appearance.metrics.section" = "Data display";
+"settings.appearance.metrics.section" = "Data Display";
 "settings.appearance.speed_colors.toggle" = "Color-code download speed levels";
 "settings.appearance.speed_colors.info.help" = "Learn about speed colors";
-"settings.appearance.speed_colors.popover.title" = "Speed colors";
+"settings.appearance.speed_colors.popover.title" = "Speed Colors";
 "settings.appearance.speed_colors.popover.caption" = "The download speed always shows its icon, and color helps you read it at a glance.";
 "settings.appearance.speed_colors.popover.threshold" = "From %@";
 "settings.appearance.number_changes.toggle" = "Animate number changes";
 "settings.appearance.number_changes.info.help" = "Learn about rolling digits";
-"settings.appearance.number_changes.popover.title" = "Rolling digits";
+"settings.appearance.number_changes.popover.title" = "Rolling Digits";
 "settings.appearance.number_changes.popover.rolling" = "When the speed, the time left, or another number in the download list changes, the new digits roll smoothly into place, as in the Dynamic Island on iPhone.";
 "settings.appearance.number_changes.popover.off" = "With it off, digits change instantly, without animation. This lowers the load on your Mac—useful when there are many downloads and the list doesn’t scroll smoothly.";
 "settings.appearance.number_changes.popover.many" = "When 25 or more downloads are running at once, digits change instantly even with this setting on, so the list stays smooth.";
 "settings.appearance.metrics.toggle" = "Display data in simplified mode";
 "settings.appearance.metrics.caption" = "Hides less important details, rounds values, and makes data easier to understand.";
 "settings.appearance.metrics.info.help" = "Learn about value precision";
-"settings.appearance.metrics.popover.title" = "Value precision";
+"settings.appearance.metrics.popover.title" = "Value Precision";
 "settings.appearance.metrics.popover.precision" = "In simplified mode, speed, size, uploaded, seeds and peers are rounded to round numbers: for example, 10 MB/s instead of 10.5 MB/s, 8 GB instead of 7.7 GB and 150 peers instead of 143.";
 "settings.appearance.metrics.popover.eta" = "Time remaining from 10 minutes to an hour is rounded to 5 minutes: for example, 35 min instead of 38 min. Times of an hour or more look the same in both modes.";
 "settings.appearance.metrics.popover.unchanged" = "With simplified mode off, all values are shown exactly. Progress and the download itself don’t depend on the mode.";
 
-"settings.about.application_version" = "App version";
+"settings.about.application_version" = "App Version";
 "settings.about.check_updates" = "Check for Updates…";
 "settings.about.check_for_updates_automatically" = "Check for updates automatically";
 "settings.about.install_updates_automatically" = "Install updates automatically";
-"settings.about.contact_section" = "Contact the developer";
+"settings.about.contact_section" = "Contact the Developer";
 "settings.about.contact_row" = "Send feedback or report a problem";
 "settings.about.write" = "Write…";
 "settings.about.links.website" = "Website";
@@ -459,13 +459,13 @@
 "settings.about.licenses.button" = "Licenses";
 "settings.about.licenses.popover.title" = "Licenses";
 "settings.about.licenses.popover.gpl" = "Shatl is free software under the GNU GPL 3.0.";
-"settings.about.licenses.popover.source" = "Source code — GitHub";
+"settings.about.licenses.popover.source" = "Source Code: GitHub";
 "settings.about.licenses.popover.components" = "Third-party components:";
 "settings.about.licenses.popover.footnote" = "The full license texts are inside the app and on GitHub.";
 "settings.about.footer" = "2026, Mamontov Design. Made with love, on the second try.";
 
-"settings.localization.section" = "Interface language";
-"settings.localization.app_language" = "Shatl language";
+"settings.localization.section" = "Interface Language";
+"settings.localization.app_language" = "Shatl Language";
 "settings.localization.caption" = "Temporary switcher for checking localizations. The release build will use the macOS language.";
 "settings.localization.language.system" = "System Language";
 "settings.localization.language.english" = "English";
@@ -476,7 +476,7 @@
 "settings.localization.language.japanese" = "Japanese";
 "settings.localization.language.simplified_chinese" = "Simplified Chinese";
 
-"settings.debug.logging.section" = "Logging systems";
+"settings.debug.logging.section" = "Logging Systems";
 "settings.debug.logging.app" = "Shatl logging";
 "settings.debug.logging.disk_diagnostics" = "File and path diagnostics";
 "settings.debug.logging.download_taster" = "Download Taster diagnostics";
@@ -486,7 +486,7 @@
 "settings.debug.logging.card_layout_diagnostics" = "Card layout diagnostics";
 "settings.debug.conductor_from_three" = "Enable the conductor for three or more active downloads";
 "settings.debug.list_scroll_readout" = "Show list scroll speed";
-"settings.debug.tracker_probe.section" = "Tracker probe";
+"settings.debug.tracker_probe.section" = "Tracker Probe";
 "settings.debug.tracker_probe.caption" = "Stopped downloads ask their trackers how many seeds and leechers the torrent has. Nothing is downloaded.";
 "settings.debug.tracker_probe.button" = "Ask Trackers";
 "settings.debug.tracker_probe.empty" = "No stopped downloads.";
@@ -523,8 +523,8 @@
 "add_torrent.review.metadata.offline.message" = "Connect to the internet to continue receiving the file list.";
 "add_torrent.review.metadata.timeout.message" = "Peers didn’t respond in time. This can happen with rare torrents or a slow connection.";
 "add_torrent.review.metadata.stalled.message" = "Only part of the file list arrived. The connection to peers may have dropped.";
-"add_torrent.review.metadata.retry.message" = "Click “Retry” to request the file list again.";
-"add_torrent.review.metadata.reconnect.message" = "Connect to the internet and click “Retry” to request the file list again.";
+"add_torrent.review.metadata.retry.message" = "Click Retry to request the file list again.";
+"add_torrent.review.metadata.reconnect.message" = "Connect to the internet and click Retry to request the file list again.";
 "add_torrent.review.metadata.stop" = "Stop and Close Window";
 
 "menu.debug.dock_speed_badges" = "Show Test Speeds in Dock";
@@ -539,7 +539,7 @@
 "menu.status.speeds" = "Shatl. Download: %@. Upload: %@.";
 "menu.debug.menu_bar_speeds" = "Show Test Speeds in the Menu Bar";
 
-"settings.appearance.speeds.section" = "Total speeds";
+"settings.appearance.speeds.section" = "Total Speeds";
 
 "settings.appearance.speeds.window" = "Shatl Window Only";
 
@@ -574,11 +574,11 @@
 "original_removal.title.trash.several" = "Couldn’t move the .torrent files to Trash";
 "original_removal.title.permanently.one" = "Couldn’t delete the .torrent file";
 "original_removal.title.permanently.several" = "Couldn’t delete the .torrent files";
-"original_removal.single.access" = "The download was added to the list, but macOS didn’t allow the original .torrent file “%@” to be deleted. Click “Show in Finder” and delete it manually. If Finder also refuses, its message may help identify the cause.";
+"original_removal.single.access" = "The download was added to the list, but macOS didn’t allow the original .torrent file “%@” to be deleted. Click Show in Finder and delete it manually. If Finder also refuses, its message may help identify the cause.";
 "original_removal.single.readOnly" = "The download was added to the list. The original .torrent file “%@” remains on a read-only disk and can’t be deleted from this Mac right now. For future additions, you can save .torrent files in Downloads on your Mac and open them from there.";
-"original_removal.single.changed" = "The download was added to the list. The file “%@” changed after the add window opened, so it was left in place. Click “Show in Finder” to check it before deleting it manually.";
-"original_removal.single.unverifiable" = "The download was added to the list. It wasn’t possible to verify that “%@” is the same file opened for adding, so it was left in place. Click “Show in Finder” to check it before deleting it manually.";
-"original_removal.single.unknown" = "The download was added to the list, but the original .torrent file “%@” remains in place. The cause couldn’t be determined. Click “Show in Finder” to delete it manually. If this keeps happening with files from this folder, you can save future .torrent files in Downloads on your Mac and open them from there.";
+"original_removal.single.changed" = "The download was added to the list. The file “%@” changed after the add window opened, so it was left in place. Click Show in Finder to check it before deleting it manually.";
+"original_removal.single.unverifiable" = "The download was added to the list. It wasn’t possible to verify that “%@” is the same file opened for adding, so it was left in place. Click Show in Finder to check it before deleting it manually.";
+"original_removal.single.unknown" = "The download was added to the list, but the original .torrent file “%@” remains in place. The cause couldn’t be determined. Click Show in Finder to delete it manually. If this keeps happening with files from this folder, you can save future .torrent files in Downloads on your Mac and open them from there.";
 "original_removal.remaining.one" = "The downloads were added to the list. %d original .torrent file wasn’t deleted.";
 "original_removal.remaining.few" = "The downloads were added to the list. %d original .torrent files weren’t deleted.";
 "original_removal.remaining.many" = "The downloads were added to the list. %d original .torrent files weren’t deleted.";
@@ -614,17 +614,17 @@
 "add_torrent.review.remove_torrent" = "Delete the .torrent file";
 
 /* Finder protection on original files and containing folders. */
-"original_removal.single.fileLocked" = "The download was added to the list. The original .torrent file “%@” is locked. Click “Show in Finder”. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
+"original_removal.single.fileLocked" = "The download was added to the list. The original .torrent file “%@” is locked. Click Show in Finder. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
 "original_removal.reason.fileLocked.one" = "%d file is locked.";
 "original_removal.reason.fileLocked.few" = "%d files are locked.";
 "original_removal.reason.fileLocked.many" = "%d files are locked.";
 "original_removal.reason.fileLocked.other" = "%d files are locked.";
-"original_removal.single.folderLocked" = "The download was added to the list. The folder containing the original .torrent file “%@” is locked. Click “Show in Finder”, then select the folder containing the file. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
+"original_removal.single.folderLocked" = "The download was added to the list. The folder containing the original .torrent file “%@” is locked. Click Show in Finder, then select the folder containing the file. If you no longer need the lock, try choosing File → Get Info, deselecting “Locked” and deleting the file manually.";
 "original_removal.reason.folderLocked.one" = "The containing folder is locked for %d file.";
 "original_removal.reason.folderLocked.few" = "The containing folders are locked for %d files.";
 "original_removal.reason.folderLocked.many" = "The containing folders are locked for %d files.";
 "original_removal.reason.folderLocked.other" = "The containing folders are locked for %d files.";
-"original_removal.single.fileAndFolderLocked" = "The download was added to the list. The original .torrent file “%@” and its containing folder are locked. Click “Show in Finder”. If you no longer need the locks, try selecting the file and its folder in turn, choosing File → Get Info and deselecting “Locked”. You can then delete the file manually.";
+"original_removal.single.fileAndFolderLocked" = "The download was added to the list. The original .torrent file “%@” and its containing folder are locked. Click Show in Finder. If you no longer need the locks, try selecting the file and its folder in turn, choosing File → Get Info and deselecting “Locked”. You can then delete the file manually.";
 "original_removal.reason.fileAndFolderLocked.one" = "%d file and its containing folder are locked.";
 "original_removal.reason.fileAndFolderLocked.few" = "%d files and their containing folders are locked.";
 "original_removal.reason.fileAndFolderLocked.many" = "%d files and their containing folders are locked.";
@@ -637,15 +637,15 @@
 "settings.behavior.sequential_download.caption.speed" = "Download speed may decrease.";
 
 // Behavior: sleep and lifecycle groups
-"settings.behavior.section.always" = "At all times";
-"settings.behavior.section.adding" = "When adding a download";
-"settings.behavior.section.completion" = "When a download finishes";
-"settings.behavior.section.all_completed" = "When all downloads finish";
+"settings.behavior.section.always" = "At All Times";
+"settings.behavior.section.adding" = "When Adding a Download";
+"settings.behavior.section.completion" = "When a Download Finishes";
+"settings.behavior.section.all_completed" = "When All Downloads Finish";
 "settings.behavior.queue" = "Manage the queue automatically";
 "settings.behavior.queue.caption" = "Faster downloads get priority, while slower ones may wait their turn. Waiting downloads briefly start beyond the selected number to compare speeds.";
 "settings.behavior.allow_sleep" = "Allow the Mac to sleep";
 "settings.behavior.allow_sleep.help" = "More about sleep while downloading";
-"settings.behavior.allow_sleep.title" = "Sleep while downloading";
+"settings.behavior.allow_sleep.title" = "Sleep While Downloading";
 "settings.behavior.allow_sleep.description" = "When turned off, your Mac stays awake while downloads are downloading or being checked, even when waiting for peers. The display can still turn off.";
 "settings.behavior.allow_sleep.manual" = "You can still put your Mac to sleep from the Apple menu or by closing the lid.";
 "settings.behavior.remove_completed" = "Remove the download card from the list";
@@ -665,10 +665,10 @@
 "add_torrent.review.alias_help" = "More about aliases";
 
 // Individual download behavior
-"torrent.behavior.title.sequential" = "Sequential downloading";
-"torrent.behavior.title.seeding" = "Seeding after download";
-"torrent.behavior.title.removal" = "Automatic card removal";
-"torrent.behavior.title.individual" = "Custom “Behavior” settings";
+"torrent.behavior.title.sequential" = "Sequential Downloading";
+"torrent.behavior.title.seeding" = "Seeding After Download";
+"torrent.behavior.title.removal" = "Automatic Card Removal";
+"torrent.behavior.title.individual" = "Custom Behavior Settings";
 "torrent.behavior.body.sequential" = "Pieces near the beginning are downloaded first.";
 "torrent.behavior.body.seeding" = "Files will continue to be shared with other peers after the download finishes.";
 "torrent.behavior.body.seeding_active" = "The files in this download are being shared with other peers.";
@@ -682,7 +682,7 @@
 "settings.behavior.quit.caption" = "The app quits when downloading finishes and no other downloads are still downloading. Stopped and saved downloads are not counted. File checking and errors prevent quitting.";
 "settings.behavior.quit.seeding" = "File sharing stops when the app quits.";
 "automatic_quit.title" = "Downloading is complete.";
-"automatic_quit.message" = "Automatic quit is enabled in “Behavior” settings.";
+"automatic_quit.message" = "Automatic quit is enabled in Behavior settings.";
 "automatic_quit.seeding" = "File sharing will stop.";
 "automatic_quit.stay" = "Stay in the app";
 "automatic_quit.countdown.one" = "The app will quit in %lld second.";
@@ -691,38 +691,38 @@
 "automatic_quit.countdown.other" = "The app will quit in %lld seconds.";
 
 "torrent.status.analyzing" = "Analyzing…";
-"torrent.behavior.title.analysis" = "Download analysis";
+"torrent.behavior.title.analysis" = "Download Analysis";
 "torrent.behavior.body.analysis" = "Analysis measures this download’s speed. If it stays higher than the speed of an active download, this download takes its place and the slower one returns to the queue.";
 
-"settings.behavior.section.during" = "While downloading";
+"settings.behavior.section.during" = "While Downloading";
 
-"settings.behavior.section.after" = "After downloading";
+"settings.behavior.section.after" = "After Downloading";
 
 "settings.behavior.remove_torrent.toggle.trash" = "Move the .torrent file to Trash";
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Delete the .torrent file permanently";
 
-"settings.behavior.queue.analysis" = "The “Behavior” icon on a download card shows when analysis is underway.";
+"settings.behavior.queue.analysis" = "The Behavior icon on a download card shows when analysis is underway.";
 
-"settings.behavior.queue.count %@" = "Simultaneous downloads — %@.";
+"settings.behavior.queue.count %@" = "Simultaneous Downloads: %@.";
 
-"settings.behavior.sequential_download.title" = "Order of downloaded pieces";
+"settings.behavior.sequential_download.title" = "Order of Downloaded Pieces";
 
 "settings.behavior.sequential_download.help" = "More about the order of downloaded pieces";
 
-"settings.behavior.remove_completed.title" = "The list after downloading";
+"settings.behavior.remove_completed.title" = "The List After Downloading";
 
 "settings.behavior.remove_completed.help" = "More about the list after downloading";
 
-"settings.behavior.quit.title" = "Automatic quit";
+"settings.behavior.quit.title" = "Automatic Quit";
 
 "settings.behavior.quit.help" = "More about automatic quit";
 
 "settings.behavior.queue.unlimited" = "The number of simultaneous downloads is unlimited.";
 
-"torrent.behavior.title.sequential_disabled" = "No sequential downloading";
-"torrent.behavior.title.seeding_disabled" = "No seeding after download";
-"torrent.behavior.title.removal_disabled" = "Keep the card in the list";
+"torrent.behavior.title.sequential_disabled" = "No Sequential Downloading";
+"torrent.behavior.title.seeding_disabled" = "No Seeding After Download";
+"torrent.behavior.title.removal_disabled" = "Keep the Card in the List";
 "torrent.behavior.body.sequential_disabled" = "A piece’s position doesn’t affect its download priority.";
 "torrent.behavior.body.seeding_disabled" = "File sharing will stop when the download finishes.";
 "torrent.behavior.body.removal_disabled" = "The download card will stay in the list after the download finishes.";
@@ -730,17 +730,17 @@
 // Behavior introduction and Pulsar update
 "behavior_intro.title" = "Customize download behavior.";
 "behavior_intro.settings" = "Configure .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"behavior_intro.badge" = "The “Behavior” icon appears to the left of a download’s name when you choose a setting that differs from the default.";
+"behavior_intro.badge" = "The Behavior icon appears to the left of a download’s name when you choose a setting that differs from the default.";
 "behavior_intro.analysis" = "With automatic queue management enabled, the badge also appears while download speed is being analyzed.";
 "behavior_intro.got_it" = "Got It";
-"update_message.1_0_7.title" = "New in Shatl 1.0.7 — Pulsar";
+"update_message.1_0_7.title" = "New in Shatl 1.0.7: Pulsar";
 "update_message.1_0_7.features" = "You can now customize download behavior: .torrent file removal, seeding after downloading, automatic queue management, and other options.";
-"update_message.1_0_7.location" = "All these settings are in the “Behavior” section.";
+"update_message.1_0_7.location" = "All these settings are in the Behavior section.";
 "update_message.1_0_7.configure" = "Configure Behavior";
 
-"menu.debug.preview_behavior_introduction" = "Show the “Behavior” introduction";
+"menu.debug.preview_behavior_introduction" = "Show the Behavior Introduction";
 
-"settings.downloads.rate_limits.title" = "Speed limits";
+"settings.downloads.rate_limits.title" = "Speed Limits";
 "settings.downloads.rate_limits.download" = "Download";
 "settings.downloads.rate_limits.upload" = "Upload";
 "settings.downloads.rate_limits.up_to" = "Up to %@";
@@ -767,15 +767,15 @@
 "bottom_status.download" = "Download speed is limited to %@";
 "bottom_status.upload" = "Upload speed is limited to %@";
 "bottom_status.limit.shared" = "The limit applies to all downloads combined.";
-"bottom_status.download.settings" = "You’re seeing this message because a download speed limit is set in “Downloads” settings.";
-"bottom_status.upload.settings" = "You’re seeing this message because an upload speed limit is set in “Downloads” settings.";
+"bottom_status.download.settings" = "You’re seeing this message because a download speed limit is set in Downloads settings.";
+"bottom_status.upload.settings" = "You’re seeing this message because an upload speed limit is set in Downloads settings.";
 "bottom_status.quit.title" = "Automatic quit is enabled";
 "bottom_status.quit.message" = "The app will quit when downloading is complete. File sharing will stop.";
-"bottom_status.quit.settings" = "You’re seeing this message because “Quit the app” is turned on in “Behavior” settings.";
+"bottom_status.quit.settings" = "You’re seeing this message because “Quit the app” is turned on in Behavior settings.";
 "bottom_status.sleep.title" = "Mac stays awake";
 "bottom_status.sleep.message" = "While downloading or checking files, your Mac does not go to sleep automatically.";
 "bottom_status.sleep.battery" = "On a laptop, this may increase battery use.";
-"bottom_status.sleep.settings" = "You’re seeing this message because “Allow the Mac to sleep” is turned off in “Behavior” settings.";
+"bottom_status.sleep.settings" = "You’re seeing this message because “Allow the Mac to sleep” is turned off in Behavior settings.";
 
 "automatic_quit.pause_hint" = "Hover over the button to pause the countdown.";
 "automatic_quit.resume_hint" = "Move the pointer away from the button to resume the countdown.";
@@ -785,10 +785,10 @@
 "automatic_quit.debug.restart" = "Restart countdown";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "Automatic exit";
+"automatic_quit.notification.title" = "Automatic Quit";
 "automatic_quit.notification.body" = "Downloading is complete. The app has closed.";
 "automatic_quit.receipt.title" = "Behavior";
-"automatic_quit.receipt.body" = "%@, the app quit automatically after the downloads finished, as configured in “Behavior” settings.";
+"automatic_quit.receipt.body" = "%@, the app quit automatically after the downloads finished, as configured in Behavior settings.";
 "automatic_quit.receipt.day.0" = "Today";
 "automatic_quit.receipt.day.1" = "Yesterday";
 "automatic_quit.receipt.day.2" = "The day before yesterday";
@@ -796,7 +796,7 @@
 "bench.title" = "Bench";
 "bench.menu" = "Performance bench";
 "bench.count" = "Download count";
-"bench.count.split" = "Active — %lld, downloaded — %lld";
+"bench.count.split" = "Active: %lld, Downloaded: %lld";
 "bench.scenario" = "Scenario";
 "bench.still" = "Static";
 "bench.stable" = "Stable";

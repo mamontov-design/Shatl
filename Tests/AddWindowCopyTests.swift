@@ -13,14 +13,14 @@ final class AddWindowCopyTests: XCTestCase {
     func testFileListWaitWithoutNetworkSaysTheMacIsOffline() async {
         let title = await reviewErrorTitle(afterTimeoutWhileOffline: true)
         XCTAssertEqual(title, ErrorCatalog.offlineMetadataError(localeOverride: .russian).title)
-        XCTAssertEqual(title, "Нет подключения к\u{00A0}интернету.")
+        XCTAssertEqual(title, "Нет подключения к\u{00A0}интернету")
         // Its own kind, so the window shows it with its own icon.
         XCTAssertEqual(ErrorCatalog.offlineMetadataError().kind, .noConnection)
     }
 
     func testFileListWaitWithNetworkNamesPeersAndConnection() async {
         let title = await reviewErrorTitle(afterTimeoutWhileOffline: false)
-        XCTAssertEqual(title, "Не\u{00A0}удалось получить список файлов.")
+        XCTAssertEqual(title, "Не\u{00A0}удалось получить список файлов")
     }
 
     /// Among several, an unreadable link is pasted again into the same
@@ -87,7 +87,7 @@ final class AddWindowCopyTests: XCTestCase {
         XCTAssertTrue(fix.contains("кнопка «Скачать» вернётся в этом же окне"), fix)
         XCTAssertEqual(
             plain(L10n.format("add_torrent.review.folder_unavailable.title", localeOverride: .russian, defaultValue: "", "Загрузки")),
-            "Папка «Загрузки» недоступна."
+            "Папка «Загрузки» недоступна"
         )
     }
 
@@ -125,7 +125,7 @@ final class AddWindowCopyTests: XCTestCase {
         // Among several, the duplicate's name moves into the title, and the
         // text does not repeat it.
         let named = ErrorCatalog.duplicateDraftError(torrentName: "Northstar.S01", localeOverride: .russian)
-        XCTAssertEqual(named.titleAmongSeveral, "Загрузка «Northstar.S01» уже есть.")
+        XCTAssertEqual(named.titleAmongSeveral, "Загрузка «Northstar.S01» уже есть")
         XCTAssertFalse(named.messageAmongSeveral?.contains("Northstar.S01") ?? true)
         let namedInList = ErrorCatalog.duplicateDraftError(
             torrentName: "Northstar.S01",
@@ -154,7 +154,7 @@ final class AddWindowCopyTests: XCTestCase {
             source: AddTorrentSource(kind: .externalOpen, rawValue: "/Users/someone/Downloads/tor164677.torrent"),
             localeOverride: .russian
         )
-        XCTAssertEqual(file.titleAmongSeveral, "Не\u{00A0}удалось открыть «tor164677.torrent».")
+        XCTAssertEqual(file.titleAmongSeveral, "Не\u{00A0}удалось открыть «tor164677.torrent»")
 
         let link = ErrorCatalog.reviewError(
             for: TorrentEngineError(kind: .metadataTimeout),

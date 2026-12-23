@@ -83,6 +83,42 @@ final class StopAfterDownloadSettingTests: XCTestCase {
         XCTAssertTrue(restores.isEmpty)
     }
 
+    func testErrorHidesSeedingRuleAndRejectsOpenMenusUntilRecovery() async throws {
+        let engine = FakeTorrentEngine()
+        let first = makeTestRecord(status: .stopped, stopAfterDownload: true)
+        let second = makeTestRecord(stopAfterDownload: true)
+        let bundle = makeTestStoreBundle(engine: engine, torrents: [first, second])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        XCTAssertEqual(store.rowState(for: first.id)?.showsStopAfterDownloadSetting, true)
+        store.selectAllTorrents(visibleTorrentIDs: [first.id, second.id])
+        let group = try XCTUnwrap(store.rowState(for: first.id)?.groupSeedingSelection)
+
+        // Lose the destination while a menu is open, even before the status changes.
+        var failed = first
+        failed.persistentIssue = .init(kind: .savePathUnavailable, detectedAt: Date(),
+                                       statusBeforeIssue: .stopped, debugReason: "Folder unavailable")
+        store.torrents = [failed, second]
+        let row = try XCTUnwrap(store.rowState(for: first.id))
+        XCTAssertNotNil(row.errorState)
+        XCTAssertFalse(row.showsStopAfterDownloadSetting)
+        XCTAssertFalse(row.canChangeStopAfterDownload)
+        XCTAssertNil(row.groupSeedingSelection)
+        let singleChange = await store.setStopAfterDownload(false, for: first.id)
+        let groupChange = await store.setStopAfterDownload(false, for: group.entries.map(\.id))
+        XCTAssertFalse(singleChange)
+        XCTAssertFalse(groupChange)
+        XCTAssertEqual(store.torrents, [failed, second])
+        let calls = await engine.recordedStopAfterDownloadChanges()
+        XCTAssertTrue(calls.isEmpty)
+
+        store.torrents[0].persistentIssue = nil
+        let recovered = try XCTUnwrap(store.rowState(for: first.id))
+        XCTAssertTrue(recovered.showsStopAfterDownloadSetting)
+        XCTAssertTrue(recovered.canChangeStopAfterDownload)
+        XCTAssertTrue(recovered.stopAfterDownload)
+    }
+
     func testFinishedDownloadsRejectChangesButStoppedAndSavedDownloadsAllowThem() async throws {
         for status: TorrentStatus in [.stopped, .downloading, .checking, .completed, .seeding] {
             let finished = status == .completed || status == .seeding

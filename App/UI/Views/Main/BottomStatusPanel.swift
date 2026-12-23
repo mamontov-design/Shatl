@@ -15,10 +15,7 @@ enum BottomStatusPanelLayout {
     static let slotPadding: CGFloat = 1
     static let contentInset = padding + slotPadding
     static let height = expandedDiameter + 2 * contentInset
-    static var edgePadding: CGFloat {
-        if #available(macOS 27.0, *) { return BottomChipLayout.modernEdgePadding }
-        return BottomChipLayout.legacyEdgePadding
-    }
+    static let edgePadding = BottomChipLayout.edgePadding
     static func width(count: Int, expanded: Bool) -> CGFloat {
         guard count > 0 else { return 0 }
         return width(count: count, progress: expanded ? 1 : 0)

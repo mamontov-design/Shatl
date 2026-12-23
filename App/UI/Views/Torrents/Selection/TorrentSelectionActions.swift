@@ -8,6 +8,49 @@ import Foundation
 /// do with the selected downloads, one or several.
 @MainActor
 enum TorrentSelectionActions {
+    static func handleEscape(in store: AppStore) -> Bool {
+        guard store.selectedTorrentCount > 0 else { return false }
+        afterKeyPress(in: store) { $0.clearTorrentSelection() }
+        return true
+    }
+
+    static func handleSpace(in store: AppStore) -> Bool {
+        guard store.isToolbarStartStopEnabled else { return false }
+        let action = store.toolbarRunAction
+        func accepts(_ record: TorrentRecord, in store: AppStore) -> Bool {
+            let starts = record.status.isSleeping && !record.isWaitingInDownloadQueue
+            return starts == (action == .start) && store.canToggleRunningState(for: record.id)
+        }
+        // A running neighbour can finish before the queued Start. Never add
+        // that download to the command or reverse the original action.
+        let targets = store.selectedTorrents.filter { accepts($0, in: store) }
+            .map { (id: $0.id, attempt: $0.attemptID) }
+        afterKeyPress(in: store) { store in
+            let ids = targets.compactMap { target -> UUID? in
+                guard let record = store.torrentRecord(for: target.id),
+                      record.attemptID == target.attempt, accepts(record, in: store) else { return nil }
+                return target.id
+            }
+            switch action {
+            case .start:
+                for id in ids { store.startTorrent(id: id) }
+            case .stop:
+                store.stopTorrents(ids: ids)
+            }
+        }
+        return true
+    }
+
+    // SwiftUI can deliver onKeyPress during a view update. Decide whether to
+    // consume the key now, then publish in order and only for the same selection.
+    private static func afterKeyPress(in store: AppStore, perform: @escaping @MainActor (AppStore) -> Void) {
+        let generation = store.removalSelectionGeneration
+        DispatchQueue.main.async { [weak store] in
+            guard let store, store.removalSelectionGeneration == generation else { return }
+            perform(store)
+        }
+    }
+
     /// The toolbar's trash button and Delete in the list: asks how to remove
     /// what is selected, then removes it.
     static func presentRemovalChoice(in store: AppStore) {

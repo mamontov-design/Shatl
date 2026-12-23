@@ -9,6 +9,210 @@ import XCTest
 
 @MainActor
 final class TorrentPayloadDeletionServiceTests: XCTestCase {
+    private func partfileFixture(
+        in bundle: TestStoreBundle, engine: FakeTorrentEngine
+    ) async throws -> (record: TorrentRecord, folder: URL, file: URL, archive: URL) {
+        let root = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let folder = try physicalTestDirectory(root)
+        let hash = String(repeating: "a", count: 40)
+        let name = ".\(hash).parts"
+        let record = makeTestRecord(infoHash: hash, savePath: folder.path,
+                                    selectedFileRelativePaths: ["payload.bin"], status: .stopped, progress: 0)
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive)
+        await engine.setInspectContents([.init(relativePath: "payload.bin", sizeBytes: 4, fileIndex: 0)])
+        await engine.setPartfileName(name)
+        return (record, folder, folder.appendingPathComponent(name), archive)
+    }
+
+    func testOptionalPartfileCleanupCannotBlockListRemovalBehindAnAddition() async throws {
+        let access = TorrentPayloadAccess()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let folder = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let addition = await access.acquire(directories: [folder], deletingFiles: false)
+        var granted: (token: UUID, canCleanPartfiles: Bool)?
+        let removal = Task {
+            granted = await access.acquireForListRemoval(directories: [folder], mayCleanPartfiles: true)
+        }
+        let admitted = await waitForCondition { granted != nil }
+        await access.release(addition)
+        await removal.value
+        let grant = try XCTUnwrap(granted)
+        XCTAssertTrue(admitted, "The list must not wait for an addition")
+        XCTAssertFalse(grant.canCleanPartfiles)
+        await access.release(grant.token)
+
+        let first = await access.acquireForListRemoval(directories: [folder], mayCleanPartfiles: true)
+        XCTAssertTrue(first.canCleanPartfiles)
+        let second = Task { await access.acquireForListRemoval(directories: [folder], mayCleanPartfiles: true) }
+        let queued = await waitForAsyncCondition { await access.waitingCount == 1 }
+        XCTAssertTrue(queued)
+        await access.release(first.token)
+        let next = await second.value
+        XCTAssertTrue(next.canCleanPartfiles)
+        await access.release(next.token)
+    }
+
+    func testPartfilePreparationAcceptsStartedRowsAndPreservesPayloadPermission() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let fixture = try await partfileFixture(in: bundle, engine: engine)
+        var record = fixture.record
+        let file = fixture.file
+        let name = file.lastPathComponent
+        let payload = fixture.folder.appendingPathComponent("payload.bin")
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: payload)
+        let service = bundle.payloadDeletionService
+        func prepare(_ row: TorrentRecord, plan: TorrentPayloadDeletionService.Plan? = nil,
+                     stopped: Bool = false) async -> EnginePartfileRemoval? {
+            let requests = await service.partfileRemovals(
+                for: [row], plan: plan, bookmarkStore: bundle.bookmarkStore, archiveStore: bundle.archiveStore,
+                engine: engine, protecting: [], pendingFiles: [], openOriginals: [], shouldStop: { stopped }
+            )
+            return requests[row.id]
+        }
+
+        // Most removals have no partfile. No payload inspection or cold attachment is needed.
+        let absent = await prepare(record)
+        XCTAssertNil(absent)
+        let inspections = await engine.inspectCallCount()
+        XCTAssertEqual(inspections, 0)
+        try bytes.write(to: file)
+        var saved = record
+        saved.isSavedForLater = true
+        var waiting = record
+        waiting.hasUnstartedQueuePayload = true
+        var missingGrant = record
+        missingGrant.destinationBookmarkID = UUID()
+        var rejected = record
+        rejected.rejectArchiveIdentity()
+        for ineligible in [saved, waiting, missingGrant, rejected] {
+            let request = await prepare(ineligible)
+            XCTAssertNil(request)
+        }
+        let cancelled = await prepare(record, stopped: true)
+        XCTAssertNil(cancelled)
+        for status in [TorrentStatus.stopped, .downloading, .completed] {
+            record.status = status
+            record.progress = status == .completed ? 1 : 0
+            let request = await prepare(record)
+            XCTAssertEqual(request?.partfileName, name)
+            XCTAssertEqual(request?.archivedTorrentPath, fixture.archive.path)
+            XCTAssertEqual(request?.savePath, fixture.folder.path)
+            XCTAssertTrue(request?.folder.matches() == true)
+        }
+        var automatic = record
+        automatic.isAutomaticRemovalPending = true
+        let autoRequest = await prepare(automatic)
+        XCTAssertEqual(autoRequest?.partfileName, name)
+
+        // The partfile check cannot spend or manufacture the user's payload permission.
+        guard let first = await service.prepareDeletion(for: [record], bookmarkStore: bundle.bookmarkStore),
+              let answer = await service.revalidate(first),
+              let locked = await service.revalidate(answer) else { return XCTFail() }
+        let early = await prepare(record, plan: answer)
+        XCTAssertNil(early)
+        var different = record
+        different.attemptID = UUID()
+        let wrongAttempt = await prepare(different, plan: locked)
+        XCTAssertNil(wrongAttempt)
+        let request = await prepare(record, plan: locked)
+        XCTAssertEqual(request?.partfileName, name)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertEqual(try Data(contentsOf: payload), bytes)
+        let report = await service.execute(locked, released: [record.id], protecting: [], pendingFiles: [])
+        XCTAssertFalse(report.interrupted)
+        XCTAssertTrue(report.warningIDs.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: payload.path))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        let expired = await prepare(record, plan: locked)
+        XCTAssertNil(expired)
+    }
+
+    func testPartfilePreparationVetoesGroupSelectionsSurvivorsPendingFilesAndOriginals() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let (record, folder, file, _) = try await partfileFixture(in: bundle, engine: engine)
+        let name = file.lastPathComponent
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: file)
+        func eligible(_ rows: [TorrentRecord], survivors: [TorrentRecord] = [],
+                      pending: [URL] = [], originals: [URL] = []) async -> Set<UUID> {
+            let requests = await bundle.payloadDeletionService.partfileRemovals(
+                for: rows, plan: nil, bookmarkStore: bundle.bookmarkStore, archiveStore: bundle.archiveStore,
+                engine: engine, protecting: survivors, pendingFiles: pending, openOriginals: originals,
+                shouldStop: { false }
+            )
+            return Set(requests.keys)
+        }
+        var ownSelection = record
+        ownSelection.selectedFileRelativePaths = [name]
+        await engine.setInspectContents([.init(relativePath: name, sizeBytes: 4, fileIndex: 0)])
+        let own = await eligible([ownSelection])
+        XCTAssertTrue(own.isEmpty)
+        await engine.setInspectContents([.init(relativePath: "payload.bin", sizeBytes: 4, fileIndex: 0)])
+        var neighbor = makeTestRecord(infoHash: String(repeating: "b", count: 40), savePath: folder.path,
+                                      selectedFileRelativePaths: [name], status: .stopped)
+        let shared = await eligible([record], survivors: [neighbor])
+        XCTAssertTrue(shared.isEmpty)
+        neighbor.isSavedForLater = true
+        for rows in [[neighbor, record], [record, neighbor]] {
+            let group = await eligible(rows)
+            XCTAssertTrue(group.isEmpty)
+        }
+        neighbor.isSavedForLater = false
+        neighbor.selectedFileRelativePaths = ["other.bin"]
+        let independent = await eligible([record], survivors: [neighbor])
+        XCTAssertEqual(independent, [record.id])
+        neighbor.infoHash = record.infoHash
+        let duplicate = await eligible([record], survivors: [neighbor])
+        XCTAssertTrue(duplicate.isEmpty)
+        let addition = await eligible([record], pending: [file])
+        XCTAssertTrue(addition.isEmpty)
+        let reader = folder.appendingPathComponent("incoming.torrent")
+        try FileManager.default.createSymbolicLink(at: reader, withDestinationURL: file)
+        let original = await eligible([record], originals: [reader])
+        XCTAssertTrue(original.isEmpty)
+        try FileManager.default.linkItem(at: file, to: folder.appendingPathComponent("link"))
+        let linked = await eligible([record])
+        XCTAssertTrue(linked.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
+    func testPartfileReplacementDuringInspectionDoesNotInheritPermission() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let (record, _, file, archive) = try await partfileFixture(in: bundle, engine: engine)
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: file)
+        await engine.suspendNextInspection(at: archive.path)
+        let preparation = Task {
+            await bundle.payloadDeletionService.partfileRemovals(
+                for: [record], plan: nil, bookmarkStore: bundle.bookmarkStore, archiveStore: bundle.archiveStore,
+                engine: engine, protecting: [], pendingFiles: [], openOriginals: [], shouldStop: { false }
+            )
+        }
+        let inspecting = await waitForAsyncCondition { await engine.hasSuspendedInspection() }
+        XCTAssertTrue(inspecting)
+        do {
+            try bytes.write(to: file, options: .atomic)
+        } catch {
+            await engine.resumeInspection()
+            throw error
+        }
+        await engine.resumeInspection()
+        let requests = await preparation.value
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
     // The user can leave the dialog open. Neither the reply nor a later
     // lock grant is an opportunity to refresh the list of disposable files.
     func testInteractiveSingleKeepsLateFileAndDoesNotForgetAnIntermediateReplacement() async throws {

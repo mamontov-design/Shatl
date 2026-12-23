@@ -5,7 +5,6 @@ import AppKit
 import SwiftUI
 
 struct TorrentListViewport: View {
-    @ObservedObject var summaryVisibility: TorrentTransferSummaryVisibilityModel
     let searchText: String
     let onRemoveSelected: () -> Void
 
@@ -15,19 +14,10 @@ struct TorrentListViewport: View {
         Color.clear.overlay {
             TorrentListView(
                 searchText: searchText,
-                bottomContentPadding: bottomListPadding,
+                bottomContentPadding: BottomChipLayout.listBottomPadding,
                 onRemoveSelected: onRemoveSelected
             )
         }
-    }
-
-    private var bottomListPadding: CGFloat {
-        // The central status panel floats over the cards. Only the corner
-        // speed chips change how far the list can scroll.
-        if #available(macOS 27.0, *), summaryVisibility.hasChips {
-            return BottomChipLayout.modernListBottomPadding
-        }
-        return BottomChipLayout.standardListBottomPadding
     }
 }
 
@@ -51,9 +41,10 @@ struct TorrentTransferSummaryLayer: View {
         // A permanent height keeps entrance/exit scale centered; a zero-height
         // empty HStack used to move both chips vertically inside geometryGroup.
         .frame(height: MetricLayout.containerHeight, alignment: .bottom)
-        .padding(.horizontal, edgePadding)
-        .padding(.bottom, edgePadding)
+        .padding(.horizontal, BottomChipLayout.edgePadding)
+        .padding(.bottom, BottomChipLayout.edgePadding)
         .frame(maxWidth: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
         // The upload chip keeps to the right edge, so a wider or narrower
         // number moves its left edge: the row slides it at the chip's own
         // pace. It jumped there at once while the glass was on its way.
@@ -70,13 +61,5 @@ struct TorrentTransferSummaryLayer: View {
 
     private var chipWidthAnimationKey: [MetricItemWidthAnimationSignature] {
         model.chips.map(\.item.widthAnimationSignature)
-    }
-
-    private var edgePadding: CGFloat {
-        if #available(macOS 27.0, *) {
-            return BottomChipLayout.modernEdgePadding
-        }
-
-        return BottomChipLayout.legacyEdgePadding
     }
 }

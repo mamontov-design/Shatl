@@ -77,6 +77,6 @@ nonisolated struct TorrentErrorState: Identifiable, Equatable, Codable, Sendable
     /// For the add window: the title while other downloads wait in it,
     /// naming the download, as no file tree shows which one this is. `nil`
     /// when there is no name to give or the title is not about the download
-    /// ("Нет подключения к интернету.").
+    /// ("Нет подключения к интернету").
     var titleAmongSeveral: String?
 }

@@ -28,7 +28,7 @@ final class MessageBlockLayoutTests: XCTestCase {
             NSHostingView(
                 rootView: MessageBlockPrimary(
                     systemImage: icon,
-                    title: "Не удалось получить список файлов.",
+                    title: "Не удалось получить список файлов",
                     message: "Участники раздачи не ответили вовремя."
                 )
                 .fixedSize()

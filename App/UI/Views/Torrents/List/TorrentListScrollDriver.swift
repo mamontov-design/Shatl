@@ -168,8 +168,10 @@ final class TorrentListScrollDriver {
         }
         let area = sight(of: reach)
         let top = area.origin - scrolled(.zero, in: reach).minY
+        // Cards scroll behind the floating controls. The end padding
+        // belongs to the document and never clips the visible rows.
         return cardFrames.viewport(top: top + area.coveredTop,
-            bottom: top + area.viewportHeight - area.coveredBottom - max(0, bottomMargin - 8),
+            bottom: top + area.viewportHeight - area.coveredBottom,
             direction: direction)
     }
 
@@ -698,10 +700,7 @@ final class TorrentListScrollDriver {
         steer(toTheEndWithout: room, duration: duration, in: reach)
     }
 
-    /// Content grows under a list that stands at its end: the speed chips
-    /// come, and the room under the last card grows with them. The list
-    /// goes down to its new end over `duration`, so the last card stays
-    /// clear of the chips.
+    /// Follow newly appended cards when the list was at its end.
     ///
     /// Called before the content has grown; the list sets off once it has.
     func keepToTheEnd(duration: TimeInterval) {

@@ -384,20 +384,28 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(pair.writer.attempts.count, 1)
     }
 
-    func testStopDetachesBeforeFIFOAdmitsOldestAndWaitingStopNeverStarts() async throws {
+    func testStopPausesBeforeFIFOAdmitsOldestAndWaitingStopNeverStarts() async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 3)
-        await engine.setRemoveDelay(nanoseconds: 200_000_000)
+        await engine.setNextPauseSuspended(true)
         bundle.store.stopTorrent(id: records[5].id)
         bundle.store.stopTorrent(id: records[0].id)
-        try await Task.sleep(for: .milliseconds(65))
-        let beforeDetach = await engine.recordedRestoreSessionEntries()
-        XCTAssertTrue(beforeDetach.isEmpty)
+        let pausing = await waitForAsyncCondition { await engine.recordedPauseCalls().map(\.id) == [records[0].id] }
+        XCTAssertTrue(pausing)
+        bundle.store.stopTorrent(id: records[0].id)
+        let beforeConfirmation = await engine.recordedRestoreSessionEntries()
+        XCTAssertTrue(beforeConfirmation.isEmpty)
+        XCTAssertTrue(bundle.store.transitioningTorrentIDs.contains(records[0].id))
+        await engine.setNextPauseSuspended(false)
         let admitted = await waitForCondition {
             bundle.store.torrentRecord(for: records[6].id)?.status == .downloading && bundle.store.transitioningTorrentIDs.isEmpty
         }
         XCTAssertTrue(admitted)
         let restored = await engine.recordedRestoreSessionEntries()
         XCTAssertEqual(restored.map(\.torrentID), [records[6].id])
+        let pauses = await engine.recordedPauseCalls()
+        let removals = await engine.recordedRemoveCalls()
+        XCTAssertEqual(pauses.map(\.id), [records[0].id])
+        XCTAssertTrue(removals.isEmpty)
         XCTAssertNil(bundle.store.torrentRecord(for: records[5].id)?.downloadQueueOrder)
         XCTAssertTrue(bundle.store.torrentRecord(for: records[7].id)?.isWaitingInDownloadQueue == true)
     }
@@ -1027,8 +1035,10 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(first.status, .stopped)
         XCTAssertEqual(first.attemptID, seed.attemptID)
         XCTAssertNil(first.downloadQueueOrder)
+        let pauses = await engine.recordedPauseCalls()
+        XCTAssertEqual(pauses.map(\.id), [seed.id])
         let removed = await engine.recordedRemoveCalls()
-        XCTAssertEqual(removed.map(\.id), [seed.id])
+        XCTAssertTrue(removed.isEmpty)
         let launches = await engine.startedTorrentIDs
         XCTAssertTrue(launches.isEmpty)
         let ready = await store.prepareSessionForQuit(rechecking: false)
@@ -1390,15 +1400,18 @@ final class DownloadQueueStoreTests: XCTestCase {
     }
 
     func testOneOrdinaryPlaceUsesRelativeSpeedAtBothEndsOfTheScale() async throws {
-        for (ordinary, candidate, shouldSwap): (Int64, Int64, Bool) in [
-            (100_000, 135_000, true), (3_000_000, 4_049_999, false),
-            (3_000_000, 4_050_000, true), (14_000_000, 20_000_000, true)
+        // Similar finish times isolate the exact 35% boundary. The same speed
+        // advantage must not displace the owner for a much later completion.
+        for (ordinary, candidate, remaining, shouldSwap): (Int64, Int64, Int64, Bool) in [
+            (100_000, 135_000, 10_800_000_000, true), (3_000_000, 4_049_999, 10_800_000_000, false),
+            (3_000_000, 4_050_000, 10_800_000_000, true), (14_000_000, 20_000_000, 10_800_000_000, true),
+            (3_000_000, 4_050_000, 16_000_000_000, false)
         ] {
             let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
             let store = bundle.store
             store.setDownloadQueueLimit(1)
             await store.waitForDownloadQueueForTesting()
-            await driveAdaptiveGroup(store, engine: engine, records: records, until: ordinary < 2_097_152 ? 60 : 165, candidateRemaining: 16_000_000_000) { i, _ in
+            await driveAdaptiveGroup(store, engine: engine, records: records, until: ordinary < 2_097_152 ? 60 : 165, candidateRemaining: remaining) { i, _ in
                 i == 0 ? ordinary : candidate
             }
             let starts = await engine.recordedRestoreSessionEntries()
@@ -1662,7 +1675,9 @@ final class DownloadQueueStoreTests: XCTestCase {
                 payload += Int64(rate) * (legacy ? 5 : 1)
                 var probe = transfer(b, rate: Int64(rate), seconds: t)
                 probe.tasterSample?.payloadDownloadedBytes = payload
-                probe.tasterSample?.selectedRemainingBytes = 4_000_000_000 - payload
+                // Keep the candidate close to the 187-second payload-only ETA.
+                // This fixture checks handoff protection after a valid initial win.
+                probe.tasterSample?.selectedRemainingBytes = (overheadControl ? 58_000_000 : 4_000_000_000) - payload
                 batch.append(probe)
             }
             if t == decision {
@@ -1786,6 +1801,8 @@ final class DownloadQueueStoreTests: XCTestCase {
                 XCTAssertTrue(store.transitioningTorrentIDs.isSuperset(of: [a.id, b.id]))
                 let early = await engine.recordedRemoveCalls()
                 XCTAssertTrue(early.isEmpty)
+                let pauses = await engine.recordedPauseCalls()
+                XCTAssertTrue(pauses.isEmpty)
                 writer.permitRead()
                 let accepted = await store.recheckSessionPersistence()
                 XCTAssertTrue(accepted)
@@ -1800,6 +1817,8 @@ final class DownloadQueueStoreTests: XCTestCase {
                 XCTAssertNotNil(store.torrentRecord(for: b.id)?.downloadTasterOrder)
                 let early = await engine.recordedRemoveCalls()
                 XCTAssertTrue(early.isEmpty)
+                let pauses = await engine.recordedPauseCalls()
+                XCTAssertTrue(pauses.isEmpty)
                 let restored = await store.recheckSessionPersistence()
                 XCTAssertTrue(restored)
                 XCTAssertNotEqual(try Data(contentsOf: path), installed)
@@ -2344,6 +2363,8 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(bundle.store.torrents.count(where: DownloadQueuePolicy.occupiesSlot), 7)
         let removedBeforeSave = await engine.recordedRemoveCalls()
         XCTAssertTrue(removedBeforeSave.isEmpty)
+        let pausedBeforeSave = await engine.recordedPauseCalls()
+        XCTAssertTrue(pausedBeforeSave.isEmpty)
 
         writer.setFailsAllWrites(false)
         let recovered = await bundle.store.recheckSessionPersistence()
@@ -2357,23 +2378,39 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(removals.count, 2)
     }
 
-    func testFailedDetachHoldsItsPlaceUntilRetryConfirmsIt() async throws {
+    func testFailedPauseHoldsItsPlaceUntilRetryOrRemoval() async throws {
+        for remove in [false, true] {
+            try await checkFailedPauseReleasesSlot(remove: remove)
+        }
+    }
+
+    private func checkFailedPauseReleasesSlot(remove: Bool) async throws {
         let (bundle, engine, records) = try await fixture(active: 5, waiting: 1)
-        await engine.setRemoveError(TorrentEngineError(kind: .engineFailure))
-        bundle.store.stopTorrent(id: records[0].id)
+        let id = records[0].id
+        await engine.failNextPauseKeepingHandle(id: id)
+        bundle.store.stopTorrent(id: id)
         let errored = await waitForCondition {
-            bundle.store.torrentRecord(for: records[0].id)?.errorState != nil
+            bundle.store.torrentRecord(for: id)?.errorState != nil
                 && bundle.store.transitioningTorrentIDs.isEmpty
         }
         XCTAssertTrue(errored)
+        await bundle.store.waitForDownloadQueueForTesting()
         let oldStarts = await engine.recordedRestoreSessionEntries()
         XCTAssertTrue(oldStarts.isEmpty)
-        await engine.setRemoveError(nil)
-        await bundle.store.removeTorrent(id: records[0].id)
-        let admitted = await waitForCondition {
+        let retry = try XCTUnwrap(bundle.store.rowState(for: id)?.errorState?.stopRetry)
+        if remove {
+            await bundle.store.removeTorrent(id: id)
+        } else {
+            bundle.store.retryStop(id: id, retry: retry)
+        }
+        let admitted = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
             bundle.store.torrentRecord(for: records[5].id)?.status == .downloading && bundle.store.transitioningTorrentIDs.isEmpty
         }
         XCTAssertTrue(admitted)
+        let pauses = await engine.recordedPauseCalls()
+        let removals = await engine.recordedRemoveCalls()
+        XCTAssertEqual(pauses.map(\.id), remove ? [id] : [id, id])
+        XCTAssertEqual(removals.map(\.id), remove ? [id] : [])
         let starts = await engine.recordedRestoreSessionEntries()
         XCTAssertEqual(starts.map(\.torrentID), [records[5].id])
     }
@@ -2722,7 +2759,7 @@ extension DownloadQueueStoreTests {
         await bundle.store.waitForDownloadQueueForTesting()
         XCTAssertEqual(bundle.store.tastingDownloadID, records[6].id)
 
-        let (second, _, other) = try await runningProbe(waiting: 2, idleCount: 2)
+        let (second, secondEngine, other) = try await runningProbe(waiting: 2, idleCount: 2)
         second.store.stopTorrent(id: other[5].id)
         let stopped = await waitForCondition {
             second.store.tastingDownloadID == nil && second.store.transitioningTorrentIDs.isEmpty
@@ -2732,6 +2769,10 @@ extension DownloadQueueStoreTests {
         XCTAssertEqual(record.status, .stopped)
         XCTAssertNil(record.downloadTasterOrder)
         XCTAssertNil(record.downloadQueueOrder)
+        let pauses = await secondEngine.recordedPauseCalls()
+        let removed = await secondEngine.recordedRemoveCalls()
+        XCTAssertEqual(pauses.map(\.id), [record.id])
+        XCTAssertTrue(removed.isEmpty)
         second.store.observeDownloadTasterForTesting(twoIdleDownloads(other, active: 0...4, at: 65), at: 65)
         await second.store.waitForDownloadQueueForTesting()
         XCTAssertNil(second.store.tastingDownloadID)
@@ -2794,6 +2835,8 @@ extension DownloadQueueStoreTests {
         }
         let beforeRecovery = await engine.recordedRemoveCalls()
         XCTAssertTrue(beforeRecovery.isEmpty)
+        let pausedBeforeRecovery = await engine.recordedPauseCalls()
+        XCTAssertTrue(pausedBeforeRecovery.isEmpty)
         writer.setFailsAllWrites(false)
         let saved = await bundle.store.recheckSessionPersistence()
         XCTAssertTrue(saved)

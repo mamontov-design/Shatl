@@ -15,11 +15,17 @@ enum BottomChipLayout {
         if #available(macOS 27.0, *) { return modernCornerRadius }
         return legacyCornerRadius
     }
-    static let cardGap: CGFloat = 6
-    static let standardListBottomPadding: CGFloat = 8
-    static let modernListBottomPadding = modernEdgePadding
-        + MetricLayout.containerHeight
-        + cardGap
+    static var edgePadding: CGFloat {
+        if #available(macOS 27.0, *) { return modernEdgePadding }
+        return legacyEdgePadding
+    }
+    // The last card has the same gap to the chips as it has to the window sides.
+    nonisolated static let cardGap: CGFloat = 8
+    static let listBottomPadding = listBottomPadding(forEdge: edgePadding)
+
+    static func listBottomPadding(forEdge edge: CGFloat) -> CGFloat {
+        edge + MetricLayout.containerHeight + cardGap
+    }
 }
 
 /// Shared glass surface and insets for the bottom speed chips and limit button.

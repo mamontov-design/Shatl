@@ -154,8 +154,7 @@ final class TorrentListMultiSelectionTests: XCTestCase {
         XCTAssertEqual(selection.ids, [d])
     }
 
-    /// A card with an error acts through its own buttons, so a click on it
-    /// selects nothing and leaves the selection as it was.
+    /// A plain click on an error clears the previous selection and its anchor.
     func testCardWithAnErrorIsNeverSelected() {
         var selection = TorrentListSelection()
         XCTAssertTrue(click(&selection, failed))
@@ -166,8 +165,19 @@ final class TorrentListMultiSelectionTests: XCTestCase {
 
         _ = click(&selection, a)
         _ = click(&selection, c, .toggle)
-        XCTAssertTrue(click(&selection, failed))
         XCTAssertEqual(selection.ids, [a, c])
+        XCTAssertTrue(click(&selection, failed))
+        XCTAssertEqual(selection, TorrentListSelection())
+        XCTAssertTrue(click(&selection, e, .range))
+        XCTAssertEqual(selection.ids, [e])
+    }
+
+    func testClickOutsideVisibleCardsKeepsTheSelection() {
+        var selection = TorrentListSelection(only: a)
+        _ = click(&selection, c, .toggle)
+        XCTAssertTrue(click(&selection, UUID()))
+        XCTAssertEqual(selection.ids, [a, c])
+        XCTAssertEqual(selection.anchor, c)
     }
 
     /// One click on it is silent; the second of a quick pair is answered, so

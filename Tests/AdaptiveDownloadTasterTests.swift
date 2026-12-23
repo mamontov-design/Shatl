@@ -612,10 +612,10 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                 let measured = try XCTUnwrap(end.candidateRate)
                 if supply == .slowStart {
                     XCTAssertNotNil(measurementAt)
-                    XCTAssertEqual(end.reason, .candidateFaster)
+                    XCTAssertEqual(end.reason, .earlierFinish)
                     XCTAssertGreaterThanOrEqual(measured, 1.35 * Double(mib / 2))
                 } else if supply == .belowHare {
-                    XCTAssertEqual(end.reason, .candidateFaster)
+                    XCTAssertEqual(end.reason, .earlierFinish)
                     XCTAssertEqual(measured, 7_163_408, accuracy: 1)
                 } else {
                     XCTAssertEqual(end.reason, .candidateFaster)
@@ -665,7 +665,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         }
         XCTAssertTrue(decisions.contains { $0.reason == .measureSpeedLevel })
         XCTAssertEqual(decisions.last?.operation, .keep(ids[0]))
-        XCTAssertEqual(decisions.last?.reason, .candidateFaster)
+        XCTAssertEqual(decisions.last?.reason, .earlierFinish)
         XCTAssertEqual(decisions.last?.incumbentRate, 500_000)
     }
 
@@ -712,8 +712,131 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
             let final = try XCTUnwrap(decision)
             XCTAssertEqual(final.soloDecisionAfterDeadline, true)
             XCTAssertEqual(final.operation, .keep(ids[4]))
-            XCTAssertEqual(final.reason, .candidateFaster)
+            XCTAssertEqual(final.reason, .earlierFinish)
         }
+    }
+
+    // Offer a challenger after a full ordinary history. Advance byte counters under
+    // the actual acknowledged caps and keep observing the pair after a rejection.
+    private func comparePair(
+        limit: Int = 1, ownerLeft: Int64 = 6_000_000_000, candidateLeft: Int64 = 6_000_000_000,
+        candidateRate: Int = 4_000_000, ownerRate: (Int) -> Int
+    ) -> [(Int, AdaptiveDownloadTaster.Action)] {
+        let ids = (0...limit).map { _ in UUID() }
+        let scout = ids[limit]
+        var model = AdaptiveDownloadTaster()
+        var ownerBytes: Int64 = 0, candidateBytes: Int64 = 0
+        var actions: [(Int, AdaptiveDownloadTaster.Action)] = []
+        for t in -150...90 {
+            let rate = ownerRate(t)
+            ownerBytes += Int64(rate)
+            var active = [AdaptiveDownloadTaster.Input(id: ids[0], bytes: ownerBytes, remaining: ownerLeft,
+                                                        connected: rate > 0, canYield: true)]
+            for i in 1..<limit {
+                active.append(.init(id: ids[i], bytes: Int64(t + 150) * 10_000_000, remaining: 5_500_000_000,
+                                    connected: true, canYield: true))
+            }
+            var waiting = [Candidate]()
+            if let probe = model.probes[scout] {
+                candidateBytes += Int64(min(candidateRate, probe.cap))
+                active.append(.init(id: scout, bytes: candidateBytes, remaining: candidateLeft,
+                                    connected: true, canYield: false))
+            } else if t >= 0 {
+                waiting = [.init(id: scout, fifoOrder: 1, remainingBytes: candidateLeft)]
+            }
+            let time = Double(t + 150)
+            for action in model.observe(at: time, active: active, waiting: waiting, limit: limit, profile: .balanced) {
+                model.acknowledge(action, at: time)
+                if case .cap = action.operation { continue }
+                actions.append((t, action))
+                if case .keep(let owner) = action.operation {
+                    XCTAssertEqual(owner, ids[0])
+                    return actions
+                }
+            }
+        }
+        return actions
+    }
+
+    func testOrdinaryETAVetoAndEarlierFinishWorkInBothDirections() throws {
+        let longer = comparePair(ownerLeft: 1_440_000_000, candidateRate: 10_000_000) { _ in 6_000_000 }
+        XCTAssertEqual(longer.map { $0.1.reason }, [.freshCandidate, .noGain])
+        let refusal = try XCTUnwrap(longer.last?.1)
+        XCTAssertEqual(refusal.candidateETA, 600)
+        XCTAssertEqual(refusal.baselineDeadline, 150 + 23 + 240)
+        let shorter = comparePair(ownerLeft: 21_600_000_000, candidateLeft: 11_200_000_000) { _ in 6_000_000 }
+        XCTAssertEqual(shorter.last?.1.reason, .earlierFinish)
+        XCTAssertEqual(shorter.last?.0, 11)
+    }
+
+    func testReferenceIncludesThirtySecondsBeforeTheProbeAndIgnoresItsDip() throws {
+        // The final ten seconds alone would certify a 4 MB/s scout against 2 MB/s.
+        let actions = comparePair(candidateLeft: 4_000_000_000) { t in
+            t <= -10 ? 8_000_000 : (t <= 0 ? 2_000_000 : 500_000)
+        }
+        let first = try XCTUnwrap(actions.first { $0.1.operation == .park })
+        XCTAssertEqual(first.1.preProbeRate, 6_000_000)
+        XCTAssertEqual(first.1.incumbentRate, 500_000)
+        XCTAssertEqual(first.1.reason, .noGain)
+        XCTAssertEqual(first.0, 23)
+    }
+
+    func testLastingDropAllowsOneEarlyRetryButARecoveryProtectsTheOwner() {
+        for limit in [1, 5, 10, 15] {
+            let persistent = comparePair(limit: limit) { $0 <= 0 ? 6_000_000 : 500_000 }
+            XCTAssertEqual(persistent.map { $0.0 }, [0, 23, 33, 44])
+            XCTAssertEqual(persistent.map { $0.1.reason }, [.freshCandidate, .noGain, .retryAfterDrop, .earlierFinish])
+            let recovered = comparePair(limit: limit) { (1...42).contains($0) ? 500_000 : 6_000_000 }
+            XCTAssertEqual(recovered.map { $0.1.reason }, [.freshCandidate, .noGain, .retryAfterDrop, .noGain])
+            let brief = comparePair(limit: limit) { (1...15).contains($0) ? 500_000 : 6_000_000 }
+            XCTAssertEqual(brief.map { $0.1.reason }, [.freshCandidate, .noGain])
+            let lateRecovery = comparePair(limit: limit) { (1...30).contains($0) ? 500_000 : 6_000_000 }
+            XCTAssertEqual(lateRecovery.map { $0.1.reason }, [.freshCandidate, .noGain])
+            let idle = comparePair(limit: limit) { $0 <= 0 ? 6_000_000 : 0 }
+            XCTAssertEqual(idle.last?.1.reason, .candidateFaster)
+            XCTAssertEqual(idle.last?.0, 11)
+        }
+    }
+
+    func testDropRetryWaitsForTenSecondsAloneAndDoesNotClearOtherCooldowns() throws {
+        var model = AdaptiveDownloadTaster()
+        let group = (0..<5).map { _ in UUID() }
+        let candidate = UUID(), parallel = UUID()
+        let pair = [group[0]: 6_000_000.0]
+        var retried = [Int]()
+        for t in 0...90 {
+            let time = Double(t)
+            if t == 30 {
+                model.acknowledge(.init(id: candidate, operation: .start, reason: .freshCandidate, baselineRates: pair), at: 29)
+                model.acknowledge(.init(id: parallel, operation: .start, reason: .freshCandidate, baselineRates: pair), at: time)
+                model.acknowledge(.init(id: candidate, operation: .park, reason: .noGain, candidateRate: 4_000_000,
+                                        incumbentRate: 500_000, preProbeRate: 6_000_000, comparedID: group[0]), at: time)
+            }
+            if t == 38 {
+                model.acknowledge(.init(id: parallel, operation: .park, reason: .probeExpired), at: time)
+            }
+            let active = group.enumerated().map { i, id in
+                AdaptiveDownloadTaster.Input(id: id, bytes: Int64(t) * (i == 0 ? 500_000 : 10_000_000),
+                                             remaining: 6_000_000_000, connected: true, canYield: true)
+            }
+            var waiting = [Candidate]()
+            if t >= 30 { waiting.append(.init(id: candidate, fifoOrder: 1, remainingBytes: 6_000_000_000)) }
+            if t >= 38 { waiting.append(.init(id: parallel, fifoOrder: 2, remainingBytes: 6_000_000_000)) }
+            let actions = model.observe(at: time, active: active, waiting: waiting, limit: 5, profile: .balanced,
+                                        closingIDs: t == 48 ? [candidate] : [])
+            for action in actions {
+                XCTAssertEqual(action.id, candidate)
+                XCTAssertEqual(action.reason, .retryAfterDrop)
+                XCTAssertEqual(action.comparedID, group[0])
+                retried.append(t)
+                model.acknowledge(action, at: time)
+                // Even another qualifying rejection cannot unlock a third quick trial.
+                model.acknowledge(.init(id: candidate, operation: .park, reason: .noGain, candidateRate: 4_000_000,
+                                        incumbentRate: 500_000, preProbeRate: 6_000_000, comparedID: group[0]), at: time)
+            }
+        }
+        XCTAssertEqual(retried, [49])
+        XCTAssertEqual(model.retryDelay(for: parallel, at: 90), 68)
     }
 
     func testNoPeerExpiresAndNextFreshCandidateStartsWithoutRetryPause() throws {

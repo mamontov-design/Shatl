@@ -52,6 +52,104 @@ private final class RemovalHostProbe: AutomaticRemovalHost {
 
 @MainActor
 final class AutomaticRemovalTests: XCTestCase {
+    // AppStore tests verify the command sent to the engine. Only the native
+    // fixture exercises libtorrent's disk operation on the hidden file.
+    private func installPartfile(
+        in bundle: TestStoreBundle, engine: FakeTorrentEngine, automatic: Bool = false
+    ) async throws -> (record: TorrentRecord, payload: URL, marker: URL) {
+        let root = bundle.rootURL.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let folder = try physicalTestDirectory(root)
+        let hash = String(repeating: "b", count: 40)
+        let name = ".\(hash).parts"
+        let payload = folder.appendingPathComponent("episode.bin")
+        let marker = folder.appendingPathComponent(name)
+        try Data("data".utf8).write(to: payload)
+        try Data("fragment".utf8).write(to: marker)
+        var record = makeTestRecord(infoHash: hash, savePath: folder.path, selectedFileRelativePaths: ["episode.bin"],
+                                    status: automatic ? .completed : .stopped, progress: automatic ? 1 : 0.5)
+        record.removesAfterDownload = automatic
+        record.isAutomaticRemovalPending = automatic
+        let archive = try await bundle.archiveStore.destinationURL(for: record.id)
+        try Data("archive".utf8).write(to: archive)
+        await engine.setInspectContents([.init(relativePath: "episode.bin", sizeBytes: 4, fileIndex: 0)])
+        await engine.setPartfileName(name)
+        _ = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        bundle.store.torrents = [record]
+        return (record, payload, marker)
+    }
+
+    func testListRemovalRequestsOnlyItsPartfileAfterSuccessfulCommit() async throws {
+        let engine = FakeTorrentEngine()
+        let writer = ControllableSessionDataWriter()
+        let bundle = makeTestStoreBundle(engine: engine, sessionWriteData: { try writer.write($0, to: $1) })
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let fixture = try await installPartfile(in: bundle, engine: engine)
+        let id = fixture.record.id
+        writer.failNextWrite()
+        await bundle.store.removeTorrent(id: id)
+        let before = await engine.partfileDetachGroups
+        XCTAssertEqual(before, [])
+        XCTAssertNotNil(bundle.store.torrentRecord(for: id))
+        XCTAssertEqual(try Data(contentsOf: fixture.marker), Data("fragment".utf8))
+        await bundle.store.removeTorrent(id: id)
+        let after = await engine.partfileDetachGroups
+        XCTAssertEqual(after, [[id]])
+        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        XCTAssertEqual(try Data(contentsOf: fixture.payload), Data("data".utf8))
+    }
+
+    func testAutomaticRemovalRequestsPartfileOnceAndKeepsSelectedFile() async throws {
+        let gate = RemovalGate()
+        let engine = FakeTorrentEngine()
+        let coordinator = AutomaticRemovalCoordinator(wait: { await gate.wait() })
+        let bundle = makeTestStoreBundle(engine: engine, automaticRemovalCoordinator: coordinator)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let fixture = try await installPartfile(in: bundle, engine: engine, automatic: true)
+        let entered = await waitForAsyncCondition { await gate.entered }
+        XCTAssertTrue(entered)
+        let before = await engine.partfileDetachGroups
+        XCTAssertTrue(before.isEmpty)
+        await gate.release()
+        let finished = await waitForCondition {
+            bundle.store.torrents.isEmpty && bundle.store.transitioningTorrentIDs.isEmpty
+        }
+        XCTAssertTrue(finished)
+        let groups = await engine.partfileDetachGroups
+        XCTAssertEqual(groups, [[fixture.record.id]])
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        XCTAssertEqual(try Data(contentsOf: fixture.payload), Data("data".utf8))
+    }
+
+    func testConfirmedPayloadRemovalSubmitsPartfileOnlyAfterConfirmation() async throws {
+        let engine = FakeTorrentEngine()
+        let bundle = makeTestStoreBundle(engine: engine)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let fixture = try await installPartfile(in: bundle, engine: engine)
+        let record = fixture.record
+        guard case let .ready(cancelled) = await bundle.store.prepareFolderRemoval(for: [record]) else {
+            return XCTFail("Expected confirmation")
+        }
+        cancelled.cancel()
+        await bundle.store.confirmFolderRemoval(cancelled, policy: .removeFromListAndDeleteFiles)
+        let before = await engine.partfileDetachGroups
+        XCTAssertTrue(before.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: fixture.payload), Data("data".utf8))
+        guard case let .ready(request) = await bundle.store.prepareFolderRemoval(for: [record]) else {
+            return XCTFail("Expected a second confirmation")
+        }
+        // A failed native cleanup is independent of a confirmed writer close.
+        await engine.setPartfileName(fixture.marker.lastPathComponent, failing: true)
+        await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
+        let groups = await engine.partfileDetachGroups
+        XCTAssertEqual(groups, [[record.id]])
+        XCTAssertTrue(bundle.store.torrents.isEmpty)
+        XCTAssertNil(bundle.store.payloadDeletionAlert)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.payload.path))
+        XCTAssertEqual(try Data(contentsOf: fixture.marker), Data("fragment".utf8))
+    }
+
     func testCoordinatorSavesBeforeWaitingAndRemovesOnce() async {
         let gate = RemovalGate()
         let host = RemovalHostProbe()
@@ -442,6 +540,7 @@ final class AutomaticRemovalTests: XCTestCase {
             try Data("sample".utf8).write(to: archive)
             let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [old])
             XCTAssertEqual(saved, .saved)
+            try await engine.pauseTorrent(id: id, attemptID: old.attemptID)
             let store = bundle.store
             store.redownloadTorrent(id: id, toSaveLocation: folder, bookmarkData: nil)
             let started = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
@@ -450,6 +549,10 @@ final class AutomaticRemovalTests: XCTestCase {
                     && !store.transitioningTorrentIDs.contains(id)
             }
             guard started else { return XCTFail("New attempt did not start. Queue enabled \(queued)") }
+            let retired = await engine.retiredPausedAttempts
+            XCTAssertEqual(retired, [old.attemptID])
+            let cleanup = await engine.partfileDetachGroups
+            XCTAssertTrue(cleanup.isEmpty)
             let current = try XCTUnwrap(store.torrentRecord(for: id))
             XCTAssertEqual(URL(fileURLWithPath: current.canonicalSavePath).resolvingSymlinksInPath().path,
                            folder.resolvingSymlinksInPath().path)

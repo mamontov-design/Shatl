@@ -460,6 +460,12 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                                                     expecting:(LTArchiveIdentity *)identity
                                                         error:(NSError * _Nullable * _Nullable)error;
 
+/// The exact service filename chosen by libtorrent for this verified archive.
+- (nullable NSString *)partfileNameAtPath:(NSString *)path
+                                 expecting:(LTArchiveIdentity *)identity
+                                     error:(NSError * _Nullable * _Nullable)error
+    NS_SWIFT_NAME(partfileName(atPath:expecting:));
+
 - (nullable NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
                                                                error:(NSError * _Nullable * _Nullable)error;
 - (nullable NSArray<LTPreparedFile *> *)inspectTorrentContentsAtPath:(NSString *)torrentFilePath
@@ -569,6 +575,27 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
                 forIdentifier:(NSString *)recordIdentifier
                         error:(NSError * _Nullable * _Nullable)error;
 
+/// Join an automatic or earlier pause of this attachment. The actor waits
+/// for the receipt separately, without blocking other session commands.
+- (BOOL)requestPauseWithIdentifier:(NSString *)recordIdentifier
+                             error:(NSError * _Nullable * _Nullable)error
+    NS_SWIFT_NAME(requestPause(withIdentifier:));
+- (BOOL)hasPendingPauseForIdentifier:(NSString *)recordIdentifier
+    NS_SWIFT_NAME(hasPendingPause(forIdentifier:));
+- (BOOL)isPauseConfirmedForIdentifier:(NSString *)recordIdentifier
+    NS_SWIFT_NAME(isPauseConfirmed(forIdentifier:));
+- (BOOL)canResumePausedTorrentWithIdentifier:(NSString *)recordIdentifier
+                                   savePath:(NSString *)savePath
+                  expectsCompletedSelection:(BOOL)expectsCompletedSelection
+    NS_SWIFT_NAME(canResumePausedTorrent(withIdentifier:savePath:expectsCompletedSelection:));
+
+/// Request an asynchronous save after the final observation. A failed save
+/// remains eligible for one of the actor's ordinary shutdown batches.
+- (void)requestPausedCheckpointWithIdentifier:(NSString *)recordIdentifier
+    NS_SWIFT_NAME(requestPausedCheckpoint(withIdentifier:));
+- (NSArray<NSString *> *)pendingPausedCheckpointIdentifiers
+    NS_SWIFT_NAME(pendingPausedCheckpointIdentifiers());
+
 - (BOOL)startTorrentWithIdentifier:(NSString *)recordIdentifier
                              error:(NSError * _Nullable * _Nullable)error;
 
@@ -587,11 +614,34 @@ typedef NS_ENUM(NSInteger, LTPortMappingState) {
 /// Submit without waiting for a fast-resume checkpoint after list commit.
 - (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
                                    error:(NSError * _Nullable * _Nullable)error;
-/// Drains the shared alert queue even while active polling is suspended.
+
+/// Final removal only. A rejected request leaves the live writer attached.
+- (BOOL)detachPayloadWriterWithIdentifier:(NSString *)recordIdentifier
+                         deletingPartfile:(NSString *)name
+                                 savePath:(NSString *)savePath
+                                  request:(NSUUID *)request
+                                    error:(NSError * _Nullable * _Nullable)error
+    NS_SWIFT_NAME(detachPayloadWriter(withIdentifier:deletingPartfile:savePath:request:));
+
+/// Register a previously started, detached download solely for partfile removal.
+- (BOOL)removeColdPartfileWithIdentifier:(NSString *)recordIdentifier
+                          torrentFilePath:(NSString *)path
+                          archiveIdentity:(LTArchiveIdentity *)identity
+                             partfileName:(NSString *)name
+                                 savePath:(NSString *)savePath
+                                  request:(NSUUID *)request
+                                    error:(NSError * _Nullable * _Nullable)error
+    NS_SWIFT_NAME(removeColdPartfile(withIdentifier:torrentFilePath:archiveIdentity:partfileName:savePath:request:));
+
+/// Consume a deletion result once. nil means no receipt. Closing a writer
+/// is tracked independently, including after the caller stops waiting.
+- (nullable NSNumber *)takePartfileResultForRequest:(NSUUID *)request
+    NS_SWIFT_NAME(takePartfileResult(for:));
+- (void)forgetPartfileRequest:(NSUUID *)request NS_SWIFT_NAME(forgetPartfileRequest(_:));
+
+/// Drains alerts and returns active writers and those still awaiting
+/// their own removal receipt or the expiry of their native handle.
 /// nil means that the session can no longer provide evidence.
-- (nullable NSArray<NSString *> *)unreleasedPayloadIdentifiers;
-/// No final close receipt yet, including active attachments. A closed
-/// transfer with a known write error need not hold another owner's files.
 - (nullable NSArray<NSString *> *)unresolvedPayloadWriterIdentifiers;
 
 /// Record identifiers whose detached handle is still alive inside this session.

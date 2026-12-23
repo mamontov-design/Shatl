@@ -37,6 +37,12 @@ final class SessionPersistenceIssueTests: XCTestCase {
             try JSONDecoder().decode(SessionSnapshot.self, from: Data(contentsOf: file)).torrents.map(\.status)
         }
 
+        func pausesWithoutRemoval(file: StaticString = #filePath, line: UInt = #line) async -> [RemovedTorrentCall] {
+            let removals = await engine.recordedRemoveCalls()
+            XCTAssertTrue(removals.isEmpty, "Stop unexpectedly detached \(removals)", file: file, line: line)
+            return await engine.recordedPauseCalls()
+        }
+
         func wait(unconfirmed: Bool = false) async throws {
             let ready = await waitForCondition {
                 unconfirmed ? store.hasUnconfirmedSessionSave :
@@ -104,7 +110,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         return try JSONDecoder().decode(SessionSnapshot.self, from: data).torrents
     }
 
-    func testStopThenStartDropsOnlyThePreviousAttachmentsReply() async throws {
+    func testStopThenStartDropsOnlyThePreviousPollForTheResumedTorrent() async throws {
         for status in [TorrentStatus.downloading, .completed] {
             let f = try await installation([:], count: 2)
             let a = f.records[0], b = f.records[1]
@@ -121,6 +127,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
             f.store.stopTorrent(id: a.id)
             try await f.wait()
             XCTAssertEqual(try f.statuses(), [.stopped, .downloading])
+            let retained = await f.engine.retainedAttempt(for: a.id)
+            XCTAssertEqual(retained, a.attemptID)
             var current = EngineTorrentSnapshot(id: a.id, status: .downloading, progress: 0,
                                                 metrics: a.metrics, errorState: nil)
             await f.engine.setRestoreSnapshot(current, for: a.id)
@@ -137,12 +145,166 @@ final class SessionPersistenceIssueTests: XCTestCase {
             await f.engine.enqueueActiveSnapshots([current])
             await f.store.refreshActiveSnapshotsForTesting()
             XCTAssertEqual(f.store.torrents[0].progress, 0.5)
-            let detach = await f.engine.recordedRemoveCalls()
-            XCTAssertEqual(detach.map(\.id), [a.id])
+            let pauses = await f.pausesWithoutRemoval()
+            XCTAssertEqual(pauses.map(\.id), [a.id])
+            let reused = await f.engine.recordedReusedTorrentIDs()
+            XCTAssertEqual(reused, [a.id])
             let quit = await f.store.prepareSessionForQuit(rechecking: false)
             XCTAssertEqual(quit, .ready)
             await f.store.finishTermination()
             XCTAssertEqual(try storedRows(f).map(\.progress), [0.5, 0.625])
+        }
+    }
+
+    func testSecondPauseOnSameAttemptWaitsForItsOwnReplyAndIgnoresTheFirstRunsPoll() async throws {
+        let f = try await installation([:], count: 2)
+        let row = f.records[0], neighbor = f.records[1]
+        await f.engine.enqueueActiveSnapshots([
+            .init(id: row.id, status: .completed, progress: 1, metrics: row.metrics, errorState: nil),
+            .init(id: neighbor.id, status: .downloading, progress: 0.625, metrics: neighbor.metrics, errorState: nil)
+        ])
+        await f.engine.holdOnePoll()
+        addTeardownBlock { [engine = f.engine, id = row.id] in
+            await engine.releasePoll()
+            await engine.releasePause(for: id)
+        }
+        let oldPoll = Task { await f.store.refreshActiveSnapshotsForTesting() }
+        let captured = await waitForAsyncCondition { await f.engine.hasPoll() }
+        XCTAssertTrue(captured)
+        guard captured else { return }
+
+        f.store.stopTorrent(id: row.id)
+        try await f.wait()
+        f.store.startTorrent(id: row.id)
+        try await f.wait()
+        XCTAssertEqual(f.store.torrents[0].status, .downloading)
+
+        await f.engine.holdPause(for: row.id)
+        f.store.stopTorrent(id: row.id)
+        let waiting = await waitForAsyncCondition { await f.engine.heldPauseIDsForTesting() == [row.id] }
+        XCTAssertTrue(waiting)
+        guard waiting else { return }
+        f.store.stopTorrent(id: row.id)
+        f.store.startTorrent(id: row.id)
+        let pending = await f.engine.retainedAttempt(for: row.id)
+        XCTAssertNil(pending)
+        XCTAssertTrue(f.store.transitioningTorrentIDs.contains(row.id))
+        XCTAssertEqual(try f.statuses(), [.stopped, .downloading])
+        await f.engine.releasePause(for: row.id)
+        try await f.wait()
+        let retained = await f.engine.retainedAttempt(for: row.id)
+        XCTAssertEqual(retained, row.attemptID)
+
+        f.store.startTorrent(id: row.id)
+        try await f.wait()
+        await f.engine.releasePoll()
+        await oldPoll.value
+        XCTAssertEqual(f.store.torrents[0].attemptID, row.attemptID)
+        XCTAssertEqual(f.store.torrents[0].status, .downloading)
+        XCTAssertEqual(f.store.torrents[0].progress, 0)
+        XCTAssertEqual(f.store.torrents[1].progress, 0.625)
+        let pauses = await f.pausesWithoutRemoval()
+        XCTAssertEqual(pauses.map(\.id), [row.id, row.id])
+        let attempts = await f.engine.recordedPauseAttempts()
+        XCTAssertEqual(attempts, [row.attemptID, row.attemptID])
+        let reused = await f.engine.recordedReusedTorrentIDs()
+        XCTAssertEqual(reused, [row.id, row.id])
+        XCTAssertEqual(try f.statuses(), [.downloading, .downloading])
+    }
+
+    func testStopAtFullProgressWaitsForTheVerdictAndConsumesAutoStopOnce() async throws {
+        for confirmed in [false, true] {
+            let f = try await installation([:])
+            var row = f.records[0]
+            // The last bytes are already on disk in both cases. Only the
+            // engine's verdict about the final piece differs.
+            let file = URL(fileURLWithPath: row.canonicalSavePath).appendingPathComponent("test-file.bin")
+            try Data(repeating: 0, count: 1_024).write(to: file)
+            row.stopAfterDownload = true
+            row.seedingChoiceSource = .addition
+            f.store.torrents = [row]
+            let initial = await f.bundle.sessionStore.replaceAllRecordsForTesting(from: [row])
+            XCTAssertEqual(initial, .saved)
+            var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: 1,
+                                               metrics: row.metrics, errorState: nil)
+            sample.observation = 1
+            sample.transferEvidence = .init(attemptID: row.attemptID, receivedPayload: false)
+            f.store.applySnapshotsForTesting([sample])
+            XCTAssertEqual(f.store.torrents.first?.progress, 1)
+            sample.observation = 2
+            sample.status = confirmed ? .completed : .stopped
+            sample.transferEvidence = .init(attemptID: row.attemptID, receivedPayload: confirmed)
+            await f.engine.setPausedResult(sample)
+            f.store.stopTorrent(id: row.id)
+            try await f.wait()
+
+            let live = try XCTUnwrap(f.store.torrentRecord(for: row.id))
+            let saved = try XCTUnwrap(storedRows(f).first)
+            XCTAssertEqual(live.status, confirmed ? .completed : .stopped)
+            XCTAssertEqual(live.permitsPayloadOpening, confirmed)
+            XCTAssertEqual(live.stopAfterDownload, !confirmed)
+            XCTAssertEqual(live.seedingChoiceSource, confirmed ? nil : .addition)
+            XCTAssertEqual(saved.status, live.status)
+            XCTAssertEqual(saved.stopAfterDownload, live.stopAfterDownload)
+            XCTAssertEqual(saved.seedingChoiceSource, live.seedingChoiceSource)
+        }
+    }
+
+    func testConfirmedPauseCommitsTheLastBlockWithoutArmingAutomaticQuit() async throws {
+        let f = try await installation([:])
+        let row = f.records[0]
+        f.store.preferences.quitsAfterDownloads = true
+        f.store.automaticQuit.requestQuit = { XCTFail("A manual Stop cannot quit the application") }
+        defer { f.store.automaticQuit.cancel() }
+        await f.engine.holdPause(for: row.id)
+        addTeardownBlock { [engine = f.engine, id = row.id] in await engine.releasePause(for: id) }
+        f.store.stopTorrent(id: row.id)
+        let held = await waitForAsyncCondition { await f.engine.heldPauseIDsForTesting() == [row.id] }
+        guard held else { return XCTFail("Expected a pending pause") }
+        XCTAssertEqual(try f.statuses(), [.stopped])
+        let before = await f.engine.sampledPausedTorrentIDs
+        XCTAssertTrue(before.isEmpty)
+
+        var result = EngineTorrentSnapshot(id: row.id, status: .completed, progress: 1,
+                                           metrics: row.metrics, errorState: nil)
+        result.transferEvidence = .init(attemptID: row.attemptID, receivedPayload: true)
+        await f.engine.setPausedResult(result)
+        await f.engine.releasePause(for: row.id)
+        try await f.wait()
+
+        let live = try XCTUnwrap(f.store.torrentRecord(for: row.id))
+        let saved = try XCTUnwrap(storedRows(f).first)
+        XCTAssertEqual(saved.attemptID, row.attemptID)
+        XCTAssertEqual(saved.status, .completed)
+        XCTAssertEqual(saved.progress, 1)
+        XCTAssertEqual(live.status, saved.status)
+        XCTAssertEqual(live.progress, saved.progress)
+        XCTAssertTrue(live.permitsPayloadOpening)
+        XCTAssertNil(f.store.automaticQuit.presentationID)
+        let sampled = await f.engine.sampledPausedTorrentIDs
+        let pauses = await f.pausesWithoutRemoval()
+        XCTAssertEqual(sampled, [row.id])
+        XCTAssertEqual(pauses.map(\.id), [row.id])
+    }
+
+    func testFullProgressWithoutACompletionForThisAttemptDoesNotUnlockTheFile() async throws {
+        for status in [TorrentStatus.downloading, .checking, .completed] {
+            let f = try await installation([:])
+            let row = f.records[0]
+            var result = EngineTorrentSnapshot(id: row.id, status: status, progress: 1,
+                                               metrics: row.metrics, errorState: nil)
+            if status == .completed {
+                result.transferEvidence = .init(attemptID: UUID(), receivedPayload: true)
+            }
+            await f.engine.setPausedResult(result)
+            f.store.stopTorrent(id: row.id)
+            try await f.wait()
+            let sampled = await f.engine.sampledPausedTorrentIDs
+            XCTAssertEqual(sampled, [row.id])
+            let live = try XCTUnwrap(f.store.torrentRecord(for: row.id))
+            XCTAssertEqual(live.status, .stopped, "\(status)")
+            XCTAssertFalse(live.permitsPayloadOpening, "\(status)")
+            XCTAssertEqual(try f.statuses(), [.stopped], "\(status)")
         }
     }
 
@@ -182,9 +344,9 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertEqual(live.progress, saved.progress)
             XCTAssertEqual(f.store.rowState(for: row.id)?.usesFinishedLayout, verdict == .full)
             XCTAssertEqual(live.permitsPayloadOpening, verdict == .full)
-            let removed = await f.engine.recordedRemoveCalls()
+            let pauses = await f.pausesWithoutRemoval()
             let started = await f.engine.startedTorrentIDs
-            XCTAssertEqual(removed.map(\.id), [row.id])
+            XCTAssertEqual(pauses.map(\.id), [row.id])
             XCTAssertTrue(started.isEmpty)
         }
     }
@@ -230,8 +392,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertEqual(f.store.torrents[0].lastKnownProgress, expected)
             XCTAssertEqual(f.store.torrents[0].isFinishedForOpening, expected == 1)
             XCTAssertEqual(f.writer.attempts.count, reply == .wrongCheck || reply == .wrongAttempt ? 3 : 4)
-            let detach = await f.engine.recordedRemoveCalls()
-            XCTAssertEqual(detach.map(\.id), [row.id])
+            let pauses = await f.pausesWithoutRemoval()
+            XCTAssertEqual(pauses.map(\.id), [row.id])
             let quit = await f.store.prepareSessionForQuit(rechecking: false)
             XCTAssertEqual(quit, .ready)
             await f.store.finishTermination()
@@ -264,18 +426,18 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.writer.attempts.count, 4)
         XCTAssertEqual(try storedRows(f)[0].progress, 0.375)
         XCTAssertEqual(try storedRows(f)[1], neighbor)
-        let detach = await f.engine.recordedRemoveCalls()
-        XCTAssertEqual(detach.map(\.id), [row.id])
+        let pauses = await f.pausesWithoutRemoval()
+        XCTAssertEqual(pauses.map(\.id), [row.id])
     }
 
-    private func holdFirstDetachAfterProgressUpdate(_ f: Installation) async {
+    private func holdFirstPauseAfterProgressUpdate(_ f: Installation) async {
         let gate = SuspendedSessionReader()
         f.reader.suspended.withLock { $0 = gate }
         let row = f.records[0]
-        await f.engine.setNextRemoveSuspended(true)
+        await f.engine.setNextPauseSuspended(true)
         addTeardownBlock {
             await gate.release()
-            await f.engine.setNextRemoveSuspended(false)
+            await f.engine.setNextPauseSuspended(false)
         }
         f.store.stopTorrent(id: row.id)
         let reading = await waitForAsyncCondition { await gate.didStart() }
@@ -284,16 +446,16 @@ final class SessionPersistenceIssueTests: XCTestCase {
                                                      metrics: row.metrics, errorState: nil)])
         await f.store.refreshActiveSnapshotsForTesting()
         await gate.release()
-        let detaching = await waitForAsyncCondition { await f.engine.recordedRemoveCalls().count == 1 }
-        XCTAssertTrue(detaching)
+        let pausing = await waitForAsyncCondition { await f.engine.recordedPauseCalls().count == 1 }
+        XCTAssertTrue(pausing)
     }
 
     func testUncertainCorrectionRechecksOnlyTheSecondInstallation() async throws {
         let f = try await installation([2: .after, 3: .after])
         let row = f.records[0]
-        await holdFirstDetachAfterProgressUpdate(f)
+        await holdFirstPauseAfterProgressUpdate(f)
         f.reader.available.withLock { $0 = false }
-        await f.engine.setNextRemoveSuspended(false)
+        await f.engine.setNextPauseSuspended(false)
         try await f.wait(unconfirmed: true)
         XCTAssertEqual(f.store.sessionPersistenceIssue?.kind, .background)
         XCTAssertEqual(try f.statuses(), [.stopped])
@@ -308,14 +470,14 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertNil(f.store.sessionPersistenceIssue)
         XCTAssertEqual(f.writer.attempts.count, 3)
         XCTAssertEqual(try Data(contentsOf: f.file), installed)
-        let detach = await f.engine.recordedRemoveCalls()
-        XCTAssertEqual(detach.map(\.id), [row.id])
+        let pauses = await f.pausesWithoutRemoval()
+        XCTAssertEqual(pauses.map(\.id), [row.id])
     }
 
     func testProgressCorrectionSurvivesAnotherRowsReadbackAndAFailedWrite() async throws {
         let f = try await installation([2: .after, 3: .after, 4: .before], count: 2)
         let first = f.records[0], second = f.records[1]
-        await holdFirstDetachAfterProgressUpdate(f)
+        await holdFirstPauseAfterProgressUpdate(f)
         XCTAssertEqual(f.store.torrents[0].progress, 0.375)
         XCTAssertEqual(try storedRows(f)[0].progress, 0)
 
@@ -323,7 +485,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         f.store.stopTorrent(id: second.id)
         try await f.wait(unconfirmed: true)
         let installed = try Data(contentsOf: f.file)
-        await f.engine.setNextRemoveSuspended(false)
+        await f.engine.setNextPauseSuspended(false)
         let finished = await waitForCondition { !f.store.transitioningTorrentIDs.contains(first.id) }
         XCTAssertTrue(finished)
         let blocked = await f.bundle.sessionStore.verifyWritable()
@@ -345,7 +507,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(saved.map(\.torrentID), [first.id, second.id])
         XCTAssertEqual(saved.map(\.status), [.stopped, .stopped])
         XCTAssertEqual(saved.map(\.progress), [0.375, 0])
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [first.id, second.id])
     }
 
@@ -383,26 +545,26 @@ final class SessionPersistenceIssueTests: XCTestCase {
         await next.store.finishTermination()
     }
 
-    func testSecondStopHasItsOwnFeedbackDeadlineDuringFirstDetach() async throws {
+    func testSecondStopHasItsOwnFeedbackDeadlineDuringFirstPause() async throws {
         let f = try await installation([:], count: 2)
         let a = f.records[0].id, b = f.records[1].id
         let running = f.store.torrentRowPresentationModel(for: b)?.state.statusTitle
         let pending = L10n.string("torrent.status.stopping", localeOverride: .russian)
-        await f.engine.setNextRemoveSuspended(true)
-        addTeardownBlock { await f.engine.setNextRemoveSuspended(false) }
+        await f.engine.setNextPauseSuspended(true)
+        addTeardownBlock { await f.engine.setNextPauseSuspended(false) }
         f.store.stopTorrent(id: a)
         let showing = await waitForCondition {
             f.store.torrentRowPresentationModel(for: a)?.state.statusTitle == pending
         }
         XCTAssertTrue(showing)
-        let entered = await waitForAsyncCondition { await f.engine.recordedRemoveCalls().count == 1 }
+        let entered = await waitForAsyncCondition { await f.engine.recordedPauseCalls().count == 1 }
         XCTAssertTrue(entered)
         // Hold both replies until both deadlines have been observed.
         // The assertion must not race a fixed delay in the engine.
-        await f.engine.setNextRemoveSuspended(true)
+        await f.engine.setNextPauseSuspended(true)
         f.store.stopTorrent(id: b)
         XCTAssertEqual(f.store.torrentRowPresentationModel(for: b)?.state.statusTitle, running)
-        let both = await waitForAsyncCondition { await f.engine.recordedRemoveCalls().count == 2 }
+        let both = await waitForAsyncCondition { await f.engine.recordedPauseCalls().count == 2 }
         XCTAssertTrue(both)
         let updated = await waitForCondition(timeoutNanoseconds: 950_000_000) {
             f.store.torrentRowPresentationModel(for: b)?.state.statusTitle == pending
@@ -410,11 +572,11 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertTrue(updated)
         XCTAssertEqual(f.store.torrentRowPresentationModel(for: a)?.state.statusTitle, pending)
         XCTAssertTrue(f.store.transitioningTorrentIDs.isSuperset(of: [a, b]))
-        await f.engine.setNextRemoveSuspended(false)
+        await f.engine.setNextPauseSuspended(false)
         try await f.wait()
         XCTAssertEqual(try f.statuses(), [.stopped, .stopped])
-        let removed = await f.engine.recordedRemoveCalls()
-        XCTAssertEqual(removed.map(\.id), [a, b])
+        let pauses = await f.pausesWithoutRemoval()
+        XCTAssertEqual(pauses.map(\.id), [a, b])
         XCTAssertFalse(f.store.showsDelayedStopDiskWait)
     }
 
@@ -532,6 +694,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertEqual(waits.withLock { $0 }, 0)
             XCTAssertEqual(f.store.torrents.count, 2)
             XCTAssertEqual(f.writer.attempts.count, 2)
+            let early = await f.pausesWithoutRemoval()
+            XCTAssertTrue(early.isEmpty)
             f.reader.available.withLock { $0 = true }
             _ = await f.store.recheckSessionPersistence()
             try await f.wait()
@@ -545,9 +709,17 @@ final class SessionPersistenceIssueTests: XCTestCase {
                 let mark = try JSONDecoder().decode(SessionSnapshot.self, from: f.writer.attempts[2].proposed)
                 XCTAssertEqual(mark.torrents.first?.automaticRemovalPending, true)
                 XCTAssertNil(f.store.sessionPersistenceIssue)
+                let detached = await waitForAsyncCondition {
+                    await f.engine.recordedRemoveCalls().map(\.id) == [first.id]
+                }
+                XCTAssertTrue(detached)
+                let pauses = await f.engine.recordedPauseCalls()
+                XCTAssertEqual(pauses.map(\.id), [first.id])
             } else {
                 XCTAssertEqual(f.store.sessionPersistenceIssue?.kind, .stop)
                 XCTAssertFalse(f.store.torrents[0].isAutomaticallyRemoving)
+                let removals = await f.engine.recordedRemoveCalls()
+                XCTAssertTrue(removals.isEmpty)
             }
         }
     }
@@ -562,6 +734,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
         await f.store.refreshActiveSnapshotsForTesting()
         XCTAssertEqual(f.store.torrents.last?.status, .completed)
         XCTAssertEqual(f.writer.attempts.count, 2)
+        let early = await f.pausesWithoutRemoval()
+        XCTAssertEqual(early.map(\.id), [other.id])
         f.reader.available.withLock { $0 = true }
         let resolved = await f.store.recheckSessionPersistence()
         XCTAssertTrue(resolved)
@@ -571,6 +745,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.store.torrents.map(\.status), [.stopped, .completed])
         XCTAssertEqual(try f.statuses(), [.stopped, .completed])
         XCTAssertEqual(f.writer.attempts.count, 3)
+        let final = await f.pausesWithoutRemoval()
+        XCTAssertEqual(final.map(\.id), [other.id, f.records[0].id])
     }
 
     func testCompletionOfSameCardWhileStopNeedsRead() async throws {
@@ -582,14 +758,14 @@ final class SessionPersistenceIssueTests: XCTestCase {
             progress: 1, metrics: target.metrics, errorState: nil)])
         await f.store.refreshActiveSnapshotsForTesting()
         XCTAssertEqual(f.store.torrents.first?.status, .downloading)
-        let early = await f.engine.recordedRemoveCalls()
+        let early = await f.pausesWithoutRemoval()
         XCTAssertTrue(early.isEmpty)
         f.reader.available.withLock { $0 = true }
         let resolved = await f.store.recheckSessionPersistence()
         XCTAssertTrue(resolved)
         try await f.wait()
-        let late = await f.engine.recordedRemoveCalls()
-        XCTAssertEqual(late.count, 1)
+        let late = await f.pausesWithoutRemoval()
+        XCTAssertEqual(late.map(\.id), [target.id])
         XCTAssertEqual(f.store.torrents.first?.status, .completed)
         XCTAssertEqual(f.store.torrents.first?.progress, 1)
         let caughtUp = await waitForCondition { f.writer.attempts.count == 3 }
@@ -686,22 +862,22 @@ final class SessionPersistenceIssueTests: XCTestCase {
             let first = f.records[firstIndex].id
             let second = f.records[secondIndex].id
             let third = f.records[2]
-            await f.engine.setNextRemoveSuspended(true)
-            addTeardownBlock { [engine = f.engine] in await engine.setNextRemoveSuspended(false) }
+            await f.engine.setNextPauseSuspended(true)
+            addTeardownBlock { [engine = f.engine] in await engine.setNextPauseSuspended(false) }
 
             f.store.stopTorrent(id: first)
             let firstHeld = await waitForAsyncCondition {
-                await f.engine.recordedRemoveCalls().map(\.id) == [first]
+                await f.engine.recordedPauseCalls().map(\.id) == [first]
             }
             XCTAssertTrue(firstHeld)
             guard firstHeld else {
-                await f.engine.setNextRemoveSuspended(false)
+                await f.engine.setNextPauseSuspended(false)
                 continue
             }
 
             f.store.stopTorrent(id: second)
             let secondSent = await waitForAsyncCondition {
-                await f.engine.recordedRemoveCalls().map(\.id) == [first, second]
+                await f.engine.recordedPauseCalls().map(\.id) == [first, second]
             }
             XCTAssertTrue(secondSent)
             let secondSettled = await waitForCondition {
@@ -711,7 +887,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             }
             XCTAssertTrue(secondSettled)
             guard secondSettled else {
-                await f.engine.setNextRemoveSuspended(false)
+                await f.engine.setNextPauseSuspended(false)
                 continue
             }
 
@@ -733,7 +909,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertTrue(waiting)
             XCTAssertFalse(answered)
             XCTAssertTrue(f.store.transitioningTorrentIDs.contains(first))
-            await f.engine.setNextRemoveSuspended(false)
+            await f.engine.setNextPauseSuspended(false)
             let ready = await quit.value
             XCTAssertTrue(ready)
             XCTAssertTrue(f.store.transitioningTorrentIDs.isEmpty)
@@ -753,17 +929,17 @@ final class SessionPersistenceIssueTests: XCTestCase {
         for reversed in [false, true] {
             let f = try await installation([:], count: 3)
             let a = f.records[0], b = f.records[1], c = f.records[2]
-            await f.engine.holdRemove(for: a.id)
-            await f.engine.holdRemove(for: b.id)
+            await f.engine.holdPause(for: a.id)
+            await f.engine.holdPause(for: b.id)
             addTeardownBlock { [engine = f.engine, first = a.id, second = b.id] in
-                await engine.releaseRemove(for: first)
-                await engine.releaseRemove(for: second)
+                await engine.releasePause(for: first)
+                await engine.releasePause(for: second)
                 await engine.releaseCheckpoint()
             }
 
             f.store.stopTorrents(ids: [a.id, b.id])
             let bothHeld = await waitForAsyncCondition {
-                await f.engine.heldRemoveIDsForTesting() == [a.id, b.id]
+                await f.engine.heldPauseIDsForTesting() == [a.id, b.id]
             }
             XCTAssertTrue(bothHeld)
             guard bothHeld else { return }
@@ -791,14 +967,14 @@ final class SessionPersistenceIssueTests: XCTestCase {
 
             let firstReply = reversed ? b.id : a.id
             let secondReply = reversed ? a.id : b.id
-            await f.engine.releaseRemove(for: firstReply)
+            await f.engine.releasePause(for: firstReply)
             let firstDone = await waitForCondition { !f.store.transitioningTorrentIDs.contains(firstReply) }
             XCTAssertTrue(firstDone)
             XCTAssertTrue(f.store.transitioningTorrentIDs.contains(secondReply))
             XCTAssertFalse(answered)
             let earlyCheckpoints = await f.engine.recordedCheckpointedTorrentIDs()
             XCTAssertTrue(earlyCheckpoints.isEmpty)
-            await f.engine.releaseRemove(for: secondReply)
+            await f.engine.releasePause(for: secondReply)
             let checkpointHeld = await waitForAsyncCondition { await f.engine.hasHeldCheckpoint() }
             XCTAssertTrue(checkpointHeld)
             XCTAssertFalse(answered)
@@ -825,11 +1001,12 @@ final class SessionPersistenceIssueTests: XCTestCase {
         }
     }
 
-    func testQuitWaitsForConfirmedDetachBeforeTakingTheFinalSnapshot() async throws {
+    func testQuitWaitsForConfirmedPauseBeforeTakingTheFinalSnapshot() async throws {
         let f = try await installation([:])
-        await f.engine.setNextRemoveSuspended(true)
+        await f.engine.setNextPauseSuspended(true)
+        addTeardownBlock { await f.engine.setNextPauseSuspended(false) }
         f.store.stopTorrent(id: f.records[0].id)
-        let entered = await waitForAsyncCondition { await f.engine.recordedRemoveCalls().count == 1 }
+        let entered = await waitForAsyncCondition { await f.engine.recordedPauseCalls().count == 1 }
         XCTAssertTrue(entered)
         XCTAssertEqual(try f.statuses(), [.stopped])
         var answered = false
@@ -842,11 +1019,42 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertTrue(paused)
         XCTAssertFalse(answered)
         XCTAssertFalse(f.store.transitioningTorrentIDs.isEmpty)
-        await f.engine.setNextRemoveSuspended(false)
+        await f.engine.setNextPauseSuspended(false)
         let ready = await quit.value
         XCTAssertTrue(ready)
         XCTAssertTrue(f.store.transitioningTorrentIDs.isEmpty)
         XCTAssertEqual(try f.statuses(), [.stopped])
+    }
+
+    func testQuitRetriesOnlyTheCurrentUnsavedPausedCheckpointOnceAcrossReadback() async throws {
+        // Initial list, three independent Stops, then the uncertain final installation.
+        let f = try await installation([5: .after], count: 3, readable: false)
+        let saved = f.records[0], pending = f.records[1], stale = f.records[2]
+        for row in f.records {
+            f.store.stopTorrent(id: row.id)
+            try await f.wait()
+            let retained = await f.engine.retainedAttempt(for: row.id)
+            XCTAssertEqual(retained, row.attemptID)
+        }
+        let before = await f.engine.recordedCheckpointedTorrentIDs()
+        XCTAssertTrue(before.isEmpty)
+        await f.engine.setPendingPausedCheckpoints([pending.id: pending.attemptID, stale.id: UUID()])
+        await f.engine.appendUnrequestedCheckpoint(stale.id)
+        let first = await f.store.prepareSessionForQuit(rechecking: false)
+        XCTAssertEqual(first, .unconfirmed)
+        let installed = try Data(contentsOf: f.file)
+        f.reader.available.withLock { $0 = true }
+        let checked = await f.store.prepareSessionForQuit(rechecking: true)
+        XCTAssertEqual(checked, .ready)
+        let checkpoints = await f.engine.recordedCheckpointedTorrentIDs()
+        XCTAssertEqual(checkpoints, [pending.id])
+        XCTAssertEqual(try Data(contentsOf: f.file), installed)
+        let rows = try storedRows(f)
+        XCTAssertEqual(rows.map(\.torrentID), [saved.id, pending.id, stale.id])
+        XCTAssertEqual(rows.map(\.status), [.stopped, .stopped, .stopped])
+        XCTAssertEqual(rows.filter { $0.resumeCheckpointedAt != nil }.map(\.torrentID), [pending.id])
+        XCTAssertEqual(rows.map(\.resumeCheckpointProgress), [nil, pending.progress, nil])
+        await f.store.finishTermination()
     }
 
     func testQuitCanAskForReadWhenItsOwnCheckpointInstallationThrew() async throws {
@@ -1434,6 +1642,10 @@ final class SessionPersistenceIssueTests: XCTestCase {
         for (count, immediate) in [(1, true), (2, true), (1, false), (2, false)] {
             let f = try await installation([2: .after], count: count, readable: immediate, sharedFolder: true)
             let files = try await folderSamples(f)
+            let marker = files[0].url.deletingLastPathComponent()
+                .appendingPathComponent("." + String(repeating: "a", count: 40) + ".parts")
+            try Data([1, 2, 3]).write(to: marker)
+            await f.engine.setPartfileName(marker.lastPathComponent)
             let prepared = await f.store.preparedTestFolder(for: f.records)
             let request = try XCTUnwrap(prepared)
             let remove = Task { @MainActor in
@@ -1466,6 +1678,9 @@ final class SessionPersistenceIssueTests: XCTestCase {
             await f.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
             XCTAssertNil(f.store.mainWindowAlerts.present())
             try assertFilesUnchanged(files)
+            let partfiles = await f.engine.partfileDetachGroups
+            XCTAssertTrue(partfiles.allSatisfy(\.isEmpty))
+            XCTAssertEqual(try Data(contentsOf: marker), Data([1, 2, 3]))
             let calls = await f.engine.recordedRemoveCalls()
             XCTAssertEqual(calls.count, count)
             XCTAssertEqual(Set(calls.map(\.id)), Set(f.records.map(\.id)))
@@ -1568,7 +1783,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.reader.count.withLock { $0 }, 1)
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertEqual(try f.statuses(), [.stopped])
-        let commands = await f.engine.recordedRemoveCalls()
+        let commands = await f.pausesWithoutRemoval()
         XCTAssertEqual(commands.count, 1)
     }
 
@@ -1591,7 +1806,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(skipped, .blocked)
         let unrelated = await f.bundle.sessionStore.updateExisting(from: [])
         XCTAssertEqual(unrelated, .blocked)
-        let commands = await f.engine.recordedRemoveCalls()
+        let commands = await f.pausesWithoutRemoval()
         XCTAssertTrue(commands.isEmpty)
         f.reader.available.withLock { $0 = true }
         var different = data
@@ -1604,7 +1819,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         let resolved = await f.store.recheckSessionPersistence()
         XCTAssertTrue(resolved)
         try await f.wait()
-        let after = await f.engine.recordedRemoveCalls()
+        let after = await f.pausesWithoutRemoval()
         XCTAssertEqual(after.count, 1)
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertEqual(try Data(contentsOf: f.file), data)
@@ -1628,7 +1843,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertEqual(try Data(contentsOf: f.file), data)
         XCTAssertEqual(f.store.torrents.first?.status, .downloading)
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertTrue(calls.isEmpty)
         let verified = await f.store.recheckSessionPersistence()
         XCTAssertTrue(verified)
@@ -1659,7 +1874,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             f.store.mainWindowReopened()
             if alreadyReading { await waitForRead(gate) }
             f.store.stopTorrent(id: f.records[1].id)
-            // A duplicate click while the same read is in flight cannot detach twice.
+            // A duplicate click while the same read is in flight cannot pause twice.
             f.store.stopTorrent(id: f.records[1].id)
             if !alreadyReading { await waitForRead(gate) }
             XCTAssertEqual(f.reader.count.withLock { $0 }, 2)
@@ -1668,7 +1883,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             let reached = await waitForCondition { f.store.torrents.last?.status == .stopped }
             XCTAssertTrue(reached)
             try await f.wait()
-            let calls = await f.engine.recordedRemoveCalls()
+            let calls = await f.pausesWithoutRemoval()
             XCTAssertEqual(calls.map(\.id), f.records.map(\.id))
             XCTAssertEqual(f.reader.count.withLock { $0 }, 2)
             XCTAssertEqual(f.writer.attempts.count, 3)
@@ -1691,7 +1906,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         let recovered = await f.store.recheckSessionPersistence()
         XCTAssertTrue(recovered)
         try await f.wait()
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [f.records[0].id])
         XCTAssertEqual(f.reader.count.withLock { $0 }, 3)
         XCTAssertEqual(f.writer.attempts.count, 2)
@@ -1718,7 +1933,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
                 XCTAssertTrue(stopped)
             }
             try await f.wait()
-            let calls = await f.engine.recordedRemoveCalls()
+            let calls = await f.pausesWithoutRemoval()
             XCTAssertEqual(calls.map(\.id), quitting ? [f.records[0].id] : f.records.map(\.id))
             XCTAssertEqual(f.reader.count.withLock { $0 }, 2)
             XCTAssertEqual(try f.statuses(), quitting ? [.stopped, .downloading] : [.stopped, .stopped])
@@ -1762,12 +1977,12 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(issue.title(localeOverride: .russian), L10n.string("session.persistence.stop_changed.title", localeOverride: .russian))
         XCTAssertEqual(issue.message(localeOverride: .russian), L10n.string("session.persistence.stop_changed.message", localeOverride: .russian))
         XCTAssertEqual(try f.statuses(), [.stopped, .seeding])
-        let before = await f.engine.recordedRemoveCalls()
+        let before = await f.pausesWithoutRemoval()
         XCTAssertEqual(before.map(\.id), [f.records[0].id])
         XCTAssertEqual(f.reader.count.withLock { $0 }, 2)
         f.store.stopTorrent(id: other.id)
         try await f.wait()
-        let after = await f.engine.recordedRemoveCalls()
+        let after = await f.pausesWithoutRemoval()
         XCTAssertEqual(after.map(\.id), f.records.map(\.id))
         XCTAssertNil(f.store.sessionPersistenceIssue)
         XCTAssertEqual(try f.statuses(), [.stopped, .completed])
@@ -1791,7 +2006,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(saved.last?.torrentID, other.id)
         XCTAssertEqual(saved.last?.persistentIssue?.kind, .missingContent)
         XCTAssertEqual(saved.last?.status, .error)
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), f.records.map(\.id))
     }
 
@@ -1859,7 +2074,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(try RestoreArtifactSample(f.file), saved)
         let proposed = try JSONDecoder().decode(SessionSnapshot.self, from: attempts[2].proposed)
         XCTAssertEqual(proposed.torrents.map(\.status), [.stopped, .seeding])
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [f.records[0].id])
         XCTAssertEqual(try f.statuses(), [.stopped, .downloading])
         XCTAssertEqual(f.store.torrents.last?.status, .seeding)
@@ -1884,7 +2099,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         let onDisk = await waitForCondition { (try? f.statuses()) == expected }
         XCTAssertTrue(onDisk)
         XCTAssertEqual(f.store.torrents.map(\.status), expected)
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.count, 3)
         XCTAssertEqual(Set(calls.map(\.id)), Set(f.records.map(\.id)).subtracting([other.id]))
         let written = f.writer.attempts.count
@@ -1911,7 +2126,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             let expected = f.store.torrents.map(\.status)
             let saved = await waitForCondition { (try? f.statuses()) == expected }
             XCTAssertTrue(saved)
-            let calls = await f.engine.recordedRemoveCalls()
+            let calls = await f.pausesWithoutRemoval()
             XCTAssertEqual(calls.filter { $0.id == f.records[2].id }.count, 1)
             XCTAssertLessThanOrEqual(calls.filter { $0.id == other.id }.count, 1)
         }
@@ -1991,7 +2206,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertEqual(f.reader.count.withLock { $0 }, 4)
             XCTAssertEqual(f.writer.attempts.count, 3)
             XCTAssertEqual(try f.statuses(), [.stopped, .seeding, .downloading])
-            let calls = await f.engine.recordedRemoveCalls()
+            let calls = await f.pausesWithoutRemoval()
             XCTAssertEqual(calls.map(\.id), [f.records[0].id])
         }
     }
@@ -2035,7 +2250,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertFalse(refusal.isUnconfirmed)
             XCTAssertEqual(refusal.stopCount, 1)
             XCTAssertEqual(refusal.failedName, firstFailed ? nil : f.records[2].displayName)
-            let calls = await f.engine.recordedRemoveCalls()
+            let calls = await f.pausesWithoutRemoval()
             XCTAssertEqual(calls.map(\.id), [f.records[firstFailed ? 2 : 0].id])
             XCTAssertEqual(f.store.torrents[1].status, .seeding)
         }
@@ -2091,7 +2306,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertNil(f.store.sessionPersistenceIssue)
         XCTAssertEqual(try f.statuses(), [.stopped])
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [f.records[0].id])
     }
 
@@ -2163,7 +2378,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertNil(f.store.sessionPersistenceIssue)
         XCTAssertEqual(try f.statuses(), [.stopped, .stopped])
         XCTAssertEqual(f.store.torrents.map(\.status), [.stopped, .stopped])
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.count, 2)
     }
 
@@ -2185,7 +2400,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertNil(f.store.sessionPersistenceIssue)
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertEqual(try f.statuses(), [.stopped, .downloading])
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.count, 1)
     }
 
@@ -2205,7 +2420,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertEqual(f.writer.attempts.count, 2)
         XCTAssertEqual(try f.statuses(), [.stopped, .downloading])
         XCTAssertEqual(f.store.torrents.map(\.id), f.records.map(\.id))
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [f.records[0].id])
         try assertFilesUnchanged(files)
     }
@@ -2223,7 +2438,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         await f.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
         try await f.wait()
         XCTAssertEqual(f.reader.count.withLock { $0 }, 2)
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.map(\.id), [f.records[0].id])
         try assertFilesUnchanged(files)
         XCTAssertNil(f.store.sessionPersistenceIssue)
@@ -2245,7 +2460,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         XCTAssertTrue(issue.diskFull)
         XCTAssertEqual(try f.statuses().filter { $0 == .stopped }.count, 3)
         XCTAssertEqual(try f.statuses(), f.store.torrents.map(\.status))
-        let calls = await f.engine.recordedRemoveCalls()
+        let calls = await f.pausesWithoutRemoval()
         XCTAssertEqual(calls.count, 3)
     }
 

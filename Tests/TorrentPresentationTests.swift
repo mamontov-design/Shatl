@@ -22,15 +22,20 @@ final class TorrentPresentationTests: XCTestCase {
         }
     }
 
-    func testModernBottomChipLayoutReservesChipHeightAndSixPointGaps() {
+    func testBottomChipLayoutKeepsEightPointsBetweenLastCardAndChipsOnBothSystems() {
         XCTAssertEqual(MetricLayout.containerHeight, 27)
         XCTAssertEqual(BottomChipLayout.modernEdgePadding, 6)
         XCTAssertEqual(BottomChipLayout.modernCornerRadius, 10)
-        XCTAssertEqual(BottomChipLayout.cardGap, 6)
-        XCTAssertEqual(BottomChipLayout.modernListBottomPadding, 39)
+        XCTAssertEqual(BottomChipLayout.cardGap, 8)
+        XCTAssertEqual(BottomChipLayout.listBottomPadding(forEdge: BottomChipLayout.modernEdgePadding), 41)
         XCTAssertEqual(BottomChipLayout.legacyEdgePadding, 12)
         XCTAssertEqual(BottomChipLayout.legacyCornerRadius, 13.5)
-        XCTAssertEqual(BottomChipLayout.standardListBottomPadding, 8)
+        XCTAssertEqual(BottomChipLayout.listBottomPadding(forEdge: BottomChipLayout.legacyEdgePadding), 47)
+        if #available(macOS 27.0, *) {
+            XCTAssertEqual(BottomChipLayout.listBottomPadding, 41)
+        } else {
+            XCTAssertEqual(BottomChipLayout.listBottomPadding, 47)
+        }
     }
 
     func testExpandedMetricGroupsHideConnectivityMetricsForSleepingStatuses() {

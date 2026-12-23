@@ -9,7 +9,7 @@ import XCTest
 final class AddTorrentFolderSummaryTests: XCTestCase {
     private let languages: [(locale: LocaleOverride, none: String, all: String, partial: String)] = [
         (.russian, "Файлы не выбраны", "3 файла", "Выбрано 2 файла из 31"),
-        (.english, "No files selected", "3 files", "2 of 31 files selected"),
+        (.english, "No Files Selected", "3 files", "2 of 31 files selected"),
         (.german, "Keine Dateien ausgewählt", "3 Dateien", "2 Dateien von 31 ausgewählt"),
         (.spanish, "No hay archivos seleccionados", "3 archivos", "Seleccionados 2 archivos de 31"),
         (.french, "Aucun fichier sélectionné", "3 fichiers", "2 fichiers sélectionnés sur 31"),

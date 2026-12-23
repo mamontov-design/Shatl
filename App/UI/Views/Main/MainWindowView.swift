@@ -125,7 +125,10 @@ struct MainWindowView: View {
         .onChange(of: receiptWindowVisible) { _, visible in
             if visible { receiptDate = Date() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        // Midnight can be posted off the main thread. Deliver on main before
+        // SwiftUI receives the notification, even when the window is hidden.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+            .receive(on: DispatchQueue.main)) { _ in
             if receiptWindowVisible { receiptDate = Date() }
         }
         .onAppear {
@@ -430,7 +433,6 @@ struct MainWindowView: View {
                 .zIndex(1)
             case .list:
                 TorrentListViewport(
-                    summaryVisibility: store.torrentTransferSummary.visibility,
                     searchText: searchText,
                     onRemoveSelected: presentToolbarRemovalDialog
                 )

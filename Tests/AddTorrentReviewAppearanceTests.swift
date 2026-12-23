@@ -291,14 +291,20 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
     }
 
     func testCancelAcceptsTheFirstClickWhileTheCoverIsFading() async throws {
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        let disk = CountingDisk()
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), diskSpaceReader: disk)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         bundle.store.currentAddTorrentDraft = makeDraft()
         let hosted = makeWindow(store: bundle.store)
-        defer { hosted.window.orderOut(nil) }
-        hosted.window.makeKeyAndOrderFront(nil)
-        // The review is ready after 100 ms, while its cover is still fading.
-        try await Task.sleep(for: .milliseconds(150))
+        hosted.window.modelsUncoveredDisplay = true
+        defer { hosted.window.close() }
+        hosted.window.orderFrontRegardless()
+        hosted.window.makeKey()
+        // Wait for the review's first visible task. Ordering the window can
+        // precede the start of the settle delay by several display frames.
+        let measured = await waitForAsyncCondition { await disk.reads > 0 }
+        XCTAssertTrue(measured)
+        try await Task.sleep(for: Motion.reviewStageSettleDelay + .milliseconds(50))
         XCTAssertTrue(hosted.window.isVisible)
         XCTAssertNil(bundle.store.addTorrentReview.closingLoss, "Presentation must not edit the draft")
         let point = NSPoint(x: hosted.hosting.bounds.width - 125, y: 26)

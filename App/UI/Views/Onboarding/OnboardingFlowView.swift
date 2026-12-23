@@ -72,14 +72,14 @@ struct OnboardingFlowView: View {
     private var stepTitle: String {
         switch step {
         case .welcome:
-            localized("onboarding.welcome.title", defaultValue: "Добро пожаловать.")
+            localized("onboarding.welcome.title", defaultValue: "Добро пожаловать")
         case .expandedCard:
             localized(
                 "onboarding.expanded_card.title",
-                defaultValue: "Расширенный вид."
+                defaultValue: "Расширенный вид"
             )
         case .done:
-            localized("onboarding.done.title", defaultValue: "Всё готово.")
+            localized("onboarding.done.title", defaultValue: "Всё готово")
         }
     }
 

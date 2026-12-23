@@ -32,10 +32,10 @@
 "toolbar.delete" = "削除";
 "toolbar.search" = "検索";
 
-"search.empty.title" = "「%@」の検索結果はありません。";
+"search.empty.title" = "「%@」の検索結果はありません";
 "search.empty.description" = "別の名前またはエイリアスをお試しください。";
-"main.drop.accept.title" = "ドロップしてダウンロードを追加します。";
-"main.drop.accept.title.several.other" = "ドロップして%lld件のダウンロードを追加します。";
+"main.drop.accept.title" = "ドロップしてダウンロードを追加します";
+"main.drop.accept.title.several.other" = "ドロップして%lld件のダウンロードを追加します";
 "main.drop.other_file.message" = "「%@」は.torrentファイルではないため、追加されません。";
 "main.drop.other_files.message" = "ほかのファイルは.torrentファイルではないため、追加されません。";
 
@@ -43,11 +43,11 @@
 "session.restore.message" = "再起動後、ダウンロードを再開しています。数秒かかります。準備中は、ダウンロードの開始、停止、削除はできません。";
 "selection.bar.count.other" = "%lld件のダウンロードを選択中。";
 "selection.bar.hint" = "解除するにはEscキーを押します。";
-"session.load.in_progress.title" = "ダウンロードリストを開いています。";
+"session.load.in_progress.title" = "ダウンロードリストを開いています";
 "session.load.in_progress.message" = "ダウンロードを終了時の状態に戻しています。しばらくお待ちください。";
-"session.load.failure.title" = "ダウンロードリストを復元できませんでした。";
+"session.load.failure.title" = "ダウンロードリストを復元できませんでした";
 "session.load.unreadable.message" = "保存されたダウンロードリストが破損しているか、利用できません。ダウンロードしたファイルはディスクに残っています。空のリストで開始すると、以前のリストは削除され、元に戻せません。";
-"session.load.unsupported.title" = "ダウンロードリストを開けませんでした。";
+"session.load.unsupported.title" = "ダウンロードリストを開けませんでした";
 "session.load.unsupported.message" = "このリストは別のバージョンのShatlで保存されました。最新バージョンをインストールすると、リストが開きます。ダウンロードしたファイルはディスクに残っています。空のリストで開始すると、保存されたリストは削除されます。";
 "session.stop.disk_wait.title" = "停止に通常よりも時間がかかっています";
 "session.stop.disk_wait.message" = "ディスクの準備ができていない可能性があります。接続を確認するか、もう少しお待ちください。";
@@ -92,7 +92,7 @@
 "single_instance.already_running.message" = "Shatlは1つしか起動できないため、このコピーは終了します。「OK」をクリックすると、開いているShatlに切り替わります。";
 "single_instance.lock_unavailable.title" = "ダウンロードリストを開けませんでした";
 "single_instance.lock_unavailable.message" = "データフォルダ「%1$@」に書き込むための準備ができませんでした。\n\n%2$@\n\n問題を解決してから、アプリをもう一度開いてください。";
-"single_instance.lock_unavailable.access" = "フォルダ「%@」にデータを書き込む権限がありません。Finder でフォルダとその中のファイルの読み出しと書き込みの権限を確認してから、アプリをもう一度開いてください。";
+"single_instance.lock_unavailable.access" = "フォルダ「%@」にデータを書き込む権限がありません。Finderでフォルダとその中のファイルの読み出しと書き込みの権限を確認してから、アプリをもう一度開いてください。";
 "single_instance.lock_unavailable.space" = "フォルダ「%@」があるディスクの空き容量が不足しています。空き容量を増やしてから、アプリをもう一度開いてください。";
 "session.persistence.redownload_failed.message" = "ダウンロードを最初からやり直せませんでした。ディスクがいっぱいか、データフォルダにアクセスできません。空き容量を確保して「再確認」をクリックし、もう一度「再ダウンロード」をクリックしてください。";
 "session.persistence.change_folder_failed.message" = "選択したフォルダへのアクセス権を保存できませんでした。ダウンロード先は以前のフォルダのままです。ディスクの空き容量と書き込み権限を確認してから、「別のフォルダにダウンロード…」をクリックしてください。";
@@ -101,14 +101,14 @@
 "onboarding.action.close" = "閉じる";
 "onboarding.action.settings" = "設定";
 "onboarding.action.get_started" = "始める";
-"onboarding.welcome.title" = "ようこそ。";
+"onboarding.welcome.title" = "ようこそ";
 "onboarding.welcome.description" = "libtorrentをベースにしたMac向けの軽量Torrentクライアントです。オープンソースで、必要な機能だけを備え、洗練されたインターフェイスを提供します。簡単なステップをいくつか進めるだけで、準備が完了します。";
-"onboarding.expanded_card.title" = "詳細表示。";
+"onboarding.expanded_card.title" = "詳細表示";
 "onboarding.expanded_card.description.lead" = "ダウンロードは、このように1件ずつカードで表示されます。";
 "onboarding.expanded_card.description.prefix" = "右上の";
 "onboarding.expanded_card.description.suffix" = "ボタンをクリックすると、シード、ピア、サイズ、アップロードなどのデータを確認できます。もう一度クリックすると、カードを折りたためます。";
 "onboarding.expanded_card.demo_title" = "ダウンロードの表示例";
-"onboarding.done.title" = "準備完了。";
+"onboarding.done.title" = "準備完了";
 "onboarding.done.description" = "設定では次の項目も変更できます：";
 "onboarding.done.metrics.caption" = "数値の表示を、概数か正確な値から選べます。";
 "onboarding.done.performance.caption" = "Halo、Orbit、Novaから、負荷に合わせたモードを選べます。";
@@ -275,26 +275,26 @@
 "add_torrent.review.search_files" = "ファイルを検索…";
 "add_torrent.review.search.empty.description" = "ファイル名とフォルダ名を検索します。別の語句、または語句の一部でお試しください。";
 "add_torrent.review.invalid_placeholder" = "ダウンロードを準備できませんでした。";
-"add_torrent.review.loading.title" = "ファイルリストを取得しています。";
+"add_torrent.review.loading.title" = "ファイルリストを取得しています";
 "add_torrent.review.loading.message" = "ファイルリストはピアから送られてきます。通常は数秒で届きます。応答がない場合は、ここにヒントが表示されます。";
-"add_torrent.review.no_files.title" = "このTorrentにはファイルがありません。";
+"add_torrent.review.no_files.title" = "このTorrentにはファイルがありません";
 "add_torrent.review.no_files.message" = "ダウンロードするものがありません。このTorrentにはファイルが1つも含まれていません。作成時の誤りの可能性があります。同じTorrentの別の.torrentファイルまたはmagnetリンクを探してください。";
-"add_torrent.review.preparing.title" = "ダウンロードを準備しています。";
+"add_torrent.review.preparing.title" = "ダウンロードを準備しています";
 "add_torrent.review.preparing.message" = "まもなくファイルリストと設定が表示されます。";
 "add_torrent.review.alias_caption" = "トレント名の代わりに、この名前がカードに表示されます。ディスク上のファイル名は変更されません。元のトレント名は展開したカードで確認できます。";
 "add_torrent.review.download_to_folder" = "「%@」にダウンロード";
 "add_torrent.review.set_as_default_folder" = "デフォルトに設定";
 "add_torrent.review.folder_not_selected" = "フォルダが選択されていません";
-"add_torrent.review.seed_after_download" = "ダウンロード完了後もシードする";
+"add_torrent.review.seed_after_download" = "ダウンロード後も他の参加者との共有を続ける";
 "add_torrent.review.use_alias" = "ダウンロードリストでの名前";
 "add_torrent.review.alias_placeholder" = "ダウンロード名を入力…";
 "add_torrent.review.confirm" = "ダウンロード";
 "add_torrent.review.save_to_list" = "リストに保存";
-"add_torrent.review.folder_unavailable.title" = "「%@」フォルダを利用できません。";
+"add_torrent.review.folder_unavailable.title" = "「%@」フォルダを利用できません";
 "add_torrent.review.folder_unavailable.fix" = "フォルダのあるディスクが取り外されているか、フォルダが移動された可能性があります。ディスクを接続するか、別のフォルダを選択すると、このウインドウに「ダウンロード」ボタンが戻ります。";
 "add_torrent.review.folder_unavailable.save_for_later" = "ダウンロードを今リストに保存しておき、フォルダを再び利用できるようになってから手動で開始することもできます。";
-"add_torrent.review.low_space.title" = "ディスク「%1$@」の空き容量が%2$@不足しています。";
-"add_torrent.review.low_space.title.promised" = "ディスク「%1$@」の空き容量が%2$@不足しています。他のダウンロードに、さらに%3$@が必要です。";
+"add_torrent.review.low_space.title" = "ディスク「%1$@」の空き容量が%2$@不足しています";
+"add_torrent.review.low_space.title.promised" = "ディスク「%1$@」の空き容量が%2$@不足しています。他のダウンロードに、さらに%3$@が必要です";
 "add_torrent.review.low_space.fix.one_file" = "空き容量を増やすか、別のディスクのフォルダを選択すると、このウインドウに「ダウンロード」ボタンが戻ります。";
 "add_torrent.review.low_space.fix.many_files" = "空き容量を増やすか、一部のファイルの選択を解除するか、別のディスクのフォルダを選択すると、このウインドウに「ダウンロード」ボタンが戻ります。";
 "add_torrent.review.low_space.fix.one_file.promised" = "空き容量を増やすか、その一部を停止するか、別のディスクのフォルダを選択すると、このウインドウに「ダウンロード」ボタンが戻ります。";
@@ -318,26 +318,26 @@
 "add_torrent.error.empty_magnet.message" = "magnetリンクをコピーして欄に貼り付け、「続ける」をクリックしてください。";
 "add_torrent.error.unrecognized_link.title" = "リンクを認識できませんでした";
 "add_torrent.error.unrecognized_link.message" = "magnetリンクではないようです。magnetリンクは「magnet:?」で始まります。リンク全体をもう一度コピーして欄に貼り付けてください。";
-"add_torrent.error.invalid_magnet.title" = "magnetリンクを認識できませんでした。";
-"add_torrent.error.invalid_magnet.title.several" = "リンク「%@」を認識できませんでした。";
+"add_torrent.error.invalid_magnet.title" = "magnetリンクを認識できませんでした";
+"add_torrent.error.invalid_magnet.title.several" = "リンク「%@」を認識できませんでした";
 "add_torrent.error.invalid_magnet.message" = "コピーの際にリンクが途中で切れた可能性があります。magnetリンクは長く、末尾が欠けやすいためです。このウインドウを閉じ、リンクをもう一度コピーして追加し直してください。";
 "add_torrent.error.invalid_magnet.message.several" = "コピーの際にリンクが途中で切れた可能性があります。magnetリンクは長く、末尾が欠けやすいためです。ほかのダウンロードに移り、リンク全体をもう一度コピーして、このウインドウにペーストしてください。";
-"add_torrent.error.invalid_torrent_file.title" = ".torrentファイルを開けませんでした。";
-"add_torrent.error.invalid_torrent_file.title.several" = "「%@」を開けませんでした。";
+"add_torrent.error.invalid_torrent_file.title" = ".torrentファイルを開けませんでした";
+"add_torrent.error.invalid_torrent_file.title.several" = "「%@」を開けませんでした";
 "add_torrent.error.invalid_torrent_file.message" = "ファイルが破損しているか、ダウンロードが不完全な可能性があります。このウインドウを閉じ、ファイルをもう一度ダウンロードして追加し直してください。";
 "add_torrent.error.invalid_torrent_file.message.several" = "ファイルが破損しているか、ダウンロードが不完全な可能性があります。ほかのダウンロードに移り、このファイルをもう一度ダウンロードして開き直してください。同じウインドウに表示されます。";
-"add_torrent.error.metadata_timeout.title" = "ファイルリストを取得できませんでした。";
-"add_torrent.error.metadata_timeout.title.several" = "「%@」のファイルリストを取得できませんでした。";
+"add_torrent.error.metadata_timeout.title" = "ファイルリストを取得できませんでした";
+"add_torrent.error.metadata_timeout.title.several" = "「%@」のファイルリストを取得できませんでした";
 "add_torrent.error.metadata_timeout.message" = "ピアが時間内に応答しませんでした。共有の少ないTorrent、インターネット未接続、または低速な接続で起こります。接続を確認するか、後でリンクを追加してください。";
-"add_torrent.error.offline.title" = "インターネットに接続されていません。";
+"add_torrent.error.offline.title" = "インターネットに接続されていません";
 "add_torrent.error.offline.message" = "ファイルリストはピアから送られてきますが、インターネットに接続していないとピアに接続できません。このウインドウを閉じ、ネットワークに接続して、リンクをもう一度追加してください。";
 "add_torrent.error.offline.message.several" = "ファイルリストはピアから送られてきますが、インターネットに接続していないとピアに接続できません。ほかのダウンロードに移り、ネットワークに接続したらこのリンクをもう一度追加してください。";
-"add_torrent.error.draft_lost.title" = "ダウンロードの準備が中断されました。";
-"add_torrent.error.draft_lost.title.several" = "「%@」の準備が中断されました。";
+"add_torrent.error.draft_lost.title" = "ダウンロードの準備が中断されました";
+"add_torrent.error.draft_lost.title.several" = "「%@」の準備が中断されました";
 "add_torrent.error.draft_lost.message" = "追加する前にダウンロードのデータが失われました。このウインドウを閉じ、ファイルまたはリンクをもう一度追加してください。";
 "add_torrent.error.draft_lost.message.several" = "追加する前にダウンロードのデータが失われました。ほかのダウンロードに移り、このファイルまたはリンクをもう一度追加してください。";
-"add_torrent.error.duplicate.title" = "このダウンロードはすでに追加されています。";
-"add_torrent.error.duplicate.title.several" = "ダウンロード「%@」はすでに追加されています。";
+"add_torrent.error.duplicate.title" = "このダウンロードはすでに追加されています";
+"add_torrent.error.duplicate.title.several" = "ダウンロード「%@」はすでに追加されています";
 "add_torrent.error.duplicate.message" = "このダウンロードはすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。このウインドウを閉じ、リストでダウンロードを探してください。";
 "add_torrent.error.duplicate.message.several" = "このダウンロードはすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。ほかのダウンロードに移ってください。";
 "add_torrent.error.duplicate.named_message" = "ダウンロード「%@」はすでにリストにあります。同じファイルまたはリンクを以前に開いた可能性があります。追加し直す必要はありません。このウインドウを閉じ、リストでダウンロードを探してください。";
@@ -346,10 +346,10 @@
 "add_torrent.error.list_save.title" = "ダウンロードをリストに保存できませんでした";
 "add_torrent.error.list_save.message" = "空き容量とダウンロードリストを保存するフォルダへの書き込み権限を確認してから、「再試行」をクリックしてください。";
 "add_torrent.error.archive.message" = "このダウンロードの .torrent ファイルを保存できませんでした。ディスクの空き容量とデータフォルダへの書き込み権限を確認してから、もう一度保存してください。";
-"add_torrent.error.generic.title" = "ダウンロードを準備できませんでした。";
-"add_torrent.error.generic.title.several" = "「%@」を準備できませんでした。";
-"add_torrent.error.not_found.title" = "ダウンロードを利用できません。";
-"add_torrent.error.not_found.title.several" = "ダウンロード「%@」を利用できません。";
+"add_torrent.error.generic.title" = "ダウンロードを準備できませんでした";
+"add_torrent.error.generic.title.several" = "「%@」を準備できませんでした";
+"add_torrent.error.not_found.title" = "ダウンロードを利用できません";
+"add_torrent.error.not_found.title.several" = "ダウンロード「%@」を利用できません";
 "add_torrent.error.not_found.message" = "ウインドウを開いている間に、準備したダウンロードが見つからなくなりました。ウインドウを閉じ、ファイルまたはリンクをもう一度追加してください。";
 "add_torrent.error.not_found.message.several" = "ウインドウを開いている間に、準備したダウンロードが見つからなくなりました。ほかのダウンロードに移り、このファイルまたはリンクをもう一度追加してください。";
 "add_torrent.error.generic.message" = "このウインドウを閉じ、ファイルまたはリンクをもう一度追加してください。エラーが繰り返される場合は、.torrentファイルをダウンロードし直すか、magnetリンクを入手元からコピーし直してください。";
@@ -375,7 +375,7 @@
 "menu.debug.runtime_error.files_missing" = "ファイルが見つからない";
 "menu.debug.runtime_error.other" = "内部エラー";
 
-"settings.data.retirement.title" = "起動統計の収集を終了しました。";
+"settings.data.retirement.title" = "起動統計の収集を終了しました";
 "settings.data.retirement.message" = "皆様のご支援により、Shatlを使ってくださる方がいることがわかりました。起動統計を収集する必要はなくなりました。";
 "settings.data.retirement.thanks" = "統計の送信を許可してくださった皆様、本当にありがとうございました！";
 "settings.data.retirement.deleted" = "これまでに受信したレポートはすべて%@にサーバから削除されました。";
@@ -450,7 +450,7 @@
 "settings.about.licenses.button" = "ライセンス";
 "settings.about.licenses.popover.title" = "ライセンス";
 "settings.about.licenses.popover.gpl" = "Shatlは、GNU GPL 3.0のもとで公開されているフリーソフトウェアです。";
-"settings.about.licenses.popover.source" = "ソースコード — GitHub";
+"settings.about.licenses.popover.source" = "ソースコード：GitHub";
 "settings.about.licenses.popover.components" = "サードパーティ製コンポーネント：";
 "settings.about.licenses.popover.footnote" = "ライセンスの全文は、アプリ内とGitHubにあります。";
 "settings.about.footer" = "2026, Mamontov Design. 愛を込めて、二度目の挑戦で作りました。";
@@ -498,19 +498,19 @@
 "session.recovery.open_empty" = "空のリストで開始";
 "session.recovery.open_site" = "Webサイトからダウンロード…";
 
-"update_message.1_0_6.title" = "Shatl をご利用いただき、ありがとうございます。";
+"update_message.1_0_6.title" = "Shatl をご利用いただき、ありがとうございます";
 "update_message.1_0_6.thanks" = "初回リリース以来、温かいお言葉やご意見、ご提案をお寄せいただき、ありがとうございます。";
 "update_message.1_0_6.downloads" = "複数のダウンロードを一度に追加できるようになりました。.torrent ファイルやマグネットリンクを Shatl のウインドウにドラッグしてください。";
 "menu.debug.preview_update_message" = "アップデート後のメッセージを表示";
 "update_message.close" = "閉じる";
 
-"add_torrent.review.metadata.connecting.title" = "配信の参加者に接続しています。";
+"add_torrent.review.metadata.connecting.title" = "配信の参加者に接続しています";
 "add_torrent.review.metadata.connecting.message" = "ファイル一覧は配信の参加者が持っています。参加者が少ないと、接続に時間がかかることがあります。";
-"add_torrent.review.metadata.receiving.title" = "ファイル一覧を受信しています。";
+"add_torrent.review.metadata.receiving.title" = "ファイル一覧を受信しています";
 "add_torrent.review.metadata.receiving.message" = "一覧の準備ができたら、ダウンロードを開始できます。";
-"add_torrent.review.metadata.received.title" = "ファイル一覧を受信しました。";
+"add_torrent.review.metadata.received.title" = "ファイル一覧を受信しました";
 "add_torrent.review.metadata.received.message" = "ダウンロードを準備しています…";
-"add_torrent.review.metadata.offline.title" = "接続が途切れました。";
+"add_torrent.review.metadata.offline.title" = "接続が途切れました";
 "add_torrent.review.metadata.offline.message" = "インターネットに接続すると、ファイル一覧の受信を続けられます。";
 "add_torrent.review.metadata.timeout.message" = "参加者から時間内に応答がありませんでした。配信が少ないトレントや、接続が遅いときに起こることがあります。";
 "add_torrent.review.metadata.stalled.message" = "ファイル一覧の一部しか受信できませんでした。参加者との接続が途切れた可能性があります。";
@@ -672,7 +672,7 @@
 // Automatic exit after downloading.
 "settings.behavior.quit.caption" = "ダウンロードが完了し、ほかにダウンロード中のものがなくなると、アプリが終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
 "settings.behavior.quit.seeding" = "終了するとファイルの共有も停止します。";
-"automatic_quit.title" = "ダウンロードが完了しました。";
+"automatic_quit.title" = "ダウンロードが完了しました";
 "automatic_quit.message" = "「動作」で自動終了がオンになっています。";
 "automatic_quit.seeding" = "ファイルの共有を停止します。";
 "automatic_quit.stay" = "アプリを終了しない";
@@ -695,7 +695,7 @@
 
 "settings.behavior.queue.analysis" = "ダウンロードカードの「動作」アイコンは、分析中であることを示します。";
 
-"settings.behavior.queue.count %@" = "同時ダウンロード数 — %@。";
+"settings.behavior.queue.count %@" = "同時ダウンロード数：%@。";
 
 "settings.behavior.sequential_download.title" = "ピースのダウンロード順序";
 
@@ -719,12 +719,12 @@
 "torrent.behavior.body.removal_disabled" = "ダウンロード後もダウンロードカードはリストに残ります。";
 
 // Behavior introduction and Pulsar update
-"behavior_intro.title" = "ダウンロードの動作を設定しましょう。";
+"behavior_intro.title" = "ダウンロードの動作を設定しましょう";
 "behavior_intro.settings" = ".torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
 "behavior_intro.badge" = "ダウンロード名の左側にある「動作」アイコンは、そのダウンロードに全体設定とは異なる設定を指定すると表示されます。";
 "behavior_intro.analysis" = "自動キュー管理が有効な場合は、速度の分析中にもアイコンが表示されます。";
 "behavior_intro.got_it" = "了解";
-"update_message.1_0_7.title" = "Shatl 1.0.7 — Pulsar の新機能";
+"update_message.1_0_7.title" = "Shatl 1.0.7：Pulsar の新機能";
 "update_message.1_0_7.features" = "ダウンロードの動作を設定できるようになりました。.torrentファイルの削除、ダウンロード後のシード、自動キュー管理などを設定できます。";
 "update_message.1_0_7.location" = "これらの設定はすべて「動作」セクションにあります。";
 "update_message.1_0_7.configure" = "動作を設定";

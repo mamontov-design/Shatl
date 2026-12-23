@@ -1801,7 +1801,11 @@ actor SessionStore {
                           archiveRejected: result.runtimeErrorState?.kind == .archiveIdentityMismatch,
                           verified: verified, startedSinceSave: !target.hasUnstartedQueuePayload)
         }
-        guard let updated = patch.applying(to: row) else { return (.failed, nil) }
+        guard var updated = patch.applying(to: row) else { return (.failed, nil) }
+        if updated.status == .completed, target.stopAfterDownload, !result.stopAfterDownload {
+            updated.stopAfterDownload = false
+            updated.seedingChoiceSource = nil
+        }
         var next = canonicalTorrentRecords
         next[index] = updated
         let outcome = await persistCandidate(next, request: request)
@@ -1812,6 +1816,7 @@ actor SessionStore {
     /// the same verification may lower the previous completion floor.
     func refineStoppedProgress(
         after installed: SessionTorrentRecord, progress: Double, completed: Bool, verified: Bool,
+        consumedAutoStop: Bool,
         request: SessionSaveRequest
     ) async -> SessionSaveOutcome {
         // Another row may be awaiting readback when this detach completes.
@@ -1829,6 +1834,10 @@ actor SessionStore {
         let status: TorrentStatus = completed ? .completed : .stopped
         if corrected.persistentIssue == nil {
             corrected.status = status
+            if completed && consumedAutoStop {
+                corrected.stopAfterDownload = false
+                corrected.seedingChoiceSource = nil
+            }
         } else if corrected.persistentIssue?.kind == .savePathUnavailable {
             corrected.persistentIssue?.statusBeforeIssue = status
         }

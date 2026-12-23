@@ -192,6 +192,170 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
         XCTAssertNil(unresolved)
     }
 
+    func testPayloadReleaseAfterFileErrorAcceptsConfirmedStop() async throws {
+        let fixture = try EngineFixture.make(named: "WriterAfterFileError")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        let payload = URL(fileURLWithPath: fixture.entry.suggestedSavePath).appendingPathComponent("payload.bin")
+        addTeardownBlock {
+            await engine.shutdown()
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: payload.path)
+            fixture.remove()
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: payload.path)
+        var entry = fixture.entry
+        entry.shouldStart = true
+        _ = try await engine.restoreSession([entry])
+        let failed = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            let snapshot = try? await engine.fetchActiveSnapshots().first
+            return snapshot?.status == .error && snapshot?.errorState?.cause == .noWriteAccess
+        }
+        guard failed else { return XCTFail("Expected a file access error during verification") }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: payload.path)
+
+        // Stop before asking to remove the card. A past file error must not
+        // override the close receipt, even when Stop already consumed it.
+        try await fixture.detachAndWaitForRelease(from: engine)
+        let closed = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            await engine.unresolvedPayloadWriterIDs() == []
+        }
+        guard closed else { return XCTFail("Missing removal receipt for the stopped writer") }
+        let record = makeTestRecord(id: fixture.torrentID, attemptID: entry.attemptID,
+                                    infoHash: fixture.infoHashHex, savePath: entry.suggestedSavePath,
+                                    status: .stopped)
+        let writers = await engine.payloadWriters(for: [record])
+        let release = await engine.detachPayloadWriters(for: [record], prepared: writers)
+        XCTAssertEqual(release, EnginePayloadRelease(detached: [record.id], released: [record.id]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: payload.path))
+    }
+
+    func testPayloadReleaseCleansNativeBoundaryPieceAfterSelectiveDownload() async throws {
+        let seed = try LocalWebSeed()
+        defer { seed.stop() }
+        // The second piece straddles two files. The local HTTP fixture serves
+        // identical bytes at each file URL. Only the first file is selected.
+        let first = EngineFixture.File.random("first.bin", size: 20_000)
+        let other = EngineFixture.File(name: "other.bin", data: first.data)
+        let fixture = try EngineFixture.make(named: "NativeBoundary",
+            webSeedURL: "http://127.0.0.1:\(seed.port)/", files: [first, other])
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        seed.payload = first.data
+        var entry = fixture.entry
+        let folder = try physicalTestDirectory(URL(fileURLWithPath: entry.suggestedSavePath))
+        entry.suggestedSavePath = folder.path
+        entry.selectedFileIndices = [0]
+        entry.stopAfterDownload = true
+        entry.shouldStart = true
+        let payload = folder.appendingPathComponent("bundle/first.bin")
+        let skipped = folder.appendingPathComponent("bundle/other.bin")
+        try FileManager.default.removeItem(at: payload)
+        try FileManager.default.removeItem(at: skipped)
+        let record = makeTestRecord(id: entry.torrentID, attemptID: entry.attemptID, infoHash: fixture.infoHashHex,
+                                    savePath: folder.path, selectedFileIndices: [0],
+                                    selectedFileRelativePaths: ["bundle/first.bin"], selectedFileCount: 1, totalFileCount: 2)
+        let name = try await engine.partfileName(at: entry.archivedTorrentPath, expecting: record.archiveExpectation)
+        let partfile = folder.appendingPathComponent(name)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partfile.path))
+        let initial = try await engine.restoreSession([entry])
+        if initial.first?.status != .completed {
+            let done = await waitForAsyncCondition(timeoutNanoseconds: 12_000_000_000) {
+                (try? await engine.fetchActiveSnapshots().first?.status) == .completed
+            }
+            guard done else { return XCTFail("No completion from the loopback seed") }
+        }
+        try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+        XCTAssertEqual(try Data(contentsOf: payload), first.data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: skipped.path))
+        let stored = try Data(contentsOf: partfile)
+        XCTAssertNotNil(stored.range(of: other.data.prefix(32_768 - first.data.count)))
+        let bookmarks = BookmarkStore(directories: fixture.directories)
+        let captured = await bookmarks.capturePayloadFolder(for: record)
+        let request = EnginePartfileRemoval(archivedTorrentPath: entry.archivedTorrentPath, savePath: folder.path,
+                                            partfileName: name, folder: try XCTUnwrap(captured))
+        let writers = await engine.payloadWriters(for: [record])
+        let result = await engine.detachPayloadWriters(for: [record], prepared: writers, partfiles: [record.id: request])
+        XCTAssertEqual(result.released, [record.id])
+        XCTAssertTrue(result.unconfirmedPartfiles.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partfile.path))
+        XCTAssertEqual(try Data(contentsOf: payload), first.data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: skipped.path))
+    }
+
+    func testPayloadReleasePreservesPausedOwnerUntilAnExplicitFolderChange() async throws {
+        let (fixture, engine, record) = try await makePauseFixture("PausedFolder")
+        let entry = fixture.entry
+        _ = try await engine.restoreSession([entry])
+        guard await hasPartialDownload(engine, id: record.id) else { return XCTFail("Expected a verified piece") }
+        try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+        let original = await engine.payloadWriters(for: [record])
+        var stale = entry
+        stale.attemptID = UUID()
+        do {
+            _ = try await engine.restoreSession([stale])
+            XCTFail("An unrelated Start cannot reuse or retire the paused owner")
+        } catch let error as TorrentEngineError {
+            XCTAssertEqual(error.kind, .engineFailure)
+        }
+        let old = URL(fileURLWithPath: entry.suggestedSavePath)
+        let moved = old.deletingLastPathComponent().appendingPathComponent("Moved")
+        try FileManager.default.moveItem(at: old, to: moved)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+        do {
+            _ = try await engine.restoreSession([entry])
+            XCTFail("The path now refers to a different folder")
+        } catch FirstFolderRejection.unconfirmed {}
+        let stillPaused = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(stillPaused, [record.id])
+        let active = try await engine.fetchActiveSnapshots()
+        XCTAssertTrue(active.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: old.path), [])
+
+        try await engine.retirePausedTorrent(id: record.id, attemptID: record.attemptID)
+        let closed = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(closed, [])
+        var next = entry
+        next.attemptID = UUID()
+        next.usesResumeData = false
+        _ = try await engine.restoreSession([next])
+        let replacement = await engine.payloadWriters(for: [record])
+        XCTAssertNotEqual(replacement[record.id]?.generation, original[record.id]?.generation)
+        let empty = await waitForAsyncCondition {
+            guard let value = try? await engine.fetchActiveSnapshots().first else { return false }
+            return value.status == .downloading && value.progress == 0
+        }
+        XCTAssertTrue(empty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.appendingPathComponent("payload.bin").path))
+    }
+
+    func testPayloadReleaseKeepsOneHundredPausedWritersOutsideSixtyActivePolls() async throws {
+        var inputs: [(EngineFixture, TorrentRecord)] = []
+        for index in 0..<102 {
+            let input = try makePrivateInput("Poll-\(index)", complete: false)
+            inputs.append(input)
+            addTeardownBlock { input.0.remove() }
+        }
+        let engine = LibtorrentEngine(directories: inputs[0].0.directories)
+        addTeardownBlock { await engine.shutdown() }
+        try await engine.boot()
+        _ = try await engine.restoreSession(inputs.map { $0.0.entry })
+        let ready = await waitForAsyncCondition(timeoutNanoseconds: 20_000_000_000) {
+            guard let active = try? await engine.fetchActiveSnapshots() else { return false }
+            return active.count == 102 && active.allSatisfy { $0.status == .downloading && $0.progress == 0.5 }
+        }
+        guard ready else { return XCTFail("Expected 102 independent local partial downloads") }
+        for (_, record) in inputs.prefix(100) {
+            try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+        }
+        let writers = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertEqual(writers?.count, 102)
+        let live = Set(inputs.suffix(2).map { $0.1.id })
+        for _ in 0..<60 {
+            let active = try await engine.fetchActiveSnapshots()
+            XCTAssertEqual(active.count, 2)
+            XCTAssertEqual(Set(active.map(\.id)), live)
+        }
+    }
+
     func testLegacyPaddedSelectionSeedsTwoRealBytesWithoutAnAlignmentFile() async throws {
         let fixture = try EngineFixture.makeWithPadding()
         let engine = LibtorrentEngine(directories: fixture.directories)
@@ -614,6 +778,230 @@ final class LibtorrentEngineResumeDataTests: XCTestCase {
             try FileManager.default.contentsOfDirectory(atPath: fixture.directories.resumeDataDirectoryURL.path),
             [fixture.resumeDataURL.lastPathComponent]
         )
+    }
+
+    func testConfirmedPauseKeepsPartialWriterThroughTwoRestarts() async throws {
+        let (fixture, engine, record) = try await makePauseFixture("PartialPause")
+        var entry = fixture.entry
+        entry.probeDownloadLimit = 16_384
+        _ = try await engine.restoreSession([entry])
+        guard await hasPartialDownload(engine, id: record.id) else { return XCTFail("Expected one verified piece") }
+        let writers = await engine.payloadWriters(for: [record])
+        XCTAssertNotNil(writers[record.id])
+
+        for _ in 0..<2 {
+            try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+            // The actor remembers the generation even after detach. Check
+            // the native writer as well, before repeating the same Stop.
+            let retained = await engine.unresolvedPayloadWriterIDs()
+            let closing = await engine.closingTorrentIDs()
+            XCTAssertEqual(retained, [record.id])
+            XCTAssertTrue(closing.isEmpty)
+            try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+            let paused = await engine.payloadWriters(for: [record])
+            XCTAssertEqual(paused, writers)
+            let changed = await engine.setStopAfterDownload(false, id: record.id)
+            XCTAssertNil(changed)
+            try await engine.applyPerformanceSettings(.init(mode: .economical, downloadLimit: .two))
+            for _ in 0..<4 {
+                let active = try await engine.fetchActiveSnapshots()
+                XCTAssertTrue(active.isEmpty)
+            }
+            let saved = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+                _ = try? await engine.fetchActiveSnapshots()
+                return Self.pieceMap(at: fixture.resumeDataURL, count: 2)?.map { $0 & 1 } == [1, 0]
+            }
+            XCTAssertTrue(saved, "Stop should preserve exactly the verified piece")
+
+            entry.probeDownloadLimit = nil
+            _ = try await engine.restoreSession([entry])
+            guard await hasPartialDownload(engine, id: record.id) else { return XCTFail("Start lost the partial download") }
+            let resumed = await engine.payloadWriters(for: [record])
+            XCTAssertEqual(resumed, writers)
+            #if DEBUG
+            let limit = await engine.downloadLimitForTesting(id: record.id)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(limit), 0)
+            #endif
+        }
+    }
+
+    func testAutomaticPauseCanBeConfirmedTwiceAndStartedForSeeding() async throws {
+        let (fixture, engine, record) = try await makePauseFixture("AutomaticPause", complete: true)
+        var entry = fixture.entry
+        entry.stopAfterDownload = true
+        let initial = try await engine.restoreSession([entry])
+        if initial.first?.status != .completed {
+            let completed = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+                (try? await engine.fetchActiveSnapshots().first?.status) == .completed
+            }
+            guard completed else { return XCTFail("Expected the one-shot completion pause") }
+        }
+        let writers = await engine.payloadWriters(for: [record])
+        try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+        try await engine.pauseTorrent(id: record.id, attemptID: record.attemptID)
+        let active = try await engine.fetchActiveSnapshots()
+        XCTAssertTrue(active.isEmpty)
+        // Do not reapply the setting. The bridge must have consumed it.
+        try await engine.startTorrent(id: record.id)
+        let started = await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            (try? await engine.fetchActiveSnapshots().first?.status) == .seeding
+        }
+        guard started else { return XCTFail("Manual Start did not resume seeding") }
+        let resumed = await engine.payloadWriters(for: [record])
+        XCTAssertEqual(resumed, writers)
+        let seeding = try await engine.fetchActiveSnapshots()
+        XCTAssertEqual(seeding.first?.status, .seeding)
+        XCTAssertEqual(seeding.first?.transferEvidence?.receivedPayload, false)
+    }
+
+    func testFinalRemovalCleansColdPartfileOnly() async throws {
+        try await checkPartfileRemoval(.cold)
+    }
+
+    func testFinalRemovalCleansPausedPartfileOnly() async throws {
+        try await checkPartfileRemoval(.paused)
+    }
+
+    func testFinalRemovalCleansActivePartfileOnly() async throws {
+        try await checkPartfileRemoval(.active)
+    }
+
+    func testFinalRemovalAcceptsMissingPartfile() async throws {
+        try await checkPartfileRemoval(.missing)
+    }
+
+    func testFinalRemovalPreservesDuplicateOwnersPartfile() async throws {
+        try await checkPartfileRemoval(.duplicate)
+    }
+
+    func testFinalRemovalPreservesLinkedPartfiles() async throws {
+        try await checkPartfileRemoval(.symbolicLink)
+        try await checkPartfileRemoval(.hardLink)
+    }
+
+    private enum PartfileCase {
+        case cold, paused, active, missing, duplicate, symbolicLink, hardLink
+    }
+
+    private func checkPartfileRemoval(_ scenario: PartfileCase) async throws {
+        let (fixture, engine, original) = try await makePauseFixture("Partfile-\(scenario)")
+        var record = original
+        var owner = fixture.entry
+        if scenario == .duplicate {
+            owner.torrentID = UUID()
+            owner.attemptID = UUID()
+        }
+        if scenario == .active { record.status = .downloading }
+        if scenario == .paused || scenario == .active || scenario == .duplicate {
+            _ = try await engine.restoreSession([owner])
+            guard await hasPartialDownload(engine, id: owner.torrentID) else { return XCTFail("Expected a live writer") }
+        }
+
+        let path = fixture.entry.archivedTorrentPath
+        let name = try await engine.partfileName(at: path, expecting: record.archiveExpectation)
+        let expectedName = ".\(fixture.infoHashHex).parts"
+        XCTAssertEqual(name, expectedName)
+        let root = URL(fileURLWithPath: record.canonicalSavePath, isDirectory: true)
+        let target = root.appendingPathComponent(expectedName)
+        let payload = root.appendingPathComponent("payload.bin")
+        let originalBytes = try Data(contentsOf: payload)
+        let neighbor = root.appendingPathComponent(".\(String(repeating: "a", count: 40)).parts")
+        let partial = root.appendingPathComponent("payload.bin.part")
+        let otherBytes = Data("another torrent".utf8)
+        let partialBytes = Data("user file".utf8)
+        try otherBytes.write(to: neighbor)
+        try partialBytes.write(to: partial)
+        // This is an offline marker at the native partfile name, not a
+        // downloaded boundary piece. The real storage job removes it.
+        let marker = Data("synthetic partfile".utf8)
+        switch scenario {
+        case .missing: break
+        case .symbolicLink: try FileManager.default.createSymbolicLink(at: target, withDestinationURL: neighbor)
+        case .hardLink: try FileManager.default.linkItem(at: neighbor, to: target)
+        default: try marker.write(to: target)
+        }
+        if scenario == .paused || scenario == .duplicate {
+            try await engine.pauseTorrent(id: owner.torrentID, attemptID: owner.attemptID)
+            XCTAssertEqual(try Data(contentsOf: target), marker)
+        }
+        let store = BookmarkStore(directories: fixture.directories)
+        let captured = await store.capturePayloadFolder(for: record)
+        let removal = EnginePartfileRemoval(archivedTorrentPath: path, savePath: record.canonicalSavePath,
+                                            partfileName: name, folder: try XCTUnwrap(captured))
+        let writers = await engine.payloadWriters(for: [record])
+        let result = await engine.detachPayloadWriters(for: [record], prepared: writers, partfiles: [record.id: removal])
+        XCTAssertEqual(result.detached, [record.id])
+        XCTAssertEqual(result.released, [record.id])
+        XCTAssertTrue(result.changed.isEmpty)
+        switch scenario {
+        case .duplicate, .symbolicLink, .hardLink:
+            XCTAssertEqual(result.unconfirmedPartfiles, [record.id])
+            XCTAssertEqual(try Data(contentsOf: target), scenario == .duplicate ? marker : otherBytes)
+        default:
+            XCTAssertTrue(result.unconfirmedPartfiles.isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: payload), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: neighbor), otherBytes)
+        XCTAssertEqual(try Data(contentsOf: partial), partialBytes)
+        let active = try await engine.fetchActiveSnapshots()
+        let pending = await engine.unresolvedPayloadWriterIDs()
+        XCTAssertTrue(active.isEmpty)
+        XCTAssertEqual(pending, scenario == .duplicate ? [owner.torrentID] : [])
+        if scenario == .duplicate {
+            try await engine.startTorrent(id: owner.torrentID)
+            let resumed = await hasPartialDownload(engine, id: owner.torrentID)
+            XCTAssertTrue(resumed, "The other card must still own its paused attachment")
+        }
+    }
+
+    private func hasPartialDownload(_ engine: LibtorrentEngine, id: UUID) async -> Bool {
+        await waitForAsyncCondition(timeoutNanoseconds: 5_000_000_000) {
+            guard let snapshot = try? await engine.fetchActiveSnapshots().first else { return false }
+            return snapshot.id == id && snapshot.status == .downloading && snapshot.progress == 0.5
+                && snapshot.tasterSample?.payloadDownloadedBytes == 0
+        }
+    }
+
+    private func makePauseFixture(_ name: String, complete: Bool = false) async throws
+        -> (EngineFixture, LibtorrentEngine, TorrentRecord) {
+        let (fixture, record) = try makePrivateInput(name, complete: complete)
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        try await engine.boot()
+        try await engine.applyPerformanceSettings(.init(mode: .economical))
+        return (fixture, engine, record)
+    }
+
+    private func makePrivateInput(_ name: String, complete: Bool) throws -> (EngineFixture, TorrentRecord) {
+        let base = try EngineFixture.make(named: name, files: [.random("payload.bin", size: 32 * 1024)])
+        // The generated v1 archive has only an info dictionary. Add its
+        // final sorted key to disable peer discovery for this private swarm.
+        let archive = URL(fileURLWithPath: base.entry.archivedTorrentPath)
+        let prefix = Data("d4:info".utf8)
+        let bytes = try Data(contentsOf: archive)
+        var info = Data(bytes.dropFirst(prefix.count).dropLast(2))
+        info.append(contentsOf: "7:privatei1ee".utf8)
+        try (prefix + info + Data("e".utf8)).write(to: archive)
+        let hash = Insecure.SHA1.hash(data: info).map { String(format: "%02x", $0) }.joined()
+        let root = try physicalTestDirectory(URL(fileURLWithPath: base.entry.suggestedSavePath))
+        if !complete {
+            let payload = root.appendingPathComponent("payload.bin")
+            var partial = try Data(contentsOf: payload)
+            partial[16 * 1024] ^= 0xff
+            try partial.write(to: payload)
+        }
+        var entry = base.entry
+        entry.archiveExpectation = .hashes(.init(v1: hash))
+        entry.suggestedSavePath = root.path
+        entry.shouldStart = true
+        let fixture = EngineFixture(rootURL: base.rootURL, directories: base.directories, torrentID: base.torrentID,
+                                    infoHashHex: hash, entry: entry)
+        var record = makeTestRecord(id: entry.torrentID, attemptID: entry.attemptID, infoHash: hash,
+                                    originalName: "payload.bin", savePath: root.path, selectedFileRelativePaths: ["payload.bin"],
+                                    status: complete ? .completed : .stopped, progress: complete ? 1 : 0.5)
+        record.archiveIdentity = .init(v1: hash)
+        return (fixture, record)
     }
 }
 

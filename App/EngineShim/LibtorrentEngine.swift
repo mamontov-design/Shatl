@@ -21,10 +21,22 @@ actor LibtorrentEngine: TorrentEngine {
     private struct Attachment {
         let attemptID: UUID
         let generation = UUID()
-        var attached = true
+        let expectation: TorrentArchiveExpectation
+        let directory: BookmarkStore.FolderIdentity?
+        var selection: [Int]
+        let sequential: Bool
+        var paused = false
+        var attached = true {
+            didSet {
+                if !attached {
+                    selection = []
+                    paused = false
+                }
+            }
+        }
     }
-    // Preserve the last generation through an ordinary Stop. The bridge
-    // independently tracks every unresolved native close for that ID.
+    private var pauseRequests: [UUID: (generation: UUID, task: Task<EngineTorrentSnapshot?, Error>)] = [:]
+    // A paused generation is still a writer until the bridge confirms closure.
     private var coldSession: UUID? = UUID()
     private var attachments: [UUID: Attachment] = [:]
     private var observation: UInt64 = 0
@@ -74,6 +86,8 @@ actor LibtorrentEngine: TorrentEngine {
     /// Trackers hear `stopped` and pending writes reach the disk; the wait is
     /// capped so a quit, logout or restart is never held up for long.
     func shutdown() async {
+        for request in pauseRequests.values { request.task.cancel() }
+        pauseRequests.removeAll()
         heldRestores.removeAll()
         attachments.removeAll()
         coldSession = nil
@@ -415,9 +429,7 @@ actor LibtorrentEngine: TorrentEngine {
             throw mapBridgeError(error)
         }
 
-        // Register before the actor can service any poll of this new handle.
-        attachments[recordID] = Attachment(attemptID: attemptID)
-        return TorrentRecord(
+        let record = TorrentRecord(
             id: recordID,
             attemptID: attemptID,
             infoHash: addedTorrent.infoHash,
@@ -451,6 +463,11 @@ actor LibtorrentEngine: TorrentEngine {
             stopAfterDownload: draft.effectiveStopAfterDownload,
             sequentialDownload: draft.sequentialDownload
         )
+        attachments[recordID] = Attachment(
+            attemptID: attemptID, expectation: record.archiveExpectation, directory: firstFolder.identity,
+            selection: selectedFileIndices, sequential: draft.sequentialDownload
+        )
+        return record
     }
 
     #if DEBUG
@@ -470,6 +487,12 @@ actor LibtorrentEngine: TorrentEngine {
         for entry in entries {
             let probeLimit = try nativeProbeDownloadLimit(entry.probeDownloadLimit)
             do {
+                if let retained = try await resumeIfRetained(entry, probeLimit: probeLimit) {
+                    snapshots.append(retained)
+                    continue
+                }
+                let directory = entry.firstFolder?.identity
+                    ?? BookmarkStore.FolderIdentity(URL(fileURLWithPath: entry.suggestedSavePath, isDirectory: true))
                 let bridgeSnapshot = try bridge.restoreTorrent(
                     withTorrentFilePath: entry.archivedTorrentPath,
                     archiveIdentity: bridgeIdentity(entry.archiveExpectation),
@@ -486,13 +509,22 @@ actor LibtorrentEngine: TorrentEngine {
                     firstFolder: entry.firstFolder.map(nativeFolder)
                 )
 
-                attachments[entry.torrentID] = Attachment(attemptID: entry.attemptID)
+                attachments[entry.torrentID] = Attachment(
+                    attemptID: entry.attemptID, expectation: entry.archiveExpectation, directory: directory,
+                    selection: entry.selectedFileIndices, sequential: entry.sequentialDownload
+                )
                 heldRestores[entry.torrentID] = entry.shouldStart && entry.usesResumeData && entry.expectsCompletedSelection
                     ? HeldRestore(attemptID: entry.attemptID) : nil
                 if let mapped = mapSnapshot(bridgeSnapshot) {
                     snapshots.append(mapped)
                 }
             } catch {
+                if let rejection = error as? FirstFolderRejection { throw rejection }
+                if let engineError = error as? TorrentEngineError {
+                    guard engineError.kind == .previousInstanceClosing else { throw engineError }
+                    closingCount += 1
+                    continue
+                }
                 if entry.firstFolder != nil, let rejection = firstFolderRejection(error) { throw rejection }
                 let engineError = mapBridgeError(error)
                 guard engineError.kind == .previousInstanceClosing else { throw engineError }
@@ -506,7 +538,137 @@ actor LibtorrentEngine: TorrentEngine {
         return snapshots
     }
 
+    @discardableResult
+    func pauseTorrent(id: UUID, attemptID: UUID) async throws -> EngineTorrentSnapshot? {
+        guard let owner = attachments[id] else { throw TorrentEngineError(kind: .torrentNotFound) }
+        guard owner.attemptID == attemptID else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "stop-superseded")
+        }
+        if owner.paused { return nil }
+        if let request = pauseRequests[id], request.generation == owner.generation {
+            return try await request.task.value
+        }
+        let task = Task { try await confirmPause(id: id, generation: owner.generation) }
+        pauseRequests[id] = (owner.generation, task)
+        defer {
+            if pauseRequests[id]?.task == task { pauseRequests[id] = nil }
+        }
+        return try await task.value
+    }
+
+    private func confirmPause(id: UUID, generation: UUID) async throws -> EngineTorrentSnapshot? {
+        guard let owner = attachments[id], owner.generation == generation else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "stop-superseded")
+        }
+        if owner.attached {
+            let key = id.uuidString
+            do {
+                try bridge.requestPause(withIdentifier: key)
+                if try await waitForPause(id: id, generation: generation) {
+                    // Freeze one last sample before excluding this writer from all live polls.
+                    let final = try bridge.reconcileTorrentIdentifiers([key]).first.flatMap(mapSnapshot)
+                    bridge.requestPausedCheckpoint(withIdentifier: key)
+                    attachments[id]?.paused = true
+                    heldRestores[id] = nil
+                    return final
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                guard attachments[id]?.generation == generation else { throw error }
+            }
+            // Never resume a generation whose pause alert might still arrive.
+            if attachments[id]?.attached == true { try detachWithoutCheckpoint(id: id) }
+        }
+        try await waitForRelease(id: id, generation: generation)
+        return nil
+    }
+
+    private func waitForPause(id: UUID, generation: UUID) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            try Task.checkCancellation()
+            guard let current = attachments[id], current.generation == generation, current.attached else {
+                throw TorrentEngineError(kind: .engineFailure, debugReason: "pause-owner-changed")
+            }
+            if bridge.isPauseConfirmed(forIdentifier: id.uuidString) { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < deadline
+        return false
+    }
+
+    private func waitForRelease(id: UUID, generation: UUID) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            guard let pending = await unresolvedPayloadWriterIDs(), attachments[id]?.generation == generation
+            else { break }
+            if !pending.contains(id) { return }
+            try await Task.sleep(for: .milliseconds(30))
+        } while ContinuousClock.now < deadline
+        throw TorrentEngineError(kind: .engineFailure, debugReason: "writer-not-closed")
+    }
+
+    private func detachWithoutCheckpoint(id: UUID) throws {
+        do { try bridge.detachPayloadWriter(withIdentifier: id.uuidString) }
+        catch { throw mapBridgeError(error) }
+        heldRestores[id] = nil
+        attachments[id]?.attached = false
+    }
+
+    func pendingPausedCheckpoints() async -> [UUID: UUID] {
+        var pending: [UUID: UUID] = [:]
+        for key in bridge.pendingPausedCheckpointIdentifiers() {
+            guard let id = UUID(uuidString: key), let owner = attachments[id], owner.paused else { continue }
+            pending[id] = owner.attemptID
+        }
+        return pending
+    }
+
+    func retirePausedTorrent(id: UUID, attemptID: UUID) async throws {
+        if let request = pauseRequests[id] { _ = try await request.task.value }
+        guard let owner = attachments[id] else { return }
+        if owner.attached {
+            guard owner.attemptID == attemptID else {
+                throw TorrentEngineError(kind: .engineFailure, debugReason: "retire-superseded")
+            }
+            // Recovery may also own a handle stopped by an I/O error.
+            try detachWithoutCheckpoint(id: id)
+        }
+        try await waitForRelease(id: id, generation: owner.generation)
+    }
+
+    private func resumeIfRetained(_ entry: SessionRestoreEntry, probeLimit: Int32) async throws -> EngineTorrentSnapshot? {
+        let id = entry.torrentID
+        if let request = pauseRequests[id] { _ = try await request.task.value }
+        guard let owner = attachments[id], owner.paused else { return nil }
+        let key = id.uuidString
+        guard owner.attemptID == entry.attemptID else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "resume-superseded")
+        }
+        guard owner.directory?.matches(URL(fileURLWithPath: entry.suggestedSavePath, isDirectory: true)) == true
+        else { throw FirstFolderRejection.unconfirmed }
+        guard entry.shouldStart, entry.usesResumeData, entry.firstFolder == nil, !entry.needsFreshVerification,
+              owner.expectation == entry.archiveExpectation,
+              owner.selection == entry.selectedFileIndices, owner.sequential == entry.sequentialDownload,
+              bridge.canResumePausedTorrent(withIdentifier: key, savePath: entry.suggestedSavePath,
+                                            expectsCompletedSelection: entry.expectsCompletedSelection)
+        else {
+            try detachWithoutCheckpoint(id: id)
+            try await waitForRelease(id: id, generation: owner.generation)
+            return nil
+        }
+        _ = try bridge.verifiedArchiveIdentity(atPath: entry.archivedTorrentPath, expecting: bridgeIdentity(owner.expectation))
+        try bridge.setProbeDownloadLimit(probeLimit, forIdentifier: key)
+        _ = bridge.setStopAfterDownload(entry.stopAfterDownload, forIdentifier: key)
+        try resumeHandle(id: id)
+        guard let resumed = try bridge.reconcileTorrentIdentifiers([key]).first, let snapshot = mapSnapshot(resumed) else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "missing-resumed-snapshot")
+        }
+        return snapshot
+    }
+
     func setStopAfterDownload(_ enabled: Bool, id: UUID) async -> EngineTorrentSnapshot? {
+        guard attachments[id]?.paused != true else { return nil }
         guard let snapshot = bridge.setStopAfterDownload(enabled, forIdentifier: id.uuidString) else { return nil }
         return mapSnapshot(snapshot)
     }
@@ -529,6 +691,7 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     func startTorrent(id: UUID) async throws {
+        try await finishAutomaticPause(id: id)
         guard heldRestores[id] == nil else {
             throw TorrentEngineError(kind: .engineFailure, debugReason: "restore-verification-pending")
         }
@@ -536,6 +699,7 @@ actor LibtorrentEngine: TorrentEngine {
     }
 
     func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws {
+        try await finishAutomaticPause(id: id)
         guard let held = heldRestores[id], held.attemptID == attemptID,
               held.verificationID == verificationID, held.isReady else {
             throw TorrentEngineError(kind: .torrentNotFound, debugReason: "restore-verification-superseded")
@@ -544,9 +708,23 @@ actor LibtorrentEngine: TorrentEngine {
         heldRestores.removeValue(forKey: id)
     }
 
+    private func finishAutomaticPause(id: UUID) async throws {
+        guard let owner = attachments[id], owner.attached else { throw TorrentEngineError(kind: .torrentNotFound) }
+        if let request = pauseRequests[id] { _ = try await request.task.value }
+        if bridge.hasPendingPause(forIdentifier: id.uuidString),
+           !(try await waitForPause(id: id, generation: owner.generation)) {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "pause-pending")
+        }
+        guard attachments[id]?.generation == owner.generation, attachments[id]?.attached == true else {
+            throw TorrentEngineError(kind: .torrentNotFound)
+        }
+    }
+
     private func resumeHandle(id: UUID) throws {
         do {
             try bridge.startTorrent(withIdentifier: id.uuidString)
+            attachments[id]?.paused = false
+            pauseRequests[id] = nil
         } catch {
             throw mapBridgeError(error)
         }
@@ -640,10 +818,23 @@ actor LibtorrentEngine: TorrentEngine {
         return result
     }
 
+    func partfileName(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> String {
+        do { return try bridge.partfileName(atPath: path, expecting: bridgeIdentity(identity)) }
+        catch { throw mapBridgeError(error) }
+    }
+
     func detachPayloadWriters(for records: [TorrentRecord],
                               prepared: [UUID: EnginePayloadWriter]) async -> EnginePayloadRelease {
+        await detachPayloadWriters(for: records, prepared: prepared, partfiles: [:])
+    }
+
+    func detachPayloadWriters(for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter],
+                              partfiles: [UUID: EnginePartfileRemoval]) async -> EnginePayloadRelease {
         var result = EnginePayloadRelease(detached: [], released: [])
+        result.unconfirmedPartfiles = Set(partfiles.keys)
         guard let session = coldSession else { return result }
+        var requests: [UUID: UUID] = [:]
+        defer { for token in requests.values { bridge.forgetPartfileRequest(token) } }
         var candidates = Set<UUID>()
         // No actor suspension, checkpoint or close wait between submissions.
         for record in records {
@@ -657,15 +848,37 @@ actor LibtorrentEngine: TorrentEngine {
             let matches = before?.attemptID == record.attemptID
                 && before?.generation == (attachment?.generation ?? session)
             if !matches { result.changed.insert(id) }
-            if attachment?.attached == true {
-                do {
-                    try bridge.detachPayloadWriter(withIdentifier: id.uuidString)
-                } catch { continue }
-                heldRestores[id] = nil
-                attachments[id]?.attached = false
-            } else if attachment == nil && !record.status.isSleeping {
+            let attached = attachment?.attached == true
+            if attachment == nil && !record.status.isSleeping && !record.isAutomaticallyRemoving {
                 // An unexplained missing active handle is not a receipt.
                 continue
+            }
+            if matches, !Task.isCancelled, !record.isSavedForLater, !record.hasUnstartedQueuePayload,
+               let removal = partfiles[id], removal.folder.matches(),
+               !attached || attachment?.directory?.matches(URL(fileURLWithPath: removal.savePath, isDirectory: true)) == true {
+                let token = UUID()
+                do {
+                    if attached {
+                        try bridge.detachPayloadWriter(withIdentifier: id.uuidString, deletingPartfile: removal.partfileName,
+                                                       savePath: removal.savePath, request: token)
+                    } else {
+                        try bridge.removeColdPartfile(withIdentifier: id.uuidString, torrentFilePath: removal.archivedTorrentPath,
+                                                       archiveIdentity: bridgeIdentity(record.archiveExpectation),
+                                                       partfileName: removal.partfileName, savePath: removal.savePath, request: token)
+                    }
+                    requests[id] = token
+                } catch {
+                    // The partfile remains unconfirmed. Still close our own live writer below.
+                }
+            }
+            if attached {
+                if requests[id] == nil {
+                    do {
+                        try bridge.detachPayloadWriter(withIdentifier: id.uuidString)
+                    } catch { continue }
+                }
+                heldRestores[id] = nil
+                attachments[id]?.attached = false
             }
             result.detached.insert(id)
             if matches { candidates.insert(id) }
@@ -676,13 +889,18 @@ actor LibtorrentEngine: TorrentEngine {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(2)
         while !candidates.isEmpty && !Task.isCancelled && clock.now < deadline {
-            guard let pending = bridge.unreleasedPayloadIdentifiers() else {
+            guard let pending = await unresolvedPayloadWriterIDs() else {
                 result.released.removeAll()
                 break
             }
             guard clock.now < deadline else { break }
-            result.released = candidates.subtracting(pending.compactMap(UUID.init(uuidString:)))
-            if result.released == candidates { break }
+            result.released = candidates.subtracting(pending)
+            for (id, token) in requests {
+                guard let answer = bridge.takePartfileResult(for: token) else { continue }
+                if answer.boolValue { result.unconfirmedPartfiles.remove(id) }
+                requests[id] = nil
+            }
+            if result.released == candidates && requests.isEmpty { break }
             do { try await Task.sleep(for: .milliseconds(30)) } catch { break }
         }
         // Even the final sleep may have yielded to shutdown or reattachment

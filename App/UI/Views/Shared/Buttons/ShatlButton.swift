@@ -14,9 +14,16 @@ enum ShatlButtonRole {
 /// dimming, and resizes to the new title. Neighbors slide only when their
 /// container animates the same change, e.g. `.geometryGroup()` plus
 /// `.animation(Motion.metricResize, value:)`.
+/// A changing `titleChangeKey` replaces just the label of an actionable button.
 struct ShatlButton: View {
+    private enum TitleID: Hashable {
+        case regular(String?)
+        case busy
+    }
+
     @Environment(\.shatlAccent) private var accent
     let title: TextContent?
+    private var titleChangeKey: String?
     var busyTitle: TextContent?
     var isBusy = false
     var systemImage: String?
@@ -30,6 +37,7 @@ struct ShatlButton: View {
 
     init(
         title: String,
+        titleChangeKey: String? = nil,
         busyTitle: String? = nil,
         isBusy: Bool = false,
         role: ShatlButtonRole,
@@ -39,6 +47,7 @@ struct ShatlButton: View {
         action: @escaping () -> Void
     ) {
         self.title = .verbatim(title)
+        self.titleChangeKey = titleChangeKey
         self.busyTitle = busyTitle.map { .verbatim($0) }
         self.isBusy = isBusy
         self.systemImage = nil
@@ -106,7 +115,7 @@ struct ShatlButton: View {
                         .lineLimit(lineLimit)
                         .fixedSize(horizontal: lineLimit == 1, vertical: false)
                         .multilineTextAlignment(.center)
-                        .id(showsBusyTitle)
+                        .id(titleID)
                         .transition(titleTransition)
                 }
             }
@@ -117,7 +126,7 @@ struct ShatlButton: View {
             .background(backgroundColor)
             // Clipping keeps the outgoing title inside the button while it resizes.
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .animation(Motion.metricResize, value: showsBusyTitle)
+            .animation(Motion.metricResize, value: titleID)
         }
         .buttonStyle(PressedButtonStyle())
         .allowsHitTesting(!isBusy)
@@ -127,6 +136,10 @@ struct ShatlButton: View {
 
     private var showsBusyTitle: Bool {
         isBusy && busyTitle != nil
+    }
+
+    private var titleID: TitleID {
+        showsBusyTitle ? .busy : .regular(titleChangeKey)
     }
 
     private var displayedTitle: TextContent? {

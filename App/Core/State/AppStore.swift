@@ -1211,7 +1211,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// Some sleeping states arrive paused while their engine handle is still alive.
     /// Detach such a handle after its first final snapshot so the store and engine
     /// agree that a sleeping torrent has no active handle.
-    private var pendingSleepingDetaches: [UUID: UUID] = [:] // torrent → attempt
+    private var pendingSleepingPauses: [UUID: UUID] = [:] // torrent → attempt
     private var restoreProgressFloorByID: [UUID: Double] = [:]
     /// A new attachment can request a check even within the same attempt.
     private var restoreRecheckRequests: [UUID: UUID] = [:] // torrent → request
@@ -1225,6 +1225,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var removalOwnership = TorrentRemovalOwnership()
     private var checkingOriginals = Set<UUID>()
     private var undetachedRemovedRecords: [UUID: TorrentRecord] = [:]
+    // Submitted once. Only poll the writer receipt, never repeat a deletion.
+    private var awaitingRemovalRelease = Set<UUID>()
     // The committed record and a native handle whose rollback failed may still
     // own separate destinations under the same torrent ID.
     private struct UncommittedRedownload {
@@ -1735,9 +1737,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
     }
 
+    private static func seedingRuleAvailability(for record: TorrentRecord) -> (isVisible: Bool, canChange: Bool) {
+        guard record.progress < 1, record.status != .completed, record.status != .seeding,
+              record.status != .error, record.errorState == nil else { return (false, false) }
+        return (true, !record.removesAfterDownload && !record.isAutomaticallyRemoving)
+    }
+
     private static func canSetSeedingRule(_ record: TorrentRecord) -> Bool {
-        !record.removesAfterDownload && !record.isAutomaticallyRemoving
-            && record.progress < 1 && record.status != .completed && record.status != .seeding
+        seedingRuleAvailability(for: record).canChange
     }
 
     /// The card and the main menu refresh on the same edges, including the
@@ -1792,6 +1799,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             : nil
         expandedMetricGroups?.holdsSizeTrailing = inputs.holdsExpandedSizeTrailing
         let navigationAvailabilityKey = Self.navigationAvailabilityKey(for: record)
+        let seedingRule = seedingRuleAvailability(for: record)
 
         // "Сохранена" is how a stopped download looks until its first start,
         // not a status of its own.
@@ -1840,9 +1848,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             holdsDepartingAnalysisBadge: inputs.holdsDepartingAnalysisBadge,
             isAutomaticRemovalPending: record.isAutomaticallyRemoving,
             stopAfterDownload: record.stopAfterDownload,
-            showsStopAfterDownloadSetting: record.progress < 1 && record.status != .completed
-                && record.status != .seeding && !inputs.isPendingAddition,
-            canChangeStopAfterDownload: !record.removesAfterDownload && !record.isAutomaticallyRemoving && !shared.isRestoringSession && !inputs.isTransitioning,
+            showsStopAfterDownloadSetting: seedingRule.isVisible && !inputs.isPendingAddition,
+            canChangeStopAfterDownload: seedingRule.canChange && !inputs.isPendingAddition
+                && !shared.isRestoringSession && !inputs.isTransitioning,
             canToggleRunningState: canToggleRunningState(
                 record,
                 isRestoringSession: shared.isRestoringSession,
@@ -3105,9 +3113,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     /// A click on a card: plain, with ⌘ or with Shift. `false` when the card
-    /// refuses to be selected, so it can say so itself. A plain click on a
-    /// card with an error changes nothing; the second click of a quick pair
-    /// (`isRepeated`) makes it answer.
+    /// refuses to be selected, so it can say so itself. A plain click on
+    /// an error clears the selection. Ignore clicks from departing rows.
     @discardableResult
     func clickTorrent(
         id: UUID,
@@ -3115,13 +3122,15 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         isRepeated: Bool = false,
         visibleTorrentIDs: [UUID]
     ) -> Bool {
+        let alone = aloneSelectableTorrentIDs
+        guard torrentIndex(for: id) != nil || alone.contains(id) else { return true }
         let didAccept = selection.click(
             id,
             click,
             isRepeated: isRepeated,
             visible: visibleTorrentIDs,
             joinable: joinableTorrentIDs,
-            alone: aloneSelectableTorrentIDs
+            alone: alone
         )
         refreshSelectedTorrentNavigationAvailability()
         return didAccept
@@ -3437,7 +3446,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 await persistBackground(current, applying: Set(current.map(\.id)))
             }
         }
-        await detachSleepingHandlesIfNeeded()
+        await pauseSleepingHandlesIfNeeded()
     }
 
     private var stopFeedback = StopFeedback()
@@ -3533,6 +3542,15 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var removalAfterStop = Set<AutomaticRemovalTarget>()
     private var reportedStopGroup: StopGroup?
 
+    /// A completion can arrive on a poll, during the list commit or on the
+    /// pause receipt. All three must leave a later manual Start free to seed.
+    private static func consumeAutoStop(_ row: inout TorrentRecord, verifiedWithoutTransfer: Bool) {
+        guard row.status == .completed, row.stopAfterDownload,
+              !row.removesAfterDownload || verifiedWithoutTransfer else { return }
+        row.stopAfterDownload = false
+        row.seedingChoiceSource = nil
+    }
+
     /// A terminal poll is evidence of completion, not a second command to
     /// detach the handle. Publish it only with the result of this attempt.
     private func applyCompletionDuringStop(_ target: TorrentRecord, refused: Bool) {
@@ -3545,6 +3563,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         row.lastKnownProgress = 1
         row.status = refused ? snapshot.status : .completed
         row.metrics = snapshot.metrics
+        Self.consumeAutoStop(&row, verifiedWithoutTransfer: snapshot.transferEvidence?.receivedPayload == false)
         if row.status == .completed {
             row.metrics.downloadSpeedBytesPerSecond = 0
             row.metrics.uploadSpeedBytesPerSecond = 0
@@ -3553,7 +3572,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             row.metrics.peers = nil
             if refused {
                 detachedTorrentIDs.insert(row.id)
-                pendingSleepingDetaches[row.id] = row.attemptID
+                pendingSleepingPauses[row.id] = row.attemptID
             }
         }
         if !refused, row.errorState == nil, snapshot.transferEvidence?.receivedPayload != false {
@@ -3789,7 +3808,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 candidateRecord.progress = Self.verifiedSelectionProgress(ready)
                 candidateRecord.lastKnownProgress = candidateRecord.progress
             }
-            let confirmedFinish = verification == nil ? candidateRecord.isFinishedForOpening : ready?.status == .seeding
+            // The last piece can be in memory at 100% but still awaiting its
+            // verdict. Only a terminal status or this check can confirm it.
+            let confirmedFinish = verification == nil
+                ? candidateRecord.status == .completed || candidateRecord.status == .seeding
+                : ready?.status == .seeding
             let stoppedStatus: TorrentStatus = confirmedFinish ? .completed : .stopped
             if validation.archiveIdentityRejected {
                 candidateRecord.rejectArchiveIdentity()
@@ -3802,6 +3825,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 candidateRecord.status = .error
             } else {
                 candidateRecord.status = stoppedStatus
+                Self.consumeAutoStop(&candidateRecord, verifiedWithoutTransfer: ready != nil)
                 candidateRecord.runtimeErrorState = nil
                 candidateRecord.metrics.downloadSpeedBytesPerSecond = 0
                 candidateRecord.metrics.uploadSpeedBytesPerSecond = 0
@@ -3848,7 +3872,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             group.saved.insert(AutomaticRemovalTarget(target))
             // Sample once, without suspending between the last accepted
             // snapshot and closing this attachment to further replies.
-            let refinement = self.stopProgress(
+            var refinement = self.stopProgress(
                 for: target, live: self.torrents[index], installed: installed, verification: verification
             )
             if let refinement {
@@ -3856,13 +3880,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 candidateRecord.lastKnownProgress = refinement.progress
                 if candidateRecord.status.isSleeping {
                     candidateRecord.status = refinement.status
+                    Self.consumeAutoStop(&candidateRecord, verifiedWithoutTransfer: verification != nil)
                 } else if candidateRecord.persistentIssue?.kind == .savePathUnavailable {
                     candidateRecord.persistentIssue?.statusBeforeIssue = refinement.status
                 }
             }
             self.detachedTorrentIDs.insert(id)
             self.clearRestoreVerification(id)
-            if self.pendingSleepingDetaches[id] == feedback.attempt { self.pendingSleepingDetaches[id] = nil }
+            if self.pendingSleepingPauses[id] == feedback.attempt { self.pendingSleepingPauses[id] = nil }
             let previous = self.torrentRowPresentationModelsByID[id]?.state.statusTitle
                 ?? target.status.localizedTitle(localeOverride: self.preferences.localeOverride)
             self.stopTitlesUntilDetach[id] = (feedback.attempt, previous)
@@ -3880,10 +3905,44 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
             self.traceTransition(torrentID: id, phase: "state.preengine.applied", level: .debug,
                                  extra: self.transitionStateSnapshot(for: id))
-            let confirmed = await self.detachForStop(id: id)
+            let awaitingHash = self.lastEngineObservation[id]?.awaitingHash
+            let (confirmed, final) = await self.pauseForStop(id: id, attemptID: feedback.attempt)
             guard self.engineShutdownTask == nil, let current = self.torrentIndex(for: id),
                   self.torrents[current].attemptID == feedback.attempt else { return }
             if confirmed {
+                // A final block may have arrived while the Stop was being saved.
+                // A progress fraction alone never proves completion.
+                if let final, final.id == id, final.errorState == nil, candidateRecord.errorState == nil,
+                   !target.isWaitingInDownloadQueue, !target.hasUnstartedQueuePayload,
+                   final.verificationID == verification,
+                   verification == nil || (final.verifiedRestoreReady && final.verificationAttemptID == feedback.attempt),
+                   final.transferEvidence == nil || final.transferEvidence?.attemptID == feedback.attempt {
+                    if verification != nil && final.status == .downloading {
+                        let measured = Self.verifiedSelectionProgress(final)
+                        if measured != candidateRecord.progress || candidateRecord.status != .stopped {
+                            refinement = (measured, .stopped)
+                        }
+                    } else if (final.status == .seeding || final.status == .completed) && candidateRecord.status != .completed {
+                        refinement = (1, .completed)
+                        if verification == nil, final.transferEvidence?.receivedPayload == true,
+                           self.completionsDuringStop[id] == nil {
+                            self.completionsDuringStop[id] = (final, awaitingHash)
+                        }
+                    } else if final.status != .checking && final.progress < 1,
+                              final.progress > candidateRecord.progress, candidateRecord.status == .stopped {
+                        refinement = (final.progress, .stopped)
+                    }
+                    if let refinement {
+                        var row = self.torrents[current]
+                        row.status = refinement.status
+                        Self.consumeAutoStop(&row, verifiedWithoutTransfer: verification != nil
+                            || final.transferEvidence?.receivedPayload == false)
+                        row.progress = refinement.progress
+                        row.lastKnownProgress = refinement.progress
+                        self.torrents[current] = row
+                        self.lastPersistedProgressBucketByID[id] = Self.progressPersistenceBucket(for: refinement.progress)
+                    }
+                }
                 self.failedQueueDetaches.remove(id)
                 if self.preferences.downloadQueueEnabled { self.logQueueDecision(.manualStop, id: id) }
                 #if DEBUG
@@ -3907,7 +3966,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 defer { self.finishSave(update) }
                 let outcome = await self.sessionStore.refineStoppedProgress(
                     after: installed, progress: refinement.progress, completed: refinement.status == .completed,
-                    verified: verification != nil, request: update
+                    verified: verification != nil,
+                    consumedAutoStop: installed.stopAfterDownload && !self.torrents[current].stopAfterDownload,
+                    request: update
                 )
                 if outcome == .blocked {
                     self.deferredUpdates.insert(AutomaticRemovalTarget(target))
@@ -4134,9 +4195,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         transitioningTorrentIDs.formUnion(removalIDs)
         defer { transitioningTorrentIDs.subtract(removalIDs) }
 
-        let request = removalOwnership.begin(keeping: removals, deletingFiles: folderRequest != nil)
+        let mayCleanPartfile = removals.contains {
+            !$0.isSavedForLater && !$0.hasUnstartedQueuePayload && $0.errorState == nil && !isUnownedColdDuplicate($0)
+        }
+        let request = removalOwnership.begin(keeping: removals, deletingFiles: folderRequest != nil || mayCleanPartfile)
         if folderRequest == nil { mainWindowAlerts.begin(request) }
         let token: UUID?
+        var canCleanPartfiles = folderRequest != nil
         if let folderRequest, let plan = folderRequest.plan {
             let access = payloadAccess
             let directories = plan.directories
@@ -4153,7 +4218,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             for record in removals {
                 directories.append(await bookmarkStore.destination(for: record))
             }
-            token = await payloadAccess.acquire(directories: directories, deletingFiles: false)
+            let grant = await payloadAccess.acquireForListRemoval(
+                directories: directories, mayCleanPartfiles: mayCleanPartfile
+            )
+            token = grant.token
+            canCleanPartfiles = grant.canCleanPartfiles
         } else {
             token = nil
         }
@@ -4161,7 +4230,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         let result: (outcome: SessionSaveOutcome?, detached: Set<UUID>)
         if token != nil {
             result = await removeSelectedRecords(
-                removals, ids: removalIDs, automatic: automatic, folderRequest: folderRequest, ownership: request
+                removals, ids: removalIDs, automatic: automatic, folderRequest: folderRequest,
+                ownership: request, canCleanPartfiles: canCleanPartfiles
             )
         } else {
             result = (nil, [])
@@ -4183,7 +4253,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private func removeSelectedRecords(
         _ removals: [TorrentRecord],
         ids removalIDs: Set<UUID>,
-        automatic: AutomaticRemovalTarget?, folderRequest: FolderRemoval?, ownership: UUID
+        automatic: AutomaticRemovalTarget?, folderRequest: FolderRemoval?, ownership: UUID,
+        canCleanPartfiles: Bool
     ) async -> (outcome: SessionSaveOutcome?, detached: Set<UUID>) {
         if let folderRequest {
             let stop = folderRequest.stop
@@ -4195,6 +4266,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                   ), acceptsRemoval(folderRequest, reserved: true) else { return (nil, []) }
             folderRequest.plan = confirmed
         }
+        let writers: [UUID: EnginePayloadWriter]
+        if let folderRequest { writers = folderRequest.writers }
+        else { writers = await engine.payloadWriters(for: removals) }
+        let unowned = Set(removals.filter { isUnownedColdDuplicate($0) }.map(\.id))
         guard pendingSave == nil else { return (nil, []) }
         let save = saveRequest()
         defer { finishSave(save) }
@@ -4228,6 +4303,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             clearDestinationIssue(for: record.id)
             removingTorrentHashesByID[record.id] = record.infoHash
             lastPersistedProgressBucketByID[record.id] = nil
+            pendingSleepingPauses[record.id] = nil
             clearRestoreVerification(record.id)
         }
         detachedTorrentIDs.subtract(removalIDs)
@@ -4235,6 +4311,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         userEvents.clearUnreadUserEvents(for: removalIDs)
 
         // Publish membership once, before detaching handles.
+        if let automatic { automaticRemovalCoordinator.removalCommitted(automatic) }
         torrents.removeAll { removalIDs.contains($0.id) }
         selection.remove(removalIDs)
         if let expandedTorrentID, removalIDs.contains(expandedTorrentID) {
@@ -4242,24 +4319,35 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
         refreshSelectedTorrentNavigationAvailability()
 
-        if let folderRequest {
-            let result = await engine.detachPayloadWriters(for: removals, prepared: folderRequest.writers)
-            for record in removals {
-                if result.detached.contains(record.id) {
+        let partfiles = !canCleanPartfiles || save.neededReadback || !unowned.isEmpty ? [:] : await confirmedPartfiles(
+            removals, ids: removalIDs, ownership: ownership, folderRequest: folderRequest
+        )
+        let batched = folderRequest == nil ? removals.filter { partfiles[$0.id] != nil } : removals
+        if !batched.isEmpty {
+            let result = await engine.detachPayloadWriters(for: batched, prepared: writers, partfiles: partfiles)
+            if !result.unconfirmedPartfiles.isEmpty {
+                Self.logger.error("Partfile cleanup unconfirmed for \(result.unconfirmedPartfiles.count) downloads")
+            }
+            for record in batched {
+                if result.detached.contains(record.id), result.released.contains(record.id) {
                     failedQueueDetaches.remove(record.id)
                 } else {
+                    if result.detached.contains(record.id) { awaitingRemovalRelease.insert(record.id) }
                     retainUndetachedRemoval(record)
                 }
             }
 
-            await finishPayloadRemoval(folderRequest, release: result, ownership: ownership,
-                                       checked: save.neededReadback)
-            for id in result.detached.intersection(removalIDs) {
+            if let folderRequest {
+                await finishPayloadRemoval(folderRequest, release: result, ownership: ownership,
+                                           checked: save.neededReadback)
+            }
+            for id in result.released.intersection(result.detached).intersection(removalIDs) {
                 await releaseUncommittedRedownload(id: id)
             }
-        } else {
-            // List-only and automatic removals do not wait for the disk to drain.
-            for record in removals { await detachRemovedRecord(record) }
+        }
+        if folderRequest == nil {
+            // Preserve the existing path for rows with no eligible partfile.
+            for record in removals where partfiles[record.id] == nil { await detachRemovedRecord(record) }
         }
 
         for record in removals {
@@ -4268,6 +4356,33 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         if !undetachedRemovedRecords.isEmpty { retryOrphanedQueueDetaches() }
 
         return (sessionSaveOutcome, removalIDs.subtracting(undetachedRemovedRecords.keys))
+    }
+
+    private func confirmedPartfiles(
+        _ records: [TorrentRecord], ids: Set<UUID>, ownership: UUID, folderRequest: FolderRemoval?
+    ) async -> [UUID: EnginePartfileRemoval] {
+        let stop = folderRequest?.stop
+        func allowed() -> Bool {
+            pendingSave == nil && !isPreparingForTermination && engineShutdownTask == nil
+                && !Task.isCancelled && stop?.requested != true
+        }
+        guard allowed(), records.contains(where: { !$0.isSavedForLater && !$0.hasUnstartedQueuePayload && $0.errorState == nil })
+        else { return [:] }
+        var owners = Dictionary(uniqueKeysWithValues: torrents.map { ($0.id, $0) })
+        owners.merge(removalOwnership.retained(for: ownership)) { _, held in held }
+        owners.merge(undetachedRemovedRecords) { _, held in held }
+        let staged = uncommittedRedownloads.values
+        removalOwnership.retainProtectionSources(owners, stagedKeys: Set(staged.compactMap(\.bookmarkID)), for: ownership)
+        let access = payloadAccess
+        let readers = access.originalsRevision
+        let requests = await torrentPayloadDeletionService.partfileRemovals(
+            for: records, plan: folderRequest?.plan, bookmarkStore: bookmarkStore,
+            archiveStore: torrentArchiveStore, engine: engine, protecting: owners.values.filter { !ids.contains($0.id) },
+            pendingFiles: pendingPayloadFiles + staged.flatMap(\.files), openOriginals: openOriginalsForRemoval,
+            shouldStop: { stop?.requested == true || access.originalsRevision != readers }
+        )
+        guard allowed(), access.originalsRevision == readers else { return [:] }
+        return requests
     }
 
     private func retainUndetachedRemoval(_ record: TorrentRecord) {
@@ -4493,11 +4608,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard engineShutdownTask == nil, isCurrentStopFailure(id, retry) else { return }
             let clock = ContinuousClock()
             let deadline = clock.now + Self.recoveryMinimumDuration
-            let detached = await detachForStop(id: id)
+            let (confirmed, _) = await pauseForStop(id: id, attemptID: retry.attempt)
             try? await Task.sleep(until: deadline, clock: clock)
             guard engineShutdownTask == nil, isCurrentStopFailure(id, retry),
                   let index = torrentIndex(for: id) else { return }
-            if detached {
+            if confirmed {
                 failedQueueDetaches.remove(id)
                 let archiveRejected = torrents[index].runtimeErrorState?.kind == .archiveIdentityMismatch
                 torrents[index].runtimeErrorState = archiveRejected ? ErrorCatalog.archiveIdentityError() : nil
@@ -4516,27 +4631,29 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         for reply in pendingEngineReplies { reply.stopped.insert(id) }
     }
 
-    private func detachForStopOrRetry(id: UUID) async throws {
+    private func detachForRetry(id: UUID) async throws {
         // Cover requests made before and during removal, even if it fails.
         discardPendingEngineReplies(for: id)
         defer { discardPendingEngineReplies(for: id) }
         try await engine.removeTorrent(id: id)
     }
 
-    private func detachForStop(id: UUID) async -> Bool {
+    private func pauseForStop(id: UUID, attemptID: UUID) async -> (Bool, EngineTorrentSnapshot?) {
         let start = DispatchTime.now().uptimeNanoseconds
-        traceTransition(torrentID: id, phase: "engine.remove.begin", level: .notice, flush: true)
+        discardPendingEngineReplies(for: id)
+        defer { discardPendingEngineReplies(for: id) }
+        traceTransition(torrentID: id, phase: "engine.pause.begin", level: .notice, flush: true)
         do {
-            try await detachForStopOrRetry(id: id)
-            traceTransition(torrentID: id, phase: "engine.remove.end", level: .notice, flush: true,
+            let final = try await engine.pauseTorrent(id: id, attemptID: attemptID)
+            traceTransition(torrentID: id, phase: "engine.pause.end", level: .notice, flush: true,
                             extra: ["engineMs": elapsedMilliseconds(sinceUptimeNs: start)])
-            return true
+            return (true, final)
         } catch {
             let absent = TorrentEngineError.normalized(from: error).kind == .torrentNotFound
-            traceTransition(torrentID: id, phase: absent ? "engine.remove.not-found" : "engine.remove.failed",
+            traceTransition(torrentID: id, phase: absent ? "engine.pause.not-found" : "engine.pause.failed",
                             level: absent ? .notice : .error, flush: true, extra: engineErrorFields(error))
             if !absent { Self.logger.error("Stop not confirmed for torrent id=\(id.uuidString)") }
-            return absent
+            return (absent, nil)
         }
     }
 
@@ -4571,7 +4688,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         // Stop: the engine saves resume data as it lets the download go.
         detachedTorrentIDs.insert(record.id)
         do {
-            try await detachForStopOrRetry(id: record.id)
+            try await detachForRetry(id: record.id)
         } catch {
             // A handle the engine kept is reused by the restore below.
             let engineError = TorrentEngineError.normalized(from: error)
@@ -4609,6 +4726,29 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func recheckUnavailableFolder(record: TorrentRecord) async {
+        // The bookmark may resolve to a different directory. Keep its old scope
+        // alive until the writer has closed, including when Start will queue.
+        let token = await payloadAccess.acquire(directories: [nil], deletingFiles: false)
+        if await retireForDestinationChange(record) {
+            await resolveUnavailableFolder(record)
+        }
+        await payloadAccess.release(token)
+    }
+
+    private func retireForDestinationChange(_ record: TorrentRecord) async -> Bool {
+        guard !isPreparingForTermination, torrentRecord(for: record.id) == record else { return false }
+        discardPendingEngineReplies(for: record.id)
+        do {
+            try await engine.retirePausedTorrent(id: record.id, attemptID: record.attemptID)
+        } catch {
+            Self.logger.error("Destination change blocked by previous writer for id=\(record.id.uuidString)")
+            return false
+        }
+        discardPendingEngineReplies(for: record.id)
+        return !isPreparingForTermination && torrentRecord(for: record.id) == record
+    }
+
+    private func resolveUnavailableFolder(_ record: TorrentRecord) async {
         let destination = await bookmarkStore.checkedDestination(for: record, fresh: true)
         guard torrentRecord(for: record.id) == record else { return }
         guard let saveURL = destination.url else {
@@ -4622,9 +4762,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             return
         }
 
-        let token = await payloadAccess.acquire(directories: [saveURL], deletingFiles: false)
         await recoverFolder(for: record, at: saveURL)
-        await payloadAccess.release(token)
     }
 
     private func recoverFolder(for record: TorrentRecord, at saveURL: URL) async {
@@ -4856,7 +4994,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
 
         let token = await payloadAccess.acquire(directories: [previous, folder], deletingFiles: false)
-        if await detachUncommittedRedownloadIfNeeded(id: record.id) {
+        if await detachUncommittedRedownloadIfNeeded(id: record.id), await retireForDestinationChange(record) {
             if let chosenFolder {
                 await redownloadInChosenFolder(record: record, folder: chosenFolder, bookmarkData: bookmarkData)
             } else {
@@ -5047,7 +5185,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 let finish = takeEarlyFinish(for: candidateRecord)
                 applySnapshots(snapshots)
                 if let finish { applySnapshots([finish]) }
-                if pendingSleepingDetaches[record.id] != nil { await detachSleepingHandlesIfNeeded() }
+                if pendingSleepingPauses[record.id] != nil { await pauseSleepingHandlesIfNeeded() }
             }
         } catch {
             applyEngineError(error, to: record.id)
@@ -5695,7 +5833,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         // Only publication, including a failed rollback, gives this handle a card.
         if let finish = takeEarlyFinish(for: record) {
             applySnapshots([finish])
-            await detachSleepingHandlesIfNeeded()
+            await pauseSleepingHandlesIfNeeded()
         }
     }
 
@@ -6274,7 +6412,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 }
                 // The runtime loop has not started. Do not leave a finished
                 // transfer attached until a different row can be written.
-                await detachSleepingHandlesIfNeeded(savingInRestore: true)
+                await pauseSleepingHandlesIfNeeded(savingInRestore: true)
             }
             guard await mayContinueBootstrap() else { return }
             for target in plan.published where torrentRecord(for: target.id)?.attemptID == target.attemptID {
@@ -6460,10 +6598,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private func checkpointedTorrentsForTermination() async -> [TorrentRecord] {
         var checkpointedTorrents = torrents
+        let paused = await engine.pendingPausedCheckpoints()
         let candidates = checkpointedTorrents.filter {
-            $0.persistentIssue == nil
-                && $0.status.isActive
-                && !detachedTorrentIDs.contains($0.id)
+            $0.persistentIssue == nil && (($0.status.isActive && !detachedTorrentIDs.contains($0.id))
+                || ($0.status.isSleeping && paused[$0.id] == $0.attemptID))
         }
         guard !candidates.isEmpty else { return checkpointedTorrents }
 
@@ -6536,7 +6674,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             // A filtered poll can update neighbors. It cannot establish
             // that the new attachment disappeared from the active set.
             if complete { observeDownloadTaster(snapshots, at: ProcessInfo.processInfo.systemUptime) }
-            await detachSleepingHandlesIfNeeded()
+            await pauseSleepingHandlesIfNeeded()
         } catch {
             guard canContinueRuntime else { return }
             // A missing poll is unknown evidence. A live trial still reaches its timeout.
@@ -6807,19 +6945,15 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 } else if resolvedStatus.isSleeping {
                     detachedTorrentIDs.insert(updatedTorrents[index].id)
                     // Direct Start can report local completion as its very first sample.
-                    // Release that owned handle even when the previous card was stopped.
+                    // Pause that owned handle even when the previous card was stopped.
                     if previousStatus == .checking || previousStatus.isActive
                         || (resolvedStatus == .completed && snapshot.transferEvidence != nil) {
-                        pendingSleepingDetaches[torrentID] = updatedTorrents[index].attemptID
+                        pendingSleepingPauses[torrentID] = updatedTorrents[index].attemptID
                     }
 
-                    if resolvedStatus == .completed
-                        && updatedTorrents[index].stopAfterDownload
-                        && (!updatedTorrents[index].removesAfterDownload || alreadyOnDisk)
-                        && snapshot.progress >= 1.0
-                        && (previousStatus.isActive || snapshot.transferEvidence != nil) {
-                        updatedTorrents[index].stopAfterDownload = false
-                        updatedTorrents[index].seedingChoiceSource = nil
+                    if resolvedStatus == .completed, snapshot.progress >= 1.0,
+                       previousStatus.isActive || snapshot.transferEvidence != nil {
+                        Self.consumeAutoStop(&updatedTorrents[index], verifiedWithoutTransfer: alreadyOnDisk)
                     }
                 }
             }
@@ -7730,7 +7864,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             "progress": progressString(record.progress),
             "transitioning": boolString(transitioningTorrentIDs.contains(record.id)),
             "detached": boolString(detachedTorrentIDs.contains(record.id)),
-            "pendingSleepingDetach": boolString(pendingSleepingDetaches[record.id] == record.attemptID),
+            "pendingSleepingPause": boolString(pendingSleepingPauses[record.id] == record.attemptID),
             "persistentIssue": record.persistentIssue?.kind.rawValue ?? "none",
             "runtimeError": record.runtimeErrorState?.title ?? "none"
         ]
@@ -8141,6 +8275,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             usesResumeData: !record.hasUnstartedQueuePayload,
             probeDownloadLimit: probeDownloadLimit,
             expectsCompletedSelection: record.expectsCompletedSelection,
+            needsFreshVerification: record.status == .stopped && record.expectsCompletedSelection,
             firstFolder: destination.firstFolder.map { FirstStartFolder(chosenPath: record.canonicalSavePath, identity: $0) }
         )
 
@@ -8166,6 +8301,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 if let firstFolder, let failure = await firstStartFailure(firstFolder) { return failure }
                 unpublishedTransfers[record.id] = PendingTransfer(attempt: record.attemptID)
                 defer { unpublishedTransfers[record.id] = nil }
+                discardPendingEngineReplies(for: record.id)
                 let snapshots = try await engine.restoreSession([restoreEntry])
                 didAttach()
                 if let index = torrents.firstIndex(where: { $0.id == record.id }) {
@@ -8199,10 +8335,17 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     extra: ["engineMs": elapsedMilliseconds(sinceUptimeNs: restoreStartedAt)]
                 )
                 await persistChange(to: record)
-                if pendingSleepingDetaches[record.id] != nil { await detachSleepingHandlesIfNeeded() }
+                if pendingSleepingPauses[record.id] != nil { await pauseSleepingHandlesIfNeeded() }
                 return .started
             } catch let rejection as FirstFolderRejection {
-                guard let firstFolder else { return .failed }
+                guard let firstFolder else {
+                    guard admissionIsCurrent(), let live = torrentRecord(for: record.id),
+                          live.attemptID == record.attemptID, live.bookmarkID == record.bookmarkID
+                    else { return .superseded }
+                    rejectFolder(.init(unconfirmed: rejection == .unconfirmed))
+                    if onQueueAttach == nil { await persistChange(to: record) }
+                    return .failed
+                }
                 return await firstStartFailure(firstFolder, rejection: rejection) ?? .failed
             } catch {
                 let engineError = TorrentEngineError.normalized(from: error)
@@ -8275,7 +8418,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                             }
                             if restoreEntry.expectsCompletedSelection || owned?.verificationID != nil {
                                 // A failed held handle cannot be resumed by ordinary Start.
-                                try await detachForStopOrRetry(id: record.id)
+                                try await detachForRetry(id: record.id)
                                 continue
                             }
                         }
@@ -8423,13 +8566,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         detachedTorrentIDs.insert(torrentID)
     }
 
-    private func detachSleepingHandlesIfNeeded(savingInRestore: Bool = false) async {
-        guard !pendingSleepingDetaches.isEmpty else { return }
+    private func pauseSleepingHandlesIfNeeded(savingInRestore: Bool = false) async {
+        guard !pendingSleepingPauses.isEmpty else { return }
         var didHandleReply = false
-        for (torrentID, attemptID) in pendingSleepingDetaches {
+        for (torrentID, attemptID) in pendingSleepingPauses {
             guard engineShutdownTask == nil else { return }
-            guard pendingSleepingDetaches[torrentID] == attemptID else { continue }
-            pendingSleepingDetaches[torrentID] = nil
+            guard pendingSleepingPauses[torrentID] == attemptID else { continue }
+            pendingSleepingPauses[torrentID] = nil
             func isCurrent() -> Bool {
                 guard let record = torrentRecord(for: torrentID) else { return false }
                 return record.attemptID == attemptID && record.status.isSleeping
@@ -8438,11 +8581,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             guard isCurrent() else { continue }
 
             do {
-                traceTransition(torrentID: torrentID, phase: "sleeping.detach.begin", level: .notice, flush: true)
-                try await engine.removeTorrent(id: torrentID)
+                traceTransition(torrentID: torrentID, phase: "sleeping.pause.begin", level: .notice, flush: true)
+                discardPendingEngineReplies(for: torrentID)
+                defer { discardPendingEngineReplies(for: torrentID) }
+                try await engine.pauseTorrent(id: torrentID, attemptID: attemptID)
                 guard engineShutdownTask == nil else { return }
                 guard isCurrent() else { continue }
-                traceTransition(torrentID: torrentID, phase: "sleeping.detach.end", level: .notice, flush: true)
+                traceTransition(torrentID: torrentID, phase: "sleeping.pause.end", level: .notice, flush: true)
             } catch {
                 guard engineShutdownTask == nil else { return }
                 guard isCurrent() else { continue }
@@ -8450,7 +8595,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 if engineError.kind != .torrentNotFound {
                     traceTransition(
                         torrentID: torrentID,
-                        phase: "sleeping.detach.failed",
+                        phase: "sleeping.pause.failed",
                         level: .error,
                         flush: true,
                         extra: engineErrorFields(error)
@@ -8459,7 +8604,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 } else {
                     traceTransition(
                         torrentID: torrentID,
-                        phase: "sleeping.detach.not-found",
+                        phase: "sleeping.pause.not-found",
                         level: .notice,
                         flush: true,
                         extra: engineErrorFields(error)
@@ -8788,11 +8933,16 @@ extension AppStore {
                 for id in ids {
                     guard transitioningTorrentIDs.insert(id).inserted else { continue }
                     defer { transitioningTorrentIDs.remove(id) }
-                    do {
-                        try await engine.removeTorrent(id: id)
-                    } catch {
-                        guard TorrentEngineError.normalized(from: error).kind == .torrentNotFound else { continue }
+                    if !awaitingRemovalRelease.contains(id) {
+                        do {
+                            try await engine.removeTorrent(id: id)
+                        } catch {
+                            guard TorrentEngineError.normalized(from: error).kind == .torrentNotFound else { continue }
+                        }
+                        awaitingRemovalRelease.insert(id)
                     }
+                    guard let writers = await engine.unresolvedPayloadWriterIDs(), !writers.contains(id) else { continue }
+                    awaitingRemovalRelease.remove(id)
                     await releaseUncommittedRedownload(id: id)
                     failedQueueDetaches.remove(id)
                     if undetachedRemovedRecords.removeValue(forKey: id) != nil {
@@ -8948,7 +9098,7 @@ extension AppStore {
         let finish = takeEarlyFinish(for: record)
         applySnapshots([verdict])
         if let finish { applySnapshots([finish]) }
-        if pendingSleepingDetaches[id] != nil { await detachSleepingHandlesIfNeeded() }
+        if pendingSleepingPauses[id] != nil { await pauseSleepingHandlesIfNeeded() }
         await persistCriticalState()
         return true
     }
@@ -9495,7 +9645,10 @@ extension AppStore {
             context.secondsSinceContact = probe.contact.map { max(0, now - $0) }
         }
         context.protectedETASeconds = action.protectedETASeconds
-        context.requiredBytesPerSecond = action.incumbentRate.flatMap { Int64(exactly: ($0 * 1.35).rounded(.up)) }
+        context.affectedReferenceBytesPerSecond = action.preProbeRate.flatMap { Int64(exactly: $0.rounded()) }
+        context.requiredBytesPerSecond = action.incumbentRate.flatMap {
+            Int64(exactly: (max($0, action.preProbeRate ?? 0) * 135 / 100).rounded(.up))
+        }
         context.searchWidth = action.width
         context.selection = action.selection
         context.soloDecisionAfterDeadline = action.soloDecisionAfterDeadline

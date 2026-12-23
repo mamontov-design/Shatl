@@ -160,7 +160,6 @@ struct BehaviorSettingsTab: View {
     private var queueCaption: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("settings.behavior.queue.caption")
-            Text("settings.behavior.queue.analysis")
             ZStack(alignment: .leading) {
                 if queueChoices.isEnabled {
                     Text("settings.behavior.queue.count \(Text(verbatim: String(queueCountCaption.value)).monospacedDigit())")

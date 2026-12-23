@@ -611,11 +611,7 @@ struct AddTorrentReviewContent: View {
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                cancelButton
-                confirmButton
-            }
+            reviewActions
         }
         .padding(AddTorrentReviewLayout.settingsColumnPadding)
         .frame(width: AddTorrentReviewLayout.settingsColumnWidth)
@@ -1044,7 +1040,7 @@ struct AddTorrentReviewContent: View {
             title: L10n.format(
                 "search.empty.title",
                 localeOverride: store.preferences.localeOverride,
-                defaultValue: "Нет результатов для «%@».",
+                defaultValue: "Нет результатов для «%@»",
                 SearchQueryFormatter.quoted(appliedSearchText)
             ),
             message: L10n.string(
@@ -1801,7 +1797,7 @@ struct AddTorrentReviewContent: View {
                 if !review.isBatch { closeWindow() }
                 return .handled
             },
-            onAliasSubmit: { performConfirmation(for: itemID, downloadOnly: true) }
+            onAliasSubmit: { performConfirmation(for: itemID) }
         )
         .id(review.currentItemID)
     }
@@ -1892,34 +1888,46 @@ struct AddTorrentReviewContent: View {
         return (choice, request, areSettingsControlsEnabled && filePresentation.selectedFileCount > 0 && !isCheckingSpace)
     }
 
-    private var confirmButton: some View {
+    private var reviewActions: some View {
         let state = confirmationState
         let itemID = review.currentItemID
-        let savesToList = state.choice != .download
-        return ShatlButton(
-            title: L10n.string(
-                savesToList ? "add_torrent.review.save_to_list" : "add_torrent.review.confirm",
-                localeOverride: store.preferences.localeOverride,
-                defaultValue: savesToList ? "Сохранить в список" : "Скачать"
-            ),
-            role: .borderedColored,
-            isDisabled: !state.isEnabled
-        ) {
-            performConfirmation(for: itemID, downloadOnly: false)
+        let choice = state.choice
+        let savesToList = choice != .download
+        let titleKey = savesToList ? "add_torrent.review.save_to_list" : "add_torrent.review.confirm"
+        return HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            cancelButton
+            ShatlButton(
+                title: L10n.string(
+                    titleKey,
+                    localeOverride: store.preferences.localeOverride,
+                    defaultValue: savesToList ? "Сохранить в список" : "Скачать"
+                ),
+                titleChangeKey: titleKey,
+                role: .borderedColored,
+                isDisabled: !state.isEnabled
+            ) {
+                performConfirmation(for: itemID, buttonChoice: choice)
+            }
+            .keyboardShortcut(savesToList ? nil : .defaultAction)
+            .animation(Motion.metricResize, value: state.isEnabled)
+            // Re-register Return when the batch advances. Only the label
+            // transitions within one item, never the action or its shortcut.
+            .transition(.identity)
+            .id(itemID)
         }
-        .keyboardShortcut(savesToList ? nil : .defaultAction)
-        // Re-register the default action for each batch item. Reusing the button
-        // lets Return retain the departing item's callback even after clicks
-        // have switched to the next one; the item guard then rejects Return.
-        .id(itemID)
+        .geometryGroup()
+        .animation(reduceMotion ? nil : Motion.metricResize, value: savesToList)
     }
 
     /// Both the button and the alias field use current readiness and disk checks.
-    /// A callback from a departing field/button cannot confirm the next batch item.
-    private func performConfirmation(for itemID: UUID?, downloadOnly: Bool) {
+    /// An old Download shortcut cannot switch to Save to List mid-transition.
+    /// Alias submission always asks for Download.
+    private func performConfirmation(for itemID: UUID?, buttonChoice: AddTorrentConfirmation? = nil) {
         #if DEBUG
+        let source = buttonChoice == nil ? "alias-submit" : "button"
         AddTorrentReviewDiagnosticsLog.event("confirmation.input", fields: [
-            "source": downloadOnly ? "alias-submit" : "button",
+            "source": source,
             "itemMatches": String(itemID != nil && review.currentItemID == itemID),
             "draftReady": String(review.draft?.canConfirmDownload == true),
             "aliasFocused": String(isAliasFocused),
@@ -1931,13 +1939,13 @@ struct AddTorrentReviewContent: View {
         let state = confirmationState
         #if DEBUG
         AddTorrentReviewDiagnosticsLog.event("confirmation.availability", fields: [
-            "source": downloadOnly ? "alias-submit" : "button",
+            "source": source,
             "enabled": String(state.isEnabled),
             "downloads": String(state.choice == .download),
             "awaitsSpace": String(downloadAwaitingSpace != nil)
         ], flush: true)
         #endif
-        guard state.isEnabled, !downloadOnly || state.choice == .download else { return }
+        guard state.isEnabled, state.choice == (buttonChoice ?? .download) else { return }
         isAliasFocused = false
         windowFocus.release()
         switch state.choice {

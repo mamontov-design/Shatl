@@ -1010,6 +1010,28 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
         return owners
     }
 
+    // The engine owns removal. Reuse the same name, subtree and reader vetoes
+    // as payload deletion, without treating a partfile as selected content.
+    func permitsPartfile(
+        named name: String, in root: URL, matching initial: stat,
+        protection owners: Protection, shouldStop: @Sendable () -> Bool
+    ) -> Bool {
+        guard !shouldStop() else { return false }
+        let descriptor = Darwin.open(root.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { Darwin.close(descriptor) }
+        let file = ManagedTorrentFile(relativePath: name, relativePathComponents: [name],
+                                      fileURL: root.appendingPathComponent(name, isDirectory: false))
+        guard validateManifest([file]).isEmpty,
+              let entries = try? protectedEntries(
+                for: [file], rootDescriptor: descriptor, root: root, canonicalRoot: root,
+                owners: owners, shouldStop: shouldStop
+              ), entries.files.isEmpty, entries.uncertainFiles.isEmpty, !shouldStop(),
+              case .object(let object) = inspect(relativePath: name, rootDescriptor: descriptor) else { return false }
+        return object.type == .regularFile && object.links == 1 && object.node == Node(initial)
+            && !owners.originalTargets.contains(object.identity)
+    }
+
     /// Reuse payload deletion's case-aware parent and subtree checks while
     /// the original is coordinated. A different name may lead to the same
     /// object through a symlink or an alternate route to a directory.

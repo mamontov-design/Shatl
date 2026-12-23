@@ -442,7 +442,16 @@ final class OriginalTorrentRemovalTests: XCTestCase {
             store.confirmDraft()
             let started = await waitForAsyncCondition { await engine.addCallCount() == 1 }
             XCTAssertTrue(started)
-            await store.removeTorrent(id: owner.id, policy: .removeFromListOnly)
+            let removal = Task { await store.removeTorrent(id: owner.id, policy: .removeFromListOnly) }
+            let removedDuringAddition = await waitForCondition {
+                store.torrentRecord(for: owner.id) == nil && !store.transitioningTorrentIDs.contains(owner.id)
+            }
+            guard removedDuringAddition else {
+                await engine.setAddSuspended(false)
+                await removal.value
+                return XCTFail("List-only removal waited for the other addition in the same folder")
+            }
+            await removal.value
             XCTAssertFalse(store.torrents.contains { $0.id == owner.id })
             let held = await bundle.sessionStore.hasArtifactReservation(for: owner.id)
             XCTAssertTrue(held)

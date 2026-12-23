@@ -82,6 +82,14 @@ actor FakeTorrentEngine {
     private var namesDraftsBySource = false
     private var prepareErrorsBySource: [String: TorrentEngineError] = [:]
     private var infoHashesBySource: [String: String] = [:]
+    private var pauseCalls: [(call: RemovedTorrentCall, attemptID: UUID)] = []
+    private var pauseError: TorrentEngineError?
+    private var nextPauseFailure: DetachFailure?
+    private var pauseDelayNanoseconds: UInt64 = 0
+    private var suspendsNextPause = false
+    private var heldPauses: [CheckedContinuation<Void, Never>] = []
+    private var heldPauseIDs: Set<UUID> = []
+    private var heldPausesByID: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var removeCallsValue: [RemovedTorrentCall] = []
     private var suspendsNextRemove = false
     private var heldRemovals: [CheckedContinuation<Void, Never>] = []
@@ -115,7 +123,19 @@ actor FakeTorrentEngine {
     private var restoreSessionEntriesValue: [SessionRestoreEntry] = []
     private var restoreSnapshotsByTorrentID: [UUID: EngineTorrentSnapshot] = [:]
     private var restoreSessionErrors: [TorrentEngineError] = []
-    private var activeTorrentIDs: Set<UUID> = []
+    private enum Phase: Equatable {
+        case running
+        case verifying(UUID)
+        case pausing(UUID)
+        case paused
+    }
+    private struct Registration {
+        // Tests that construct a running store directly supply the attempt on first Stop.
+        var attemptID: UUID?
+        var phase: Phase = .running
+    }
+    private var registrations: [UUID: Registration] = [:]
+    private var reusedTorrentIDs: [UUID] = []
     private var queuedActiveSnapshots: [[EngineTorrentSnapshot]] = []
     private var suspendActiveReply = false
     private var activeReply: CheckedContinuation<Void, Never>?
@@ -259,6 +279,7 @@ actor FakeTorrentEngine {
         if hangsOnShutdown {
             try? await Task.sleep(for: .seconds(30))
         }
+        registrations.removeAll()
     }
 
     func shutdownCallCount() -> Int {
@@ -351,7 +372,7 @@ actor FakeTorrentEngine {
         }
 
         try checkFirstFolder(firstFolder)
-        activeTorrentIDs.insert(recordID)
+        registrations[recordID] = Registration(attemptID: attemptID)
         var record = makeTestRecord(
             id: recordID,
             attemptID: attemptID,
@@ -394,17 +415,22 @@ actor FakeTorrentEngine {
         }
         for entry in attachable {
             if let folder = entry.firstFolder { try checkFirstFolder(folder) }
+            if let retained = retainedAttempt(for: entry.torrentID), retained != entry.attemptID {
+                throw TorrentEngineError(kind: .duplicateTorrent)
+            }
         }
-        for entry in attachable {
-            addedAttempts[entry.torrentID] = nil
-            activeTorrentIDs.insert(entry.torrentID)
-        }
-
         return attachable.map { entry in
+            if retainedAttempt(for: entry.torrentID) == entry.attemptID {
+                reusedTorrentIDs.append(entry.torrentID)
+            }
+            addedAttempts[entry.torrentID] = nil
+            registrations[entry.torrentID] = Registration(attemptID: entry.attemptID)
             if var snapshot = restoreSnapshotsByTorrentID[entry.torrentID] {
                 if entry.expectsCompletedSelection && snapshot.errorState == nil {
                     snapshot.verificationAttemptID = entry.attemptID
-                    if snapshot.verificationID == nil { snapshot.verificationID = UUID() }
+                    let token = snapshot.verificationID ?? UUID()
+                    snapshot.verificationID = token
+                    registrations[entry.torrentID]?.phase = .verifying(token)
                     snapshot.verifiedRestoreReady = snapshot.status == .seeding || snapshot.verifiedRestoreReady
                 }
                 return snapshot
@@ -443,7 +469,7 @@ actor FakeTorrentEngine {
     func assignedProbeDownloadLimit(id: UUID) -> Int? { probeLimitAssignments[id] }
 
     func setProbeDownloadLimit(id: UUID, bytesPerSecond: Int?) async throws {
-        guard activeTorrentIDs.contains(id) else {
+        guard registrations[id] != nil else {
             throw TorrentEngineError(kind: .torrentNotFound, debugReason: "Handle not present in fake engine")
         }
         if bytesPerSecond == nil {
@@ -454,18 +480,75 @@ actor FakeTorrentEngine {
     }
 
     func startTorrent(id: UUID) async throws {
-        guard activeTorrentIDs.contains(id) else {
+        guard registrations[id] != nil else {
             throw TorrentEngineError(kind: .torrentNotFound, debugReason: "Handle not present in fake engine")
         }
+        registrations[id]?.phase = .running
         startedTorrentIDs.append(id)
     }
 
     func resumeVerifiedRestore(id: UUID, attemptID: UUID, verificationID: UUID) async throws {
+        if let registration = registrations[id], registration.attemptID != nil {
+            guard registration.attemptID == attemptID, registration.phase == .verifying(verificationID) else {
+                throw TorrentEngineError(kind: .engineFailure, debugReason: "Stale verification")
+            }
+        }
         try await startTorrent(id: id)
     }
 
+    @discardableResult
+    func pauseTorrent(id: UUID, attemptID: UUID) async throws -> EngineTorrentSnapshot? {
+        pauseCalls.append((RemovedTorrentCall(id: id), attemptID))
+        let previous = registrations[id] ?? Registration(attemptID: attemptID)
+        guard previous.attemptID == nil || previous.attemptID == attemptID else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "Wrong pause attempt")
+        }
+        if previous.phase == .paused { return nil }
+        let request = UUID()
+        registrations[id] = Registration(attemptID: attemptID, phase: .pausing(request))
+        if heldPauseIDs.remove(id) != nil {
+            await withCheckedContinuation { heldPausesByID[id] = $0 }
+        } else if suspendsNextPause {
+            suspendsNextPause = false
+            await withCheckedContinuation { heldPauses.append($0) }
+        }
+        if pauseDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: pauseDelayNanoseconds)
+        }
+        // Removal or a later command may have replaced this request while it was held.
+        guard registrations[id]?.phase == .pausing(request) else {
+            throw TorrentEngineError(kind: .engineFailure, debugReason: "Stale pause confirmation")
+        }
+        if nextPauseFailure == .next || nextPauseFailure == .torrent(id) {
+            nextPauseFailure = nil
+            registrations[id]?.phase = previous.phase
+            throw TorrentEngineError(kind: .engineFailure)
+        }
+        if let pauseError {
+            if pauseError.kind == .torrentNotFound {
+                registrations[id] = nil
+            } else {
+                registrations[id]?.phase = previous.phase
+            }
+            throw pauseError
+        }
+        registrations[id]?.phase = .paused
+        probeLimitAssignments[id] = nil
+        sampledPausedTorrentIDs.append(id)
+        return nextPausedResults.removeValue(forKey: id)
+    }
+
+    private(set) var retiredPausedAttempts: [UUID] = []
+
+    func retirePausedTorrent(id: UUID, attemptID: UUID) async throws {
+        guard let owner = registrations[id], owner.phase == .paused else { return }
+        guard owner.attemptID == attemptID else { throw TorrentEngineError(kind: .engineFailure) }
+        retiredPausedAttempts.append(attemptID)
+        registrations[id] = nil
+    }
+
     func forceRecheck(id: UUID) async throws {
-        guard activeTorrentIDs.contains(id) else {
+        guard registrations[id] != nil else {
             throw TorrentEngineError(kind: .torrentNotFound, debugReason: "Handle not restored in fake engine")
         }
         recheckCallIDsValue.append(id)
@@ -485,15 +568,37 @@ actor FakeTorrentEngine {
         return extra + ids.map {
             EngineResumeCheckpointResult(
                 id: $0,
-                status: activeTorrentIDs.contains($0) ? .saved : .notFound
+                status: registrations[$0] != nil ? .saved : .notFound
             )
         }
     }
 
     // A synthetic handle owns no disk writer. Never certify a failed detach.
     private(set) var payloadDetachGroups: [[UUID]] = []
+    private(set) var partfileDetachGroups: [Set<UUID>] = []
+    private var syntheticPartfileName: String?
+    private var partfileShouldFail = false
+
+    func setPartfileName(_ name: String?, failing: Bool = false) {
+        syntheticPartfileName = name
+        partfileShouldFail = failing
+    }
+
+    func partfileName(at path: String, expecting identity: TorrentArchiveExpectation) async throws -> String {
+        guard let syntheticPartfileName else { throw TorrentEngineError(kind: .notImplemented) }
+        return syntheticPartfileName
+    }
 
     func payloadWriters(for records: [TorrentRecord]) async -> [UUID: EnginePayloadWriter] { [:] }
+
+    func detachPayloadWriters(
+        for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter], partfiles: [UUID: EnginePartfileRemoval]
+    ) async -> EnginePayloadRelease {
+        partfileDetachGroups.append(Set(partfiles.keys))
+        var result = await detachPayloadWriters(for: records, prepared: prepared)
+        if partfileShouldFail { result.unconfirmedPartfiles = Set(partfiles.keys) }
+        return result
+    }
 
     func detachPayloadWriters(
         for records: [TorrentRecord], prepared: [UUID: EnginePayloadWriter]
@@ -508,7 +613,7 @@ actor FakeTorrentEngine {
                 continue
             }
         }
-        let released = detached.subtracting(closingIDs).subtracting(activeTorrentIDs)
+        let released = detached.subtracting(closingIDs).subtracting(registrations.keys)
         return EnginePayloadRelease(detached: detached, released: released)
     }
 
@@ -526,7 +631,7 @@ actor FakeTorrentEngine {
             detachFailure = nil
             throw TorrentEngineError(kind: .engineFailure)
         }
-        activeTorrentIDs.remove(id)
+        registrations[id] = nil
         addedAttempts[id] = nil
 
         if removeDelayNanoseconds > 0 {
@@ -553,9 +658,9 @@ actor FakeTorrentEngine {
             return []
         }
 
-        let activeIDs = activeTorrentIDs
         var nextSnapshots: [EngineTorrentSnapshot] = []
-        for snapshot in queuedActiveSnapshots[0] where activeIDs.contains(snapshot.id) {
+        for snapshot in queuedActiveSnapshots[0] {
+            guard let registration = registrations[snapshot.id], registration.phase != .paused else { continue }
             nextSnapshots.append(snapshot)
         }
 
@@ -698,6 +803,54 @@ actor FakeTorrentEngine {
         checkpointedTorrentIDsValue
     }
 
+    func recordedPauseCalls() -> [RemovedTorrentCall] { pauseCalls.map(\.call) }
+    func recordedPauseAttempts() -> [UUID] { pauseCalls.map(\.attemptID) }
+    func recordedReusedTorrentIDs() -> [UUID] { reusedTorrentIDs }
+
+    func retainedAttempt(for id: UUID) -> UUID? {
+        guard let registration = registrations[id], registration.phase == .paused else { return nil }
+        return registration.attemptID
+    }
+
+    private var nextPausedResults: [UUID: EngineTorrentSnapshot] = [:]
+    private(set) var sampledPausedTorrentIDs: [UUID] = []
+
+    func setPausedResult(_ snapshot: EngineTorrentSnapshot) {
+        nextPausedResults[snapshot.id] = snapshot
+    }
+
+    // Preserve stale attempts in the engine's reply so the store must check ownership.
+    private var pendingPausedAttempts: [UUID: UUID] = [:]
+
+    func setPendingPausedCheckpoints(_ pending: [UUID: UUID]) {
+        pendingPausedAttempts = pending
+    }
+
+    func pendingPausedCheckpoints() async -> [UUID: UUID] { pendingPausedAttempts }
+
+    func holdPause(for id: UUID) { heldPauseIDs.insert(id) }
+    func heldPauseIDsForTesting() -> Set<UUID> { Set(heldPausesByID.keys) }
+    func releasePause(for id: UUID) {
+        heldPauseIDs.remove(id)
+        heldPausesByID.removeValue(forKey: id)?.resume()
+    }
+
+    func setNextPauseSuspended(_ suspended: Bool) {
+        suspendsNextPause = suspended
+        if !suspended {
+            let held = heldPauses
+            heldPauses.removeAll()
+            for pause in held { pause.resume() }
+        }
+    }
+
+    func setPauseError(_ error: TorrentEngineError?) { pauseError = error }
+    func setPauseDelay(nanoseconds: UInt64) { pauseDelayNanoseconds = nanoseconds }
+
+    func failNextPauseKeepingHandle(id: UUID? = nil) {
+        nextPauseFailure = id.map(DetachFailure.torrent) ?? .next
+    }
+
     func recordedRemoveCalls() async -> [RemovedTorrentCall] {
         removeCallsValue
     }
@@ -775,11 +928,7 @@ actor FakeTorrentEngine {
     }
 
     func setHandleActive(_ isActive: Bool, for torrentID: UUID) async {
-        if isActive {
-            activeTorrentIDs.insert(torrentID)
-        } else {
-            activeTorrentIDs.remove(torrentID)
-        }
+        registrations[torrentID] = isActive ? Registration(attemptID: nil) : nil
     }
 }
 
