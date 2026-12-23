@@ -541,6 +541,13 @@ final class PromisedDiskSpaceTests: XCTestCase {
         XCTAssertNil(manual?.promisedBytes)
     }
 
+    // Confirming a draft checks the folder on disk even with a fake engine.
+    private func makeDownloadFolder(in root: URL) throws -> String {
+        let folder = root.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try physicalTestDirectory(folder).path
+    }
+
     func testQueuedAdditionPromisesSelectedFilesOnceAndSaveToListPromisesNothing() async throws {
         for savesToList in [false, true] {
             var preferences = Preferences.defaultValue
@@ -550,23 +557,26 @@ final class PromisedDiskSpaceTests: XCTestCase {
             let active = record(.downloading, in: "/Disk/Elsewhere")
             let bundle = makeTestStoreBundle(engine: engine, torrents: [active], preferences: preferences)
             addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            let savePath = try makeDownloadFolder(in: bundle.rootURL)
             bundle.store.presentedModal = .addTorrentReview
             bundle.store.currentAddTorrentDraft = AddTorrentDraft(
                 source: AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/test.torrent"),
-                originalName: "Queued", infoHash: "queued-addition", suggestedSavePath: "/Disk/Downloads",
+                originalName: "Queued", infoHash: "queued-addition", suggestedSavePath: savePath,
                 alias: "", stopAfterDownload: false,
                 files: [AddTorrentFileOption(name: "A.bin", sizeBytes: 7 * gigabyte, fileIndex: 0, isSelected: true),
                         AddTorrentFileOption(name: "B.bin", sizeBytes: 3 * gigabyte, fileIndex: 1, isSelected: false)],
                 reviewState: .ready, errorState: nil)
             if savesToList { bundle.store.saveDraftToList() } else { bundle.store.confirmDraft() }
             let expected = savesToList ? 0 : 7 * gigabyte
-            let folders: Set<String> = ["/Disk/Downloads"]
+            let folders: Set<String> = [PromisedDiskSpace.folderKey(savePath)]
             // Synchronous check before the pending addition's Task can commit its record.
             XCTAssertEqual(bundle.store.promisedBytes(inFolders: folders, for: .additionReview), expected)
             XCTAssertEqual(bundle.store.promisedBytes(inFolders: folders, for: .activeTransfers), 0)
             let committed = await waitForCondition { bundle.store.torrents.count == 2 }
             XCTAssertTrue(committed)
             let added = try XCTUnwrap(bundle.store.torrents.first { $0.infoHash == "queued-addition" })
+            XCTAssertNil(added.errorState)
+            XCTAssertEqual(added.isSavedForLater, savesToList)
             XCTAssertEqual(added.isWaitingInDownloadQueue, !savesToList)
             XCTAssertEqual(bundle.store.promisedBytes(inFolders: folders, for: .additionReview), expected)
             XCTAssertEqual(bundle.store.promisedBytes(inFolders: folders, for: .activeTransfers), 0)
@@ -619,13 +629,15 @@ final class PromisedDiskSpaceTests: XCTestCase {
         addTeardownBlock {
             try? FileManager.default.removeItem(at: bundle.rootURL)
         }
+        let savePath = try makeDownloadFolder(in: bundle.rootURL)
+        let folders: Set<String> = [PromisedDiskSpace.folderKey(savePath)]
         await engine.setAddSuspended(true)
         bundle.store.presentedModal = .addTorrentReview
         bundle.store.currentAddTorrentDraft = AddTorrentDraft(
             source: AddTorrentSource(kind: .torrentFile, rawValue: "/tmp/test.torrent"),
             originalName: "New Torrent",
             infoHash: "new-info-hash",
-            suggestedSavePath: "/Disk/Downloads",
+            suggestedSavePath: savePath,
             alias: "",
             stopAfterDownload: false,
             files: [
@@ -638,15 +650,16 @@ final class PromisedDiskSpaceTests: XCTestCase {
 
         bundle.store.confirmDraft()
 
-        XCTAssertEqual(bundle.store.promisedDownloadFolders(for: .activeTransfers), ["/Disk/Downloads"])
-        XCTAssertEqual(bundle.store.promisedBytes(inFolders: ["/Disk/Downloads"], for: .activeTransfers), 7 * gigabyte)
+        XCTAssertEqual(bundle.store.promisedDownloadFolders(for: .activeTransfers), folders)
+        XCTAssertEqual(bundle.store.promisedBytes(inFolders: folders, for: .activeTransfers), 7 * gigabyte)
 
         await engine.setAddSuspended(false)
         let didAdd = await waitForCondition { bundle.store.torrents.count == 1 }
         XCTAssertTrue(didAdd)
         let added = try XCTUnwrap(bundle.store.torrents.first)
+        XCTAssertEqual(added.status, .downloading)
         XCTAssertEqual(
-            bundle.store.promisedBytes(inFolders: ["/Disk/Downloads"], for: .activeTransfers),
+            bundle.store.promisedBytes(inFolders: folders, for: .activeTransfers),
             PromisedDiskSpace.remainingBytes(of: added)
         )
     }

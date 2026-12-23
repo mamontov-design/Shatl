@@ -64,13 +64,22 @@ final class AutomaticQuitReceiptTests: XCTestCase {
     }
 
     @MainActor
+    private func makeRemovalBundle(engine: FakeTorrentEngine, notifier: SpyTorrentUserEventNotifier) throws -> TestStoreBundle {
+        // Both removal paths must start with a verifiable folder before one test replaces it.
+        let root = try physicalTestDirectory(FileManager.default.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        return makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                   userEventNotifier: notifier)
+    }
+
+    @MainActor
     func testIntermediateCompletionArrivesBeforeSelectionAndRemovalWithOrWithoutFiles() async throws {
         for enabled in [true, false] {
             for deleteFiles in [true, false] {
                 let engine = FakeTorrentEngine()
                 await engine.setInspectContents([.init(relativePath: "sample.bin", sizeBytes: 1, fileIndex: 0)])
                 let notifier = SpyTorrentUserEventNotifier()
-                let bundle = makeTestStoreBundle(engine: engine, userEventNotifier: notifier)
+                let bundle = try makeRemovalBundle(engine: engine, notifier: notifier)
                 defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
                 let store = bundle.store
                 let folder = bundle.rootURL.appendingPathComponent("first", isDirectory: true)
@@ -233,7 +242,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
         let engine = FakeTorrentEngine()
         await engine.setInspectContents([.init(relativePath: "sample.bin", sizeBytes: 1, fileIndex: 0)])
         let notifier = SpyTorrentUserEventNotifier()
-        let bundle = makeTestStoreBundle(engine: engine, userEventNotifier: notifier)
+        let bundle = try makeRemovalBundle(engine: engine, notifier: notifier)
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let store = bundle.store
         let folder = bundle.rootURL.appendingPathComponent("Removed", isDirectory: true)

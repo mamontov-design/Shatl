@@ -119,7 +119,7 @@ final class DownloadWorkflowTests: XCTestCase {
         try activateApplication()
         let chooseFile = app.buttons["Choose .torrent File…"].firstMatch
         XCTAssertTrue(chooseFile.waitForExistence(timeout: 30), "Пустой список должен предложить выбор .torrent-файла.")
-        let emptyList = app.staticTexts["Download list is empty"].firstMatch
+        let emptyList = app.staticTexts["Download List Is Empty"].firstMatch
         XCTAssertTrue(emptyList.exists)
         XCTAssertTrue(try records().isEmpty)
 

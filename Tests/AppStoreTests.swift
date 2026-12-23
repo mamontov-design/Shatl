@@ -4658,7 +4658,7 @@ final class AppStoreTests: XCTestCase {
             progress: 0.2
         )
 
-        let bundle = makeTestStoreBundle(engine: engine, torrents: [record])
+        let bundle = makeTestStoreBundle(engine: engine)
         addTeardownBlock {
             try? FileManager.default.removeItem(at: saveRoot)
             try? FileManager.default.removeItem(at: bundle.rootURL)
@@ -4667,6 +4667,8 @@ final class AppStoreTests: XCTestCase {
         let archiveURL = try await bundle.archiveStore.destinationURL(for: record.id)
         try Data("archive".utf8).write(to: archiveURL, options: .atomic)
         await bundle.bookmarkStore.saveBookmark(for: record.id, url: saveRoot)
+        let saved = await bundle.sessionStore.replaceAllRecordsForTesting(from: [record])
+        XCTAssertEqual(saved, .saved)
         await engine.setHandleActive(true, for: record.id)
         try FileManager.default.removeItem(at: saveRoot)
         await engine.enqueueActiveSnapshots([
@@ -4679,18 +4681,21 @@ final class AppStoreTests: XCTestCase {
             ),
         ])
 
+        // Deliver the engine reply after the startup disk check, independently of the poll timer.
+        let reply = try await engine.fetchActiveSnapshots()
+        XCTAssertEqual(reply.map(\.id), [record.id])
         bundle.store.bootstrapRuntimeState()
-
         let finishedBootstrap = await waitForCondition(timeoutNanoseconds: 2_500_000_000) {
-            !bundle.store.isRestoringSession
+            !bundle.store.isRestoringSession && bundle.store.torrentRecord(for: record.id) != nil
         }
         XCTAssertTrue(finishedBootstrap)
+        XCTAssertEqual(bundle.store.torrentRecord(for: record.id)?.persistentIssue?.kind, .savePathUnavailable)
 
-        let didApplyPersistentIssue = await waitForCondition(timeoutNanoseconds: 2_500_000_000) {
-            bundle.store.torrents.first?.persistentIssue?.kind == .savePathUnavailable
-        }
-        XCTAssertTrue(didApplyPersistentIssue)
-        XCTAssertEqual(bundle.store.torrents.first?.persistentIssue?.statusBeforeIssue, .downloading)
+        bundle.store.applySnapshotsForTesting(reply)
+        let updated = try XCTUnwrap(bundle.store.torrentRecord(for: record.id))
+        XCTAssertEqual(updated.persistentIssue?.kind, .savePathUnavailable)
+        XCTAssertEqual(updated.persistentIssue?.statusBeforeIssue, .downloading)
+        XCTAssertNil(updated.runtimeErrorState)
     }
 
     private struct DestinationFixture {

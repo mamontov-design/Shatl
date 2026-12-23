@@ -105,7 +105,8 @@ final class UsageRetirementTests: XCTestCase {
 
     func testOnlyARecognizedRecordInTheLockedProfileCanBeRemoved() throws {
         let manager = FileManager.default
-        let root = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let root = try physicalTestDirectory(manager.temporaryDirectory)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let folder = root.appendingPathComponent("Telemetry")
         let state = folder.appendingPathComponent(LegacyUsageFiles.Item.state.rawValue)
@@ -122,6 +123,7 @@ final class UsageRetirementTests: XCTestCase {
             XCTFail("Fixture lock unavailable")
             return
         }
+        XCTAssertTrue(lock.stillOwns(root))
         XCTAssertEqual(LegacyUsageFiles.retire(in: root, lock: lock)[.state], .absent)
         XCTAssertFalse(manager.fileExists(atPath: folder.path))
         try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
