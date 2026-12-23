@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Combine
+import SwiftUI
 import XCTest
 @testable import Shatl
 
@@ -741,7 +742,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         await store.waitForDownloadQueueForTesting()
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
         store.preferences.isDownloadTasterDiagnosticsLoggingEnabled = true
-        await drivePeerlessProbe(store, records: records)
+        try await drivePeerlessProbe(store, records: records)
         store.preferences.isDownloadTasterDiagnosticsLoggingEnabled = false
         store.observeDownloadTasterForTesting([transfer(records[0], rate: 0, seconds: 30)], at: 30)
         journal.flushForTests()
@@ -777,7 +778,7 @@ final class DownloadQueueStoreTests: XCTestCase {
     /// The active download approaches completion after the waiting candidate starts.
     /// This returns the candidate to its original queue rank without user interaction.
     private func drivePeerlessProbe(_ store: AppStore, records: [TorrentRecord],
-                                   afterTick: () -> Void = {}) async {
+                                   afterTick: () async throws -> Void = {}) async rethrows {
         for t in 0...28 {
             var main = transfer(records[0], rate: 600_000, seconds: t)
             if t > 20 { main.tasterSample?.selectedRemainingBytes = 60_000_000 }
@@ -790,7 +791,7 @@ final class DownloadQueueStoreTests: XCTestCase {
             }
             store.observeDownloadTasterForTesting(inputs, at: Double(t))
             await store.waitForDownloadQueueForTesting()
-            afterTick()
+            try await afterTick()
         }
     }
 
@@ -840,6 +841,92 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(windowUpdates, 0)
     }
 
+    func testMountedProbeAdmissionAndReturnToQueue() async throws {
+        let (bundle, _, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        let candidate = try XCTUnwrap(store.torrentRowPresentationModel(for: records[1].id))
+        let other = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+        let cards = VStack {
+            ForEach([candidate, other]) { model in
+                PerformanceBenchTests.mountedCard(model)
+            }
+        }
+        let previous = PerformanceBenchRecorder.current
+        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: true)
+        var events: [UUID: [PerformanceBenchRecorder.CardPart]] = [:]
+        recorder.onCardPart = { events[$0, default: []].append($1) }
+        PerformanceBenchRecorder.current = recorder
+        let host = NSHostingView(rootView: cards.frame(width: 420))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 360),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.contentView = host
+        defer {
+            recorder.onCardPart = nil
+            PerformanceBenchRecorder.current = previous
+            window.close()
+        }
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(400))
+        host.layoutSubtreeIfNeeded()
+        for source in [candidate, other] { XCTAssertTrue(events[source.id]?.contains(.card) == true) }
+        events.removeAll()
+
+        let queued = candidate.state.statusTitle
+        // Admission locks commands and can make the expand button available.
+        // The slide itself must not add a root evaluation.
+        var previousRow = candidate.state
+        var structuralChanges = 0
+        let changes = candidate.$state.sink { row in
+            if row.canRemoveFromList != previousRow.canRemoveFromList
+                || row.canToggleRunningState != previousRow.canToggleRunningState
+                || row.canExpand != previousRow.canExpand {
+                structuralChanges += 1
+            }
+            previousRow = row
+        }
+        defer { changes.cancel() }
+        var analyzing = false
+        var phases: [Bool] = []
+        try await drivePeerlessProbe(store, records: records) {
+            guard candidate.state.showsSpeedProbe != analyzing else { return }
+            analyzing = candidate.state.showsSpeedProbe
+            phases.append(analyzing)
+            try await Task.sleep(for: .milliseconds(1_200))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(candidate.state.statusTitle, queued)
+            XCTAssertEqual(candidate.state.behavior.isVisible, analyzing)
+            XCTAssertNil(events[other.id])
+            let parts = events[candidate.id] ?? []
+            XCTAssertTrue(parts.contains(.header))
+            if analyzing { XCTAssertTrue(parts.contains(.behavior)) }
+            let roots = parts.filter { $0 == .card }.count
+            XCTAssertLessThanOrEqual(roots, structuralChanges, "\(parts)")
+            XCTAssertLessThanOrEqual(parts.filter { $0 == .menu }.count, roots)
+            structuralChanges = 0
+            events.removeAll()
+        }
+        XCTAssertEqual(phases, [true, false])
+        XCTAssertNil(events[other.id])
+    }
+
+    func testProbeLockUpdatesSharedActionsOnSelectedNeighbor() async throws {
+        let (bundle, _, records) = try await fixture(active: 1, waiting: 1)
+        let store = bundle.store
+        store.setDownloadQueueLimit(1)
+        await store.waitForDownloadQueueForTesting()
+        store.selectAllTorrents(visibleTorrentIDs: records.map(\.id))
+        let neighbor = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+        var enabled: [Bool] = []
+        let commands = neighbor.$state.map(\.canRemoveWithFiles).removeDuplicates().sink { enabled.append($0) }
+        defer { commands.cancel() }
+        try await drivePeerlessProbe(store, records: records)
+        XCTAssertEqual(Array(enabled.prefix(3)), [true, false, true])
+    }
+
     func testSelectedProbePublishesToolbarAvailabilityDuringAdmission() async throws {
         let (bundle, engine, records) = try await fixture(active: 1, waiting: 1)
         let store = bundle.store
@@ -852,8 +939,18 @@ final class DownloadQueueStoreTests: XCTestCase {
         await engine.setRestoreDelay(nanoseconds: 350_000_000)
 
         var publications = 0
-        let observation = store.objectWillChange.sink { _ in publications += 1 }
-        defer { observation.cancel() }
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: candidate))
+        var before = store.recordRowInputEvaluationCountForTesting
+        var checks: [Int] = []
+        let observation = store.objectWillChange.sink { _ in
+            publications += 1
+            before = store.recordRowInputEvaluationCountForTesting
+        }
+        // willSet publishes the toolbar change just before didSet refreshes the locked row.
+        let commands = row.$state.map(\.canRemoveFromList).removeDuplicates().dropFirst().sink { _ in
+            checks.append(store.recordRowInputEvaluationCountForTesting - before)
+        }
+        defer { observation.cancel(); commands.cancel() }
         let admission = Task {
             for second in 0...20 {
                 store.observeDownloadTasterForTesting([transfer(records[0], rate: 600_000, seconds: second)], at: Double(second))
@@ -876,6 +973,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         let durable = try XCTUnwrap(saved?.torrents.first { $0.torrentID == candidate })
         XCTAssertEqual(durable.downloadTasterOrder ?? durable.downloadQueueOrder, records[1].downloadQueueOrder)
         await admission.value
+        XCTAssertEqual(checks, [1, 1], "Locking and unlocking a probe should each check one row")
         XCTAssertEqual(store.torrentRecord(for: candidate)?.downloadTasterOrder, records[1].downloadQueueOrder)
         XCTAssertEqual(store.selectedTorrentID, candidate)
         XCTAssertTrue(store.isToolbarRemoveEnabled)

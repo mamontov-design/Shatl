@@ -1028,9 +1028,15 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   `TorrentListView` in its overlay. In `AppStore`, refresh just the affected
   row when its probe-preparation or departing-badge flag changes. When a
   running probe becomes an ordinary download, clearing only its probe rank
-  and extra-slot flag also refreshes that row. During disable, locking or
-  unlocking its actions also updates its selected group, whose menus share
-  those actions. Clearing the disabled probe's in-memory state needs no row
+  and extra-slot flag also refreshes that row. During probe admission and
+  retirement on disable, locking or unlocking actions refreshes just the
+  candidate and any other members of its selected group, whose menus share
+  those actions. Keep the admission scope synchronous. Validation, engine
+  callbacks and changes to shared inputs must retain their own refresh paths.
+  Check the slide alone in `testCardUpdateMatrix` and the queue sequence in
+  `testMountedProbeAdmissionAndReturnToQueue`. The latter also changes commands
+  and expand-button availability, so its root count can differ from the slide alone.
+  Clearing the disabled probe's in-memory state needs no row
   refresh. When the only preference change disables the queue and Start Now
   is hidden, Settings observes the saved value directly. Refresh the active,
   starting and departing probe rows by ID and use their cached list positions

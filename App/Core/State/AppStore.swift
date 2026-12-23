@@ -939,6 +939,8 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         return finish
     }
 
+    // Only set during the synchronous lock mutation, never across an engine await.
+    private var changingProbeLockID: UUID?
     private(set) var transitioningTorrentIDs: Set<UUID> = [] {
         willSet {
             // Row menus observe their own model. The toolbar and commands act on the selection.
@@ -954,9 +956,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             automaticRemovalCoordinator.transitionsChanged(changed)
             scheduleDeferredUpdates()
             releaseQuitDrainIfReady()
-            if !preferences.downloadQueueEnabled, changed.count == 1,
-               let id = changed.first, adaptiveInitial[id] != nil {
-                // Retiring a probe locks its own actions and those shared by its selection.
+            if changed.count == 1, let id = changed.first,
+               changingProbeLockID == id || (!preferences.downloadQueueEnabled && adaptiveInitial[id] != nil) {
+                // Admitting or retiring a probe locks its own actions and those shared by its selection.
                 refreshTorrentPresentations(for: id, includingSelectedGroup: true)
             } else {
                 refreshTorrentPresentations()
@@ -9210,8 +9212,15 @@ extension AppStore {
             }
         }
         var waitingForClose = false
-        guard transitioningTorrentIDs.insert(id).inserted else { return false }
         let isProbe = adaptive != nil || parallel != nil || probeIncumbent != nil
+        func setAdmissionLock(_ locked: Bool) {
+            changingProbeLockID = isProbe ? id : nil
+            defer { changingProbeLockID = nil }
+            if locked { transitioningTorrentIDs.insert(id) }
+            else { transitioningTorrentIDs.remove(id) }
+        }
+        guard !transitioningTorrentIDs.contains(id) else { return false }
+        setAdmissionLock(true)
         if isProbe {
             startingAnalysisIDs.insert(id)
             refreshTorrentPresentations(for: id)
@@ -9222,7 +9231,7 @@ extension AppStore {
                 refreshTorrentPresentations(for: id)
             }
             if manual && !waitingForClose && requestedQueueOverride == id { requestedQueueOverride = nil }
-            transitioningTorrentIDs.remove(id)
+            setAdmissionLock(false)
         }
         let generation = tasterGeneration
         guard let record = await verifiedSelectionForAction(record) else {

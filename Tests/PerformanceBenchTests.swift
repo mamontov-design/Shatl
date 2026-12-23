@@ -385,6 +385,15 @@ final class PerformanceBenchTests: XCTestCase {
 
     /// Exercise the same observer and view hierarchy as the list. Changes in
     /// the layout signature alone cannot tell us which bodies were evaluated.
+    static func mountedCard(_ model: TorrentRowPresentationModel) -> some View {
+        TorrentRowPresentationObserver(model: model) { row, updates in
+            TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
+                            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
+                            onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
+                .equatable()
+        }
+    }
+
     func testCardUpdateMatrix() async throws {
         let bench = PerformanceBenchEnvironment(environment: [:])
         bench.reset(population: .init(count: 5), scenario: .dynamic)
@@ -405,16 +414,11 @@ final class PerformanceBenchTests: XCTestCase {
         var frameChanges = 0
         let cards = VStack {
             ForEach([model, other]) { source in
-                TorrentRowPresentationObserver(model: source) { row, updates in
-                    TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
-                                    onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
-                                    onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
-                        .equatable()
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
-                            frames[source.id] = rect
-                            frameChanges += 1
-                        }
-                }
+                Self.mountedCard(source)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                        frames[source.id] = rect
+                        frameChanges += 1
+                    }
             }
         }
         typealias Part = PerformanceBenchRecorder.CardPart
@@ -457,10 +461,18 @@ final class PerformanceBenchTests: XCTestCase {
             events.removeAll()
             recorder.counts = .init()
             frameChanges = 0
+            let movesBadge = model.state.showsBehaviorBadge != next.showsBehaviorBadge
             model.update(state: next)
-            try await Task.sleep(for: .milliseconds(160))
+            // Cover the 480 ms slide, including removal of the outgoing view.
+            try await Task.sleep(for: .milliseconds(movesBadge ? 1_200 : 160))
             host.layoutSubtreeIfNeeded()
             let observed = events[id] ?? []
+            if movesBadge {
+                for part in expected + allowed {
+                    XCTAssertLessThanOrEqual(observed.filter { $0 == part }.count, 1,
+                                             "\(name) repeated \(part): \(observed)", file: file, line: line)
+                }
+            }
             XCTAssertEqual(frameChanges, 0, "\(name) moved a card", file: file, line: line)
             XCTAssertNil(events[other.id], "\(name) touched the neighbor", file: file, line: line)
             for part in expected {
@@ -604,12 +616,7 @@ final class PerformanceBenchTests: XCTestCase {
         bench.reset(population: .init(count: 5), scenario: .dynamic)
         let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
         let model = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id))
-        let card = TorrentRowPresentationObserver(model: model) { row, updates in
-            TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
-                            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
-                            onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
-                .equatable()
-        }
+        let card = Self.mountedCard(model)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 160),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
