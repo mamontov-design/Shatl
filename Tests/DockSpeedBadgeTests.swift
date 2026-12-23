@@ -394,8 +394,8 @@ final class DockSpeedBadgeTests: XCTestCase {
         let value = DockSpeedBadgeValue(number: "8", unit: "Г")
         let state = DockSpeedBadgeState(download: value, upload: .init(number: "550", unit: "К"))
         let rects = DockSpeedBadgeLayout.plateRects(for: state)
-        XCTAssertEqual(rects.upload, NSRect(x: 0, y: 37, width: 120, height: 40))
-        XCTAssertEqual(rects.download, NSRect(x: 0, y: 79, width: 120, height: 40))
+        XCTAssertEqual(rects.upload, NSRect(x: 0, y: 33, width: 116, height: 40))
+        XCTAssertEqual(rects.download, NSRect(x: 0, y: 75, width: 116, height: 40))
         XCTAssertEqual(DockSpeedBadgeLayout.plateRects(for: .init(upload: value)).upload, rects.download)
 
         let view = DockSpeedBadgeView(frame: NSRect(x: 0, y: 0, width: 128, height: 128))
