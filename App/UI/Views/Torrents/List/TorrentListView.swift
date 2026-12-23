@@ -69,9 +69,10 @@ struct TorrentListView: View {
 
                     ForEach(ids, id: \.self) { torrentID in
                         if let rowModel = store.torrentRowPresentationModel(for: torrentID) {
-                            TorrentRowPresentationObserver(model: rowModel) { row in
+                            TorrentRowPresentationObserver(model: rowModel) { row, updates in
                                 TorrentCardView(
                                     row: row,
+                                    updates: updates,
                                     foldedDownloadSpeed: rowModel.foldedDownloadSpeed,
                                     resolvePrimaryLocation: {
                                         await store.primaryLocation(for: torrentID)
@@ -442,33 +443,158 @@ private struct ExpandingCardFrameReader: View {
     }
 }
 
-struct TorrentRowPresentationObserver<Content: View>: View {
-    @ObservedObject var model: TorrentRowPresentationModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var displayedState: TorrentRowState
-    let content: (TorrentRowState) -> Content
+/// One displayed snapshot per mounted row, advanced inside the observer's
+/// transaction. The root reads layout only. All other reads belong to the
+/// fragment that draws the value, including updates while motion is paused.
+@Observable
+final class TorrentCardUpdates {
+    // The publisher replays its current value on subscription. Skip that
+    // replay before reading any observable fields during view installation.
+    @ObservationIgnored private(set) var latest: TorrentRowState
+    private(set) var layout: TorrentRowState
+    private(set) var title: String
+    private(set) var statusTitle: String
+    private(set) var status: TorrentStatus
+    private(set) var selected: Bool
+    private(set) var selectionNumber: Int?
+    private(set) var behavior: TorrentBehaviorPresentation
+    private(set) var holdsBadge: Bool
+    private(set) var percent: Int
+    private(set) var bar: Double
+    private(set) var probing: Bool
+    private(set) var compact: CompactTransferMetricSet?
+    private(set) var expanded: ExpandedMetricGroupsPresentation?
+    let readings = MetricReadings()
 
-    init(model: TorrentRowPresentationModel, @ViewBuilder content: @escaping (TorrentRowState) -> Content) {
+    init(_ row: TorrentRowState) {
+        latest = row
+        layout = row
+        title = row.title
+        statusTitle = row.statusTitle
+        status = row.status
+        selected = row.isSelected
+        selectionNumber = row.selectionNumber
+        behavior = row.behavior
+        holdsBadge = row.holdsDepartingAnalysisBadge
+        percent = row.progressPercent
+        bar = row.displayedBarProgress
+        probing = row.showsSpeedProbe
+        compact = row.compactTransferMetricSet
+        expanded = row.expandedMetricGroups
+        // Construction can run under the parent's Observation tracking.
+        // Read the input, never the newly installed observable properties.
+        readings.update(row.compactTransferMetricSet, row.expandedMetricGroups)
+    }
+
+    func apply(_ next: TorrentRowState) {
+        latest = next
+        // Fail closed for new fields. Only explicitly routed changes can
+        // bypass the root. A finished card or a different command is structural.
+        var projected = layout
+        projected.title = next.title
+        projected.statusTitle = next.statusTitle
+        projected.status = next.status
+        projected.isSelected = next.isSelected
+        projected.selectionNumber = next.selectionNumber
+        projected.behavior = next.behavior
+        projected.holdsDepartingAnalysisBadge = next.holdsDepartingAnalysisBadge
+        projected.progressPercent = next.progressPercent
+        projected.progressBarStep = next.progressBarStep
+        projected.showsSpeedProbe = next.showsSpeedProbe
+        projected.compactTransferMetricSet = next.compactTransferMetricSet
+        projected.expandedMetricGroups = next.expandedMetricGroups
+        if projected != next || layout.usesFinishedLayout != next.usesFinishedLayout
+            || layout.startsOnToggle != next.startsOnToggle
+            || (layout.expandedMetricGroups == nil) != (next.expandedMetricGroups == nil) {
+            layout = next
+        }
+        title = next.title
+        statusTitle = next.statusTitle
+        status = next.status
+        selected = next.isSelected
+        selectionNumber = next.selectionNumber
+        behavior = next.behavior
+        holdsBadge = next.holdsDepartingAnalysisBadge
+        percent = next.progressPercent
+        bar = next.displayedBarProgress
+        probing = next.showsSpeedProbe
+
+        // Keep the plate stable for digit changes of equal width. Its cells
+        // observe the readings directly, even after an intervening resize.
+        let transfer = next.compactTransferMetricSet
+        let groups = next.expandedMetricGroups
+        readings.update(transfer, groups)
+        #if DEBUG
+        // The diagnostic modifier records actual item values with onChange.
+        if next.enablesMetricAnimationDiagnostics {
+            compact = transfer
+            expanded = groups
+            return
+        }
+        #endif
+        var plate = transfer
+        if let previous = compact, let transfer {
+            plate?.items = Self.templates(previous.items, transfer.items)
+        }
+        compact = plate
+        var details = groups
+        if let previous = expanded, var nextGroups = groups {
+            for index in nextGroups.dynamicGroups.indices where previous.dynamicGroups.indices.contains(index) {
+                let group = nextGroups.dynamicGroups[index]
+                let old = previous.dynamicGroups[index]
+                if old.id == group.id {
+                    nextGroups.dynamicGroups[index].items = Self.templates(old.items, group.items)
+                }
+            }
+            nextGroups.sizeGroup.items = Self.templates(previous.sizeGroup.items, nextGroups.sizeGroup.items)
+            details = nextGroups
+        }
+        expanded = details
+    }
+
+    // Do not replace an unchanged sibling's template when another cell
+    // changes width. Its displayed number may have advanced independently.
+    private static func templates(_ previous: [MetricItemPresentation],
+                                  _ next: [MetricItemPresentation]) -> [MetricItemPresentation] {
+        var result = next
+        for index in next.indices where previous.indices.contains(index) {
+            let old = previous[index], new = next[index]
+            if old != new, old.usesAccentIcon == new.usesAccentIcon,
+               old.widthAnimationSignature == new.widthAnimationSignature {
+                result[index] = old
+            }
+        }
+        return result
+    }
+}
+
+struct TorrentRowPresentationObserver<Content: View>: View {
+    let model: TorrentRowPresentationModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var updates: TorrentCardUpdates
+    let content: (TorrentRowState, TorrentCardUpdates) -> Content
+
+    init(model: TorrentRowPresentationModel, @ViewBuilder content: @escaping (TorrentRowState, TorrentCardUpdates) -> Content) {
         self.model = model
         self.content = content
-        _displayedState = State(initialValue: model.state)
+        _updates = State(initialValue: TorrentCardUpdates(model.state))
     }
 
     var body: some View {
-        content(displayedState)
+        content(updates.layout, updates)
             .onReceive(model.$state) { next in
-                guard displayedState != next else { return }
+                guard updates.latest != next else { return }
                 if model.publishingWithoutMotion {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
-                    withTransaction(transaction) { displayedState = next }
+                    withTransaction(transaction) { updates.apply(next) }
                     return
                 }
                 #if DEBUG
                 if model.publishingResumeOptions != .normal {
                     var transaction = Transaction()
                     transaction.benchResumeOptions = model.publishingResumeOptions
-                    withTransaction(transaction) { displayedState = next }
+                    withTransaction(transaction) { updates.apply(next) }
                     return
                 }
                 #endif
@@ -476,14 +602,14 @@ struct TorrentRowPresentationObserver<Content: View>: View {
                 // expanded content or error block: siblings move with its height.
                 // Published snapshots need their own transaction even when the
                 // original click transaction has already ended.
-                let errorChanged = (displayedState.errorState != nil) != (next.errorState != nil)
-                if displayedState.isExpanded != next.isExpanded || errorChanged {
+                let errorChanged = (updates.latest.errorState != nil) != (next.errorState != nil)
+                if updates.latest.isExpanded != next.isExpanded || errorChanged {
                     let animation = errorChanged ? Motion.cardErrorLayout : Motion.cardLayout
                     withAnimation(reduceMotion ? nil : animation) {
-                        displayedState = next
+                        updates.apply(next)
                     }
                 } else {
-                    displayedState = next
+                    updates.apply(next)
                 }
             }
     }

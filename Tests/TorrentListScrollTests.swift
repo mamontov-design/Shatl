@@ -258,7 +258,7 @@ final class TorrentListScrollFollowTests: XCTestCase {
         defer { list.window.close() }
         let model = try XCTUnwrap(list.store.torrentRowPresentationModel(for: list.records[1].id))
         var transactions: [(Bool, Bool)] = []
-        let host = NSHostingView(rootView: TorrentRowPresentationObserver(model: model) { row in
+        let host = NSHostingView(rootView: TorrentRowPresentationObserver(model: model) { row, _ in
             Text(row.isExpanded ? "Expanded" : "Collapsed")
                 .transaction { transactions.append((row.isExpanded, $0.animation != nil)) }
         })

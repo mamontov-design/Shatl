@@ -501,11 +501,6 @@ struct StatusBadgePalette {
         outline: nil,
         text: Colors.statusTextBehaviorDefault
     )
-    static let probeIdle = Self(
-        fill: downloadingStalled.fill,
-        outline: Tone(rest: Colors.Extra.behaviorHighlightDefault, hover: Colors.Extra.behaviorHighlightHover),
-        text: behavior.text
-    )
     static let downloading = Self(
         fill: Tone(rest: Colors.statusBadgeDownloadingDefault, hover: Colors.statusBadgeDownloadingHover),
         outline: nil,

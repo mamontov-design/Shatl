@@ -15,7 +15,7 @@ final class StatusBadgePaletteTests: XCTestCase {
     func testOnlyWorkingStatusesAreFilled() {
         let filled: [StatusBadgePalette] = [.downloading, .seeding, .behavior, .monochromaticFilled]
         let outlined: [StatusBadgePalette] = [
-            .downloadingStalled, .probeIdle, .saved, .paused, .seedingStalled, .completed, .error,
+            .downloadingStalled, .saved, .paused, .seedingStalled, .completed, .error,
             .monochromaticStalled, .monochromaticSaved, .monochromaticError,
         ]
 
@@ -40,7 +40,7 @@ final class StatusBadgePaletteTests: XCTestCase {
         )
     }
 
-    func testProbeAndPendingRemovalShareBehaviorTonesWithoutRecoloringOrdinaryDownloads() throws {
+    func testPendingRemovalKeepsBehaviorTonesWithoutRecoloringOrdinaryDownloads() throws {
         let record = makeTestRecord(status: .downloading)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
@@ -51,79 +51,79 @@ final class StatusBadgePaletteTests: XCTestCase {
         }
         row.usesMonochromeAppearance = false
         XCTAssertEqual(palette().fill.rest, Colors.statusBadgeDownloadingDefault)
-        row.isWaitingInDownloadQueue = true
-        XCTAssertNotNil(palette().outline)
-        for removal in [false, true] {
-            row.status = removal ? .completed : .downloading
-            row.isWaitingInDownloadQueue = !removal
-            row.showsSpeedProbe = !removal
-            row.isAutomaticRemovalPending = removal
-            row.compactTransferMetricSet = removal ? nil : TorrentPresentation.compactTransferMetricSet(
-                for: ShownDownload(bytesPerSecond: 1, etaSeconds: nil),
-                mode: row.metricsMode, localeOverride: row.localeOverride
-            )
-            let active = palette()
-            XCTAssertNil(active.outline)
-            XCTAssertEqual(active.fill.rest, Colors.statusBadgeBehaviorDefault)
-            XCTAssertEqual(active.fill.hover, Colors.statusBadgeBehaviorHover)
-            XCTAssertEqual(active.text, Colors.statusTextBehaviorDefault)
-            XCTAssertEqual(palette(system: true).fill.rest, StatusBadgePalette.monochromaticFilled.fill.rest)
-            row.usesMonochromeAppearance = true
-            XCTAssertEqual(palette().text, StatusBadgePalette.monochromaticFilled.text)
-            row.usesMonochromeAppearance = false
-        }
+
+        row.status = .completed
+        row.isAutomaticRemovalPending = true
+        let removing = palette()
+        XCTAssertNil(removing.outline)
+        XCTAssertEqual(removing.fill.rest, Colors.statusBadgeBehaviorDefault)
+        XCTAssertEqual(removing.fill.hover, Colors.statusBadgeBehaviorHover)
+        XCTAssertEqual(removing.text, Colors.statusTextBehaviorDefault)
+        XCTAssertEqual(palette(system: true).fill.rest, StatusBadgePalette.monochromaticFilled.fill.rest)
+        row.usesMonochromeAppearance = true
+        XCTAssertEqual(palette().text, StatusBadgePalette.monochromaticFilled.text)
+
+        row.usesMonochromeAppearance = false
         row.isAutomaticRemovalPending = false
         XCTAssertNotNil(palette().outline)
         row.status = .error
         XCTAssertEqual(palette(system: true).outline?.rest, Colors.statusBadgeOutlineErrorDefault)
     }
 
+    private func assertSamePalette(_ actual: StatusBadgePalette, _ expected: StatusBadgePalette) {
+        XCTAssertEqual(actual.fill.rest, expected.fill.rest)
+        XCTAssertEqual(actual.fill.hover, expected.fill.hover)
+        XCTAssertEqual(actual.outline?.rest, expected.outline?.rest)
+        XCTAssertEqual(actual.outline?.hover, expected.outline?.hover)
+        XCTAssertEqual(actual.text, expected.text)
+    }
+
     func testProbeBadgeTracksPositiveSpeedWithoutChangingTheWaitingTitle() throws {
-        let record = makeTestRecord(status: .stopped)
+        var record = makeTestRecord(status: .stopped, progress: 0.42)
+        record.downloadQueueOrder = 1
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
-        row.isWaitingInDownloadQueue = true
-        let waitingKey = makeCard(row).statusPresentationKey
+        let queued = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        XCTAssertTrue(queued.isWaitingInDownloadQueue)
+        XCTAssertEqual(queued.statusTitle, L10n.string("torrent.status.queued", localeOverride: queued.localeOverride))
+        XCTAssertEqual(makeCard(queued).statusPresentationKey, "queued")
+
         for (monochrome, system) in [(false, false), (true, false), (false, true), (true, true)] {
+            var row = queued
             row.usesMonochromeAppearance = monochrome
-            row.showsSpeedProbe = false
             let waiting = makeCard(row).badgePalette(usesSystemAccent: system)
             let ordinary: StatusBadgePalette = monochrome ? .monochromaticStalled : .downloadingStalled
-            XCTAssertEqual(waiting.outline?.rest, ordinary.outline?.rest)
-            XCTAssertEqual(waiting.text, ordinary.text)
+            assertSamePalette(waiting, ordinary)
 
+            // An active probe keeps the waiting badge even when the runtime
+            // status changes before the queue flag reaches the row.
             row.showsSpeedProbe = true
             for mode in [MetricsPresentationMode.simplified, .detailed] {
-                // The store omits the speed at zero. A placeholder carrying
-                // an explicit zero must not accidentally light the badge either.
-                for speed: Int64? in [nil, 1, 0, nil] {
-                    row.compactTransferMetricSet = speed.map {
-                        TorrentPresentation.compactTransferMetricSet(
-                            for: ShownDownload(bytesPerSecond: $0, etaSeconds: nil),
-                            mode: mode, localeOverride: row.localeOverride
-                        )
-                    }
-                    let transferring = (speed ?? 0) > 0
-                    if transferring { XCTAssertEqual(row.compactTransferMetricSet?.items.first?.numericValue, 1) }
-                    let card = makeCard(row)
-                    XCTAssertEqual(card.statusPresentationKey, waitingKey)
-                    let palette = card.badgePalette(usesSystemAccent: system)
-                    let neutral = monochrome || system
-                    let expected: StatusBadgePalette = transferring
-                        ? (neutral ? .monochromaticFilled : .behavior)
-                        : (neutral ? .monochromaticStalled : .probeIdle)
-                    XCTAssertEqual(palette.fill.rest, expected.fill.rest)
-                    XCTAssertEqual(palette.fill.hover, expected.fill.hover)
-                    XCTAssertEqual(palette.outline?.rest, expected.outline?.rest)
-                    XCTAssertEqual(palette.outline?.hover, expected.outline?.hover)
-                    XCTAssertEqual(palette.text, neutral ? Colors.statusTextMonochromaticDefault : Colors.statusTextBehaviorDefault)
-                    if !transferring && !neutral {
-                        XCTAssertEqual(palette.outline?.rest, Colors.Extra.behaviorHighlightDefault)
-                        XCTAssertEqual(palette.outline?.hover, Colors.Extra.behaviorHighlightHover)
+                row.metricsMode = mode
+                for inQueue in [true, false] {
+                    row.isWaitingInDownloadQueue = inQueue
+                    row.status = inQueue ? .stopped : .downloading
+                    for speed: Int64? in [nil, 1, 524_288, 0, nil] {
+                        row.compactTransferMetricSet = speed.map {
+                            TorrentPresentation.compactTransferMetricSet(
+                                for: ShownDownload(bytesPerSecond: $0, etaSeconds: nil),
+                                mode: mode, localeOverride: row.localeOverride
+                            )
+                        }
+                        if let speed, speed > 0 {
+                            XCTAssertEqual(row.compactTransferMetricSet?.items.first?.numericValue, Double(speed))
+                        }
+                        let card = makeCard(row)
+                        XCTAssertEqual(card.statusPresentationKey, "queued")
+                        assertSamePalette(card.badgePalette(usesSystemAccent: system), waiting)
                     }
                 }
             }
+
+            row.showsSpeedProbe = false
+            row.isWaitingInDownloadQueue = false
+            row.status = .downloading
+            XCTAssertNil(makeCard(row).badgePalette(usesSystemAccent: system).outline)
         }
     }
 

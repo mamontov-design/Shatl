@@ -122,7 +122,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
   Probe speed stays neutral in every appearance. Use `Colors.metricOutline`
   for the border and `Colors.typographyTertiary` for both number and unit.
-  Only the behavior and status badges carry the Behavior palette during a probe.
+  Only the Behavior badge beside the name uses the Behavior palette during a probe.
   The status title below the progress bar occupies a fixed 150 pt slot. The
   Settings and onboarding demos use 96 pt for their single localized downloading
   status, leaving room for the speed/ETA set inside the narrower preview card.
@@ -138,21 +138,33 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   cannot squeeze out the percentage. Do not clear the Text's animation
   transaction: contentTransition(.identity) keeps the letters immediate while
   preserving the animated movement following the badge.
-  Queue waiting and analysis keep square.and.arrow.down.fill, like downloading,
-  avoiding symbol replacement between these presentations. The waiting
-  badge has a purple outline. Starting a probe turns the outline, symbol
-  and text teal. Fill the badge only while the current probe reports a
-  positive download rate. Read the existing numeric download-speed metric
-  supplied by AppStore before rounding. The grace period used by ordinary
-  transfers does not apply. Keep the queued title throughout the probe.
+  Waiting and analysis share the queued title, square.and.arrow.down.fill
+  and an unfilled badge with a purple outline (grey in monochrome). Use this presentation
+  for the whole probe, even when the runtime queue flag changes. Keep the
+  percentage live. Only the speed plate depends on the probe rate. Driving
+  a second animated badge background from that rate used to recompute
+  the whole card when the speed appeared or disappeared.
   A new card first appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
   so sibling cards move with the changing height; the initial state is unanimated.
-  A probe uses the Behavior palette. Monochrome and system accent use
-  neutral probe tones with the same outline and fill distinction. Pending
-  removal keeps its filled badge. Real errors stay red.
+  Pending removal keeps its filled status badge in the Behavior palette,
+  neutral in monochrome or with the system accent. Real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
+
+- The conductor delivers one row snapshot. `TorrentRowPresentationObserver`
+  applies it in one transaction. `TorrentCardUpdates` keeps layout stable for
+  local changes. Read changing values inside the child body that draws them.
+  A computed property called by the card's own body subscribes the whole card.
+  The bar observes its displayed step. With the 2% step, 1 → 2 updates both
+  the badge and the bar, while 2 → 3 updates just the percentage.
+  Metric IDs are unique within a card, including the expanded groups.
+  `MetricReadings` delivers equal-width numbers to the individual cells.
+  Keep width, icon and unit changes on the plate's resize path. Preserve
+  the full row update for structural changes such as expansion or an error.
+  Extend [the mounted-card matrix](../../Tests/PerformanceBenchTests.swift)
+  when adding a dependency. Check actual component evaluations and geometry
+  alongside the row cache and width signature tests.
 
 - Status badges (`StatusBadgePalette`): the card's badge, on one line
   too, the demo cards and the monochrome appearance. The symbol occupies
@@ -162,8 +174,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   descriptions. A resting pointer (80 ms) or selection highlights the
   background and stroke. Render one live foreground for text and symbol.
   Hover must leave the color and antialiased edges of both intact, including
-  during a status change. `TorrentStatusBadgeOverlay` drives independent
-  background fades for probe activity and hover under one 8 pt clip.
+  during a status change. `TorrentStatusBadgeOverlay` fades the hover
+  and selection background under the same 8 pt clip as the resting badge.
   Use cardState (200 ms) for opacity and progressGroupResize (320 ms) for
   width. Keep the current percentage visible during the transition. Release
   the fading background only when its exit ID still matches.

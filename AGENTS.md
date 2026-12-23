@@ -132,6 +132,10 @@ focused test first, then the full suite.
 - Endless motion must pause while hidden; closing a window need not destroy it.
 - Preserve targeted row updates and event order. A structural refactor must not
   add broad store notifications, per-row list scans or new owners of shared state.
+- Keep changes local within a card as well. Extend
+  `PerformanceBenchTests.testCardUpdateMatrix` for new dynamic elements.
+  Check the changed value, the independent parts that stayed idle and the
+  adjacent row. Equal widths alone do not prove that bodies stayed idle.
 
 ## What shows what
 

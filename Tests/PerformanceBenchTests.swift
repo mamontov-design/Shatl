@@ -383,13 +383,229 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertEqual(transaction.animation, Motion.speedMetricColor)
     }
 
+    /// Exercise the same observer and view hierarchy as the list. Changes in
+    /// the layout signature alone cannot tell us which bodies were evaluated.
+    func testCardUpdateMatrix() async throws {
+        let bench = PerformanceBenchEnvironment(environment: [:])
+        bench.reset(population: .init(count: 5), scenario: .dynamic)
+        let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
+        var initial = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id)?.state)
+        initial.progressPercent = 1
+        initial.progressBarStep = 2
+        initial.compactTransferMetricSet = .init(items: [
+            .init(id: "download-speed", iconName: "figure.run", number: "2", unit: "MB/s",
+                  usesAccentIcon: true, numericValue: 2),
+            .init(id: "eta", number: "10", unit: "min", usesAccentIcon: false, numericValue: 10)
+        ])
+        var neighbor = initial
+        neighbor.id = UUID()
+        let model = TorrentRowPresentationModel(state: initial)
+        let other = TorrentRowPresentationModel(state: neighbor)
+        var frames: [UUID: CGRect] = [:]
+        var frameChanges = 0
+        let cards = VStack {
+            ForEach([model, other]) { source in
+                TorrentRowPresentationObserver(model: source) { row, updates in
+                    TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
+                                    onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
+                                    onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
+                        .equatable()
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                            frames[source.id] = rect
+                            frameChanges += 1
+                        }
+                }
+            }
+        }
+        typealias Part = PerformanceBenchRecorder.CardPart
+        var events: [UUID: [Part]] = [:]
+        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: true)
+        let previous = PerformanceBenchRecorder.current
+        PerformanceBenchRecorder.current = recorder
+        var hoverButton: ((Bool) -> Void)?
+        recorder.onExpandHoverTarget = { source, change in
+            if source == id { hoverButton = change }
+        }
+        recorder.onCardPart = { events[$0, default: []].append($1) }
+        let host = NSHostingView(rootView: cards.frame(width: 420))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 360),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.contentView = host
+        defer {
+            recorder.onExpandHoverTarget = nil
+            recorder.onCardPart = nil
+            PerformanceBenchRecorder.current = previous
+            window.close()
+        }
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(400))
+        host.layoutSubtreeIfNeeded()
+        for source in [model, other] {
+            XCTAssertGreaterThan(frames[source.id]?.height ?? 0, 0)
+            let mounted = events[source.id] ?? []
+            XCTAssertTrue(mounted.contains(.card) && mounted.contains(.bar(0)) && mounted.contains(.badge("1%")))
+            XCTAssertTrue(mounted.contains(.metric("download-speed", "2")) && mounted.contains(.metric("eta", "10")))
+        }
+
+        func check(_ name: String, _ expected: [Part], allowed: [Part] = [], resize: Bool = false,
+                   file: StaticString = #filePath, line: UInt = #line,
+                   change: (inout TorrentRowState) -> Void) async throws {
+            var next = model.state
+            change(&next)
+            events.removeAll()
+            recorder.counts = .init()
+            frameChanges = 0
+            model.update(state: next)
+            try await Task.sleep(for: .milliseconds(160))
+            host.layoutSubtreeIfNeeded()
+            let observed = events[id] ?? []
+            XCTAssertEqual(frameChanges, 0, "\(name) moved a card", file: file, line: line)
+            XCTAssertNil(events[other.id], "\(name) touched the neighbor", file: file, line: line)
+            for part in expected {
+                XCTAssertTrue(observed.contains(part), "\(name) missing \(part), got \(observed)", file: file, line: line)
+            }
+            XCTAssertEqual(observed.filter { !expected.contains($0) && !allowed.contains($0) }, [], name, file: file, line: line)
+            if resize {
+                XCTAssertGreaterThan(recorder.counts.sets, 0, name, file: file, line: line)
+            } else {
+                XCTAssertEqual(recorder.counts.sets, 0, name, file: file, line: line)
+            }
+        }
+
+        // Drive the real hover delay without moving the user's pointer.
+        let hover = try XCTUnwrap(hoverButton)
+        for inside in [true, false] {
+            events.removeAll()
+            hover(inside)
+            try await Task.sleep(for: .milliseconds(240))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(events[id], [.button(inside)])
+            XCTAssertNil(events[other.id])
+        }
+        try await check("same display", []) { $0.compactTransferMetricSet?.items[0].numericValue = 2.01 }
+        try await check("speed", [.metric("download-speed", "3")]) {
+            $0.compactTransferMetricSet?.items[0].number = "3"
+            $0.compactTransferMetricSet?.items[0].numericValue = 3
+        }
+        try await check("ETA", [.metric("eta", "11")]) {
+            $0.compactTransferMetricSet?.items[1].number = "11"
+            $0.compactTransferMetricSet?.items[1].numericValue = 11
+        }
+        try await check("1 → 2", [.badge("2%"), .bar(0.02)]) { $0.progressPercent = 2 }
+        try await check("2 → 3", [.badge("3%")]) { $0.progressPercent = 3 }
+        try await check("bar step only", [.bar(0.03)]) { $0.progressBarStep = 1 }
+        try await check("status text", [.status("New")]) { $0.statusTitle = "New" }
+        try await check("title", [.title("New name")]) { $0.title = "New name" }
+        try await check("selection", [.selection, .outline(true), .badge("3%")], allowed: [.header, .button(false), .title("New name")]) {
+            $0.isSelected = true
+        }
+        try await check("speed level", [.metric("download-speed", "9")], resize: true) {
+            $0.compactTransferMetricSet?.items[0].number = "9"
+            $0.compactTransferMetricSet?.items[0].numericValue = 9
+            $0.compactTransferMetricSet?.items[0].iconName = "hare.fill"
+        }
+        try await check("speed width", [.metric("download-speed", "10")], resize: true) {
+            $0.compactTransferMetricSet?.items[0].number = "10"
+            $0.compactTransferMetricSet?.items[0].numericValue = 10
+        }
+
+        try await check("width change within the badge", [.badge("10%"), .bar(0.1)]) {
+            $0.progressPercent = 10
+            $0.progressBarStep = 2
+        }
+        try await check("behavior on", [.behavior], allowed: [.header, .button(false), .selection, .title("New name")]) {
+            $0.behavior.isAnalyzing = true
+        }
+        try await check("behavior off", [.header], allowed: [.button(false), .selection, .title("New name")]) {
+            $0.behavior.isAnalyzing = false
+        }
+        try await check("status icon", [.badge("10%")]) { $0.status = .checking }
+        try await check("one batch", [.metric("download-speed", "11"), .metric("eta", "12"), .badge("11%")]) {
+            $0.compactTransferMetricSet?.items[0].number = "11"
+            $0.compactTransferMetricSet?.items[0].numericValue = 11
+            $0.compactTransferMetricSet?.items[1].number = "12"
+            $0.compactTransferMetricSet?.items[1].numericValue = 12
+            $0.progressPercent = 11
+        }
+
+        // A layout change must not discard numbers delivered in that batch.
+        var expanded = model.state
+        expanded.isExpanded = true
+        expanded.compactTransferMetricSet?.items[0].number = "23"
+        expanded.compactTransferMetricSet?.items[0].numericValue = 23
+        expanded.expandedMetricGroups = .init(dynamicGroups: [
+            .init(id: "upload-speed", title: "Upload", items: [
+                .init(id: "upload-speed", iconName: "arrow.up", number: "5",
+                      unit: "MB/s", usesAccentIcon: true, numericValue: 5)
+            ])
+        ], sizeGroup: .init(id: "size", title: "Size", items: []))
+        events.removeAll()
+        model.update(state: expanded)
+        try await Task.sleep(for: .milliseconds(500))
+        host.layoutSubtreeIfNeeded()
+        let visible = events[id] ?? []
+        XCTAssertTrue(visible.contains(.card))
+        XCTAssertTrue(visible.contains(.metric("download-speed", "23")))
+        XCTAssertTrue(visible.contains(.metric("upload-speed", "5")))
+        XCTAssertNil(events[other.id])
+        try await check("upload speed", [.metric("upload-speed", "6")]) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "6"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 6
+        }
+
+        // The last value wins even when two changes arrive before layout.
+        var next = model.state
+        events.removeAll()
+        for value in [24, 25] {
+            next.compactTransferMetricSet?.items[0].number = String(value)
+            next.compactTransferMetricSet?.items[0].numericValue = Double(value)
+            model.updateNumbers(next, animated: false)
+        }
+        try await Task.sleep(for: .milliseconds(160))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(events[id]?.last, .metric("download-speed", "25"))
+        XCTAssertFalse(events[id]?.contains(.card) ?? true)
+        XCTAssertNil(events[other.id])
+
+        // Probe numbers use the same cell delivery as ordinary ones. Enter
+        // the queue first so the compact set really starts out absent.
+        var waiting = initial
+        waiting.isWaitingInDownloadQueue = true
+        waiting.statusTitle = "Waiting"
+        waiting.compactTransferMetricSet = nil
+        model.updateNumbers(waiting, animated: false)
+        try await Task.sleep(for: .milliseconds(450))
+        host.layoutSubtreeIfNeeded()
+        try await check("probe start", [.behavior], allowed: [.header, .button(false), .title(initial.title)]) {
+            $0.behavior.isAnalyzing = true
+            $0.showsSpeedProbe = true
+        }
+        try await check("probe speed appears", [.metric("download-speed", "500")], resize: true) {
+            $0.compactTransferMetricSet = .init(items: [
+                .init(id: "download-speed", number: "500", unit: "KB/s",
+                      usesAccentIcon: false, numericValue: 500)
+            ])
+        }
+        try await check("probe speed", [.metric("download-speed", "600")]) {
+            $0.compactTransferMetricSet?.items[0].number = "600"
+            $0.compactTransferMetricSet?.items[0].numericValue = 600
+        }
+        try await check("probe end", [.header], allowed: [.button(false), .title(initial.title)]) {
+            $0.compactTransferMetricSet = nil
+            $0.behavior.isAnalyzing = false
+            $0.showsSpeedProbe = false
+        }
+    }
+
     func testRealCardReceivesWidthOverrideOnlyOnRequestedUpdate() async throws {
         let bench = PerformanceBenchEnvironment(environment: [:])
         bench.reset(population: .init(count: 5), scenario: .dynamic)
         let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
         let model = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id))
-        let card = TorrentRowPresentationObserver(model: model) { row in
-            TorrentCardView(row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+        let card = TorrentRowPresentationObserver(model: model) { row, updates in
+            TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
                             onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
                             onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
                 .equatable()

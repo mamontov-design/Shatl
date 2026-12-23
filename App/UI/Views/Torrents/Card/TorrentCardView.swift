@@ -67,8 +67,7 @@ private enum TorrentCardOutlineState: Equatable {
 private enum TorrentStatusBadgeLook: Equatable {
     case downloading
     case downloadingIdle
-    case probeIdle
-    case behavior
+    case pendingRemoval
     case saved
     case paused
     case seeding
@@ -81,16 +80,15 @@ private enum TorrentStatusBadgeLook: Equatable {
     func palette(monochrome: Bool) -> StatusBadgePalette {
         if monochrome {
             return switch self {
-            case .downloading, .seeding, .behavior: .monochromaticFilled
+            case .downloading, .seeding, .pendingRemoval: .monochromaticFilled
             case .error: .monochromaticError
-            case .downloadingIdle, .probeIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
+            case .downloadingIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
             case .saved: .monochromaticSaved
             }
         }
         return switch self {
         case .downloading: .downloading
-        case .behavior: .behavior
-        case .probeIdle: .probeIdle
+        case .pendingRemoval: .behavior
         case .downloadingIdle: .downloadingStalled
         case .saved: .saved
         case .paused: .paused
@@ -151,8 +149,17 @@ enum TorrentCardPresentationMode {
     }
 }
 
+/// Evaluate the closure in this view's body so Observation tracks the part
+/// that reads a changing value, not the card that places it.
+private struct CardSection<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct TorrentCardView: View, Equatable {
     let row: TorrentRowState
+    var updates: TorrentCardUpdates? = nil
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
     let resolvePrimaryLocation: @Sendable () async -> ManagedTorrentLocation?
     /// A click on the card. `false` when the card refused to be selected; it
@@ -193,14 +200,25 @@ struct TorrentCardView: View, Equatable {
     var usesCompactExpandedMetricsLayout = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
-    private var probeOverlay = TorrentStatusBadgeOverlay()
-    private var hoverOverlay = TorrentStatusBadgeOverlay()
-    @State private var isHovered = false
-    @State private var isExpandButtonHovered = false
-    @State private var cardHoverIntent = TorrentCardHoverIntent()
-    @State private var expandButtonHoverIntent = TorrentCardHoverIntent()
-    @State private var isStatusBadgeHovered = false
-    @State private var statusBadgeHoverIntent = TorrentCardHoverIntent()
+    @Observable
+    fileprivate final class Hover {
+        var card = false
+        var button = false
+        var badge = false
+        let cardIntent = TorrentCardHoverIntent()
+        let buttonIntent = TorrentCardHoverIntent()
+        let badgeIntent = TorrentCardHoverIntent()
+
+        func set(_ target: ReferenceWritableKeyPath<Hover, Bool>, _ inside: Bool, intent: TorrentCardHoverIntent) {
+            if inside {
+                intent.pointerEntered { [weak self] in self?[keyPath: target] = true }
+            } else {
+                intent.pointerExited()
+                self[keyPath: target] = false
+            }
+        }
+    }
+    @State private var hover = Hover()
     @State private var openableNavigationKey: String?
     @State private var navigationRequest: UInt = 0
     @State private var canRevealInFinder = false
@@ -223,21 +241,34 @@ struct TorrentCardView: View, Equatable {
     @State private var hasPlacedControls = false
 
     static func == (lhs: TorrentCardView, rhs: TorrentCardView) -> Bool {
-        lhs.row == rhs.row
+        lhs.row == rhs.row && lhs.updates === rhs.updates
             && lhs.statusTitleWidth == rhs.statusTitleWidth
             && lhs.foldedDownloadSpeed === rhs.foldedDownloadSpeed
             && lhs.usesCompactExpandedMetricsLayout == rhs.usesCompactExpandedMetricsLayout
     }
 
+    // Previews render a constant row. In the list only layout comes from row.
+    private var displayedTitle: String { updates?.title ?? row.title }
+    private var displayedStatusTitle: String { updates?.statusTitle ?? row.statusTitle }
+    private var displayedBarProgress: Double { updates?.bar ?? row.displayedBarProgress }
+    private var selected: Bool { updates?.selected ?? row.isSelected }
+    private var selectionNumber: Int? { if let updates { updates.selectionNumber } else { row.selectionNumber } }
+    private var behavior: TorrentBehaviorPresentation { updates?.behavior ?? row.behavior }
+    private var probing: Bool { updates?.probing ?? row.showsSpeedProbe }
+    private var compactMetrics: CompactTransferMetricSet? {
+        if let updates { updates.compact } else { row.compactTransferMetricSet }
+    }
+
     var body: some View {
         #if DEBUG
         let _ = PerformanceBenchRecorder.countBody(\.cards)
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .card)
         #endif
         VStack(alignment: .leading, spacing: 8) {
-            torrentNameHeader
+            CardSection { torrentNameHeader }
 
             if showsProgressBar {
-                progressBar
+                CardSection { progressBar }
                     .shatlCardPreviewBlur(.progressBar)
                     #if DEBUG
                     .modifier(BenchMetricMotion())
@@ -254,12 +285,14 @@ struct TorrentCardView: View, Equatable {
                     .transition(statusRowTransition)
             }
 
-            if row.errorState == nil, row.isExpanded, row.canExpand, let expandedMetricGroups = row.expandedMetricGroups {
-                expandedContent(expandedMetricGroups)
-                    #if DEBUG
-                    .modifier(BenchMetricMotion())
-                    #endif
-                    .transition(Motion.appearFromTop)
+            if row.errorState == nil, row.isExpanded, row.canExpand, row.expandedMetricGroups != nil {
+                CardSection {
+                    if let groups = updates?.expanded ?? row.expandedMetricGroups { expandedContent(groups) }
+                }
+                #if DEBUG
+                .modifier(BenchMetricMotion())
+                #endif
+                .transition(Motion.appearFromTop)
             }
 
             if let errorState = row.errorState {
@@ -277,24 +310,29 @@ struct TorrentCardView: View, Equatable {
         #if DEBUG
         .background {
             if row.enablesCardLayoutDiagnostics {
-                TorrentCardLayoutDiagnosticsProbe(
-                    torrentID: row.id,
-                    title: row.title,
-                    signature: layoutSignature
-                )
+                CardSection {
+                    TorrentCardLayoutDiagnosticsProbe(
+                        torrentID: row.id,
+                        title: displayedTitle,
+                        signature: layoutSignature
+                    )
+                }
             }
         }
         #endif
         .clipShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous))
-        .animation(Motion.cardState, value: isHovered)
-        .animation(Motion.cardState, value: row.isSelected)
         .animation(Motion.cardState, value: row.errorState != nil)
         .overlay {
-            RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous)
-                .strokeBorder(cardOutlineColor, lineWidth: cardOutlineLineWidth)
-                .allowsHitTesting(false)
-                .animation(Motion.cardState, value: cardOutlineState)
-                .animation(Motion.cardState, value: isOutlineHovered)
+            CardSection {
+                #if DEBUG
+                let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .outline(selected))
+                #endif
+                RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius, style: .continuous)
+                    .strokeBorder(cardOutlineColor, lineWidth: cardOutlineLineWidth)
+                    .allowsHitTesting(false)
+                    .animation(Motion.cardState, value: cardOutlineState)
+                    .animation(Motion.cardState, value: isOutlineHovered)
+            }
         }
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
@@ -317,7 +355,7 @@ struct TorrentCardView: View, Equatable {
         }
         .onHover { isInside in
             guard presentationMode.allowsHoverEffects else { return }
-            setHover(isInside, intent: cardHoverIntent, isHovered: $isHovered)
+            hover.set(\.card, isInside, intent: hover.cardIntent)
         }
         .onTapGesture {
             guard presentationMode == .normal else { return }
@@ -329,11 +367,18 @@ struct TorrentCardView: View, Equatable {
         .onChange(of: row.errorState != nil) { _, hasError in
             if hasError { isBehaviorPopoverPresented = false }
         }
+        .environment(\.cardMetricReadings, updates?.readings)
         .environment(\.shatlRollsMetricDigits, row.rollsDigits)
+        #if DEBUG
+        .environment(\.benchCardID, row.id)
+        #endif
     }
 
     @ViewBuilder
     private var contextMenuContent: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .menu)
+        #endif
         if row.errorState != nil {
             Button(role: .destructive, action: onRemove) {
                 Label {
@@ -485,6 +530,9 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var nameExpandMark: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .header)
+        #endif
         let layout = layoutStage >= .merged
             ? AnyLayout(HStackLayout(spacing: 8))
             : AnyLayout(TorrentNameHeaderLayout(
@@ -498,9 +546,9 @@ struct TorrentCardView: View, Equatable {
                 progressGroup
                     .onHover { isInside in
                         guard presentationMode.allowsHoverEffects else { return }
-                        setHover(isInside, intent: statusBadgeHoverIntent, isHovered: $isStatusBadgeHovered)
+                        hover.set(\.badge, isInside, intent: hover.badgeIntent)
                     }
-                    .accessibilityLabel(Text(row.statusTitle))
+                    .accessibilityLabel(Text(displayedStatusTitle))
                     .transition(Motion.finishedStatusBesideTitle)
             }
 
@@ -514,7 +562,7 @@ struct TorrentCardView: View, Equatable {
                     titleLine(selectionRefusalText)
                         .transition(Self.statusTitleReplace)
                 } else {
-                    titleLine(row.title)
+                    CardSection { titleLine(displayedTitle) }
                         .contentTransition(.interpolate)
                         .transition(Self.statusTitleReplace)
                 }
@@ -525,7 +573,7 @@ struct TorrentCardView: View, Equatable {
             if row.errorState == nil, showsExpansionToggle {
                 ZStack {
                     if showsExpandButton {
-                        expandButton
+                        CardSection { expandButton }
                             .transition(Motion.appearFromTop)
                     }
                 }
@@ -537,7 +585,7 @@ struct TorrentCardView: View, Equatable {
                 }
             }
 
-            if row.isSelected {
+            if selected {
                 selectedIndicator
                     .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .selection)
                     .alignmentGuide(VerticalAlignment.center) { [lift = selectedIndicatorLift] mark in
@@ -548,30 +596,33 @@ struct TorrentCardView: View, Equatable {
         }
         .animation(Motion.cardErrorLayout, value: row.errorState != nil)
         .animation(Motion.cardControlSlide, value: row.isExpanded)
-        .animation(Motion.cardControlSlide, value: row.isSelected)
+        .animation(Motion.cardControlSlide, value: selected)
         .animation(reduceMotion ? nil : Motion.behaviorBadgeSlide, value: showsBehaviorBadge)
         // The badge beside the title widens with its status under the
         // pointer, or with a new status, and the title moves with it.
-        .animation(Motion.progressGroupResize, value: isStatusBadgeHovered)
-        .animation(Motion.progressStatusReplace, value: statusPresentationKey)
+        .animation(Motion.progressGroupResize, value: hover.badge)
+        .animation(Motion.progressStatusReplace, value: layoutStage >= .merged ? statusPresentationKey : nil)
     }
 
     /// Hidden while a finished download takes its steps, so a click cannot
     /// open the card halfway through.
     private var showsBehaviorBadge: Bool {
-        row.showsBehaviorBadge || isBehaviorPopoverPresented
+        behavior.isVisible || (updates?.holdsBadge ?? row.holdsDepartingAnalysisBadge) || isBehaviorPopoverPresented
     }
 
     private var behaviorBadge: some View {
-        TorrentBehaviorBadge(presentation: row.behavior,
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .behavior)
+        #endif
+        return TorrentBehaviorBadge(presentation: behavior,
                              monochrome: row.usesMonochromeAppearance,
                              locale: row.localeOverride,
                              isPresented: $isBehaviorPopoverPresented)
             #if DEBUG
             .recordingDiagnostics(for: presentationMode == .normal ? row.id : nil)
             #endif
-            .allowsHitTesting(row.behavior.isVisible || isBehaviorPopoverPresented)
-            .accessibilityHidden(!row.behavior.isVisible && !isBehaviorPopoverPresented)
+            .allowsHitTesting(behavior.isVisible || isBehaviorPopoverPresented)
+            .accessibilityHidden(!behavior.isVisible && !isBehaviorPopoverPresented)
     }
 
     @ViewBuilder private var standardBehaviorBadge: some View {
@@ -600,7 +651,11 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var expandButton: some View {
-        Button {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .button(hover.button))
+        let _ = PerformanceBenchRecorder.current?.onExpandHoverTarget?(row.id, updateButtonHover)
+        #endif
+        return Button {
             onToggleExpanded()
         } label: {
             Image(systemName: row.isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
@@ -615,30 +670,14 @@ struct TorrentCardView: View, Equatable {
         }
         .buttonStyle(.plain)
         .disabled(!isExpansionToggleEnabled)
-        .onHover { isInside in
-            guard isExpansionToggleEnabled else { return }
-            guard presentationMode.allowsHoverEffects else { return }
-            setHover(isInside, intent: expandButtonHoverIntent, isHovered: $isExpandButtonHovered)
-        }
-        .animation(Motion.cardState, value: isExpandButtonHovered)
+        .onHover(perform: updateButtonHover)
+        .animation(Motion.cardState, value: hover.button)
         .animation(Motion.cardControlSlide, value: row.isExpanded)
     }
 
-    /// Lights up once the pointer rests; goes dark at once. See
-    /// `TorrentCardHoverTiming`.
-    private func setHover(_ isInside: Bool, intent: TorrentCardHoverIntent, isHovered: Binding<Bool>) {
-        if isInside {
-            intent.pointerEntered {
-                if !isHovered.wrappedValue {
-                    isHovered.wrappedValue = true
-                }
-            }
-        } else {
-            intent.pointerExited()
-            if isHovered.wrappedValue {
-                isHovered.wrappedValue = false
-            }
-        }
+    private func updateButtonHover(_ inside: Bool) {
+        guard isExpansionToggleEnabled, presentationMode.allowsHoverEffects else { return }
+        hover.set(\.button, inside, intent: hover.buttonIntent)
     }
 
     /// The app's accent, or the monochrome one: the card takes it from its
@@ -648,13 +687,16 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var expandButtonForegroundColor: Color {
-        return isExpandButtonHovered ? accent : Colors.typographyTertiary
+        return hover.button ? accent : Colors.typographyTertiary
     }
 
     /// A check mark, or the card's number among the selected ones; see
     /// `SelectionMark`.
     private var selectedIndicator: some View {
-        Image(systemName: row.selectionNumber.map { "\($0).circle.fill" } ?? "checkmark.circle.fill")
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .selection)
+        #endif
+        return Image(systemName: selectionNumber.map { "\($0).circle.fill" } ?? "checkmark.circle.fill")
             .resizable()
             .scaledToFit()
             .fontWeight(.regular)
@@ -664,7 +706,7 @@ struct TorrentCardView: View, Equatable {
             )
             .foregroundStyle(accent)
             .contentTransition(.symbolEffect(.replace))
-            .animation(Motion.cardControlSlide, value: row.selectionNumber)
+            .animation(Motion.cardControlSlide, value: selectionNumber)
     }
 
     /// In a card of several lines the circle stands at the top of the title
@@ -716,7 +758,10 @@ struct TorrentCardView: View, Equatable {
     }
 
     private func titleLine(_ title: String) -> some View {
-        Text(title)
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .title(title))
+        #endif
+        return Text(title)
             .shatlTypography(Typography.bodySemibold)
             .foregroundStyle(Colors.typographyPrimary)
             .lineLimit(1)
@@ -754,16 +799,16 @@ struct TorrentCardView: View, Equatable {
 
     private var primaryMetricContainer: some View {
         HStack(spacing: 8) {
-            statusBadge
+            CardSection { statusBadge }
                 .shatlCardPreviewBlur(.status)
-            compactTransferMetricContainer
+            CardSection { compactTransferMetricContainer }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var compactTransferMetricContainer: some View {
         ZStack(alignment: .trailing) {
-            if let transferMetricSet = row.compactTransferMetricSet {
+            if let transferMetricSet = compactMetrics {
                 transferMetricSetView(transferMetricSet)
                     .fixedSize(horizontal: true, vertical: false)
                     .geometryGroup()
@@ -779,7 +824,7 @@ struct TorrentCardView: View, Equatable {
 
     private var compactTransferMetricAnimationKey: CompactTransferMetricAnimationKey {
         CompactTransferMetricAnimationKey(
-            widthSignature: row.compactTransferMetricSet?.items.metricWidthAnimationSignature,
+            widthSignature: compactMetrics?.items.metricWidthAnimationSignature,
             colorizesDownloadSpeed: row.colorizesDownloadSpeed,
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             foldsDownloadSpeed: foldsDownloadSpeed
@@ -806,7 +851,7 @@ struct TorrentCardView: View, Equatable {
             // The outer geometry group still moves it with the badge's edge.
             ZStack(alignment: .leading) {
                 if statusKind != .error || row.isAutomaticRemovalPending {
-                    statusTitle
+                    StatusTitle(id: row.id, fallback: row.statusTitle, updates: updates)
                         .transition(.identity)
                 }
             }
@@ -832,13 +877,23 @@ struct TorrentCardView: View, Equatable {
         AnyTransition.opacity.animation(Motion.progressStatusReplace)
     }
 
-    private var statusTitle: some View {
-        Text(row.statusTitle)
-            .shatlTypography(Typography.metricSemibold)
-            .foregroundStyle(Colors.typographyPrimary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .contentTransition(.identity)
+    private struct StatusTitle: View {
+        let id: UUID
+        let fallback: String
+        let updates: TorrentCardUpdates?
+
+        var body: some View {
+            let text = updates?.statusTitle ?? fallback
+            #if DEBUG
+            let _ = PerformanceBenchRecorder.current?.onCardPart?(id, .status(text))
+            #endif
+            return Text(text)
+                .shatlTypography(Typography.metricSemibold)
+                .foregroundStyle(Colors.typographyPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentTransition(.identity)
+        }
     }
 
     /// Days later "Сохранена" may puzzle: the "i" says why the download is
@@ -897,9 +952,9 @@ struct TorrentCardView: View, Equatable {
             showsShadows: showsMetricShadows,
             foldsDownloadSpeed: foldsDownloadSpeed,
             foldedDownloadSpeed: foldsDownloadSpeed ? foldedDownloadSpeed : nil,
-            isAnalysis: row.showsSpeedProbe
+            isAnalysis: probing
         )
-        .environment(\.shatlRollsMetricDigits, row.rollsDownloadSpeedDigits)
+        .environment(\.shatlRollsMetricDigits, row.rollsDigits && !probing)
         #if DEBUG
         .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "compactTransfer"))
         #endif
@@ -966,7 +1021,7 @@ struct TorrentCardView: View, Equatable {
     /// Only in the list: the onboarding and the settings preview have no
     /// pointer to unfold it.
     private var foldsDownloadSpeed: Bool {
-        presentationMode == .normal && row.foldsDownloadSpeed
+        presentationMode == .normal && !probing && row.simplification.foldsDownloadSpeed && !row.isExpanded
     }
 
     /// Off from the first card simplification.
@@ -987,7 +1042,7 @@ struct TorrentCardView: View, Equatable {
             source: source,
             torrentID: row.id,
             groupID: nil,
-            cardStatus: row.status,
+            cardStatus: updates?.status ?? row.status,
             progressPercent: progressPercent,
             downloadSpeedBytesPerSecond: nil,
             etaSeconds: nil
@@ -1044,11 +1099,11 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressGroupContent: some View {
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .badge(progressText))
+        #endif
         let look = badgeLook
-        let transferring = row.showsSpeedProbe && look == .behavior
-        let neutralProbe = row.usesMonochromeAppearance || usesSystemAccent
         let palette = badgePalette(usesSystemAccent: usesSystemAccent)
-        let base = transferring ? TorrentStatusBadgeLook.probeIdle.palette(monochrome: neutralProbe) : palette
 
         // A second copy darkens the antialiased edges, even with identical colours.
         // Keep the same foreground for both the percentage and the one-line badge.
@@ -1056,26 +1111,30 @@ struct TorrentCardView: View, Equatable {
             .padding(6)
             .foregroundStyle(progressGroupForegroundColorOverride ?? palette.text)
             .background {
-                badgeBackground(palette: base, look: look, hovered: false)
+                badgeBackground(palette: palette, look: look, hovered: false)
                     .overlay {
-                        probeOverlay.layer(active: transferring) {
-                            badgeBackground(
-                                palette: TorrentStatusBadgeLook.behavior.palette(monochrome: neutralProbe),
-                                look: .behavior, hovered: false
-                            )
-                        }
-                    }
-                    .overlay {
-                        hoverOverlay.layer(active: usesHoverStatusPalette) {
+                        BadgeHighlight(active: usesHoverStatusPalette) {
                             badgeBackground(palette: palette, look: look, hovered: true)
                         }
                     }
             }
             .clipShape(progressGroupShape)
             .frame(height: MetricLayout.containerHeight)
+            .animation(Motion.cardState, value: hover.card)
+            .animation(Motion.cardState, value: selected)
             .animation(Motion.cardState, value: look)
             .animation(Motion.cardState, value: row.usesMonochromeAppearance)
             .animation(Motion.cardState, value: usesSystemAccent)
+    }
+
+    private struct BadgeHighlight<Face: View>: View {
+        let active: Bool
+        @ViewBuilder let face: () -> Face
+        private var overlay = TorrentStatusBadgeOverlay()
+
+        var body: some View {
+            overlay.layer(active: active, face: face)
+        }
     }
 
     private func badgeBackground(
@@ -1101,20 +1160,24 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var usesHoverStatusPalette: Bool {
-        presentationMode == .normal && (isHovered || row.isSelected)
+        presentationMode == .normal && (hover.card || selected)
     }
 
     private var statusKind: TorrentStatus {
-        row.errorState == nil ? row.status : .error
+        row.errorState == nil ? (updates?.status ?? row.status) : .error
     }
 
     @State private var isBehaviorPopoverPresented = false
 
+    // A probe can start before the queue flag is set. Its speed belongs
+    // to the metrics plate and never changes the waiting badge.
+    private var showsWaitingStatus: Bool {
+        row.isWaitingInDownloadQueue || probing
+    }
+
     var statusPresentationKey: String {
-        // Preserve the text identity during probes; activity animates through badgeLook.
-        if row.showsSpeedProbe { return "queued" }
         if row.isAutomaticRemovalPending { return "automatic-removal" }
-        if row.isWaitingInDownloadQueue { return "queued" }
+        if showsWaitingStatus { return "queued" }
         if row.isSavedForLater {
             return "saved"
         }
@@ -1123,23 +1186,16 @@ struct TorrentCardView: View, Equatable {
 
     func badgePalette(usesSystemAccent: Bool) -> StatusBadgePalette {
         let look = badgeLook
-        let neutral = row.usesMonochromeAppearance || (usesSystemAccent && (look == .behavior || look == .probeIdle))
+        let neutral = row.usesMonochromeAppearance || (usesSystemAccent && look == .pendingRemoval)
         return look.palette(monochrome: neutral)
     }
 
     private var badgeLook: TorrentStatusBadgeLook {
-        if row.isAutomaticRemovalPending { return .behavior }
+        if row.isAutomaticRemovalPending { return .pendingRemoval }
         if row.isSavedForLater {
             return .saved
         }
-        if row.showsSpeedProbe {
-            // The probe's only metric carries the live rate before formatting,
-            // without the idle grace used by ordinary downloads.
-            guard let speed = row.compactTransferMetricSet?.items.first,
-                  speed.id == "download-speed", let rate = speed.numericValue, rate > 0 else { return .probeIdle }
-            return .behavior
-        }
-        if row.isWaitingInDownloadQueue { return .downloadingIdle }
+        if showsWaitingStatus { return .downloadingIdle }
         switch statusKind {
         case .downloading:
             return row.isIdle ? .downloadingIdle : .downloading
@@ -1159,9 +1215,7 @@ struct TorrentCardView: View, Equatable {
     private var progressIconName: String {
         if row.isAutomaticRemovalPending { return "trash.fill" }
 
-        // Queue and probe transitions keep the download symbol in place;
-        // only the title and activity palette change.
-        if row.showsSpeedProbe || row.isWaitingInDownloadQueue {
+        if showsWaitingStatus {
             return "square.and.arrow.down.fill"
         }
         if row.isSavedForLater {
@@ -1192,14 +1246,14 @@ struct TorrentCardView: View, Equatable {
 
         if layoutStage >= .merged {
             // One line: the badge names the status only under the pointer.
-            return isStatusBadgeHovered ? row.statusTitle : nil
+            return hover.badge ? displayedStatusTitle : nil
         }
 
         switch statusKind {
         case .seeding, .completed:
             return nil
         case .error:
-            return row.statusTitle
+            return displayedStatusTitle
         case .downloading, .stopped, .checking:
             guard progressPercent >= 1 else { return nil }
             return "\(progressPercent)%"
@@ -1207,7 +1261,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressPercent: Int {
-        row.progressPercent
+        updates?.percent ?? row.progressPercent
     }
 
     private var cardOutlineState: TorrentCardOutlineState {
@@ -1215,7 +1269,7 @@ struct TorrentCardView: View, Equatable {
             return .error
         }
 
-        return row.isSelected ? .selected : .normal
+        return selected ? .selected : .normal
     }
 
     private var cardOutlineColor: Color {
@@ -1231,12 +1285,12 @@ struct TorrentCardView: View, Equatable {
 
     /// The card under the pointer answers with its outline; its fill stays.
     private var isOutlineHovered: Bool {
-        presentationMode == .normal && isHovered
+        presentationMode == .normal && hover.card
     }
 
     /// A selected card keeps the thicker outline when its download fails.
     private var cardOutlineLineWidth: CGFloat {
-        row.isSelected ? 1 : 0.5
+        selected ? 1 : 0.5
     }
 
     private var originalTitleLine: some View {
@@ -1307,10 +1361,7 @@ struct TorrentCardView: View, Equatable {
 
         guard row.usesFinishedLayout else {
             // The badge beside the title leaves; so does its pointer.
-            statusBadgeHoverIntent.pointerExited()
-            if isStatusBadgeHovered {
-                isStatusBadgeHovered = false
-            }
+            hover.set(\.badge, false, intent: hover.badgeIntent)
             guard layoutStage != .regular else { return }
             withAnimation(reduceMotion ? nil : (row.errorState != nil ? Motion.cardErrorLayout : Motion.cardLayout)) {
                 finishStage = .regular
@@ -1392,11 +1443,14 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressBar: some View {
-        DownloadProgressBar(progress: row.displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
+        #if DEBUG
+        let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .bar(displayedBarProgress))
+        #endif
+        return DownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
     }
 
     private var isProgressBarComplete: Bool {
-        row.status == .completed || row.status == .seeding || progressPercent >= 100
+        row.status == .completed || row.status == .seeding || displayedBarProgress >= 1
     }
 
     /// The actions an error card shows as buttons.
@@ -1509,15 +1563,15 @@ struct TorrentCardView: View, Equatable {
     #if DEBUG
     private var layoutSignature: TorrentCardLayoutSignature {
         TorrentCardLayoutSignature(
-            status: row.status,
+            status: updates?.status ?? row.status,
             progressPercent: progressPercent,
             showsProgressBar: showsProgressBar,
             finishStage: "\(layoutStage)",
-            hasCompactTransferMetricSet: row.compactTransferMetricSet != nil,
-            compactTransferItemIDs: row.compactTransferMetricSet?.items.map(\.id) ?? [],
+            hasCompactTransferMetricSet: compactMetrics != nil,
+            compactTransferItemIDs: compactMetrics?.items.map(\.id) ?? [],
             isExpanded: row.isExpanded,
             hasExpandedMetricGroups: row.expandedMetricGroups != nil,
-            expandedDynamicGroupIDs: row.expandedMetricGroups?.dynamicGroups.map(\.id) ?? [],
+            expandedDynamicGroupIDs: (updates?.expanded ?? row.expandedMetricGroups)?.dynamicGroups.map(\.id) ?? [],
             hasError: row.errorState != nil,
             hasAlias: row.hasAlias
         )

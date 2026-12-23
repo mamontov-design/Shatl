@@ -29,7 +29,57 @@ struct FoldedSpeedAccessibility: NSViewRepresentable {
     }
 }
 
+#if DEBUG
+extension EnvironmentValues {
+    @Entry var benchCardID: UUID? = nil
+}
+#endif
+
+/// Same-width updates stay in the cell. Each metric ID is unique in the
+/// compact and expanded sets of one card. The template owns its icon (which
+/// can be suppressed in a narrow window) and the animated width.
+final class MetricReadings {
+    @Observable
+    fileprivate final class Reading {
+        var item: MetricItemPresentation
+        init(_ item: MetricItemPresentation) { self.item = item }
+    }
+
+    private var cells: [String: Reading] = [:]
+
+    func update(_ compact: CompactTransferMetricSet?, _ expanded: ExpandedMetricGroupsPresentation?) {
+        func apply(_ items: [MetricItemPresentation]) {
+            for item in items {
+                if let cell = cells[item.id] {
+                    if cell.item != item { cell.item = item }
+                } else {
+                    cells[item.id] = Reading(item)
+                }
+            }
+        }
+        if let compact { apply(compact.items) }
+        if let expanded {
+            for group in expanded.dynamicGroups { apply(group.items) }
+            apply(expanded.sizeGroup.items)
+        }
+    }
+
+    func displayed(_ template: MetricItemPresentation) -> MetricItemPresentation {
+        guard var item = cells[template.id]?.item else { return template }
+        item.iconName = template.iconName
+        return item
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var cardMetricReadings: MetricReadings? = nil
+}
+
 struct MetricItem: View {
+    @Environment(\.cardMetricReadings) private var cardReadings
+    #if DEBUG
+    @Environment(\.benchCardID) private var benchCardID
+    #endif
     @Environment(\.shatlAccent) private var accent
     let item: MetricItemPresentation
     var foldedDownloadSpeed: FoldedDownloadSpeed? = nil
@@ -54,7 +104,11 @@ struct MetricItem: View {
         #if DEBUG
         let _ = PerformanceBenchRecorder.countBody(\.items)
         #endif
-        let item = foldedDownloadSpeed?.displayItem(self.item, isFolded: isFolded) ?? self.item
+        let current = cardReadings?.displayed(item) ?? item
+        let item = foldedDownloadSpeed?.displayItem(current, isFolded: isFolded) ?? current
+        #if DEBUG
+        let _ = benchCardID.map { PerformanceBenchRecorder.current?.onCardPart?($0, .metric(item.id, item.number)) }
+        #endif
         let usesSpeedAccessibility = isFolded && foldedDownloadSpeed != nil && (accessibilityEnabled || voiceOverEnabled)
         HStack(spacing: 5) {
             if isFolded, showsFoldMark {

@@ -10,6 +10,14 @@ import os
 /// No formatting, file IO or published state in the measurement loop.
 @MainActor
 final class PerformanceBenchRecorder {
+    // Opt in only from a mounted-card test. Keep the normal bench counters scalar.
+    enum CardPart: Equatable {
+        case card, header, title(String), button(Bool), behavior, selection, outline(Bool), menu
+        case status(String), badge(String?), bar(Double), metric(String, String?)
+    }
+    var onExpandHoverTarget: ((UUID, @escaping (Bool) -> Void) -> Void)?
+    var onCardPart: ((UUID, CardPart) -> Void)?
+
     static var current: PerformanceBenchRecorder?
     private static let signposts = OSSignposter(subsystem: "mamontov.design.shatl", category: "ListBench")
     // Scalars only. Never retain NSEvent, window coordinates or device identifiers.
