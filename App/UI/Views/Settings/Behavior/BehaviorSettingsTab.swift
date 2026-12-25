@@ -39,7 +39,11 @@ struct BehaviorSettingsTab: View {
                         isOn: Binding(get: { store.preferences.removesOriginalTorrent },
                                       set: { store.preferences.removesOriginalTorrent = $0 }),
                         permanently: Binding(get: { store.preferences.originalTorrentRemovalMode == .permanently },
-                                             set: { store.preferences.originalTorrentRemovalMode = $0 ? .permanently : .trash }))
+                                             set: { permanent in
+                                                 // The selector stays visually enabled during its debounce.
+                                                 guard store.preferences.removesOriginalTorrent else { return }
+                                                 store.preferences.originalTorrentRemovalMode = permanent ? .permanently : .trash
+                                             }))
                 }
                 SettingsParameterHeader(localizedTitle: "settings.behavior.section.during")
                 SettingsParameter {

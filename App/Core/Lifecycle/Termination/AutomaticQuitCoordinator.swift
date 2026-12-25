@@ -20,9 +20,8 @@ final class AutomaticQuitCoordinator: ObservableObject {
     // A SwiftUI window reader may be destroyed between closing and reopening.
     // This state belongs to the main window, outside the countdown lifetime.
     private var mainWindowClosed = false
-    var onCancel: (() -> Void)?
     private var completedWhileSaving = false
-    var shouldDeferCompletionNotification: Bool { armed || hasRequestedQuit || completedWhileSaving }
+    var hasPendingExit: Bool { armed || hasRequestedQuit || completedWhileSaving }
     var requestQuit: (() -> Void)?
     private let now: () -> ContinuousClock.Instant
     private let wait: @MainActor (Duration) async throws -> Void
@@ -52,17 +51,15 @@ final class AutomaticQuitCoordinator: ObservableObject {
         if awaitingSave {
             // A genuine completion may arrive while a different command
             // owns the list. Hiding the banner does not settle that command.
-            let keep = completed || shouldDeferCompletionNotification
+            let keep = completed || hasPendingExit
             if armed || hasRequestedQuit { cancel() }
             completedWhileSaving = keep
             return
         }
         let finished = completed || completedWhileSaving
         completedWhileSaving = false
-        guard finished || shouldDeferCompletionNotification else { return }
+        guard finished || hasPendingExit else { return }
         // A completion in this snapshot batch need not finish the whole queue.
-        // New work also releases a pending notification during cleanup, before
-        // a countdown or a quit request exists.
         guard !records.contains(where: { Self.blocksExit($0, includingCleanup: false) }) else {
             cancel()
             return
@@ -171,7 +168,6 @@ final class AutomaticQuitCoordinator: ObservableObject {
 
     func cancel() {
         completedWhileSaving = false
-        onCancel?()
         let remaining = remainingTime()
         generation += 1
         stopTimer()

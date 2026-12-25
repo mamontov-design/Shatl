@@ -794,8 +794,10 @@
 "automatic_quit.debug.restart" = "Reiniciar la cuenta atrás";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "Cierre automático";
-"automatic_quit.notification.body" = "La descarga ha terminado. La app se ha cerrado.";
+"line_message.countdown.one" = "Este mensaje se cerrará en %lld segundo.";
+"line_message.countdown.few" = "Este mensaje se cerrará en %lld segundos.";
+"line_message.countdown.many" = "Este mensaje se cerrará en %lld segundos.";
+"line_message.countdown.other" = "Este mensaje se cerrará en %lld segundos.";
 "automatic_quit.receipt.title" = "Comportamiento";
 "automatic_quit.receipt.body" = "%@, la app se cerró automáticamente al terminar las descargas, tal como se configuró en «Comportamiento».";
 "automatic_quit.receipt.day.0" = "Hoy";

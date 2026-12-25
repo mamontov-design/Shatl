@@ -174,7 +174,7 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
         fileprivate let interactive: Bool
         private var saveRoots: Set<FileIdentity> = []
         private var selectedFinderMetadata: Set<FileIdentity> = []
-        private var revalidated: Set<UUID> = []
+        private var releasedIDs: Set<UUID> = []
         // A later observation cannot reinstate a name that failed an earlier check.
         private var rejected: Set<Int> = []
 
@@ -254,6 +254,15 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
             return Darwin.fstatat(AT_FDCWD, url.path, &status, 0) == 0 && Node(status) == expected
         }
 
+        // A post-release snapshot is already the baseline for the final checks.
+        // Reject a route whose folder changed while it was being observed.
+        mutating func finishAfterRelease(_ permitted: Set<UUID>) {
+            guard interactive, !finished else { return }
+            finish()
+            for id in Set(selections.keys).subtracting(permitted) { reject(id) }
+            releasedIDs = permitted
+        }
+
         mutating func finish() {
             guard !finished else { return }
             // Preserve the wider routes to a shared entry. A nested save root
@@ -281,17 +290,6 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
             finished = true
         }
 
-        fileprivate func selection(
-            for id: UUID, attemptID: UUID?, bookmarkID: UUID?, saveURL: URL, root: Node, files: [ManagedTorrentFile]
-        ) -> Selection? {
-            guard finished, !invalid, interactive, let selection = selections[id],
-                  selection.attemptID == attemptID, selection.bookmarkID == bookmarkID,
-                  selection.matches(files, entries: entries),
-                  selection.matches(saveURL, canonicalRoot: saveURL.resolvingSymlinksInPath().standardizedFileURL,
-                                    root: root) else { return nil }
-            return selection
-        }
-
         mutating func reject(_ id: UUID) {
             guard let selection = selections.removeValue(forKey: id) else { return }
             for index in selection.files.values {
@@ -300,25 +298,13 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
             }
         }
 
-        fileprivate func sizeLimit(at index: Int) -> Int64 { entries[index].sizeLimit }
-
-        fileprivate mutating func validate(_ state: State, index: Int) {
-            guard state != entries[index].state else { return }
-            let key = representative(index)
-            rejected.insert(key)
-        }
-
-        fileprivate mutating func confirm(_ id: UUID) {
-            revalidated.insert(id)
-        }
-
         mutating func take(id: UUID, attemptID: UUID? = nil, bookmarkID: UUID? = nil) -> GroupCheck {
             guard finished, !invalid, let selection = selections.removeValue(forKey: id),
-                  !interactive || revalidated.contains(id),
+                  !interactive || releasedIDs.contains(id),
                   selection.attemptID == attemptID, selection.bookmarkID == bookmarkID else { return .unavailable }
             return GroupCheck(required: true, selection: selection, entries: entries, routes: routes,
                               interactive: interactive, saveRoots: saveRoots, selectedFinderMetadata: selectedFinderMetadata,
-                              rejected: rejected, revalidated: revalidated)
+                              rejected: rejected, releasedIDs: releasedIDs)
         }
     }
 
@@ -332,7 +318,7 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
         fileprivate var saveRoots: Set<FileIdentity> = []
         fileprivate var selectedFinderMetadata: Set<FileIdentity> = []
         fileprivate var rejected: Set<Int> = []
-        fileprivate var revalidated: Set<UUID> = []
+        fileprivate var releasedIDs: Set<UUID> = []
 
         var observedRoot: URL? { selection?.saveURL }
 
@@ -422,48 +408,6 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
             return .regular(object.identity, links: object.links)
         case .issue, .object: return .unavailable
         }
-    }
-
-    /// Check after the reply, after access is acquired, and once writers have
-    /// stopped. A failed record protects its shared names. A local discrepancy
-    /// vetoes that name permanently, leaving independent files eligible.
-    @discardableResult
-    func revalidate(
-        id: UUID, attemptID: UUID? = nil, bookmarkID: UUID? = nil,
-        saveURL: URL, managedFiles: [ManagedTorrentFile], group: inout GroupObservations,
-        shouldStop: @Sendable () -> Bool = { false }
-    ) -> Bool {
-        var confirmed = false
-        defer { if !confirmed { group.reject(id) } }
-        guard !shouldStop(), validateManifest(managedFiles).isEmpty else { return false }
-        let fd = openRootDirectory(at: saveURL)
-        guard fd >= 0 else { return false }
-        defer { Darwin.close(fd) }
-        var status = stat()
-        guard Darwin.fstat(fd, &status) == 0,
-              let selection = group.selection(for: id, attemptID: attemptID, bookmarkID: bookmarkID,
-                                              saveURL: saveURL, root: Node(status), files: managedFiles) else { return false }
-        var checked: [String: Bool] = [:]
-        for file in managedFiles {
-            guard !shouldStop(), let index = selection.files[file.relativePath] else { return false }
-            var state = selectedState(file, descriptor: fd, sizeLimit: group.sizeLimit(at: index))
-            if case .regular = state {
-                var path = ""
-                for component in file.relativePathComponents.dropLast() {
-                    path = path.isEmpty ? component : path + "/" + component
-                    if checked[path] == nil { checked[path] = directoryMatches(path, selection.directories[path], fd) }
-                    if checked[path] != true {
-                        state = .unavailable
-                        break
-                    }
-                }
-            }
-            group.validate(state, index: index)
-        }
-        guard !shouldStop(), GroupObservations.matches(saveURL, selection.root) else { return false }
-        group.confirm(id)
-        confirmed = true
-        return true
     }
 
     private let eventHook: EventHook?
@@ -1254,7 +1198,7 @@ nonisolated struct SecureTorrentPayloadFileSystem: Sendable {
 
     private func sharedRouteChanged(_ path: String, _ check: GroupCheck) -> Bool {
         check.sharedRoutes(path)?.contains {
-            (check.interactive && !check.revalidated.contains($0.selection.id)) || changedFolder($0) != nil
+            (check.interactive && !check.releasedIDs.contains($0.selection.id)) || changedFolder($0) != nil
         } == true
     }
 

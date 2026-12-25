@@ -166,7 +166,11 @@ nonisolated struct Preferences: Equatable, Codable, Sendable {
     var seedsAfterDownload: Bool { !removesCompletedDownloads && !alwaysStopAfterDownload }
     var sequentialDownload = false
     var alwaysStopAfterDownload: Bool
-    var removesOriginalTorrent = false
+    var removesOriginalTorrent = false {
+        didSet {
+            if !removesOriginalTorrent { originalTorrentRemovalMode = .trash }
+        }
+    }
     var originalTorrentRemovalMode: OriginalTorrentRemovalMode = .trash
     var performanceProfile: PerformanceProfile
     var usesUnrestrictedPerformanceMode: Bool
@@ -348,8 +352,11 @@ extension Preferences {
         sequentialDownload = try container.decodeIfPresent(Bool.self, forKey: .sequentialDownload) ?? false
         alwaysStopAfterDownload = try container.decode(Bool.self, forKey: .alwaysStopAfterDownload)
         removesOriginalTorrent = try container.decodeIfPresent(Bool.self, forKey: .removesOriginalTorrent) ?? false
-        originalTorrentRemovalMode = (try container.decodeIfPresent(String.self, forKey: .originalTorrentRemovalMode))
-            .flatMap(OriginalTorrentRemovalMode.init(rawValue:)) ?? .trash
+        // Older versions retained the last choice even while removal was off.
+        if removesOriginalTorrent {
+            originalTorrentRemovalMode = (try container.decodeIfPresent(String.self, forKey: .originalTorrentRemovalMode))
+                .flatMap(OriginalTorrentRemovalMode.init(rawValue:)) ?? .trash
+        }
         let decodedPerformanceProfile = try container.decodeIfPresent(
             PerformanceProfile.self,
             forKey: .performanceProfile

@@ -233,6 +233,7 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var canRemoveFromList: Bool
     var canRemoveWithFiles: Bool
     var navigationAvailabilityKey: String
+    var isRestoringSession = false
     var localeOverride: LocaleOverride
     var isPendingAddition = false
     var canExpand = true

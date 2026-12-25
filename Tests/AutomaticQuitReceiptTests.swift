@@ -5,54 +5,58 @@ import XCTest
 
 final class AutomaticQuitReceiptTests: XCTestCase {
     @MainActor
-    func testCompletionBatchDefersOnlyLastAndCancellationFallsBackOnce() async {
-        for cancelled in [false, true] {
-            let notifier = SpyTorrentUserEventNotifier()
-            let events = TorrentUserEventCoordinator(notifier: notifier, badgeDisplay: nil, allowsNotifications: true)
+    func testCompletionBatchDeliversAllDownloadsOnceBeforeExit() async {
+        let notifier = SpyTorrentUserEventNotifier()
+        let events = TorrentUserEventCoordinator(notifier: notifier, badgeDisplay: nil, allowsNotifications: true)
+        let records = (0..<3).map { makeTestRecord(infoHash: "test-\($0)") }
+        for _ in 0..<2 {
             events.beginCompletionBatch()
-            for _ in 0..<3 {
-                let record = makeTestRecord(status: .seeding, progress: 1)
+            for record in records {
                 events.notifyDownloadCompletionIfNeeded(torrent: record, previousStatus: .downloading,
                     previousProgress: 0.99, resolvedStatus: .seeding, resolvedProgress: 1,
-                    snapshot: EngineTorrentSnapshot(id: record.id, status: .seeding, progress: 1,
-                        metrics: TorrentMetrics(), errorState: nil), localeOverride: .system)
+                    snapshot: completion(record, status: .seeding), localeOverride: .system)
             }
-            events.endCompletionBatch(deferringLast: true)
-            XCTAssertEqual(notifier.notifications.count, 2)
-            events.beginCompletionBatch()
-            events.endCompletionBatch(deferringLast: true)
-            XCTAssertEqual(notifier.notifications.count, 2)
-            if cancelled { events.cancelDeferredCompletion(); events.cancelDeferredCompletion() }
-            await events.finishAutomaticQuit(localeOverride: .system)
-            await events.finishAutomaticQuit(localeOverride: .system)
-            XCTAssertEqual(notifier.notifications.count, 3)
-            if cancelled {
-                guard case .downloadCompleted = notifier.notifications.last else { return XCTFail("Expected normal completion") }
-            } else {
-                XCTAssertEqual(notifier.notifications.last, .automaticQuit(localeOverride: .system))
-            }
+            events.endCompletionBatch()
+            XCTAssertEqual(notifier.notifications, records.map { message($0) })
         }
+        await events.waitForPendingNotifications()
+        XCTAssertEqual(notifier.notifications.count, 3)
     }
 
-    func testLoadsDoNotConsumeAndOldAcknowledgmentCannotRemoveNewReceipt() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = AutomaticQuitReceiptStore(directory: root)
-        let first = AutomaticQuitReceipt(date: Date(timeIntervalSince1970: 100))
-        try await store.save(first)
-        for _ in 0..<3 {
-            let reopened = AutomaticQuitReceiptStore(directory: root)
-            let loaded = try await reopened.load()
-            XCTAssertEqual(loaded, first)
-        }
-        let last = AutomaticQuitReceipt(date: Date(timeIntervalSince1970: 200))
-        try await store.save(last)
-        try await store.acknowledge(id: first.id)
-        let retained = try await store.load()
-        XCTAssertEqual(retained, last)
-        try await store.acknowledge(id: last.id)
-        let removed = try await store.load()
-        XCTAssertNil(removed)
+    @MainActor
+    func testCountdownPreservesFractionDuringHover() {
+        let start = ContinuousClock.now
+        var state = LineMessageBar.TimerState(remaining: .seconds(8))
+        state.update(at: start, paused: false)
+        XCTAssertEqual(state.seconds, 8)
+        state.update(at: start.advanced(by: .milliseconds(2250)), paused: true)
+        XCTAssertEqual(state.seconds, 6)
+        XCTAssertNil(state.deadline)
+        let resume = start.advanced(by: .seconds(30))
+        state.update(at: resume, paused: false)
+        XCTAssertEqual(state.deadline, resume.advanced(by: .milliseconds(5750)))
+        state.update(at: resume.advanced(by: .milliseconds(750)), paused: false)
+        XCTAssertEqual(state.seconds, 5)
+        state.update(at: resume.advanced(by: .milliseconds(5750)), paused: false)
+        XCTAssertEqual(state.seconds, 0)
+    }
+
+    @MainActor
+    func testReceiptConsumedAtLaunchAndDismissedOnlyByMatchingID() async throws {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let disk = AutomaticQuitReceiptStore(directory: bundle.directories.applicationSupportURL)
+        let receipt = AutomaticQuitReceipt(date: Date())
+        try await disk.save(receipt)
+        let store = bundle.store
+        await store.loadAutomaticQuitReceipt()
+        await store.loadAutomaticQuitReceipt()
+        store.dismissAutomaticQuitReceipt(UUID())
+        XCTAssertEqual(store.automaticQuitReceipt, receipt)
+        let nextLaunch = try await disk.take()
+        XCTAssertNil(nextLaunch)
+        store.dismissAutomaticQuitReceipt(receipt.id)
+        XCTAssertNil(store.automaticQuitReceipt)
     }
 
     private func completion(_ record: TorrentRecord, status: TorrentStatus = .completed) -> EngineTorrentSnapshot {
@@ -175,7 +179,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
     }
 
     @MainActor
-    func testFinalBatchDefersOneCompletionAndStayOrDisablingQuitReleasesItOnce() {
+    func testFinalBatchIsImmediateAndStayOrDisablingQuitCannotRepeatIt() {
         for stay in [true, false] {
             let first = makeTestRecord(infoHash: "first")
             let second = makeTestRecord(infoHash: "second")
@@ -188,7 +192,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             let snapshots = [completion(first), completion(second, status: .seeding)]
             store.applySnapshotsForTesting(snapshots)
             XCTAssertNotNil(store.automaticQuit.presentationID)
-            XCTAssertEqual(notifier.notifications, [message(first)])
+            XCTAssertEqual(notifier.notifications, [message(first), message(second)])
             store.setApplicationUserAttentionActive(true)
             if stay { store.cancelAutomaticQuitByUser() }
             else { store.preferences.quitsAfterDownloads = false }
@@ -196,7 +200,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             store.applySnapshotsForTesting(snapshots)
             XCTAssertNil(store.automaticQuit.presentationID)
             XCTAssertEqual(notifier.notifications, [message(first), message(second)])
-            XCTAssertEqual(notifier.badgeCounts, [1, 0])
+            XCTAssertEqual(notifier.badgeCounts, [1, 2])
         }
     }
 
@@ -218,7 +222,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
         XCTAssertTrue(detaching)
         store.applySnapshotsForTesting([completion(last)])
         XCTAssertNil(store.automaticQuit.presentationID)
-        XCTAssertTrue(notifier.notifications.isEmpty)
+        XCTAssertEqual(notifier.notifications, [message(last)])
         await removal.value
         XCTAssertNotNil(store.automaticQuit.presentationID)
         store.cancelAutomaticQuitByUser()
@@ -226,7 +230,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
     }
 
     @MainActor
-    func testUnsafeRemovalReleasesLastCompletionOnceAndPreventsQuitEvenAfterAcknowledgement() async throws {
+    func testUnsafeRemovalPreservesSingleCompletionAndPreventsQuitEvenAfterAcknowledgement() async throws {
         for closed in [true, false] {
             try await checkCompletionDuringRemoval(closed: closed, replaced: true)
         }
@@ -283,7 +287,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
         XCTAssertNil(store.payloadDeletionAlert)
         store.applySnapshotsForTesting([completion(last)])
         XCTAssertNil(store.automaticQuit.presentationID)
-        XCTAssertTrue(notifier.notifications.isEmpty)
+        XCTAssertEqual(notifier.notifications, [message(last)])
         XCTAssertEqual(requests, 0)
         XCTAssertEqual(try Data(contentsOf: target), Data([42]))
         let previous = bundle.rootURL.appendingPathComponent("Previous", isDirectory: true)
@@ -320,7 +324,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             XCTAssertNil(store.payloadDeletionAlert)
             XCTAssertFalse(store.canFinishAutomaticQuit())
             XCTAssertNil(store.automaticQuit.presentationID)
-            XCTAssertFalse(store.automaticQuit.shouldDeferCompletionNotification)
+            XCTAssertFalse(store.automaticQuit.hasPendingExit)
             await store.loadAutomaticQuitReceipt()
             XCTAssertNil(store.automaticQuitReceipt)
             XCTAssertEqual(requests, 0)
@@ -332,7 +336,7 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             XCTAssertTrue(requested)
             XCTAssertTrue(store.canFinishAutomaticQuit())
             XCTAssertEqual(requests, 1)
-            XCTAssertTrue(notifier.notifications.isEmpty)
+            XCTAssertEqual(notifier.notifications, [message(last)])
         }
     }
 
@@ -360,15 +364,14 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             let notifier = SpyTorrentUserEventNotifier()
             let events = TorrentUserEventCoordinator(notifier: notifier, badgeDisplay: nil, allowsNotifications: enabled)
             events.beginCompletionBatch()
-            events.endCompletionBatch(deferringLast: true)
-            if enabled { events.cancelDeferredCompletion() }
-            await events.finishAutomaticQuit(localeOverride: .system)
+            events.endCompletionBatch()
+            await events.waitForPendingNotifications()
             XCTAssertTrue(notifier.notifications.isEmpty)
         }
     }
 
     @MainActor
-    func testExitReplacementNeverConsumesAnErrorFromTheEndOfTheBatch() async {
+    func testExitDoesNotReplaceCompletionOrConsumeStopError() async {
         let notifier = SpyTorrentUserEventNotifier()
         let events = TorrentUserEventCoordinator(notifier: notifier, badgeDisplay: nil, allowsNotifications: true)
         let first = makeTestRecord(infoHash: "complete")
@@ -379,14 +382,13 @@ final class AutomaticQuitReceiptTests: XCTestCase {
             snapshot: completion(first), localeOverride: .system)
         events.notifyDownloadStoppedIfNeeded(torrent: failed, previousError: nil,
             error: ErrorCatalog.runtimeSnapshotError(debugReason: nil, posixCode: Int(ENOSPC)), localeOverride: .system)
-        events.endCompletionBatch(deferringLast: true)
-        XCTAssertEqual(notifier.notifications.count, 1)
-        guard case .downloadStopped(let id, _, _, _) = notifier.notifications.first else {
+        events.endCompletionBatch()
+        XCTAssertEqual(notifier.notifications.first, message(first))
+        guard case .downloadStopped(let id, _, _, _) = notifier.notifications.last else {
             return XCTFail("The stop error must be delivered immediately")
         }
         XCTAssertEqual(id, failed.id)
-        await events.finishAutomaticQuit(localeOverride: .system)
-        XCTAssertEqual(notifier.notifications.last, .automaticQuit(localeOverride: .system))
+        await events.waitForPendingNotifications()
         XCTAssertEqual(notifier.notifications.count, 2)
     }
 }

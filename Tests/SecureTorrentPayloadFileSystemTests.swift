@@ -9,7 +9,7 @@ import XCTest
 
 @MainActor
 final class SecureTorrentPayloadFileSystemTests: XCTestCase {
-    func testConfirmedRemovalDoesNotAdoptNewAbsentOrTransientlyReplacedEntries() throws {
+    func testConfirmedRemovalPreservesNewAndReplacedEntriesAfterReleaseSnapshot() throws {
         let root = try makeTemporaryDirectory(named: "Question")
         let fm = FileManager.default
         defer { try? fm.removeItem(at: root) }
@@ -28,18 +28,13 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         let id = UUID()
         var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: selected, group: &group))
-        group.finish()
+        group.finishAfterRelease([id])
 
-        // During the question, one previously absent entry appears and an original moves.
+        // After the group snapshot, one previously absent entry appears and an original moves.
         try bytes.write(to: late)
         try fm.moveItem(at: disputed, to: original)
         try bytes.write(to: disputed)
         try fm.removeItem(at: vanished)
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: selected, group: &group))
-        // Restoring the old name before admission cannot revoke the earlier veto.
-        try fm.removeItem(at: disputed)
-        try fm.moveItem(at: original, to: disputed)
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: selected, group: &group))
         var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
         guard case .completed(let report) = fs.delete(
             saveURL: root, managedFiles: selected, protection: .init(), processed: &processed, groupCheck: group.take(id: id)
@@ -71,21 +66,18 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         let id = UUID()
         var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-        group.finish()
+        group.finishAfterRelease([id])
 
-        // The reader stays open throughout. No new bytes arrive during the question.
+        // The reader stays open throughout. Only metadata changes after the group snapshot.
         var marker: UInt8 = 1
         XCTAssertEqual(Darwin.setxattr(movie.path, "test.playback", &marker, 1, 0, 0), 0)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: movie.path)
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
         try fm.moveItem(at: replaced, to: original)
         try bytes.write(to: replaced)
         var current = stat()
         XCTAssertEqual(Darwin.fstatat(AT_FDCWD, movie.path, &current, AT_SYMLINK_NOFOLLOW), 0)
         XCTAssertEqual(current.st_dev, opened.st_dev)
         XCTAssertEqual(current.st_ino, opened.st_ino)
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
         var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
         guard case .completed(let report) = fs.delete(
             saveURL: root, managedFiles: files, protection: .init(), processed: &processed, groupCheck: group.take(id: id)
@@ -106,29 +98,27 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
             files[index].expectedSize = 4
             try Data([1, 2]).write(to: files[index].fileURL)
         }
+        try Data([1, 2, 3, 4, 5]).write(to: files[3].fileURL)
         let id = UUID()
         let fs = SecureTorrentPayloadFileSystem()
         var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-        group.finish()
+        group.finishAfterRelease([id])
 
-        for index in 0..<4 {
+        for index in 0..<3 {
             let writer = try FileHandle(forWritingTo: files[index].fileURL)
             switch index {
             case 0:
                 try writer.seekToEnd()
                 try writer.write(contentsOf: Data([3, 4]))
             case 1: try writer.write(contentsOf: Data([8, 9]))
-            case 2: try writer.truncate(atOffset: 1)
-            default: try writer.write(contentsOf: Data([1, 2, 3, 4, 5]))
+            default: try writer.truncate(atOffset: 1)
             }
             try writer.close()
         }
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
         let oversized = try FileHandle(forWritingTo: files[3].fileURL)
         try oversized.truncate(atOffset: 2)
         try oversized.close()
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
         let late = try FileHandle(forWritingTo: files[4].fileURL)
         try late.write(contentsOf: Data([3, 4, 5]))
         try late.close()
@@ -159,8 +149,7 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
             var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
             let id = UUID()
             XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-            group.finish()
-            XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
+            group.finishAfterRelease([id])
 
             // The survivor sees a different parent only while its protection is indexed.
             try fm.moveItem(at: folder, to: parked)
@@ -238,8 +227,7 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
             let id = UUID()
             var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
             XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-            group.finish()
-            XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
+            group.finishAfterRelease([id])
             var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
             let outcome = fs.delete(saveURL: root, managedFiles: files, protection: owners,
                                     processed: &processed, groupCheck: group.take(id: id))
@@ -271,11 +259,7 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([1]).write(to: url)
         XCTAssertTrue(fs.observe(id: second, saveURL: root, managedFiles: files, group: &group))
-        group.finish()
-        for id in [first, second] {
-            XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
-        }
-        group.reject(first)
+        group.finishAfterRelease([second])
         var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
         guard case .completed(let report) = fs.delete(
             saveURL: root, managedFiles: files, protection: .init(), processed: &processed, groupCheck: group.take(id: second)
@@ -408,9 +392,7 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         XCTAssertTrue(fs.observe(id: movieID, saveURL: root, managedFiles: [movieFile], group: &group))
         XCTAssertTrue(fs.observe(id: storeID, saveURL: root, managedFiles: [storeFile], group: &group))
-        group.finish()
-        XCTAssertTrue(fs.revalidate(id: movieID, saveURL: root, managedFiles: [movieFile], group: &group))
-        XCTAssertTrue(fs.revalidate(id: storeID, saveURL: root, managedFiles: [storeFile], group: &group))
+        group.finishAfterRelease([movieID, storeID])
         var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
         for (id, files) in [(movieID, [movieFile]), (storeID, [storeFile])] {
             guard case .completed = fs.delete(
@@ -559,14 +541,11 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
                 for (id, url, files) in records {
                     XCTAssertTrue(fs.observe(id: id, saveURL: url, managedFiles: files, group: &group))
                 }
-                group.finish()
+                group.finishAfterRelease(Set(records.map { $0.0 }))
                 let writer = try FileHandle(forWritingTo: shared)
                 try writer.seekToEnd()
                 try writer.write(contentsOf: Data([2]))
                 try writer.close()
-                for (id, url, files) in records {
-                    XCTAssertTrue(fs.revalidate(id: id, saveURL: url, managedFiles: files, group: &group))
-                }
                 var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
                 var unsafe = 0
                 for (id, url, files) in records {
@@ -638,11 +617,8 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
             let id = UUID()
             var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
             XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-            group.finish()
+            group.finishAfterRelease([id])
             XCTAssertEqual(heldRootDescriptors(), baseline)
-            for _ in 0..<3 {
-                XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
-            }
             var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
             guard case .completed(let report) = fs.delete(
                 saveURL: root, managedFiles: files, protection: .init(), processed: &processed,
@@ -666,8 +642,7 @@ final class SecureTorrentPayloadFileSystemTests: XCTestCase {
         let id = UUID()
         var group = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         XCTAssertTrue(fs.observe(id: id, saveURL: root, managedFiles: files, group: &group))
-        group.finish()
-        XCTAssertTrue(fs.revalidate(id: id, saveURL: root, managedFiles: files, group: &group))
+        group.finishAfterRelease([id])
         var processed = SecureTorrentPayloadFileSystem.ProcessedEntries()
         guard case .completed(let report) = fs.delete(
             saveURL: root, managedFiles: files, protection: protection, processed: &processed,

@@ -10,4 +10,10 @@ final class SettingsNavigation: ObservableObject {
     static let shared = SettingsNavigation()
     @Published var requestsBehavior = false
     @Published var requestsDownloads = false
+
+    func openDownloadsFromUpdate(store: AppStore, openSettings: () -> Void) {
+        requestsDownloads = true
+        openSettings()
+        store.dismissUpdateMessage()
+    }
 }

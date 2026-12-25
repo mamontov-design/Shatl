@@ -169,6 +169,11 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Keep width, icon and unit changes on the plate's resize path. Preserve
   the full row update for structural changes such as expansion or an error.
   `CardContextMenu` reads `TorrentCardCommandState` inside the modifier.
+  It also owns Open and Show in Finder availability for the current file key.
+  When restore ends, retry an unresolved location even if the key stayed the
+  same. Keep a successful lookup across that transition. Only the menu should
+  update when the result arrives. Progress and speed ticks must not probe
+  the disk. The main menu still uses the store's selection independently.
   Keep the Start/Stop label and symbol there too. Pending automatic removal
   changes the status and progress bar while the regular layout stays in place.
   A closed menu may defer work until AppKit requests its items. Verify the
@@ -286,9 +291,19 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   system has moved for that is not a list scrolled by hand; the driver gives
   way only when the list moves with nothing around it changed. Only the expanding card supplies a scroll target. The numeric scheduler
   independently caches the content frames for visibility queries.
-  A card that expands partly out of sight is brought into sight along the
-  curve it grows by, from the frame it begins to grow in, never in one step
-  before it. When the number of IDs falls, `minimumHeightWhileRemoving`
+  For a single expansion, SwiftUI can report both the collapsed and final
+  card frames before AppKit has drawn any growth. Use these frames only for
+  the target. Start the 280 ms card curve on the first document height change.
+  Interpolate from the original clip position to the latest target, then
+  clamp each step to the current scroll range. Only switching directly
+  between cards can start the clock after two display frames without a
+  height change, since one card can take exactly the space the other gives up.
+  Reduce Motion positions immediately. Collapse and native live scrolling
+  cancel the follow. The deadline never forces a jump to a pending target.
+  [TorrentListScrollTests](../../Tests/TorrentListScrollTests.swift) covers
+  early full-size frames, last and middle rows, switching, and interruption.
+
+  When the number of IDs falls, `minimumHeightWhileRemoving`
   holds the previous content height at the first layout. This keeps AppKit
   from clamping the clip before the driver sees the removal. The usual
   spring and temporary room then carry the viewport to the new end, even
@@ -920,6 +935,12 @@ removal. Selector clicks and preferences update immediately; removal-mode and
 queue-count captions follow the latest choice after 300 ms. Cancel delayed
 updates on disappearance and reset from saved preferences on appearance.
 
+Turning off original .torrent removal in Settings resets its mode to Trash
+in the same preference write. Ignore selector clicks while disabled, including
+during the 500 ms visual delay. Keep the 300 ms title delay. On launch, ignore
+a legacy permanent choice if removal is off. Keep the saved mode when on.
+Existing add-window drafts retain their own choices.
+
 ## Queue and adaptive taster
 
 Also read [cards and scrolling](#download-cards-and-selection), [add-window disk estimates](#add-window-and-download-choices),
@@ -1313,9 +1334,10 @@ have their own rules. Neither authorizes deleting downloaded files.
   [BookmarkStore](../../App/Core/Persistence/BookmarkStore.swift) pins the
   destination. A legitimate path-only download may have no bookmark.
   A missing required grant or an unreadable grant cannot be replaced by
-  the stored path. Capture the selected entries and their ancestors before
-  confirmation. Do not take exclusive access while asking. Recheck after
-  the reply and after acquiring all intersecting folders.
+  the stored path. Record the selection and size limits without inspecting
+  individual payload entries. Do not pause downloads or take exclusive
+  access while asking. Recheck grants and selection after the reply,
+  after acquiring all intersecting folders and after writer release.
 - [SessionStore](../../App/Core/Persistence/Session/SessionStore.swift)
   checks the expected records at admission. Commit membership once for
   the whole group. A failed write preserves the cards and transfers.
@@ -1360,8 +1382,12 @@ have their own rules. Neither authorizes deleting downloaded files.
   acts on individual verified names relative to pinned directories. Protect
   surviving owners, open originals, pending additions and both possible
   destinations of an unresolved move. Recheck regular-file type, device,
-  inode, link count, ancestors and applicable size limits. Retain replaced
-  entries and files first observed after confirmation began. An open reader,
+  inode, link count, ancestors and applicable size limits. First inspect
+  selected entries and ancestors for the entire released group before
+  unlinking any payload. A valid file created or replaced at a selected
+  path before this inspection can be deleted, including writes during
+  confirmation and detach. Preserve replacements and newly appearing
+  entries after this inspection. An open reader,
   changes of timestamps or metadata and writes within the size limit do
   not prevent deletion of the same object. In-place edits by another app
   can therefore be deleted. Remove only verified subdirectories emptied
@@ -1703,28 +1729,21 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   `macwindow` below macOS 27 and `interface.window` from macOS 27, retaining
   hierarchical rendering. Single/group seeding menu toggles explicitly use
   `square.and.arrow.up`; native on/off/mixed semantics remain unchanged.
-  The automatic-exit notification now says the app has closed, since the
-  windows are already hidden when it is sent.
 
-- Automatic-exit feedback (2026-12-14): after applying a snapshot batch, send
-  every intermediate completion immediately, even with automatic exit enabled.
-  Only an eligible exit may defer the last download completion in its batch.
-  Stopped-download and persistent-issue alerts always pass through. Cancellation,
-  new work, save failure or a manual/system exit releases the deferred completion
-  once with the current badge count. A successful automatic termination sends
-  “Automatic exit” instead, after save/revalidation/shutdown. A final check can
-  trigger that exit without producing an ordinary completion on cancellation.
-  The macOS delivery request is awaited for at most two seconds. Notification
-  permissions remain system-owned.
-  `AutomaticQuitReceiptStore` atomically stores the latest exit ID/date separately
-  from session.json, only in the successful automatic path. Loading never consumes
-  it. MainWindowView shows LineMessageBar when its window is visible, below higher
-  priority persistence/restore/removal/selection notices, including an empty list.
-  “Got it” acknowledges that ID; hidden launches and reopening preserve it.
-  RelativeDateFormatter owns the calendar-day and age labels without an exact
-  time. Visibility and day changes refresh the date without polling.
-  Deliver `NSCalendarDayChanged` on the main queue before SwiftUI's
-  `onReceive` since the midnight notification can arrive on a background thread.
+- Automatic-exit feedback. Deliver the full batch of ordinary notifications,
+  including the last download, without waiting for automatic quit. Never
+  invent a completion for a silent check or replace a completion at exit.
+  After successful automatic shutdown save the receipt and allow up to two
+  seconds for outstanding notification requests to finish.
+  Consume the saved ID/date once at launch, independently of session.json.
+  In MainWindowView the receipt waits behind persistence, restore, removal
+  and selection notices. It can appear on an empty list. Its LineMessageBar
+  has no button and starts an eight-second countdown on presentation.
+  Hover pauses the remaining duration. Window visibility does not gate
+  the timer. Only the matching ID may dismiss the in-memory notice.
+  The behavior tone uses line-message behavior tokens and a 0.5 pt bottom
+  outlinePrimaryBehavior rule. Monochrome and system accent use standard
+  colors without the rule. Other bars keep their existing actions and timing.
 
 - Sleep permission (`allowsSleepDuringDownloads`) defaults on, including old
   preferences. Only when off, downloading/checking records without errors or
@@ -1888,11 +1907,17 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
   accent use the neutral copy without a color reference.
   The 1.0.7 update notice is for older preferences only. It scrolls with the
   list or in its own scroll view when the empty window is too short.
-  Open Settings selects Downloads and leaves both messages unacknowledged.
-  Close and Got It acknowledge only their respective messages. New installs only see the Settings introduction.
+  Open Settings selects Downloads and dismisses the update notice, just like
+  Close. Neither action dismisses the Behavior introduction. Got It dismisses
+  only that introduction. Debug previews leave the release preference intact.
+  New installs only see the Settings introduction.
   Automatic quit supplies a custom countdown row: stable prefix, monospaced numericText
-  digits and a separately replaced plural suffix. It uses door.left.hand.open in
-  the block's default icon color. Its progress is one linear animation per run or
+  digits and a separately replaced plural suffix. Only this message uses the
+  behavior tone when the app accent is active and monochrome is off. The
+  door.left.hand.open icon uses statusTextBehaviorDefault, including tealDarkA11.
+  The background, outline, text, countdown, progress track and its outline use
+  behavior tokens. Keep the fill, button and external hint unchanged. System
+  accent or monochrome restores the neutral block. Its progress is one linear animation per run or
   resume, frozen at the actual remaining fraction on pause, not retargeted by ticks.
   The pause hint sits outside the message, 12 pt below its bottom edge, aligned
   with the text's 18 pt horizontal inset. Its overlay does not contribute to the

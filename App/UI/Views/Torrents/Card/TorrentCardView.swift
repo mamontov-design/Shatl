@@ -162,10 +162,50 @@ private struct CardSection<Content: View>: View {
 /// The menu builder can run while SwiftUI installs the modifier. Keep its
 /// command dependencies out of the card body, even with the menu closed.
 private struct CardContextMenu<Items: View>: ViewModifier {
-    @ViewBuilder let items: () -> Items
+    let navigationKey: String?
+    let resolve: @Sendable () async -> ManagedTorrentLocation?
+    let commands: () -> TorrentCardCommandState
+    @ViewBuilder let items: (TorrentCardCommandState, Bool, Bool) -> Items
+
+    private struct Location: Equatable {
+        let key: String
+        let canOpen: Bool
+    }
+
+    @State private var location: Location?
+    @State private var navigationRequest: UInt = 0
 
     func body(content: Content) -> some View {
-        content.contextMenu(menuItems: items)
+        let commands = commands()
+        let canReveal = location != nil && location?.key == navigationKey
+        let canOpen = canReveal && location?.canOpen == true
+        content
+            .contextMenu {
+                items(commands, canOpen, canReveal)
+                    .onAppear { Task { await refreshNavigationAvailability() } }
+            }
+            .task(id: navigationKey) { await refreshNavigationAvailability() }
+            .onChange(of: commands.isRestoringSession) { _, restoring in
+                // The folder may have been unavailable before restore finished
+                // even though the file key has not changed.
+                if !restoring && !canReveal {
+                    Task { await refreshNavigationAvailability() }
+                }
+            }
+    }
+
+    private func refreshNavigationAvailability() async {
+        guard !Task.isCancelled else { return }
+        navigationRequest &+= 1
+        let request = navigationRequest
+        guard let navigationKey else {
+            location = nil
+            return
+        }
+        let result = await resolve()
+        guard !Task.isCancelled, navigationRequest == request else { return }
+        let next = result.map { Location(key: navigationKey, canOpen: $0.openItemURL != nil) }
+        if location != next { location = next }
     }
 }
 
@@ -231,9 +271,6 @@ struct TorrentCardView: View, Equatable {
         }
     }
     @State private var hover = Hover()
-    @State private var openableNavigationKey: String?
-    @State private var navigationRequest: UInt = 0
-    @State private var canRevealInFinder = false
     @State private var isSavedInfoPresented = false
     /// What the disk last said about a saved download, shown by its "i".
     @State private var savedInfoStatus: SavedDownloadSpaceStatus?
@@ -350,17 +387,16 @@ struct TorrentCardView: View, Equatable {
         }
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
-        .modifier(CardContextMenu {
+        .modifier(CardContextMenu(
+            navigationKey: allowsCardMenu && row.errorState == nil && !row.isPendingAddition
+                ? row.navigationAvailabilityKey : nil,
+            resolve: resolvePrimaryLocation,
+            commands: { updates?.commands ?? TorrentCardCommandState(row) }
+        ) { commands, canOpen, canReveal in
             if allowsCardMenu {
-                contextMenuContent
-                    .onAppear {
-                        Task { await refreshNavigationAvailability() }
-                    }
+                contextMenuContent(commands: commands, canOpen: canOpen, canReveal: canReveal)
             }
         })
-        .task(id: row.navigationAvailabilityKey) {
-            await refreshNavigationAvailability()
-        }
         .task(id: row.usesFinishedLayout) {
             await followFinishedLayout()
         }
@@ -389,11 +425,10 @@ struct TorrentCardView: View, Equatable {
     }
 
     @ViewBuilder
-    private var contextMenuContent: some View {
+    private func contextMenuContent(commands: TorrentCardCommandState, canOpen: Bool, canReveal: Bool) -> some View {
         #if DEBUG
         let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .menu)
         #endif
-        let commands = updates?.commands ?? TorrentCardCommandState(row)
         if row.errorState != nil {
             Button(role: .destructive, action: onRemove) {
                 Label {
@@ -470,7 +505,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "arrow.up.forward")
                 }
             }
-            .disabled(openableNavigationKey != row.navigationAvailabilityKey)
+            .disabled(!canOpen)
 
             Button(action: onRevealInFinder) {
                 Label {
@@ -479,7 +514,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "finder")
                 }
             }
-            .disabled(!canRevealInFinder)
+            .disabled(!canReveal)
 
             Divider()
 
@@ -1600,25 +1635,6 @@ struct TorrentCardView: View, Equatable {
         )
     }
     #endif
-
-    @MainActor
-    private func refreshNavigationAvailability() async {
-        // The menu and the row can ask concurrently, even for the same key.
-        guard !Task.isCancelled else { return }
-        navigationRequest &+= 1
-        let request = navigationRequest
-        guard presentationMode == .normal, row.errorState == nil, !row.isPendingAddition else {
-            openableNavigationKey = nil
-            canRevealInFinder = false
-            return
-        }
-
-        let location = await resolvePrimaryLocation()
-        guard !Task.isCancelled, navigationRequest == request else { return }
-        openableNavigationKey = location?.openItemURL != nil ? row.navigationAvailabilityKey : nil
-        canRevealInFinder = location != nil
-    }
-
 }
 
 #if DEBUG

@@ -385,9 +385,10 @@ final class PerformanceBenchTests: XCTestCase {
 
     /// Exercise the same observer and view hierarchy as the list. Changes in
     /// the layout signature alone cannot tell us which bodies were evaluated.
-    static func mountedCard(_ model: TorrentRowPresentationModel) -> some View {
+    static func mountedCard(_ model: TorrentRowPresentationModel,
+                            resolve: @escaping @Sendable () async -> ManagedTorrentLocation? = { nil }) -> some View {
         TorrentRowPresentationObserver(model: model) { row, updates in
-            TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: { nil }, onSelect: { true },
+            TorrentCardView(row: row, updates: updates, resolvePrimaryLocation: resolve, onSelect: { true },
                             onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {}, onToggleRunningState: {},
                             onRedownload: {}, onChooseAnotherFolder: {}, onRemove: {}, onRemoveWithFiles: {})
                 .equatable()
@@ -411,13 +412,33 @@ final class PerformanceBenchTests: XCTestCase {
         ])
         var neighbor = initial
         neighbor.id = UUID()
+        neighbor.status = .completed
+        neighbor.statusTitle = "Downloaded"
+        neighbor.progressPercent = 100
+        neighbor.compactTransferMetricSet = nil
+        neighbor.navigationAvailabilityKey = "restored-completed"
+        neighbor.isRestoringSession = true
+        neighbor.canToggleRunningState = false
+        neighbor.canRemoveFromList = false
+        neighbor.canRemoveWithFiles = false
+        @MainActor final class Lookup {
+            var location: ManagedTorrentLocation?
+            var requests = 0
+            func resolve() -> ManagedTorrentLocation? {
+                requests += 1
+                return location
+            }
+        }
+        let restoredLookup = Lookup()
+        let activeLookup = Lookup()
         let model = TorrentRowPresentationModel(state: initial)
         let other = TorrentRowPresentationModel(state: neighbor)
         var frames: [UUID: CGRect] = [:]
         var frameChanges = 0
         let cards = VStack {
             ForEach([model, other]) { source in
-                Self.mountedCard(source)
+                let lookup = source.id == id ? activeLookup : restoredLookup
+                Self.mountedCard(source, resolve: { await lookup.resolve() })
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
                         frames[source.id] = rect
                         frameChanges += 1
@@ -452,13 +473,16 @@ final class PerformanceBenchTests: XCTestCase {
         for source in [model, other] {
             XCTAssertGreaterThan(frames[source.id]?.height ?? 0, 0)
             let mounted = events[source.id] ?? []
-            XCTAssertTrue(mounted.contains(.card) && mounted.contains(.bar(0)) && mounted.contains(.badge("1%")))
-            XCTAssertTrue(mounted.contains(.metric("download-speed", "2")) && mounted.contains(.metric("eta", "10")))
+            XCTAssertTrue(mounted.contains(.card))
+            if source.id == id {
+                XCTAssertTrue(mounted.contains(.bar(0)) && mounted.contains(.badge("1%")))
+                XCTAssertTrue(mounted.contains(.metric("download-speed", "2")) && mounted.contains(.metric("eta", "10")))
+            }
         }
 
         // SwiftUI can defer a closed menu until AppKit requests it. Ask the
         // mounted card for its actual menu, without sending a click or an action.
-        func checkMenu(_ row: TorrentRowState, file: StaticString, line: UInt) throws {
+        func menuItems(for id: UUID, file: StaticString = #filePath, line: UInt = #line) throws -> [NSMenuItem] {
             let rect = try XCTUnwrap(frames[id], file: file, line: line)
             let point = host.convert(CGPoint(x: rect.midX, y: rect.midY), to: nil)
             let event = try XCTUnwrap(NSEvent.mouseEvent(
@@ -466,8 +490,49 @@ final class PerformanceBenchTests: XCTestCase {
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
             ), file: file, line: line)
             let menu = try XCTUnwrap(host.menu(for: event), file: file, line: line)
-            // Skip Open and Reveal. Compare the commands in display order in every locale.
-            let items = menu.items.filter { !$0.isSeparatorItem }.dropFirst(2)
+            return menu.items.filter { !$0.isSeparatorItem }
+        }
+
+        // An early miss while restoring must not survive a successful restore.
+        XCTAssertEqual(restoredLookup.requests, 1)
+        events.removeAll()
+        frameChanges = 0
+        let folder = URL(fileURLWithPath: "/Downloads")
+        let file = folder.appendingPathComponent("example.mp4")
+        restoredLookup.location = ManagedTorrentLocation(saveURL: folder, openItemURL: file, revealItemURL: file)
+        neighbor.isRestoringSession = false
+        neighbor.canToggleRunningState = true
+        neighbor.canRemoveFromList = true
+        neighbor.canRemoveWithFiles = true
+        other.update(state: neighbor)
+        try await Task.sleep(for: .milliseconds(160))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(restoredLookup.requests, 2)
+        XCTAssertEqual(try menuItems(for: other.id).prefix(2).map(\.isEnabled), [true, true])
+        XCTAssertTrue(events[other.id]?.allSatisfy { $0 == .menu } == true)
+        XCTAssertNil(events[id])
+        XCTAssertEqual(frameChanges, 0)
+
+        // AppKit may deliver the first menu's onAppear on the next update.
+        // Drain that explicit lookup before measuring the next restore exit.
+        neighbor.isRestoringSession = true
+        other.update(state: neighbor)
+        try await Task.sleep(for: .milliseconds(160))
+        host.layoutSubtreeIfNeeded()
+        let resolvedRequests = restoredLookup.requests
+        events.removeAll()
+        neighbor.isRestoringSession = false
+        other.update(state: neighbor)
+        try await Task.sleep(for: .milliseconds(160))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(restoredLookup.requests, resolvedRequests)
+        XCTAssertEqual(events[other.id]?.filter { $0 != .menu } ?? [], [])
+        XCTAssertNil(events[id])
+        XCTAssertEqual(frameChanges, 0)
+
+        func checkMenu(_ row: TorrentRowState, file: StaticString, line: UInt) throws {
+            let items = try menuItems(for: id, file: file, line: line)
+            XCTAssertEqual(items.prefix(2).map(\.isEnabled), [false, row.isSelectedWithOthers], file: file, line: line)
             var enabled = row.isSelectedWithOthers ? [row.groupCanStart, row.groupCanStop] : [row.canToggleRunningState]
             enabled += [row.canRemoveFromList, row.canRemoveWithFiles]
             if row.isSelectedWithOthers {
@@ -476,7 +541,7 @@ final class PerformanceBenchTests: XCTestCase {
                 enabled.append(row.canChangeStopAfterDownload)
                 XCTAssertEqual(items.last?.state, row.stopAfterDownload ? .off : .on, file: file, line: line)
             }
-            XCTAssertEqual(items.map(\.isEnabled), enabled, file: file, line: line)
+            XCTAssertEqual(items.dropFirst(2).map(\.isEnabled), enabled, file: file, line: line)
         }
 
         func check(_ name: String, _ expected: [Part], allowed: [Part] = [], resize: Bool = false,
@@ -542,6 +607,7 @@ final class PerformanceBenchTests: XCTestCase {
         try await check("restore individual commands", [.menu]) { $0 = initial }
         try await check("hide expand button", []) { $0.canExpand = false }
         try await check("restore expand button", [.button(false)]) { $0.canExpand = true }
+        let requestsBeforeTicks = activeLookup.requests
         try await check("same display", []) { $0.compactTransferMetricSet?.items[0].numericValue = 2.01 }
         try await check("speed", [.metric("download-speed", "3")]) {
             $0.compactTransferMetricSet?.items[0].number = "3"
@@ -554,6 +620,7 @@ final class PerformanceBenchTests: XCTestCase {
         try await check("1 → 2", [.badge("2%"), .bar(0.02)]) { $0.progressPercent = 2 }
         try await check("2 → 3", [.badge("3%")]) { $0.progressPercent = 3 }
         try await check("bar step only", [.bar(0.03)]) { $0.progressBarStep = 1 }
+        XCTAssertEqual(activeLookup.requests, requestsBeforeTicks)
         try await check("status text", [.status("New")]) { $0.statusTitle = "New" }
         try await check("title", [.title("New name")]) { $0.title = "New name" }
         try await check("selection", [.selection, .outline(true), .badge("3%")], allowed: [.header, .button(false), .title("New name")]) {

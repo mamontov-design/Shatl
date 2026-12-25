@@ -9,43 +9,17 @@ import Foundation
 @MainActor
 final class TorrentUserEventCoordinator {
     private var completionBatch: [(event: TorrentUserNotification, badge: Int)]? = nil
-    /// A final check can cause an automatic exit without generating an
-    /// ordinary download notification to fall back to on cancellation.
-    private struct PendingExit {
-        let fallback: TorrentUserNotification?
-    }
-    private var pendingExit: PendingExit?
-
     func beginCompletionBatch() { completionBatch = [] }
-    func endCompletionBatch(deferringLast: Bool) {
-        var events = completionBatch ?? []
+    func endCompletionBatch() {
+        let events = completionBatch ?? []
         completionBatch = nil
-        if deferringLast, allowsUserFacingNotifications {
-            // Errors must pass through. Later polls during cleanup or the
-            // countdown must also preserve the original fallback.
-            if let index = events.lastIndex(where: {
-                if case .downloadCompleted = $0.event { return true }
-                return false
-            }) {
-                cancelDeferredCompletion()
-                pendingExit = PendingExit(fallback: events.remove(at: index).event)
-            } else if pendingExit == nil {
-                pendingExit = PendingExit(fallback: nil)
-            }
-        }
         for entry in events { userEventNotifier?.notify(entry.event, badgeCount: entry.badge) }
     }
-    func cancelDeferredCompletion() {
-        guard let pendingExit else { return }
-        self.pendingExit = nil
-        guard let event = pendingExit.fallback else { return }
-        userEventNotifier?.notify(event, badgeCount: userEventBadgeCount)
+
+    func waitForPendingNotifications() async {
+        await userEventNotifier?.waitForPendingNotifications()
     }
-    func finishAutomaticQuit(localeOverride: LocaleOverride) async {
-        guard pendingExit != nil else { return }
-        pendingExit = nil
-        await userEventNotifier?.notifyBeforeTermination(.automaticQuit(localeOverride: localeOverride), badgeCount: userEventBadgeCount)
-    }
+
     private func send(_ event: TorrentUserNotification, badgeCount: Int) {
         if completionBatch != nil { completionBatch?.append((event, badgeCount)) }
         else { userEventNotifier?.notify(event, badgeCount: badgeCount) }

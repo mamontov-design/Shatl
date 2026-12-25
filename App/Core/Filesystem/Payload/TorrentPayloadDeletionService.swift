@@ -65,7 +65,6 @@ actor TorrentPayloadDeletionService {
         fileprivate var initialRoots: [UUID: [URL]] = [:]
         fileprivate var payloads: [UUID: ManagedTorrentPayload] = [:]
         fileprivate var refused: [UUID: TorrentPayloadDeletionOutcome] = [:]
-        fileprivate var observations = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
         fileprivate var originalProtection = SecureTorrentPayloadFileSystem.Protection()
         fileprivate(set) var directories: [URL?] = []
         var availableIDs: Set<UUID> { Set(payloads.keys).subtracting(refused.keys) }
@@ -135,17 +134,12 @@ actor TorrentPayloadDeletionService {
             case .resolved(let payload):
                 plan.payloads[id] = payload
                 guard !Task.isCancelled, !shouldStop() else { return nil }
-                if !folder.matches() || !secureFileSystem.observe(
-                    id: id, attemptID: record.attemptID, bookmarkID: record.bookmarkID,
-                    saveURL: url, managedFiles: payload.managedFiles, group: &plan.observations,
-                    shouldStop: { Task.isCancelled || shouldStop() }
-                ) || !folder.matches() {
+                if !folder.matches() {
                     plan.refused[id] = Self.refusal(.groupObservationChanged)
                 }
             }
         }
         guard !Task.isCancelled, !shouldStop() else { return nil }
-        plan.observations.finish()
         return plan
     }
 
@@ -176,14 +170,12 @@ actor TorrentPayloadDeletionService {
             guard plan.refused[id] == nil, let first = plan.payloads[id] else { continue }
             guard let folder = plan.folders[id],
                   let url = await plan.bookmarks.validRemovalDirectory(folder, requireLiveKey: true) else {
-                plan.observations.reject(id)
                 plan.refused[id] = Self.refusal(.groupObservationChanged)
                 continue
             }
             guard !Task.isCancelled, !shouldStop() else { return nil }
             switch await payloadLocator.deletionSelection(for: record, at: url) {
             case .unresolved(let failure):
-                plan.observations.reject(id)
                 plan.refused[id] = .unresolved(failure)
             case .resolved(let current):
                 // Swift String equality alone admits canonically equivalent
@@ -192,13 +184,7 @@ actor TorrentPayloadDeletionService {
                       first.managedFiles.elementsEqual(current.managedFiles, by: {
                           $0.relativePath.utf8.elementsEqual($1.relativePath.utf8)
                               && $0.expectedSize == $1.expectedSize && $0.fileIndex == $1.fileIndex
-                      }), folder.matches(), !Task.isCancelled, !shouldStop(),
-                      secureFileSystem.revalidate(
-                          id: id, attemptID: record.attemptID, bookmarkID: record.bookmarkID,
-                          saveURL: first.saveURL, managedFiles: first.managedFiles, group: &plan.observations,
-                          shouldStop: { Task.isCancelled || shouldStop() }
-                      ), folder.matches() else {
-                    plan.observations.reject(id)
+                      }), folder.matches() else {
                     plan.refused[id] = Self.refusal(.groupObservationChanged)
                     continue
                 }
@@ -376,12 +362,30 @@ actor TorrentPayloadDeletionService {
         shouldStop: @Sendable () -> Bool = { false }
     ) async -> Report {
         guard confirmed.owner === self, confirmed.step == 2, confirmed.passes.consume(confirmed.step),
-              let plan = await checked(confirmed, shouldStop: shouldStop) else {
+              var plan = await checked(confirmed, shouldStop: shouldStop) else {
             return Report(interrupted: true)
         }
         defer { withExtendedLifetime(plan.folders) {} }
+        // Writers can create selected files until detach completes. Capture the whole
+        // released group once, before the first unlink, under the original folder grants.
+        var observations = SecureTorrentPayloadFileSystem.GroupObservations(interactive: true)
+        for record in plan.records where released.contains(record.id) {
+            guard !Task.isCancelled, !shouldStop() else { return Report(interrupted: true) }
+            let id = record.id
+            guard plan.refused[id] == nil, let payload = plan.payloads[id] else { continue }
+            guard let folder = plan.folders[id], folder.matches(),
+                  secureFileSystem.observe(
+                      id: id, attemptID: record.attemptID, bookmarkID: record.bookmarkID,
+                      saveURL: payload.saveURL, managedFiles: payload.managedFiles, group: &observations,
+                      shouldStop: { Task.isCancelled || shouldStop() }
+                  ), folder.matches() else {
+                plan.refused[id] = Self.refusal(.groupObservationChanged)
+                continue
+            }
+        }
         var report = Report(outcomes: plan.refused)
         let permitted = plan.availableIDs.intersection(released)
+        observations.finishAfterRelease(permitted)
         var restrictions = Restrictions(files: pendingFiles + payloadLocator.protectedApplicationFolders)
         for record in survivors {
             guard !Task.isCancelled, !shouldStop() else { return Report(interrupted: true) }
@@ -415,7 +419,7 @@ actor TorrentPayloadDeletionService {
                                                  retainedRoots: restrictions.destinations, openOriginals: openOriginals,
                                                  startingWith: plan.originalProtection,
                                                  shouldStop: { Task.isCancelled || shouldStop() })
-        let batch = Batch(owners: owners, observations: plan.observations, uncertainSelections: [:],
+        let batch = Batch(owners: owners, observations: observations, uncertainSelections: [:],
                           excludedFolders: restrictions.excludedFolders)
         for record in plan.records where permitted.contains(record.id) {
             guard !Task.isCancelled, !shouldStop() else { break }

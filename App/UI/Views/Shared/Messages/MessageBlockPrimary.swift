@@ -45,6 +45,10 @@ struct MessageBlockPrimary: View {
         /// Something stands in the way right now: the icon and the outline
         /// take the error's red (the add window's summary).
         case error
+        case behavior
+
+        var primaryText: Color { self == .behavior ? Colors.typographyPrimaryBehavior : Colors.typographyPrimary }
+        var secondaryText: Color { self == .behavior ? Colors.typographySecondaryBehavior : Colors.typographySecondary }
     }
 
     var heroImageName: String? = nil
@@ -113,7 +117,7 @@ struct MessageBlockPrimary: View {
         }
         .frame(width: width, alignment: .leading)
         .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
-        .background(Colors.backgroundSecondary)
+        .background(tone == .behavior ? Colors.backgroundSecondaryBehavior : Colors.backgroundSecondary)
         .clipShape(messageBlockShape)
         .overlay {
             messageBlockShape
@@ -156,6 +160,7 @@ struct MessageBlockPrimary: View {
         return switch tone {
         case .neutral: Colors.typographyTertiary
         case .error: Colors.statusTextErrorDefault
+        case .behavior: Colors.statusTextBehaviorDefault
         }
     }
 
@@ -163,6 +168,7 @@ struct MessageBlockPrimary: View {
         switch tone {
         case .neutral: Colors.outlineTertiary
         case .error: Colors.cardOutlineError
+        case .behavior: Colors.outlineTertiaryBehavior
         }
     }
 
@@ -262,7 +268,8 @@ struct MessageBlockPrimary: View {
                     .frame(height: Self.iconCellHeight)
             }
 
-            MessageParts(parts: presentation.parts, titleNumericValue: presentation.titleNumericValue, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
+            MessageParts(parts: presentation.parts, titleNumericValue: presentation.titleNumericValue,
+                         tone: tone, primaryTextIndices: primaryTextIndices, customTextRows: customTextRows)
                 .geometryGroup()
             if let visibleProgress = presentation.progress {
                 Group {
@@ -325,6 +332,7 @@ struct MessageBlockPrimary: View {
 private struct MessageParts: View {
     let parts: [String]
     let titleNumericValue: Double?
+    let tone: MessageBlockPrimary.Tone
     var primaryTextIndices: Set<Int> = []
     var customTextRows: [Int: (String) -> AnyView] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -345,7 +353,7 @@ private struct MessageParts: View {
                     } else {
                         Text(part)
                             .shatlTypography(index == 0 ? Typography.bodySemibold : Typography.bodyRegular)
-                            .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? Colors.typographyPrimary : Colors.typographySecondary)
+                            .foregroundStyle(index == 0 || primaryTextIndices.contains(index) ? tone.primaryText : tone.secondaryText)
                             .monospacedDigit()
                             .contentTransition(textTransition(at: index))
                             .fixedSize(horizontal: false, vertical: true)

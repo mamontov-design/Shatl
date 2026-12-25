@@ -794,8 +794,10 @@
 "automatic_quit.debug.restart" = "Relancer le compte à rebours";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "Fermeture automatique";
-"automatic_quit.notification.body" = "Le téléchargement est terminé. L’application est fermée.";
+"line_message.countdown.one" = "Ce message se fermera dans %lld seconde.";
+"line_message.countdown.few" = "Ce message se fermera dans %lld secondes.";
+"line_message.countdown.many" = "Ce message se fermera dans %lld secondes.";
+"line_message.countdown.other" = "Ce message se fermera dans %lld secondes.";
 "automatic_quit.receipt.title" = "Comportement";
 "automatic_quit.receipt.body" = "%@, l’application s’est fermée automatiquement à la fin des téléchargements, conformément au réglage de la section « Comportement ».";
 "automatic_quit.receipt.day.0" = "Aujourd’hui";

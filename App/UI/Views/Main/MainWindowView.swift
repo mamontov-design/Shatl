@@ -11,8 +11,6 @@ struct MainWindowView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
-    @State private var receiptWindowVisible = false
-    @State private var receiptDate = Date()
     @State private var searchText = ""
     @State private var showsRestoreStatus = false
     @State private var restoreStatusShownAt: Date?
@@ -120,17 +118,7 @@ struct MainWindowView: View {
                 openWindow(id: WindowID.addTorrentReview)
             }
         }
-        .background(WindowVisibilityReader(isVisible: $receiptWindowVisible))
         .task { await store.loadAutomaticQuitReceipt() }
-        .onChange(of: receiptWindowVisible) { _, visible in
-            if visible { receiptDate = Date() }
-        }
-        // Midnight can be posted off the main thread. Deliver on main before
-        // SwiftUI receives the notification, even when the window is hidden.
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
-            .receive(on: DispatchQueue.main)) { _ in
-            if receiptWindowVisible { receiptDate = Date() }
-        }
         .onAppear {
             store.bootstrapRuntimeState()
             store.presentInitialOnboardingIfNeeded()
@@ -144,6 +132,17 @@ struct MainWindowView: View {
             stageChangeTask?.cancel()
             dropExitTask?.cancel()
         }
+    }
+
+    private func automaticQuitNotice(_ receipt: AutomaticQuitReceipt) -> some View {
+        let locale = store.preferences.localeOverride
+        return LineMessageBar(
+            title: L10n.string("automatic_quit.receipt.title", localeOverride: locale),
+            message: L10n.format("automatic_quit.receipt.body", localeOverride: locale,
+                defaultValue: "%@", RelativeDateFormatter.string(receipt.date, now: Date(), localeOverride: locale)),
+            tone: .behavior,
+            autoDismiss: .init(seconds: 8, locale: locale) { store.dismissAutomaticQuitReceipt(receipt.id) }
+        )
     }
 
     private var regularWindowContent: some View {
@@ -184,15 +183,9 @@ struct MainWindowView: View {
                     )
                     .transition(restoreStatusTransition)
                     .zIndex(1)
-                } else if receiptWindowVisible, let receipt = store.automaticQuitReceipt {
-                    LineMessageBar(
-                        title: L10n.string("automatic_quit.receipt.title", localeOverride: store.preferences.localeOverride),
-                        message: L10n.format("automatic_quit.receipt.body", localeOverride: store.preferences.localeOverride,
-                            defaultValue: "%@", RelativeDateFormatter.string(receipt.date, now: receiptDate,
-                                localeOverride: store.preferences.localeOverride)),
-                        buttons: [LineMessageBarButton(title: L10n.string("behavior_intro.got_it", localeOverride: store.preferences.localeOverride)) {
-                            Task { await store.acknowledgeAutomaticQuitReceipt(receipt.id) }
-                        }])
+                } else if let receipt = store.automaticQuitReceipt {
+                    automaticQuitNotice(receipt)
+                        .id(receipt.id)
                         .transition(restoreStatusTransition)
                         .zIndex(1)
                 } else if store.isHaloSpeedNoticeVisible {

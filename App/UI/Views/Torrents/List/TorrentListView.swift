@@ -321,12 +321,16 @@ struct TorrentListView: View {
                     scrollDriver.keepToTheEnd(duration: scrollDuration(Motion.cardListMutationDuration))
                 }
             }
-            .onChange(of: store.expandedTorrentID) { _, expandedTorrentID in
-                guard expandedTorrentID != nil else { return }
+            .onChange(of: store.expandedTorrentID) { previous, expandedTorrentID in
+                guard expandedTorrentID != nil else {
+                    scrollDriver.stopFollowing()
+                    return
+                }
                 // A little longer than the card takes to grow.
                 scrollDriver.beginFollowing(
                     for: Motion.cardLayoutDuration * 2,
-                    catchingUpOver: scrollDuration(Motion.cardLayoutDuration)
+                    catchingUpOver: scrollDuration(Motion.cardLayoutDuration),
+                    replacingCard: previous != nil
                 )
                 expansionCount += 1
             }
@@ -448,6 +452,7 @@ private struct ExpandingCardFrameReader: View {
 /// Only the menu observes these permissions. Keep the selected targets and
 /// their permissions together, including changes while the menu is open.
 struct TorrentCardCommandState: Equatable {
+    let isRestoringSession: Bool
     let startsOnToggle: Bool
     let canToggleRunningState: Bool
     let canRemoveFromList: Bool
@@ -462,6 +467,7 @@ struct TorrentCardCommandState: Equatable {
     let groupSeedingSelection: TorrentSeedingSelection?
 
     init(_ row: TorrentRowState) {
+        isRestoringSession = row.isRestoringSession
         startsOnToggle = row.startsOnToggle
         canToggleRunningState = row.canToggleRunningState
         canRemoveFromList = row.canRemoveFromList
@@ -477,6 +483,7 @@ struct TorrentCardCommandState: Equatable {
     }
 
     func apply(to row: inout TorrentRowState) {
+        row.isRestoringSession = isRestoringSession
         row.canToggleRunningState = canToggleRunningState
         row.canRemoveFromList = canRemoveFromList
         row.canRemoveWithFiles = canRemoveWithFiles

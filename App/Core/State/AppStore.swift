@@ -1047,22 +1047,23 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private let automaticQuitReceipts: AutomaticQuitReceiptStore
     @Published private(set) var automaticQuitReceipt: AutomaticQuitReceipt?
 
+    private var loadedAutomaticQuitReceipt = false
+
     func loadAutomaticQuitReceipt() async {
-        do { automaticQuitReceipt = try await automaticQuitReceipts.load() }
-        catch { Self.logger.error("Cannot read automatic quit receipt: \(error)") }
+        guard !loadedAutomaticQuitReceipt else { return }
+        loadedAutomaticQuitReceipt = true
+        do { automaticQuitReceipt = try await automaticQuitReceipts.take() }
+        catch { Self.logger.error("Cannot load automatic quit receipt: \(error)") }
     }
 
-    func acknowledgeAutomaticQuitReceipt(_ id: UUID) async {
-        do {
-            try await automaticQuitReceipts.acknowledge(id: id)
-            if automaticQuitReceipt?.id == id { automaticQuitReceipt = nil }
-        } catch { Self.logger.error("Cannot acknowledge automatic quit receipt: \(error)") }
+    func dismissAutomaticQuitReceipt(_ id: UUID) {
+        if automaticQuitReceipt?.id == id { automaticQuitReceipt = nil }
     }
 
     func recordAutomaticQuit() async {
         do { try await automaticQuitReceipts.save(AutomaticQuitReceipt(date: Date())) }
         catch { Self.logger.error("Cannot save automatic quit receipt: \(error)") }
-        await userEvents.finishAutomaticQuit(localeOverride: preferences.localeOverride)
+        await userEvents.waitForPendingNotifications()
     }
 
     private func refreshAutomaticQuit(completed: Bool = false) {
@@ -1328,7 +1329,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
         let resolvedPreferences = preferences ?? preferencesStore?.load() ?? .defaultValue
         self.preferenceValues = PreferenceValues(resolvedPreferences)
-        automaticQuit.onCancel = { [weak userEvents] in userEvents?.cancelDeferredCompletion() }
         torrentListStatus.update(settings: .init(preferences: resolvedPreferences), facts: .init())
         self.portForwardingIndicator = PortForwardingIndicator(
             isEnabled: resolvedPreferences.opensRouterPortAutomatically,
@@ -1864,6 +1864,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 isTransitioning: inputs.isTransitioning
             ),
             navigationAvailabilityKey: navigationAvailabilityKey,
+            isRestoringSession: shared.isRestoringSession,
             localeOverride: shared.localeOverride,
             canExpand: !isWaiting || record.alias?.isEmpty == false || record.metrics.totalBytes > 0
                 || record.metrics.selectedBytes > 0 || record.metrics.uploadedBytes > 0,
@@ -3589,7 +3590,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             resolvedStatus: row.status, resolvedProgress: row.progress, snapshot: snapshot,
             localeOverride: preferences.localeOverride
         )
-        userEvents.endCompletionBatch(deferringLast: false)
+        userEvents.endCompletionBatch()
     }
 
     private func finishStop(_ target: TorrentRecord, group: StopGroup,
@@ -6981,7 +6982,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         transferSpeedLevels = speedLevels
         replaceTorrentRecords(updatedTorrents, notifyStore: false, mayReorder: false, ifUnchanged: settledETAs,
                               verifiedWithoutTransfer: verifiedWithoutTransfer, confirmedAtFullProgress: confirmedAtFullProgress)
-        userEvents.endCompletionBatch(deferringLast: automaticQuit.shouldDeferCompletionNotification)
+        userEvents.endCompletionBatch()
         #if DEBUG
         if benchPolicy != nil { return false }
         #endif

@@ -3169,7 +3169,7 @@ final class AppStoreTests: XCTestCase {
             await bundle.bookmarkStore.saveBookmark(for: record.bookmarkID, url: downloads)
             let prepared = await bundle.store.preparedTestFolder(for: [record])
             let question = try XCTUnwrap(prepared)
-            try Data([2]).write(to: files[0], options: .atomic)
+            try Data([2, 3]).write(to: files[0], options: .atomic)
             let retained = try files.prefix(2).map(RestoreArtifactSample.init)
             await bundle.store.confirmFolderRemoval(question, policy: .removeFromListAndDeleteFiles)
             XCTAssertTrue(bundle.store.torrents.isEmpty)
@@ -6485,7 +6485,9 @@ final class EarlyFinalTests: XCTestCase {
         for _ in 0..<3 { store.applySnapshotsForTesting(incoming) }
         for _ in 0..<3 { await store.refreshActiveSnapshotsForTesting() }
         XCTAssertEqual(exits, received && quit ? 1 : 0)
-        XCTAssertEqual(observer.notifications.count, received && !quit ? 1 : 0)
+        XCTAssertEqual(observer.notifications, received ? [
+            .downloadCompleted(torrentID: id, torrentTitle: record.displayName, localeOverride: .system)
+        ] : [])
         let pauses = await e.recordedPauseCalls()
         let removed = await e.recordedRemoveCalls()
         XCTAssertEqual(pauses.map(\.id), seeds ? [] : [id])

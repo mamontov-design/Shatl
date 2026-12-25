@@ -14,6 +14,13 @@ struct AutomaticQuitPresentation: ViewModifier {
     @State private var displayedSeeding = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
+    @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
+
+    static func messageTone(usesSystemAccent: Bool, monochrome: Bool) -> MessageBlockPrimary.Tone {
+        usesSystemAccent || monochrome ? .neutral : .behavior
+    }
+
     func body(content: Content) -> some View {
         content
             // Keep the list mounted and stationary while it gives way to the message.
@@ -66,6 +73,7 @@ struct AutomaticQuitPresentation: ViewModifier {
             localeOverride: locale, defaultValue: "%lld", seconds)
         let paragraphs = (displayedSeeding ? [text("automatic_quit.seeding")] : []) + [countdown]
         let presentationID = coordinator.presentationID
+        let tone = Self.messageTone(usesSystemAccent: usesSystemAccent, monochrome: monochrome)
         return MessageBlockPrimary(
             systemImage: "door.left.hand.open",
             title: text("automatic_quit.title"),
@@ -78,10 +86,11 @@ struct AutomaticQuitPresentation: ViewModifier {
                     coordinator.setPaused(hovered, presentationID: presentationID)
                 },
                 action: { if let onCancel { onCancel() } else { coordinator.cancel() } }),
+            tone: tone,
             primaryTextIndices: [paragraphs.count + 1],
-            customTextRows: [paragraphs.count + 1: { AnyView(AutomaticQuitCountdownText(text: $0)) }],
+            customTextRows: [paragraphs.count + 1: { AnyView(AutomaticQuitCountdownText(text: $0, color: tone.primaryText)) }],
             progressAccessibilityLabel: countdown,
-            customProgress: { AnyView(AutomaticQuitProgressBar(countdown: displayedCountdown)) },
+            customProgress: { AnyView(AutomaticQuitProgressBar(countdown: displayedCountdown, tone: tone)) },
             progress: 1)
         .overlay(alignment: .bottomLeading) {
             pauseHint
@@ -181,8 +190,10 @@ struct AutomaticQuitCountdownParts: Equatable {
     }
 }
 
-private struct AutomaticQuitCountdownText: View {
+struct AutomaticQuitCountdownText: View {
+    var style: TextStyle = Typography.bodyRegular
     let text: String
+    let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -198,8 +209,8 @@ private struct AutomaticQuitCountdownText: View {
                     .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
             }
         }
-        .shatlTypography(Typography.bodyRegular)
-        .foregroundStyle(Colors.typographyPrimary)
+        .shatlTypography(style)
+        .foregroundStyle(color)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
@@ -209,12 +220,15 @@ private struct AutomaticQuitCountdownText: View {
 /// One linear segment per resume, no frame timer or per-second retargeting.
 private struct AutomaticQuitProgressBar: View {
     let countdown: AutomaticQuitCoordinator.Countdown
+    let tone: MessageBlockPrimary.Tone
 
     var body: some View {
         DownloadProgressBar(
             progress: countdown.deadline == nil ? countdown.progress : 0,
             isComplete: false,
-            fillAnimation: .linear(duration: countdown.deadline == nil ? 0 : countdown.remaining)
+            fillAnimation: .linear(duration: countdown.deadline == nil ? 0 : countdown.remaining),
+            trackColor: tone == .behavior ? Colors.progressBarTrackBehavior : Colors.progressBarTrack,
+            trackOutline: tone == .behavior ? Colors.outlinePrimaryBehavior : Colors.outlinePrimary
         )
     }
 }

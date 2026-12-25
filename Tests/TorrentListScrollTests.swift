@@ -96,6 +96,21 @@ final class TorrentListSightTests: XCTestCase {
         XCTAssertEqual(sight(origin: 0, contentHeight: 1500).origin(following: tall), 99)
     }
 
+    func testAnEarlyFinalFrameDoesNotAddTheEntireExpansionToTheFirstStep() {
+        var middle = sight(origin: 0, contentHeight: 833)
+        middle.bottomMargin = 41
+        let expanded = card(5, height: 152)
+        XCTAssertNil(middle.origin(following: card(5), from: 0, progress: 0))
+        XCTAssertNil(middle.origin(following: expanded, from: 0, progress: 0))
+        XCTAssertEqual(middle.origin(following: expanded, from: 0, progress: 0.5), 78.5)
+        XCTAssertEqual(middle.origin(following: expanded, from: 0, progress: 1), 157)
+
+        // The last card is limited by the actual document height on each step.
+        let last = card(8, height: 152)
+        let growing = sight(origin: 360, contentHeight: 820)
+        XCTAssertEqual(growing.origin(following: last, from: 360, progress: 0.5), 380)
+    }
+
     /// A card partly out of sight when it began to grow: that part is not
     /// taken in one step, the list is held back by what is left of it.
     func testListCoversWhatWasOutOfSightAStepAtATime() {
@@ -160,10 +175,13 @@ final class TorrentListScrollFollowTests: XCTestCase {
     private func makeList(
         cards: Int = 8,
         windowHeight: CGFloat = 440,
+        aliasedIndex: Int? = nil,
         dockSpeedBadges: DockSpeedBadgeController? = nil
     ) async throws -> HostedList {
         let records = (0..<cards).map { index in
-            makeTestRecord(originalName: "Download \(index + 1)", status: .stopped, progress: 0.3)
+            var record = makeTestRecord(originalName: "Download \(index + 1)", status: .stopped, progress: 0.3)
+            if index == aliasedIndex { record.alias = "Custom name" }
+            return record
         }
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()))
         addTeardownBlock {
@@ -435,6 +453,60 @@ final class TorrentListScrollFollowTests: XCTestCase {
             }
             return jump
         }
+    }
+
+    func testSwitchingFromATallerVisibleCardFollowsOnlyTheNewCard() async throws {
+        let list = try await makeList(aliasedIndex: 1)
+        defer { list.window.close() }
+        let height = try XCTUnwrap(list.scroll.documentView).frame.height
+        let stride = (height - BottomChipLayout.listBottomPadding) / CGFloat(list.records.count)
+        withAnimation(Motion.cardLayout) {
+            list.store.toggleExpanded(for: list.records[1].id)
+        }
+        try await Task.sleep(for: .milliseconds(700))
+        let tallerEnd = list.end
+        XCTAssertEqual(list.offset, 0, accuracy: 1)
+        withAnimation(Motion.cardLayout) {
+            list.store.toggleExpanded(for: list.records[4].id)
+        }
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertLessThan(list.end, tallerEnd - 5, "The old card also showed its original title")
+        XCTAssertEqual(list.offset, list.end - 3 * stride, accuracy: 1)
+    }
+
+    func testLiveScrollInterruptsExpansionEvenAfterItsDeadline() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        withAnimation(Motion.cardLayout) {
+            list.store.toggleExpanded(for: list.records[4].id)
+        }
+        let moved = await waitForCondition { list.offset > 5 }
+        XCTAssertTrue(moved)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list.scroll)
+        list.scroll.contentView.scroll(to: .zero)
+        list.scroll.reflectScrolledClipView(list.scroll.contentView)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(list.offset, 0, accuracy: 1)
+    }
+
+    func testRapidExpansionAndCollapseCancelOldTargets() async throws {
+        let list = try await makeList()
+        defer { list.window.close() }
+        for index in [4, 5, 6] {
+            withAnimation(Motion.cardLayout) {
+                list.store.toggleExpanded(for: list.records[index].id)
+            }
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        withAnimation(Motion.cardLayout) {
+            list.store.collapseExpandedTorrent()
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let stopped = list.offset
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNil(list.store.expandedTorrentID)
+        XCTAssertEqual(list.offset, stopped, accuracy: 1)
+        XCTAssertLessThan(list.offset, list.end - 100)
     }
 
     /// A list on its way gives way to scrolling by hand: moved while nothing

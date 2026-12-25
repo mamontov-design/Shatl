@@ -1447,7 +1447,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             }
             let prepared = await f.store.preparedTestFolder(for: f.records)
             let request = try XCTUnwrap(prepared)
-            try Data([9]).write(to: files[0].url, options: .atomic)
+            try Data(repeating: 9, count: 1_025).write(to: files[0].url, options: .atomic)
             let replacement = try RestoreArtifactSample(files[0].url)
             await f.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)
             XCTAssertEqual(try storedRows(f).count, 0)
@@ -1465,7 +1465,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
         }
     }
 
-    func testRemovalAcceptsGrowthButKeepsNewAndReplacedFilesDuringDetach() async throws {
+    func testRemovalUsesSelectedFilesAsTheyExistAfterDetach() async throws {
         enum Change { case appeared, replaced, grew }
         for change in [Change.appeared, .replaced, .grew] {
             let f = try await installation([:], count: 2, sharedFolder: true)
@@ -1498,13 +1498,8 @@ final class SessionPersistenceIssueTests: XCTestCase {
             if change == .grew { XCTAssertEqual(changed.inode, files[0].inode) }
             await engine.setNextRemoveSuspended(false)
             await removal.value
-            if change == .grew {
-                XCTAssertFalse(FileManager.default.fileExists(atPath: disputed.path))
-                XCTAssertNil(f.store.payloadDeletionAlert)
-            } else {
-                try assertFilesUnchanged([changed])
-                XCTAssertNotNil(f.store.payloadDeletionAlert)
-            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: disputed.path))
+            XCTAssertNil(f.store.payloadDeletionAlert)
             XCTAssertFalse(FileManager.default.fileExists(atPath: files[1].url.path))
             XCTAssertTrue(f.store.torrents.isEmpty)
             XCTAssertEqual(f.writer.attempts.count, 2)

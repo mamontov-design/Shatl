@@ -38,19 +38,21 @@ nonisolated struct TorrentListSight: Equatable, Sendable {
         lowerEdge + coveredBottom - viewportHeight
     }
 
-    /// The next step after a card that is growing at `frame`: down, as far
-    /// as the content already reaches, and never past the card's own top.
-    /// `nil` when the card's lower edge is in sight.
-    ///
-    /// `debt` holds the list back by that much. A card that was partly out
-    /// of sight when it began to grow has a way to go before its growth
-    /// counts at all: taken at once, it was a jump before the expansion.
-    /// The caller pays the debt off over the time the card grows.
+    // SwiftUI can report the collapsed frame and then the final frame before
+    // the document grows. Keep the starting position fixed across both reports.
+    private func destination(for frame: CGRect) -> CGFloat {
+        min(origin(forBottomAt: frame.maxY + bottomMargin), origin(forTopOf: frame))
+    }
+
+    func origin(following frame: CGRect, from start: CGFloat, progress: CGFloat) -> CGFloat? {
+        let distance = max(0, destination(for: frame) - start)
+        return origin(following: frame, heldBackBy: distance * (1 - progress))
+    }
+
+    /// Clamp the step, not the destination. The document already animates its
+    /// own height, so scaling its current limit would ease the last card twice.
     func origin(following frame: CGRect, heldBackBy debt: CGFloat = 0) -> CGFloat? {
-        let lowerEdge = min(frame.maxY + bottomMargin, contentHeight)
-        let whole = clamped(min(origin(forBottomAt: lowerEdge), origin(forTopOf: frame)))
-        let target = whole - max(0, debt)
-        // Half a pixel: the last step of the way is that short.
+        let target = clamped(destination(for: frame) - max(0, debt))
         return target > origin + 0.25 ? target : nil
     }
 
@@ -357,17 +359,6 @@ final class TorrentListScrollDriver {
         }
         steering = next
 
-        if liveScrollObservation == nil {
-            liveScrollObservation = NotificationCenter.default.addObserver(
-                forName: NSScrollView.willStartLiveScrollNotification,
-                object: reach.scroll,
-                queue: nil
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.endSteering(takingTheListToItsGoal: false)
-                }
-            }
-        }
         // The display may not be drawing this window at all; the list
         // arrives all the same.
         steeringDeadline?.cancel()
@@ -463,22 +454,31 @@ final class TorrentListScrollDriver {
         releaseTemporaryRoom = nil
         steeringDeadline?.cancel()
         steeringDeadline = nil
-        if let liveScrollObservation {
-            NotificationCenter.default.removeObserver(liveScrollObservation)
-        }
-        liveScrollObservation = nil
 
         if takingTheListToItsGoal, let reach, let stand = stand(for: steering, in: sight(of: reach)) {
             set(stand, in: reach)
         }
         release?()
-        if following != nil {
-            startFollowingFromHere()
+        if following != nil, let reach {
+            following?.initialOrigin = sight(of: reach).origin
+            if following?.start != nil { following?.start = CACurrentMediaTime() }
         }
         stopTickerIfIdle()
     }
 
     private func startTicker(in reach: Reach) {
+        if liveScrollObservation == nil {
+            liveScrollObservation = NotificationCenter.default.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification,
+                object: reach.scroll,
+                queue: nil
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stopFollowing()
+                    self?.endSteering(takingTheListToItsGoal: false)
+                }
+            }
+        }
         ticker.onFrame = { [weak self] in
             self?.frame() ?? false
         }
@@ -487,6 +487,10 @@ final class TorrentListScrollDriver {
 
     private func stopTickerIfIdle() {
         if steering == nil, following == nil {
+            if let liveScrollObservation {
+                NotificationCenter.default.removeObserver(liveScrollObservation)
+                self.liveScrollObservation = nil
+            }
             ticker.stop()
         }
     }
@@ -513,11 +517,11 @@ final class TorrentListScrollDriver {
         var catchUp: TimeInterval
         /// The content's height as the following began.
         var contentHeight: CGFloat
+        var initialOrigin: CGFloat
+        var replacingCard: Bool
         /// When the card began to grow on screen; `nil` until it has.
         var start: CFTimeInterval?
         var framesWaited = 0
-        /// How far the list was from showing the card when it began to grow.
-        var debt: CGFloat = 0
         var frame: CGRect?
 
         /// How far into the card's growth the clock is.
@@ -530,21 +534,11 @@ final class TorrentListScrollDriver {
     private var followObservation: NSObjectProtocol?
     private var followEnd: DispatchWorkItem?
 
-    /// Keeps a card that is expanding in sight.
-    ///
-    /// The content grows a little with every frame of the expansion, and
-    /// the list goes down with it, so the card's lower edge does not leave
-    /// the window. A card that was partly out of sight to begin with has
-    /// that part to cover as well, and a card in the middle of the list is
-    /// laid out at its full height at once. Taken in one step, either was a
-    /// jump before the expansion: the list covers them over `catchUp`, the
-    /// time the card takes to grow, along the curve the card grows by, and
-    /// from the frame the card begins to grow in, so the two move as one.
-    /// `duration` is how long the following lasts.
-    func beginFollowing(for duration: TimeInterval, catchingUpOver catchUp: TimeInterval) {
+    func beginFollowing(for duration: TimeInterval, catchingUpOver catchUp: TimeInterval, replacingCard: Bool) {
         stopFollowing()
         guard let reach else { return }
-        following = Follow(catchUp: catchUp, contentHeight: reach.document.frame.height)
+        following = Follow(catchUp: catchUp, contentHeight: reach.document.frame.height,
+                           initialOrigin: sight(of: reach).origin, replacingCard: replacingCard)
 
         reach.document.postsFrameChangedNotifications = true
         followObservation = NotificationCenter.default.addObserver(
@@ -567,24 +561,11 @@ final class TorrentListScrollDriver {
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: end)
     }
 
-    /// The expanding card's frame, as SwiftUI reports it; ignored outside a
-    /// follow.
-    ///
-    /// The frame has the card's full height from the first, and the card's
-    /// place as it is on screen: under a card that collapses meanwhile it
-    /// comes again with every frame, moving up. What is left to cover is
-    /// counted once, from the first of them. Counted anew with each, the
-    /// way never got shorter, and the list took it in one step at the end.
+    /// Layout describes the target. Only the document tells us when the
+    /// expansion is on screen, even if the layout already has its final size.
     func follow(_ frame: CGRect) {
-        guard let follow = following, let reach else { return }
-        let frame = scrolled(frame, in: reach)
-        following?.frame = frame
-        if follow.frame == nil {
-            startFollowingFromHere()
-        } else if follow.frame != frame, follow.start == nil {
-            // The card moves: the cards have begun to change on screen.
-            following?.start = CACurrentMediaTime()
-        }
+        guard following != nil, let reach else { return }
+        following?.frame = scrolled(frame, in: reach)
         stepAfterFollowedCard()
     }
 
@@ -613,7 +594,7 @@ final class TorrentListScrollDriver {
     /// and stays where it is: the clock waits for neither longer than the
     /// frame the cards take to begin.
     private func frameWhileFollowing() {
-        if var follow = following, follow.start == nil, follow.frame != nil {
+        if var follow = following, follow.replacingCard, follow.start == nil, follow.frame != nil {
             follow.framesWaited += 1
             if follow.framesWaited >= 2 {
                 follow.start = CACurrentMediaTime()
@@ -623,39 +604,22 @@ final class TorrentListScrollDriver {
         stepAfterFollowedCard()
     }
 
-    /// Counts what is left to cover from where the list stands now, so the
-    /// next step starts here and not with a jump: called when the card's
-    /// frame is first known, and when a move of the list has ended.
-    private func startFollowingFromHere() {
-        guard let follow = following, let frame = follow.frame, let reach else { return }
-        let sight = sight(of: reach)
-        let gap = sight.origin(following: frame).map { $0 - sight.origin } ?? 0
-        let left = 1 - covered(follow.elapsed, of: follow.catchUp)
-        // Almost no time left to cover it in: the last step takes it.
-        following?.debt = left > 0.01 ? gap / left : 0
-    }
-
     private func stepAfterFollowedCard() {
-        // A move in progress has the list; the following goes on after it.
-        guard steering == nil, let follow = following, let frame = follow.frame, let reach else {
-            return
+        guard steering == nil, let follow = following, let frame = follow.frame, let reach,
+              follow.start != nil || follow.catchUp == 0 else { return }
+        let progress = covered(follow.elapsed, of: follow.catchUp)
+        if let origin = sight(of: reach).origin(following: frame, from: follow.initialOrigin, progress: progress) {
+            set(origin, in: reach)
         }
-        // Not growing on screen yet: nothing is covered.
-        let left = follow.start == nil ? 1 : 1 - covered(follow.elapsed, of: follow.catchUp)
-        guard let origin = sight(of: reach).origin(following: frame, heldBackBy: follow.debt * left) else {
-            return
-        }
-        set(origin, in: reach)
     }
 
     private func finishFollowing() {
-        // Whatever is left of the way, in one last step.
-        following?.debt = 0
+        // A deadline must never make up missing animation with a jump.
         stepAfterFollowedCard()
         stopFollowing()
     }
 
-    private func stopFollowing() {
+    func stopFollowing() {
         if let followObservation {
             NotificationCenter.default.removeObserver(followObservation)
         }

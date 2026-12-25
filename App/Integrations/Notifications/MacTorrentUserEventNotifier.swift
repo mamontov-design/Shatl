@@ -13,30 +13,25 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
         self.center = center
     }
 
+    private let pending = DispatchGroup()
+
     func notify(_ notification: TorrentUserNotification, badgeCount: Int) {
         guard let center else { return }
-        Task {
-            do {
-                try await center.current().add(
-                    Self.request(for: notification, badgeCount: badgeCount)
-                )
-            } catch {
-                Self.logger.error("Failed to schedule user notification: \((error as NSError).localizedDescription)")
+        pending.enter()
+        center.current().add(Self.request(for: notification, badgeCount: badgeCount)) { [pending] error in
+            defer { pending.leave() }
+            if let error {
+                let reason = error.localizedDescription
+                Task { @MainActor in Self.logger.error("Failed to schedule user notification: \(reason)") }
             }
         }
     }
 
-    // Bound the wait even if the notification service does not respond.
-    func notifyBeforeTermination(_ notification: TorrentUserNotification, badgeCount: Int) async {
-        guard let center else { return }
+    // A closed window can trigger termination immediately after the last completion.
+    func waitForPendingNotifications() async {
         await withCheckedContinuation { continuation in
             let completion = Completion(continuation)
-            center.current().add(Self.request(for: notification, badgeCount: badgeCount)) { error in
-                Task { @MainActor in
-                    if let error { Self.logger.error("Failed to schedule exit notification: \(error)") }
-                    completion.finish()
-                }
-            }
+            pending.notify(queue: .main) { completion.finish() }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
                 completion.finish()
@@ -61,10 +56,6 @@ final class MacTorrentUserEventNotifier: TorrentUserEventNotifying {
         let identifier: String
 
         switch notification {
-        case .automaticQuit(let localeOverride):
-            identifier = "automatic-quit"
-            content.title = L10n.string("automatic_quit.notification.title", localeOverride: localeOverride)
-            content.body = L10n.string("automatic_quit.notification.body", localeOverride: localeOverride)
         case .downloadCompleted(let torrentID, let torrentTitle, let localeOverride):
             identifier = "torrent.download-completed.\(torrentID.uuidString)"
             content.title = L10n.string(

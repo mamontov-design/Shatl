@@ -794,8 +794,10 @@
 "automatic_quit.debug.restart" = "Restart countdown";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "Automatic Quit";
-"automatic_quit.notification.body" = "Downloading is complete. The app has closed.";
+"line_message.countdown.one" = "This message will close in %lld second.";
+"line_message.countdown.few" = "This message will close in %lld seconds.";
+"line_message.countdown.many" = "This message will close in %lld seconds.";
+"line_message.countdown.other" = "This message will close in %lld seconds.";
 "automatic_quit.receipt.title" = "Behavior";
 "automatic_quit.receipt.body" = "%@, the app quit automatically after the downloads finished, as configured in Behavior settings.";
 "automatic_quit.receipt.day.0" = "Today";

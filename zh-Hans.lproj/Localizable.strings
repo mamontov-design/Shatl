@@ -785,8 +785,10 @@
 "automatic_quit.debug.restart" = "重新开始倒计时";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "自动退出";
-"automatic_quit.notification.body" = "下载已完成。应用已退出。";
+"line_message.countdown.one" = "此消息将在%lld秒后关闭。";
+"line_message.countdown.few" = "此消息将在%lld秒后关闭。";
+"line_message.countdown.many" = "此消息将在%lld秒后关闭。";
+"line_message.countdown.other" = "此消息将在%lld秒后关闭。";
 "automatic_quit.receipt.title" = "行为";
 "automatic_quit.receipt.body" = "%@，下载完成后，应用按照“行为”设置自动退出。";
 "automatic_quit.receipt.day.0" = "今天";

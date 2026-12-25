@@ -785,8 +785,10 @@
 "automatic_quit.debug.restart" = "カウントダウンを再開始";
 
 // Automatic exit receipt
-"automatic_quit.notification.title" = "自動終了";
-"automatic_quit.notification.body" = "ダウンロードが完了し、アプリが終了しました。";
+"line_message.countdown.one" = "あと%lld秒でこのメッセージが閉じます。";
+"line_message.countdown.few" = "あと%lld秒でこのメッセージが閉じます。";
+"line_message.countdown.many" = "あと%lld秒でこのメッセージが閉じます。";
+"line_message.countdown.other" = "あと%lld秒でこのメッセージが閉じます。";
 "automatic_quit.receipt.title" = "動作";
 "automatic_quit.receipt.body" = "%@、ダウンロードの完了後に「動作」の設定に従ってアプリが自動終了しました。";
 "automatic_quit.receipt.day.0" = "今日";

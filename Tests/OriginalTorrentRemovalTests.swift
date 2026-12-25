@@ -726,13 +726,13 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                 if closed { store.automaticQuit.mainWindowWillClose() }
                 store.applySnapshotsForTesting([.init(id: last.id, status: .completed, progress: 1,
                                                        metrics: last.metrics, errorState: nil)])
-                XCTAssertTrue(store.automaticQuit.shouldDeferCompletionNotification)
+                XCTAssertTrue(store.automaticQuit.hasPendingExit)
                 XCTAssertNil(store.automaticQuit.presentationID)
                 XCTAssertEqual(requests, 0)
-                XCTAssertTrue(notifier.notifications.isEmpty)
+                XCTAssertEqual(notifier.notifications, [.downloadCompleted(torrentID: last.id, torrentTitle: last.displayName, localeOverride: .system)])
                 await engine.resumeInspection()
                 let finished = await waitForCondition {
-                    !notifier.notifications.isEmpty || requests > 0 || store.automaticQuit.presentationID != nil
+                    !store.originalTorrentRemovalNotices.isEmpty || requests > 0 || store.automaticQuit.presentationID != nil
                 }
                 XCTAssertTrue(finished)
                 XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), kept)
@@ -741,7 +741,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                     XCTAssertEqual(notice.keptReason, .otherDownload)
                     store.dismissOriginalTorrentRemovalNotice(notice)
                     XCTAssertFalse(store.canFinishAutomaticQuit())
-                    XCTAssertFalse(store.automaticQuit.shouldDeferCompletionNotification)
+                    XCTAssertFalse(store.automaticQuit.hasPendingExit)
                     XCTAssertNil(store.automaticQuit.presentationID)
                     XCTAssertEqual(requests, 0)
                     XCTAssertEqual(notifier.notifications, [
@@ -749,7 +749,7 @@ final class OriginalTorrentRemovalTests: XCTestCase {
                     ])
                 } else {
                     XCTAssertTrue(store.originalTorrentRemovalNotices.isEmpty)
-                    XCTAssertTrue(notifier.notifications.isEmpty)
+                    XCTAssertEqual(notifier.notifications, [.downloadCompleted(torrentID: last.id, torrentTitle: last.displayName, localeOverride: .system)])
                     XCTAssertEqual(requests, closed ? 1 : 0)
                     XCTAssertEqual(store.automaticQuit.presentationID == nil, closed)
                     store.automaticQuit.cancel()

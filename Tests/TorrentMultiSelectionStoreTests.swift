@@ -1120,8 +1120,8 @@ final class TorrentMultiSelectionStoreTests: XCTestCase {
         let prepared = await bundle.store.preparedTestFolder(for: [removing])
         let request = try XCTUnwrap(prepared)
         XCTAssertEqual(try files.map(RestoreArtifactSample.init), before)
-        // Same bytes under a new inode. The other two selected files have not changed.
-        try before[changed].data.write(to: files[changed], options: .atomic)
+        // The replacement exceeds the archive limit of eight bytes.
+        try Data(repeating: 42, count: 9).write(to: files[changed], options: .atomic)
         let replacement = try RestoreArtifactSample(files[changed])
         XCTAssertNotEqual(before[changed].inode, replacement.inode)
         await bundle.store.confirmFolderRemoval(request, policy: .removeFromListAndDeleteFiles)

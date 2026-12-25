@@ -398,7 +398,7 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(bundle.store.sessionPersistenceIssue?.kind, .background)
     }
 
-    func testClosedWindowReplacesOnlyFinalCompletionAfterSuccessfulSaveAndShutdown() async {
+    func testClosedWindowKeepsOrdinaryCompletionsRegardlessOfExitResult() async {
         for (lastStatus, saveFails) in [(TorrentStatus.downloading, false), (.downloading, true),
                                         (.checking, false), (.checking, true)] {
             let writer = ControllableSessionDataWriter()
@@ -416,10 +416,11 @@ final class ShatlTerminationFlowTests: XCTestCase {
             let ordinary = [first, last].map {
                 TorrentUserNotification.downloadCompleted(torrentID: $0.id, torrentTitle: $0.displayName, localeOverride: .system)
             }
+            let expected = lastStatus == .checking ? [ordinary[0]] : ordinary
             for record in [first, last] {
                 store.applySnapshotsForTesting([.init(id: record.id, status: .completed,
                     progress: 1, metrics: record.metrics, errorState: nil)])
-                XCTAssertEqual(notifier.notifications, [ordinary[0]])
+                XCTAssertEqual(notifier.notifications, record.id == first.id ? [ordinary[0]] : expected)
             }
             let requested = await waitForCondition { requests == 1 }
             XCTAssertTrue(requested)
@@ -429,15 +430,14 @@ final class ShatlTerminationFlowTests: XCTestCase {
             writer.setFailsAllWrites(saveFails)
             let quit = await TerminationFlow.resolve(handler: store, source: .automatic,
                 presenter: ScriptedFailurePresenter(choices: []),
-                willFinish: { XCTAssertEqual(notifier.notifications, [ordinary[0]]) },
+                willFinish: { XCTAssertEqual(notifier.notifications, expected) },
                 canFinishAutomaticQuit: { store.canFinishAutomaticQuit() })
             XCTAssertEqual(quit, !saveFails)
             if !quit { store.automaticQuit.cancel() } // ApplicationDelegate's failed-exit callback.
             await store.loadAutomaticQuitReceipt()
             XCTAssertEqual(store.automaticQuitReceipt != nil, quit)
             // Checking on its own has no ordinary download notification.
-            let fallback = lastStatus == .checking ? [ordinary[0]] : ordinary
-            XCTAssertEqual(notifier.notifications, quit ? [ordinary[0], .automaticQuit(localeOverride: .system)] : fallback,
+            XCTAssertEqual(notifier.notifications, expected,
                            "Last status = \(lastStatus), save fails = \(saveFails)")
             XCTAssertEqual(requests, 1)
         }

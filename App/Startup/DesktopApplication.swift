@@ -104,6 +104,7 @@ struct DesktopApplication: App {
         #if DEBUG
         Window("menu.debug.automatic_quit", id: "debug-automatic-quit") {
             AutomaticQuitDebugView(locale: store.preferences.localeOverride)
+                .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
                 .environment(\.locale, store.preferences.localeOverride.swiftUILocale)
                 .shatlTypographyProfile(localeOverride: store.preferences.localeOverride)
                 .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))

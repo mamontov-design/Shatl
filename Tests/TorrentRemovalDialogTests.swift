@@ -382,7 +382,7 @@ final class RemovalWarningQueueTests: XCTestCase {
         queue.begin(request)
         quit.synchronize(records: [], enabled: true, busy: false,
                          waitingForCleanup: queue.waitingForCleanup, completed: true)
-        XCTAssertTrue(quit.shouldDeferCompletionNotification)
+        XCTAssertTrue(quit.hasPendingExit)
         XCTAssertNil(quit.presentationID)
         var observed = false
         let observation = queue.needsPresentation.sink {
@@ -397,7 +397,7 @@ final class RemovalWarningQueueTests: XCTestCase {
         XCTAssertTrue(queue.publish(warning("A"), for: request))
         XCTAssertTrue(observed)
         queue.end(request)
-        XCTAssertFalse(quit.shouldDeferCompletionNotification)
+        XCTAssertFalse(quit.hasPendingExit)
         quit.synchronize(records: [], enabled: true, busy: queue.hasWarnings, completed: true)
         let id = try XCTUnwrap(queue.present()).id
         queue.respond(to: id, with: .ok)

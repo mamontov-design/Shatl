@@ -7,6 +7,18 @@ import XCTest
 
 @MainActor
 final class AutomaticQuitPresentationTests: XCTestCase {
+    func testBehaviorToneRequiresAppAccentAndColor() {
+        for system in [false, true] {
+            for mono in [false, true] {
+                let tone = AutomaticQuitPresentation.messageTone(usesSystemAccent: system, monochrome: mono)
+                let teal = !system && !mono
+                XCTAssertEqual(tone, teal ? .behavior : .neutral)
+                XCTAssertEqual(tone.primaryText, teal ? Colors.typographyPrimaryBehavior : Colors.typographyPrimary)
+                XCTAssertEqual(tone.secondaryText, teal ? Colors.typographySecondaryBehavior : Colors.typographySecondary)
+            }
+        }
+    }
+
     func testCountdownKeepsPrefixSeparateFromPluralEnding() {
         for language in ["ru", "en", "de", "fr", "es", "ja", "zh-Hans"] {
             let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -22,6 +34,37 @@ final class AutomaticQuitPresentationTests: XCTestCase {
             }
             XCTAssertEqual(prefixes.count, 1, language)
         }
+    }
+
+    func testLineMessageCountdownRendersAndDismissesOnce() async throws {
+        var dismissed = 0
+        let locale = LocaleOverride.english
+        let bar = LineMessageBar(
+            title: L10n.string("automatic_quit.receipt.title", localeOverride: locale),
+            message: L10n.format("automatic_quit.receipt.body", localeOverride: locale,
+                                 defaultValue: "%@", "Today"),
+            tone: .behavior, autoDismiss: .init(seconds: 2, locale: locale) { dismissed += 1 })
+        let host = NSHostingView(rootView: bar.frame(width: 440))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 110),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        window.ignoresMouseEvents = true
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(dismissed, 0)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                uniformTypeIdentifier: "public.png")
+        shot.name = "Automatic quit receipt"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let completed = await waitForCondition(timeoutNanoseconds: 4_000_000_000) { dismissed == 1 }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(dismissed, 1)
     }
 
     func testOpenCoveredAndClosedWindowAndMessageRendering() async throws {

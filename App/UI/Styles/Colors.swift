@@ -82,6 +82,7 @@ enum Colors {
 
     static let backgroundPrimary = Color(light: Palette.gray2, dark: Palette.grayDarkA4)
     static let backgroundSecondary = Color(light: Palette.gray3, dark: Palette.grayDarkA3)
+    static let backgroundSecondaryBehavior = Color(light: Palette.teal3, dark: Palette.tealDarkA3)
     static let backgroundStatusPanel = Color(light: Palette.white, dark: Palette.statusPanelBackgroundDark)
     static let outlineStatusPanel = Color(light: Palette.black.opacity(0.04), dark: Palette.white.opacity(0.15))
 
@@ -115,6 +116,9 @@ enum Colors {
 
     /// The line message under the toolbar is inverted: in light it takes
     /// the dark scale, in dark the light one.
+    static let lineMessageBackgroundBehavior = Color(light: Palette.teal3, dark: Palette.tealDark3)
+    static let lineMessageHeadlineBehavior = Color(light: Palette.teal12, dark: Palette.tealDark12)
+    static let lineMessageCaptionBehavior = Color(light: Palette.teal10, dark: Palette.tealDark10)
     static let lineMessageBackground = Color(light: Palette.grayDark3, dark: Palette.gray3)
     static let lineMessageHeadline = Color(light: Palette.grayDark12, dark: Palette.gray12)
     static let lineMessageCaption = Color(light: Palette.grayDark11, dark: Palette.gray11)
@@ -133,14 +137,17 @@ enum Colors {
     static let onboardingForeground = Color(light: Palette.white, dark: Palette.grayDark6)
 
     static let outlinePrimary = Color(light: Palette.gray6, dark: Palette.grayDarkA8)
+    static let outlinePrimaryBehavior = Color(light: Palette.teal6, dark: Palette.tealDarkA8)
     static let outlineSecondary = Color(light: Palette.grayA3, dark: Palette.grayDarkA3)
     static let outlineTertiary = Color(light: Palette.gray4, dark: Palette.grayDarkA3)
+    static let outlineTertiaryBehavior = Color(light: Palette.teal4, dark: Palette.tealDarkA3)
     /// See-through, as the popover's glass is: a plate's edge and the lines
     /// on a popover.
     static let outlineOnPopover = Color(light: Palette.grayA8, dark: Palette.grayDarkA8)
 
     /// Figma `card/background/progress-bar/track`: gray/2 and gray-dark/2.
     static let progressBarTrack = Color(light: Palette.gray2.opacity(0.85), dark: Palette.grayDark2)
+    static let progressBarTrackBehavior = Color(light: Palette.teal2, dark: Palette.blackA3)
 
     static let speedBadgeTortoise = Color(light: Palette.gold3, dark: Palette.goldDark6)
     static let speedBadgeWalk = Color(light: Palette.amber3, dark: Palette.amberDark6)
@@ -245,8 +252,10 @@ enum Colors {
     static let linkButtonOnPopoverMonochromeHover = Color(light: Palette.grayA12, dark: Palette.grayDarkA12)
 
     static let typographyPrimary = Color(light: Palette.gray12, dark: Palette.grayDark12)
+    static let typographyPrimaryBehavior = Color(light: Palette.teal12, dark: Palette.tealDark12)
     static let typographyPrimaryInverted = Color(light: Palette.white, dark: Palette.gray12)
     static let typographySecondary = Color(light: Palette.gray11, dark: Palette.grayDark11)
+    static let typographySecondaryBehavior = Color(light: Palette.teal11, dark: Palette.tealDark11)
     static let typographyTertiary = Color(light: Palette.gray9, dark: Palette.grayDark9)
 }
 

@@ -7,20 +7,19 @@ nonisolated struct AutomaticQuitReceipt: Codable, Equatable, Sendable {
     var date: Date
 }
 
-/// Independent of the session snapshot: loading never acknowledges a receipt.
+/// Independent of the session snapshot: consume once at the next launch.
 actor AutomaticQuitReceiptStore {
     private let url: URL
     init(directory: URL) { url = directory.appendingPathComponent("automatic-quit-receipt.json") }
-    func load() throws -> AutomaticQuitReceipt? {
+    func take() throws -> AutomaticQuitReceipt? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try JSONDecoder().decode(AutomaticQuitReceipt.self, from: Data(contentsOf: url))
+        let receipt = try JSONDecoder().decode(AutomaticQuitReceipt.self, from: Data(contentsOf: url))
+        try FileManager.default.removeItem(at: url)
+        return receipt
     }
+
     func save(_ receipt: AutomaticQuitReceipt) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(receipt).write(to: url, options: .atomic)
-    }
-    func acknowledge(id: UUID) throws {
-        guard try load()?.id == id else { return }
-        try FileManager.default.removeItem(at: url)
     }
 }

@@ -24,8 +24,7 @@ struct UpdateNoticeView: View {
             primaryButton: MessageBlockPrimaryButton(
                 title: L10n.string("update_message.1_0_7.configure", localeOverride: locale)
             ) {
-                SettingsNavigation.shared.requestsDownloads = true
-                openSettings()
+                SettingsNavigation.shared.openDownloadsFromUpdate(store: store) { openSettings() }
             },
             secondaryButtons: [MessageBlockPrimaryButton(
                 title: L10n.string("update_message.close", localeOverride: locale),

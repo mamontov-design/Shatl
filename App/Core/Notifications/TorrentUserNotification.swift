@@ -4,7 +4,6 @@
 import Foundation
 
 nonisolated enum TorrentUserNotification: Equatable, Sendable {
-    case automaticQuit(localeOverride: LocaleOverride)
     case downloadCompleted(
         torrentID: UUID,
         torrentTitle: String,
@@ -30,7 +29,7 @@ nonisolated enum TorrentUserNotification: Equatable, Sendable {
 @MainActor
 protocol TorrentUserEventNotifying: AnyObject {
     func notify(_ notification: TorrentUserNotification, badgeCount: Int)
-    func notifyBeforeTermination(_ notification: TorrentUserNotification, badgeCount: Int) async
+    func waitForPendingNotifications() async
 }
 
 @MainActor
@@ -46,7 +45,5 @@ protocol UserAttentionHandling: AnyObject {
 
 @MainActor
 extension TorrentUserEventNotifying {
-    func notifyBeforeTermination(_ notification: TorrentUserNotification, badgeCount: Int) async {
-        notify(notification, badgeCount: badgeCount)
-    }
+    func waitForPendingNotifications() async {}
 }

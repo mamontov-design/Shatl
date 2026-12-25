@@ -32,6 +32,50 @@ final class AppPreferencesTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testOpeningDownloadsDismissesOnlyThePulsarUpdate() {
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [makeTestRecord()])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let navigation = SettingsNavigation()
+        store.previewUpdateMessageForDebug()
+        XCTAssertTrue(store.showsUpdateMessage)
+        var openings = 0
+        navigation.openDownloadsFromUpdate(store: store) {
+            XCTAssertTrue(navigation.requestsDownloads)
+            XCTAssertFalse(navigation.requestsBehavior)
+            openings += 1
+        }
+        XCTAssertEqual(openings, 1)
+        XCTAssertFalse(store.showsUpdateMessage)
+        XCTAssertFalse(store.preferences.hasDismissedBehaviorIntroduction)
+    }
+
+    #endif
+    func testDisablingOriginalRemovalResetsOnlyTheSettingsDefault() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var preferences = Preferences.defaultValue
+        preferences.removesOriginalTorrent = true
+        preferences.originalTorrentRemovalMode = .permanently
+        let enabled = try encoder.encode(preferences)
+        preferences = try decoder.decode(Preferences.self, from: enabled)
+        XCTAssertEqual(preferences.originalTorrentRemovalMode, .permanently)
+
+        preferences.removesOriginalTorrent = false
+        XCTAssertEqual(preferences.originalTorrentRemovalMode, .trash)
+        preferences.removesOriginalTorrent = true
+        XCTAssertEqual(preferences.originalTorrentRemovalMode, .trash)
+
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: enabled) as? [String: Any])
+        legacy["removesOriginalTorrent"] = false
+        preferences = try decoder.decode(Preferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertFalse(preferences.removesOriginalTorrent)
+        XCTAssertEqual(preferences.originalTorrentRemovalMode, .trash)
+        preferences.removesOriginalTorrent = true
+        XCTAssertEqual(preferences.originalTorrentRemovalMode, .trash)
+    }
+
     func testUpdateMessageIsForOlderPreferencesAndOnlyIn106() throws {
         let fresh = Preferences.defaultValue
         XCTAssertFalse(fresh.showsUpdateMessage106(appVersion: "1.0.6"))

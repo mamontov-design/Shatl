@@ -681,7 +681,7 @@ final class AutomaticRemovalTests: XCTestCase {
         _ = await waitForCondition { bundle.store.torrents.isEmpty }
     }
 
-    func testOnlyFinalCompletionWaitsForAutomaticRemovalAndFailedCleanupReleasesIt() async {
+    func testCompletionIsImmediateAndAutomaticRemovalOnlyDelaysExit() async {
         enum Scenario: String, CaseIterable { case moreWork, last, saveFailure, newWork }
         for scenario in Scenario.allCases {
             let gate = RemovalGate()
@@ -707,7 +707,7 @@ final class AutomaticRemovalTests: XCTestCase {
             let waiting = await waitForAsyncCondition { await gate.entered }
             XCTAssertTrue(waiting)
             XCTAssertNil(store.automaticQuit.presentationID)
-            XCTAssertEqual(notifier.notifications, scenario == .moreWork ? [message] : [], scenario.rawValue)
+            XCTAssertEqual(notifier.notifications, [message], scenario.rawValue)
             if scenario == .saveFailure { writer.failNextWrite() }
             if scenario == .newWork {
                 store.torrents.append(other)
@@ -722,7 +722,7 @@ final class AutomaticRemovalTests: XCTestCase {
             XCTAssertTrue(settled, scenario.rawValue)
             XCTAssertEqual(store.automaticQuit.presentationID != nil, scenario == .last)
             if scenario == .last {
-                XCTAssertTrue(notifier.notifications.isEmpty)
+                XCTAssertEqual(notifier.notifications, [message])
                 store.cancelAutomaticQuitByUser()
             }
             XCTAssertEqual(notifier.notifications, [message], scenario.rawValue)

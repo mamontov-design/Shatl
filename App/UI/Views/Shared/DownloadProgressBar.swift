@@ -34,14 +34,16 @@ struct DownloadProgressBar: View {
     let isComplete: Bool
     var isRemoving = false
     var fillAnimation: Animation = Motion.progressBarFill
+    var trackColor: Color = Colors.progressBarTrack
+    var trackOutline: Color = Colors.outlinePrimary
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Colors.progressBarTrack)
+                .fill(trackColor)
                 .overlay {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Colors.outlinePrimary, lineWidth: 0.5)
+                        .strokeBorder(trackOutline, lineWidth: 0.5)
                 }
 
             TorrentProgressFillShape(progress: CGFloat(progress))
