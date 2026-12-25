@@ -827,7 +827,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             #endif
             var affectedQueueRows: Set<UUID>?
             if oldValue.downloadQueueEnabled && !preferences.downloadQueueEnabled {
-                let ids = staggerAnalysisBadgeExits()
+                let ids = measuringDownloadIDs
                 if onlyDisablesQueue { affectedQueueRows = ids }
             }
             if oldValue.performanceProfile != preferences.performanceProfile
@@ -1112,8 +1112,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var startingAnalysisIDs: Set<UUID> = []
     private var nextAdaptiveStart: ContinuousClock.Instant?
     private var adaptiveStartWakeup: Task<Void, Never>?
-    private var departingAnalysisBadges: [UUID] = []
-    private var badgeExitTask: Task<Void, Never>?
     private var adaptiveMutationInFlight = false
     private var pendingTasterDecision: DownloadTasterModel.Decision?
     // Only the two participants in an outstanding keep need to survive a poll
@@ -1380,7 +1378,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         bootstrapTask?.cancel()
         queueTask?.cancel()
         adaptiveStartWakeup?.cancel()
-        badgeExitTask?.cancel()
         orphanQueueDetachTask?.cancel()
         for task in pendingTrackerHints.values { task.cancel() }
         performanceApplyTask?.cancel()
@@ -1580,7 +1577,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         var groupCanRemoveFiles: Bool
         var hasAvailableQueueOverride: Bool
         var showsSpeedProbe: Bool
-        var holdsDepartingAnalysisBadge: Bool
         var isSelectedWithOthers = false
         var selectionNumber: Int?
         var isExpanded: Bool
@@ -1616,7 +1612,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         var selectedIDs: Set<UUID>
         var adaptiveProbes: [UUID: TorrentRecord]
         var startingAnalysisIDs: Set<UUID>
-        var departingAnalysisBadges: [UUID]
         var primaryProbe: TorrentRecord?
         var parallelProbe: TorrentRecord?
         var groupCanStart: Bool
@@ -1665,7 +1660,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 groupCanRemoveFiles: groupCanRemoveFiles && selectedIDs.contains(record.id),
                 hasAvailableQueueOverride: (record.isWaitingInDownloadQueue || probeCard != nil) && hasAvailableQueueOverride,
                 showsSpeedProbe: (probeCard != nil || startingAnalysisIDs.contains(record.id)) && record.errorState == nil && record.status != .error,
-                holdsDepartingAnalysisBadge: departingAnalysisBadges.contains(record.id) && record.errorState == nil && record.status != .error,
                 isSelectedWithOthers: selectedIDs.count > 1 && selectedIDs.contains(record.id),
                 selectionNumber: selectionNumbers[record.id],
                 isExpanded: expandedTorrentID == record.id,
@@ -1707,7 +1701,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             selectedIDs: selection.ids,
             adaptiveProbes: preferences.downloadQueueEnabled ? adaptiveInitial : [:],
             startingAnalysisIDs: preferences.downloadQueueEnabled ? startingAnalysisIDs : [],
-            departingAnalysisBadges: departingAnalysisBadges,
             primaryProbe: preferences.downloadQueueEnabled ? tastingInitialRecord : nil,
             parallelProbe: preferences.downloadQueueEnabled ? parallelInitialRecord : nil,
             groupCanStart: selection.count > 1 && canStartSelectedTorrents,
@@ -1816,7 +1809,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             L10n.string("torrent.status.stopping", localeOverride: shared.localeOverride)
         } else if let prior = inputs.stopTitle, errorState == nil {
             prior
-        } else if (inputs.showsSpeedProbe && errorState == nil) || isWaiting {
+        } else if inputs.showsSpeedProbe && errorState == nil {
+            L10n.string("torrent.status.analysis", localeOverride: shared.localeOverride)
+        } else if isWaiting {
             L10n.string("torrent.status.queued", localeOverride: shared.localeOverride)
         } else if isSavedForLater {
             L10n.string("torrent.status.saved", localeOverride: shared.localeOverride)
@@ -1847,8 +1842,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             groupSeedingSelection: inputs.groupSeedingSelection,
             groupCanStart: inputs.groupCanStart,
             groupCanStop: inputs.groupCanStop,
-            behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition, isAnalyzing: inputs.showsSpeedProbe),
-            holdsDepartingAnalysisBadge: inputs.holdsDepartingAnalysisBadge,
+            behavior: TorrentBehaviorPresentation(record: record, defaults: shared.behaviorDefaults, isPending: inputs.isPendingAddition),
             isAutomaticRemovalPending: record.isAutomaticallyRemoving,
             stopAfterDownload: record.stopAfterDownload,
             showsStopAfterDownloadSetting: seedingRule.isVisible && !inputs.isPendingAddition,
@@ -8729,39 +8723,6 @@ extension AppStore {
         var affected = startingAnalysisIDs.union(adaptiveInitial.keys)
         if let tastingDownloadID { affected.insert(tastingDownloadID) }
         if let parallelDownloadID { affected.insert(parallelDownloadID) }
-        return affected
-    }
-
-    /// Capture the rows affected by disabling analysis before the queue resets its policy.
-    /// Only badges without individual settings leave in staggered list order.
-    private func staggerAnalysisBadgeExits() -> Set<UUID> {
-        var affected = measuringDownloadIDs
-        affected.formUnion(departingAnalysisBadges)
-
-        // Concurrent additions can give the visible list a different order from the records.
-        // Only these probes or previous departures could have an analysis badge on screen.
-        let disappearing = affected.compactMap { id -> (id: UUID, position: Int)? in
-            guard let position = torrentRowPositions[id], let row = torrentRowPresentationModelsByID[id]?.state,
-                  row.behavior.items.isEmpty, row.behavior.isAnalyzing || row.holdsDepartingAnalysisBadge else { return nil }
-            return (id, position)
-        }.sorted { $0.position < $1.position }.map(\.id)
-        // A quick off/on/off can arrive during an earlier wave. Keep its beat.
-        if !departingAnalysisBadges.isEmpty {
-            departingAnalysisBadges = disappearing
-            return affected
-        }
-        badgeExitTask?.cancel()
-        departingAnalysisBadges = Array(disappearing.dropFirst())
-        guard !departingAnalysisBadges.isEmpty else { return affected }
-        badgeExitTask = Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard !Task.isCancelled, let self, !departingAnalysisBadges.isEmpty else { return }
-                let id = departingAnalysisBadges.removeFirst()
-                refreshTorrentPresentations(for: id)
-                if departingAnalysisBadges.isEmpty { return }
-            }
-        }
         return affected
     }
 

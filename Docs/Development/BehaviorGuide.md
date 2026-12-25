@@ -101,8 +101,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   shows an individual settings title even for one override. Each section names
   the setting and describes its effect. For two or three choices made at
   addition, show one shared origin after the settings. Otherwise show each
-  known origin below the corresponding explanation. Analysis follows the
-  origins as a separate section. Analysis alone uses its own title once.
+  known origin below the corresponding explanation.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
   its consumers are the Behavior introduction (scaled to 18 × 18 pt in an 18 × 14 pt slot),
   the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
@@ -115,14 +114,16 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   The expand button uses a 16 pt layout slot with an unclipped 18 pt visual/hit
   box, so it does not raise the title row or offset the behavior badge downward.
   The badge slides in from the left with `cardControlSlide`, without rotation/bounce.
-  Taster analysis adds a transient explanation with the same normal badge appearance,
-  from admission preparation through the probe. Popover content is prepared in the anchor body before opening. Open popovers freeze their text;
-  their anchor remains until dismissal even if analysis ends. Probe speed uses
+  Individual settings alone control the name badge and its popover. The
+  popover retains its snapshot until dismissal. The analysis loupe is a
+  status symbol. Like other status badges, it leaves clicks to the card
+  and has no tooltip or popover of its own. Probe speed uses
   the normal formatter, positive values only, no icon/ETA,
   8 pt total horizontal inset, no shadow and no numeric rolling. Progress remains live.
   Probe speed stays neutral in every appearance. Use `Colors.metricOutline`
   for the border and `Colors.typographyTertiary` for both number and unit.
-  Only the Behavior badge beside the name uses the Behavior palette during a probe.
+  Status and individual settings use separate color tokens. Pending
+  automatic removal uses the same outline as analysis without transfer.
   The status title below the progress bar occupies a fixed 150 pt slot. The
   Settings and onboarding demos use 96 pt for their single localized downloading
   status, leaving room for the speed/ETA set inside the narrower preview card.
@@ -138,17 +139,22 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   cannot squeeze out the percentage. Do not clear the Text's animation
   transaction: contentTransition(.identity) keeps the letters immediate while
   preserving the animated movement following the badge.
-  Waiting and analysis share the queued title, square.and.arrow.down.fill
-  and an unfilled badge with a purple outline (grey in monochrome). Use this presentation
-  for the whole probe, even when the runtime queue flag changes. Keep the
-  percentage live. Only the speed plate depends on the probe rate. Driving
-  a second animated badge background from that rate used to recompute
-  the whole card when the speed appeared or disappeared.
+  Waiting uses square.and.arrow.down.fill. Analysis immediately changes the
+  status text and uses loupe with the standard symbol replacement. Use the
+  outlined Behavior palette before transfer and at zero, filled at positive
+  rates. Both are neutral for monochrome or system accent. Keep one live
+  percentage, the ordinary status background and hover layer. Do not add
+  an extra animated fill layer. Speed changes within a phase stay in the
+  cell. For a visible card with motion enabled, reveal the speed 500 ms
+  after filling the badge. On promotion change the status immediately and
+  keep the live compact speed muted for 500 ms before showing the ordinary
+  metrics. Never delay the queue or engine. Digit updates do not restart
+  delays. Cancel stale work on a stall, stop, error or new probe.
   A new card first appears with its actual status after the session commit.
   Expansion, collapse and error layout changes use the row observer's own
   cardLayout transaction, including snapshots outside the click transaction,
   so sibling cards move with the changing height; the initial state is unanimated.
-  Pending removal keeps its filled status badge in the Behavior palette,
+  Pending removal uses the outlined behaviorStalled palette,
   neutral in monochrome or with the system accent. Real errors stay red.
   The seeding-conflict caption highlights with typography-primary in every theme.
 
@@ -162,6 +168,14 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   `MetricReadings` delivers equal-width numbers to the individual cells.
   Keep width, icon and unit changes on the plate's resize path. Preserve
   the full row update for structural changes such as expansion or an error.
+  `CardContextMenu` reads `TorrentCardCommandState` inside the modifier.
+  Keep the Start/Stop label and symbol there too. Pending automatic removal
+  changes the status and progress bar while the regular layout stays in place.
+  A closed menu may defer work until AppKit requests its items. Verify the
+  enabled commands on the mounted row, including a shared selection. Keep
+  action-time validation in the store. Read `canExpand` in the fixed button
+  slot on collapsed cards. On expanded cards it also controls the details
+  below the status and must still invalidate layout.
   Extend [the mounted-card matrix](../../Tests/PerformanceBenchTests.swift)
   when adding a dependency. Check actual component evaluations and geometry
   alongside the row cache and width signature tests.
@@ -205,8 +219,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   on several cards each second, about a third of a core with 26), and
   metric shadows sit under the plate so changing digits leave the blur alone.
   A status badge is filled only while the download works ("Скачивается",
-  "Проверяется", "Раздаётся"), the probe has a positive rate, or automatic
-  removal is pending.
+  "Проверяется", "Раздаётся"), or the probe has a positive rate.
   One that stands, has finished ("Скачана") or
   failed ("Ошибка") wears an outline without a fill, and the error's
   outline stays red in the monochrome appearance (`StatusBadgePaletteTests`).
@@ -941,9 +954,9 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   Other narrow probes keep their 20-second contact deadline. Confirm a speed win as
   soon as eight seconds of samples qualify. If the final poll is up to five
   seconds late, compare only the bytes through the deadline.
-  On disable, release the probe caps immediately. Analysis-only badges leave
-  in list order one second apart, with their analysis actions already inactive.
-  Every probe card shows its current status as soon as analysis ends.
+  On disable, release the probe caps immediately. Every probe card shows
+  its current status as soon as analysis ends. Individual settings badges
+  are independent of probe admission and retirement.
   A healthy full group scouts periodically. Slow places can open urgent probes.
   In ordinary comparisons freeze the preceding 30 s of ordinary payload
   per target (fall back to 10 s on cold starts). Overlapping probes share the
@@ -1026,21 +1039,21 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   window and list `body` counters stayed at zero (40 cards with Reduce Motion,
   2026-11-27). Let the window size `TorrentListViewport` and place
   `TorrentListView` in its overlay. In `AppStore`, refresh just the affected
-  row when its probe-preparation or departing-badge flag changes. When a
+  row when its probe-preparation flag changes. When a
   running probe becomes an ordinary download, clearing only its probe rank
   and extra-slot flag also refreshes that row. During probe admission and
   retirement on disable, locking or unlocking actions refreshes just the
   candidate and any other members of its selected group, whose menus share
   those actions. Keep the admission scope synchronous. Validation, engine
   callbacks and changes to shared inputs must retain their own refresh paths.
-  Check the slide alone in `testCardUpdateMatrix` and the queue sequence in
+  Check the badge and speed separately in `testCardUpdateMatrix` and the queue sequence in
   `testMountedProbeAdmissionAndReturnToQueue`. The latter also changes commands
-  and expand-button availability, so its root count can differ from the slide alone.
+  and expand-button availability. Neither should rebuild the collapsed card,
+  header, progress bar, outline or its unselected neighbor.
   Clearing the disabled probe's in-memory state needs no row
   refresh. When the only preference change disables the queue and Start Now
-  is hidden, Settings observes the saved value directly. Refresh the active,
-  starting and departing probe rows by ID and use their cached list positions
-  for badge order. A notification to the entire store made the list evaluate
+  is hidden, Settings observes the saved value directly. Refresh the active
+  and starting probe rows by ID. Do not schedule badge departures. A notification to the entire store made the list evaluate
   every row observer. Re-enabling the queue, changing other preferences or
   changing the active download count and transfer totals uses the full refresh.
   During an ordinary admission after disable, the row and totals already
@@ -1048,14 +1061,11 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   an admission that changes only status and FIFO rank can skip the separate
   window notification. Compare the live record again after the admission save.
   To check this, scroll a test queue through probe starts, then disable it
-  with several analysis-only badges in view. With Reduce Motion on, match
-  `Row Presentation` and `Behavior Badge` events to main-thread layout stacks
-  and frame delays in Instruments (Time Profiler and Animation Hitches).
-  Measure the first exit separately because disabling the queue also releases
-  every probe and admits waiting downloads. Each later timer hides one
-  analysis-only badge. In the 40-card replay, delaying each status label until
-  its badge left increased main-thread CPU time over the full scroll by 7%.
-  The initial 33 ms hitch occurred in two of four runs with either timing.
+  with several analysis statuses in view. Compare row publications with
+  main-thread layout stacks and frame delays in Instruments. Disabling
+  the queue also releases every probe and admits waiting downloads.
+  The historical name-badge experiment increased main-thread CPU time by
+  7% when delaying the status itself. Keep that transition immediate.
   In the 40-card replay, `canStartNow` alone changed on all 26 waiting
   cards while the Start Now command was hidden. Gate command
   availability in row inputs with the same visibility switch as the menus.
@@ -1740,7 +1750,7 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   list is committed, relinquish the timer task before publishing that list.
   This keeps the task alive for writer retirement and native partfile cleanup.
   Pending cards skip
-  compact completion layout, use the Behavior badge palette with trash.fill and
+  compact completion layout, use the behaviorStalled outline with trash.fill and
   the removing caption, and cannot start/stop or be removed manually. Group
   commands skip them. Persistence failures keep the card and restore ordinary
   actions through the existing persistence notice. Tests inject the waiting clock.

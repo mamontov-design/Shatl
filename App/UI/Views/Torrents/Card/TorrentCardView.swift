@@ -68,6 +68,7 @@ private enum TorrentStatusBadgeLook: Equatable {
     case downloading
     case downloadingIdle
     case pendingRemoval
+    case analysis, analysisIdle
     case saved
     case paused
     case seeding
@@ -80,15 +81,16 @@ private enum TorrentStatusBadgeLook: Equatable {
     func palette(monochrome: Bool) -> StatusBadgePalette {
         if monochrome {
             return switch self {
-            case .downloading, .seeding, .pendingRemoval: .monochromaticFilled
+            case .downloading, .seeding, .analysis: .monochromaticFilled
             case .error: .monochromaticError
-            case .downloadingIdle, .seedingIdle, .paused, .completed: .monochromaticStalled
+            case .downloadingIdle, .seedingIdle, .paused, .completed, .pendingRemoval, .analysisIdle: .monochromaticStalled
             case .saved: .monochromaticSaved
             }
         }
         return switch self {
         case .downloading: .downloading
-        case .pendingRemoval: .behavior
+        case .analysis: .behavior
+        case .pendingRemoval, .analysisIdle: .behaviorStalled
         case .downloadingIdle: .downloadingStalled
         case .saved: .saved
         case .paused: .paused
@@ -155,6 +157,16 @@ private struct CardSection<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View { content() }
+}
+
+/// The menu builder can run while SwiftUI installs the modifier. Keep its
+/// command dependencies out of the card body, even with the menu closed.
+private struct CardContextMenu<Items: View>: ViewModifier {
+    @ViewBuilder let items: () -> Items
+
+    func body(content: Content) -> some View {
+        content.contextMenu(menuItems: items)
+    }
 }
 
 struct TorrentCardView: View, Equatable {
@@ -254,7 +266,9 @@ struct TorrentCardView: View, Equatable {
     private var selected: Bool { updates?.selected ?? row.isSelected }
     private var selectionNumber: Int? { if let updates { updates.selectionNumber } else { row.selectionNumber } }
     private var behavior: TorrentBehaviorPresentation { updates?.behavior ?? row.behavior }
-    private var probing: Bool { updates?.probing ?? row.showsSpeedProbe }
+    private var isAutomaticRemovalPending: Bool { updates?.isAutomaticRemovalPending ?? row.isAutomaticRemovalPending }
+    private var probePhase: TorrentRowState.ProbePhase { updates?.probePhase ?? row.probePhase }
+    private var usesProbeSpeed: Bool { updates?.usesProbeSpeed ?? row.showsSpeedProbe }
     private var compactMetrics: CompactTransferMetricSet? {
         if let updates { updates.compact } else { row.compactTransferMetricSet }
     }
@@ -336,14 +350,14 @@ struct TorrentCardView: View, Equatable {
         }
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
-        .contextMenu {
+        .modifier(CardContextMenu {
             if allowsCardMenu {
                 contextMenuContent
                     .onAppear {
                         Task { await refreshNavigationAvailability() }
                     }
             }
-        }
+        })
         .task(id: row.navigationAvailabilityKey) {
             await refreshNavigationAvailability()
         }
@@ -379,6 +393,7 @@ struct TorrentCardView: View, Equatable {
         #if DEBUG
         let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .menu)
         #endif
+        let commands = updates?.commands ?? TorrentCardCommandState(row)
         if row.errorState != nil {
             Button(role: .destructive, action: onRemove) {
                 Label {
@@ -387,8 +402,8 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "trash")
                 }
             }
-            .disabled(!row.canRemoveFromList)
-        } else if row.isSelectedWithOthers {
+            .disabled(!commands.canRemoveFromList)
+        } else if commands.isSelectedWithOthers {
             // Selected with others: the menu acts on all of them. One
             // download is opened at a time; Finder shows them all.
             Button(action: onOpen) {
@@ -417,7 +432,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "play")
                 }
             }
-            .disabled(!row.groupCanStart)
+            .disabled(!commands.groupCanStart)
 
             Button(action: onStopSelected) {
                 Label {
@@ -426,7 +441,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "stop")
                 }
             }
-            .disabled(!row.groupCanStop)
+            .disabled(!commands.groupCanStop)
 
             Divider()
 
@@ -437,7 +452,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "rectangle.stack.badge.minus")
                 }
             }
-            .disabled(!row.canRemoveFromList)
+            .disabled(!commands.canRemoveFromList)
 
             Button(role: .destructive, action: onRemoveWithFiles) {
                 Label {
@@ -446,7 +461,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "externaldrive.badge.xmark")
                 }
             }
-            .disabled(!row.canRemoveWithFiles)
+            .disabled(!commands.canRemoveWithFiles)
         } else {
             Button(action: onOpen) {
                 Label {
@@ -468,20 +483,20 @@ struct TorrentCardView: View, Equatable {
 
             Divider()
 
-            if QueueCommandPresentation.showsStartNow && row.isWaitingInDownloadQueue {
+            if QueueCommandPresentation.showsStartNow && (updates?.waiting ?? row.isWaitingInDownloadQueue) {
                 Button(action: onStartNow) {
                     Label("torrent.action.start_now", systemImage: "play.fill")
                 }
-                .disabled(!row.canStartNow)
+                .disabled(!commands.canStartNow)
             }
             Button(action: onToggleRunningState) {
                 Label {
-                    Text(LocalizedStringKey(row.startsOnToggle ? "torrent.action.start" : "torrent.action.stop"))
+                    Text(LocalizedStringKey(commands.startsOnToggle ? "torrent.action.start" : "torrent.action.stop"))
                 } icon: {
-                    Image(systemName: row.startsOnToggle ? "play" : "stop")
+                    Image(systemName: commands.startsOnToggle ? "play" : "stop")
                 }
             }
-            .disabled(!row.canToggleRunningState)
+            .disabled(!commands.canToggleRunningState)
 
             Divider()
 
@@ -492,7 +507,7 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "rectangle.stack.badge.minus")
                 }
             }
-            .disabled(!row.canRemoveFromList)
+            .disabled(!commands.canRemoveFromList)
 
             Button(role: .destructive, action: onRemoveWithFiles) {
                 Label {
@@ -501,20 +516,20 @@ struct TorrentCardView: View, Equatable {
                     Image(systemName: "externaldrive.badge.xmark")
                 }
             }
-            .disabled(!row.canRemoveWithFiles)
+            .disabled(!commands.canRemoveWithFiles)
         }
-        if row.isSelectedWithOthers, let selection = row.groupSeedingSelection {
+        if commands.isSelectedWithOthers, let selection = commands.groupSeedingSelection {
             Divider()
             GroupSeedingMenuToggle(selection: selection, onChange: onSetGroupSeeding)
-        } else if row.showsStopAfterDownloadSetting && !row.isSelectedWithOthers {
+        } else if commands.showsStopAfterDownloadSetting && !commands.isSelectedWithOthers {
             Divider()
             Toggle(isOn: Binding(
-                get: { !row.stopAfterDownload },
+                get: { !commands.stopAfterDownload },
                 set: { onSetStopAfterDownload(!$0) }
             )) {
                 Label("add_torrent.review.seed_after_download", systemImage: "square.and.arrow.up")
             }
-            .disabled(!row.canChangeStopAfterDownload)
+            .disabled(!commands.canChangeStopAfterDownload)
         }
     }
 
@@ -571,15 +586,18 @@ struct TorrentCardView: View, Equatable {
             .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .title)
 
             if row.errorState == nil, showsExpansionToggle {
-                ZStack {
-                    if showsExpandButton {
-                        CardSection { expandButton }
-                            .transition(Motion.appearFromTop)
+                CardSection {
+                    let visible = showsExpandButton
+                    ZStack {
+                        if visible {
+                            CardSection { expandButton }
+                                .transition(Motion.appearFromTop)
+                        }
                     }
+                    .animation(Motion.metricResize, value: visible)
                 }
                 .frame(width: TorrentCardLayout.expandButtonSize, height: TorrentCardLayout.expandButtonSize)
                 .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .expansion)
-                .animation(Motion.metricResize, value: showsExpandButton)
                 .alignmentGuide(VerticalAlignment.center) { [lift = controlLift(height: TorrentCardLayout.expandButtonSize)] slot in
                     slot[VerticalAlignment.center] + lift
                 }
@@ -607,7 +625,7 @@ struct TorrentCardView: View, Equatable {
     /// Hidden while a finished download takes its steps, so a click cannot
     /// open the card halfway through.
     private var showsBehaviorBadge: Bool {
-        behavior.isVisible || (updates?.holdsBadge ?? row.holdsDepartingAnalysisBadge) || isBehaviorPopoverPresented
+        behavior.isVisible || isBehaviorPopoverPresented
     }
 
     private var behaviorBadge: some View {
@@ -647,7 +665,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var showsExpandButton: Bool {
-        row.canExpand && (layoutStage == .regular || layoutStage == .finished)
+        (updates?.canExpand ?? row.canExpand) && (layoutStage == .regular || layoutStage == .finished)
     }
 
     private var expandButton: some View {
@@ -850,7 +868,7 @@ struct TorrentCardView: View, Equatable {
             // Keep the slot stable while its text changes immediately.
             // The outer geometry group still moves it with the badge's edge.
             ZStack(alignment: .leading) {
-                if statusKind != .error || row.isAutomaticRemovalPending {
+                if statusKind != .error || isAutomaticRemovalPending {
                     StatusTitle(id: row.id, fallback: row.statusTitle, updates: updates)
                         .transition(.identity)
                 }
@@ -951,10 +969,10 @@ struct TorrentCardView: View, Equatable {
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             showsShadows: showsMetricShadows,
             foldsDownloadSpeed: foldsDownloadSpeed,
-            foldedDownloadSpeed: foldsDownloadSpeed ? foldedDownloadSpeed : nil,
-            isAnalysis: probing
+            foldedDownloadSpeed: foldsDownloadSpeed || (usesProbeSpeed && row.simplification.foldsDownloadSpeed) ? foldedDownloadSpeed : nil,
+            isAnalysis: usesProbeSpeed
         )
-        .environment(\.shatlRollsMetricDigits, row.rollsDigits && !probing)
+        .environment(\.shatlRollsMetricDigits, row.rollsDigits && !usesProbeSpeed)
         #if DEBUG
         .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "compactTransfer"))
         #endif
@@ -1021,7 +1039,7 @@ struct TorrentCardView: View, Equatable {
     /// Only in the list: the onboarding and the settings preview have no
     /// pointer to unfold it.
     private var foldsDownloadSpeed: Bool {
-        presentationMode == .normal && !probing && row.simplification.foldsDownloadSpeed && !row.isExpanded
+        presentationMode == .normal && !usesProbeSpeed && row.simplification.foldsDownloadSpeed && !row.isExpanded
     }
 
     /// Off from the first card simplification.
@@ -1169,14 +1187,13 @@ struct TorrentCardView: View, Equatable {
 
     @State private var isBehaviorPopoverPresented = false
 
-    // A probe can start before the queue flag is set. Its speed belongs
-    // to the metrics plate and never changes the waiting badge.
     private var showsWaitingStatus: Bool {
-        row.isWaitingInDownloadQueue || probing
+        updates?.waiting ?? row.isWaitingInDownloadQueue
     }
 
     var statusPresentationKey: String {
-        if row.isAutomaticRemovalPending { return "automatic-removal" }
+        if isAutomaticRemovalPending { return "automatic-removal" }
+        if probePhase != .inactive { return "analysis" }
         if showsWaitingStatus { return "queued" }
         if row.isSavedForLater {
             return "saved"
@@ -1186,14 +1203,19 @@ struct TorrentCardView: View, Equatable {
 
     func badgePalette(usesSystemAccent: Bool) -> StatusBadgePalette {
         let look = badgeLook
-        let neutral = row.usesMonochromeAppearance || (usesSystemAccent && look == .pendingRemoval)
+        let neutral = row.usesMonochromeAppearance || (usesSystemAccent && (look == .pendingRemoval || look == .analysis || look == .analysisIdle))
         return look.palette(monochrome: neutral)
     }
 
     private var badgeLook: TorrentStatusBadgeLook {
-        if row.isAutomaticRemovalPending { return .pendingRemoval }
+        if isAutomaticRemovalPending { return .pendingRemoval }
         if row.isSavedForLater {
             return .saved
+        }
+        switch probePhase {
+        case .connecting: return .analysisIdle
+        case .transferring: return .analysis
+        case .inactive: break
         }
         if showsWaitingStatus { return .downloadingIdle }
         switch statusKind {
@@ -1213,7 +1235,8 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressIconName: String {
-        if row.isAutomaticRemovalPending { return "trash.fill" }
+        if isAutomaticRemovalPending { return "trash.fill" }
+        if probePhase != .inactive { return "loupe" }
 
         if showsWaitingStatus {
             return "square.and.arrow.down.fill"
@@ -1239,7 +1262,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var progressText: String? {
-        if row.isAutomaticRemovalPending { return nil }
+        if isAutomaticRemovalPending { return nil }
         if row.isSavedForLater {
             return nil
         }
@@ -1446,7 +1469,7 @@ struct TorrentCardView: View, Equatable {
         #if DEBUG
         let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .bar(displayedBarProgress))
         #endif
-        return DownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: row.isAutomaticRemovalPending)
+        return DownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: isAutomaticRemovalPending)
     }
 
     private var isProgressBarComplete: Bool {

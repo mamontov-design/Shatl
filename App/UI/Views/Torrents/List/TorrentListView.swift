@@ -69,7 +69,9 @@ struct TorrentListView: View {
 
                     ForEach(ids, id: \.self) { torrentID in
                         if let rowModel = store.torrentRowPresentationModel(for: torrentID) {
-                            TorrentRowPresentationObserver(model: rowModel) { row, updates in
+                            TorrentRowPresentationObserver(model: rowModel, canAnimateProbe: {
+                                scrollDriver.visibleRows(direction: 0)?.visible.contains(torrentID) == true
+                            }) { row, updates in
                                 TorrentCardView(
                                     row: row,
                                     updates: updates,
@@ -443,6 +445,52 @@ private struct ExpandingCardFrameReader: View {
     }
 }
 
+/// Only the menu observes these permissions. Keep the selected targets and
+/// their permissions together, including changes while the menu is open.
+struct TorrentCardCommandState: Equatable {
+    let startsOnToggle: Bool
+    let canToggleRunningState: Bool
+    let canRemoveFromList: Bool
+    let canRemoveWithFiles: Bool
+    let canStartNow: Bool
+    let canChangeStopAfterDownload: Bool
+    let showsStopAfterDownloadSetting: Bool
+    let stopAfterDownload: Bool
+    let isSelectedWithOthers: Bool
+    let groupCanStart: Bool
+    let groupCanStop: Bool
+    let groupSeedingSelection: TorrentSeedingSelection?
+
+    init(_ row: TorrentRowState) {
+        startsOnToggle = row.startsOnToggle
+        canToggleRunningState = row.canToggleRunningState
+        canRemoveFromList = row.canRemoveFromList
+        canRemoveWithFiles = row.canRemoveWithFiles
+        canStartNow = row.canStartNow
+        canChangeStopAfterDownload = row.canChangeStopAfterDownload
+        showsStopAfterDownloadSetting = row.showsStopAfterDownloadSetting
+        stopAfterDownload = row.stopAfterDownload
+        isSelectedWithOthers = row.isSelectedWithOthers
+        groupCanStart = row.groupCanStart
+        groupCanStop = row.groupCanStop
+        groupSeedingSelection = row.groupSeedingSelection
+    }
+
+    func apply(to row: inout TorrentRowState) {
+        row.canToggleRunningState = canToggleRunningState
+        row.canRemoveFromList = canRemoveFromList
+        row.canRemoveWithFiles = canRemoveWithFiles
+        row.canStartNow = canStartNow
+        row.canChangeStopAfterDownload = canChangeStopAfterDownload
+        row.showsStopAfterDownloadSetting = showsStopAfterDownloadSetting
+        row.stopAfterDownload = stopAfterDownload
+        row.isSelectedWithOthers = isSelectedWithOthers
+        row.groupCanStart = groupCanStart
+        row.groupCanStop = groupCanStop
+        row.groupSeedingSelection = groupSeedingSelection
+    }
+}
+
 /// One displayed snapshot per mounted row, advanced inside the observer's
 /// transaction. The root reads layout only. All other reads belong to the
 /// fragment that draws the value, including updates while motion is paused.
@@ -452,16 +500,23 @@ final class TorrentCardUpdates {
     // replay before reading any observable fields during view installation.
     @ObservationIgnored private(set) var latest: TorrentRowState
     private(set) var layout: TorrentRowState
+    private(set) var commands: TorrentCardCommandState
+    private(set) var canExpand: Bool
     private(set) var title: String
     private(set) var statusTitle: String
     private(set) var status: TorrentStatus
     private(set) var selected: Bool
     private(set) var selectionNumber: Int?
     private(set) var behavior: TorrentBehaviorPresentation
-    private(set) var holdsBadge: Bool
+    private(set) var isAutomaticRemovalPending: Bool
+    private(set) var waiting: Bool
     private(set) var percent: Int
     private(set) var bar: Double
-    private(set) var probing: Bool
+    private(set) var probePhase: TorrentRowState.ProbePhase
+    private(set) var usesProbeSpeed: Bool
+    private enum Delay { case reveal, promote }
+    @ObservationIgnored private var delay: Delay?
+    @ObservationIgnored private var pending: Task<Void, Never>?
     private(set) var compact: CompactTransferMetricSet?
     private(set) var expanded: ExpandedMetricGroupsPresentation?
     let readings = MetricReadings()
@@ -469,16 +524,20 @@ final class TorrentCardUpdates {
     init(_ row: TorrentRowState) {
         latest = row
         layout = row
+        commands = TorrentCardCommandState(row)
+        canExpand = row.canExpand
         title = row.title
         statusTitle = row.statusTitle
         status = row.status
         selected = row.isSelected
         selectionNumber = row.selectionNumber
         behavior = row.behavior
-        holdsBadge = row.holdsDepartingAnalysisBadge
+        isAutomaticRemovalPending = row.isAutomaticRemovalPending
+        waiting = row.isWaitingInDownloadQueue
         percent = row.progressPercent
         bar = row.displayedBarProgress
-        probing = row.showsSpeedProbe
+        probePhase = row.probePhase
+        usesProbeSpeed = row.showsSpeedProbe
         compact = row.compactTransferMetricSet
         expanded = row.expandedMetricGroups
         // Construction can run under the parent's Observation tracking.
@@ -486,42 +545,99 @@ final class TorrentCardUpdates {
         readings.update(row.compactTransferMetricSet, row.expandedMetricGroups)
     }
 
-    func apply(_ next: TorrentRowState) {
+    func apply(_ next: TorrentRowState, animateProbe: @autoclosure () -> Bool = false) {
+        let previousPhase = probePhase
+        let phase = next.probePhase
         latest = next
         // Fail closed for new fields. Only explicitly routed changes can
-        // bypass the root. A finished card or a different command is structural.
+        // bypass the root. Details appearing or disappearing still need layout.
         var projected = layout
+        let nextCommands = TorrentCardCommandState(next)
+        nextCommands.apply(to: &projected)
+        if !next.isExpanded { projected.canExpand = next.canExpand }
         projected.title = next.title
         projected.statusTitle = next.statusTitle
         projected.status = next.status
         projected.isSelected = next.isSelected
         projected.selectionNumber = next.selectionNumber
         projected.behavior = next.behavior
-        projected.holdsDepartingAnalysisBadge = next.holdsDepartingAnalysisBadge
+        projected.isAutomaticRemovalPending = next.isAutomaticRemovalPending
+        projected.isWaitingInDownloadQueue = next.isWaitingInDownloadQueue
         projected.progressPercent = next.progressPercent
         projected.progressBarStep = next.progressBarStep
         projected.showsSpeedProbe = next.showsSpeedProbe
         projected.compactTransferMetricSet = next.compactTransferMetricSet
         projected.expandedMetricGroups = next.expandedMetricGroups
         if projected != next || layout.usesFinishedLayout != next.usesFinishedLayout
-            || layout.startsOnToggle != next.startsOnToggle
             || (layout.expandedMetricGroups == nil) != (next.expandedMetricGroups == nil) {
             layout = next
         }
+        commands = nextCommands
+        canExpand = next.canExpand
         title = next.title
         statusTitle = next.statusTitle
         status = next.status
         selected = next.isSelected
         selectionNumber = next.selectionNumber
         behavior = next.behavior
-        holdsBadge = next.holdsDepartingAnalysisBadge
+        isAutomaticRemovalPending = next.isAutomaticRemovalPending
+        waiting = next.isWaitingInDownloadQueue
         percent = next.progressPercent
         bar = next.displayedBarProgress
-        probing = next.showsSpeedProbe
+        probePhase = phase
+
+        // Only the two edges below may ask the viewport for visibility. New digits
+        // never restart the delay. A winner keeps reading the live download cell.
+        let promoting = (previousPhase == .transferring || delay == .promote)
+            && phase == .inactive && next.status == .downloading && next.errorState == nil
+            && !next.isWaitingInDownloadQueue && !next.isIdle && !next.isAutomaticRemovalPending
+            && next.compactTransferMetricSet?.items.first?.id == "download-speed"
+        if (delay == .reveal && phase != .transferring) || (delay == .promote && !promoting) {
+            cancelDelay()
+        }
+        if previousPhase != .transferring && phase == .transferring && animateProbe() {
+            schedule(.reveal)
+        } else if previousPhase == .transferring && promoting && compact != nil && animateProbe() {
+            schedule(.promote)
+        }
+        applyMetrics(next)
+    }
+
+    private func cancelDelay() {
+        pending?.cancel()
+        pending = nil
+        delay = nil
+    }
+
+    func settleProbe() {
+        guard delay != nil else { return }
+        cancelDelay()
+        applyMetrics(latest)
+    }
+
+    private func schedule(_ phase: Delay) {
+        cancelDelay()
+        delay = phase
+        pending = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.pending = nil
+            self?.settleProbe()
+        }
+    }
+
+    private func applyMetrics(_ next: TorrentRowState) {
+        usesProbeSpeed = next.showsSpeedProbe || delay == .promote
 
         // Keep the plate stable for digit changes of equal width. Its cells
         // observe the readings directly, even after an intervening resize.
-        let transfer = next.compactTransferMetricSet
+        var transfer = next.compactTransferMetricSet
+        if delay == .reveal {
+            transfer = nil
+        } else if delay == .promote, var speed = transfer?.items.first {
+            speed.iconName = nil
+            transfer = .init(items: [speed])
+        }
         let groups = next.expandedMetricGroups
         readings.update(transfer, groups)
         #if DEBUG
@@ -570,18 +686,25 @@ final class TorrentCardUpdates {
 
 struct TorrentRowPresentationObserver<Content: View>: View {
     let model: TorrentRowPresentationModel
+    let canAnimateProbe: () -> Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var updates: TorrentCardUpdates
     let content: (TorrentRowState, TorrentCardUpdates) -> Content
 
-    init(model: TorrentRowPresentationModel, @ViewBuilder content: @escaping (TorrentRowState, TorrentCardUpdates) -> Content) {
+    init(model: TorrentRowPresentationModel, canAnimateProbe: @escaping () -> Bool = { true },
+         @ViewBuilder content: @escaping (TorrentRowState, TorrentCardUpdates) -> Content) {
         self.model = model
+        self.canAnimateProbe = canAnimateProbe
         self.content = content
         _updates = State(initialValue: TorrentCardUpdates(model.state))
     }
 
     var body: some View {
         content(updates.layout, updates)
+            .onDisappear { updates.settleProbe() }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced { updates.settleProbe() }
+            }
             .onReceive(model.$state) { next in
                 guard updates.latest != next else { return }
                 if model.publishingWithoutMotion {
@@ -606,10 +729,10 @@ struct TorrentRowPresentationObserver<Content: View>: View {
                 if updates.latest.isExpanded != next.isExpanded || errorChanged {
                     let animation = errorChanged ? Motion.cardErrorLayout : Motion.cardLayout
                     withAnimation(reduceMotion ? nil : animation) {
-                        updates.apply(next)
+                        updates.apply(next, animateProbe: !reduceMotion && canAnimateProbe())
                     }
                 } else {
-                    updates.apply(next)
+                    updates.apply(next, animateProbe: !reduceMotion && canAnimateProbe())
                 }
             }
     }

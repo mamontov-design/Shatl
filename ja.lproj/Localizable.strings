@@ -140,6 +140,7 @@
 "torrent.status.completed" = "ダウンロード済み";
 "torrent.status.error" = "エラー";
 "torrent.status.checking" = "確認中";
+"torrent.status.analysis" = "分析中";
 "torrent.status.queued" = "待機中…";
 "torrent.status.idle" = "停滞中";
 

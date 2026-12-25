@@ -157,7 +157,7 @@ final class BadgeSlotScrollBenchTests: XCTestCase {
         }
         var analysis = try XCTUnwrap(fixture.store.rowState(for: record.id))
         XCTAssertTrue(waiting.isWaitingInDownloadQueue && !waiting.showsSpeedProbe && !waiting.behavior.isVisible)
-        XCTAssertTrue(analysis.isWaitingInDownloadQueue && analysis.showsSpeedProbe && analysis.behavior.isVisible)
+        XCTAssertTrue(analysis.isWaitingInDownloadQueue && analysis.showsSpeedProbe && !analysis.behavior.isVisible)
         if preservingKnownSizes {
             XCTAssertTrue(waiting.canExpand && analysis.canExpand)
         }
@@ -182,17 +182,13 @@ private struct BadgeReplayPair {
 }
 
 private enum CardPart: String, CaseIterable {
-    case full, withoutBehavior, behaviorOnly, probeOnly, titleOnly, metricsOnly
+    case full, probeOnly, titleOnly, metricsOnly
     case closedMenuPublication, scrollOnly, storeOnly, fullAndStore
 
     @MainActor func activeState(_ pair: BadgeReplayPair) -> TorrentRowState {
         var state = pair.waiting
         switch self {
         case .full, .fullAndStore: state = pair.analysis
-        case .withoutBehavior:
-            state = pair.analysis
-            state.behavior = pair.waiting.behavior
-        case .behaviorOnly: state.behavior = pair.analysis.behavior
         // This flag changes the status identity, glyph and appearance together.
         case .probeOnly: state.showsSpeedProbe = pair.analysis.showsSpeedProbe
         case .titleOnly: state.statusTitle = pair.analysis.statusTitle

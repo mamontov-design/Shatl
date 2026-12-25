@@ -143,6 +143,7 @@
 "torrent.status.completed" = "Downloaded";
 "torrent.status.error" = "Error";
 "torrent.status.checking" = "Checking";
+"torrent.status.analysis" = "Analyzing";
 "torrent.status.queued" = "Waiting…";
 "torrent.status.idle" = "Stalled";
 

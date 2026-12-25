@@ -26,15 +26,15 @@ struct BehaviorBadge: View {
 
     private var background: Color {
         if usesNeutralPalette {
-            return isHovered ? Colors.statusBadgeBehaviorHoverMonochrome : Colors.statusBadgeBehaviorDefaultMonochrome
+            return isHovered ? Colors.behaviorBadgeBackgroundHoverMonochrome : Colors.behaviorBadgeBackgroundDefaultMonochrome
         }
         if let backgroundOverride { return backgroundOverride }
-        return isHovered ? Colors.statusBadgeBehaviorHover : Colors.statusBadgeBehaviorDefault
+        return isHovered ? Colors.behaviorBadgeBackgroundHover : Colors.behaviorBadgeBackgroundDefault
     }
     private var foreground: Color {
         if usesNeutralPalette {
-            return isHovered ? Colors.statusTextBehaviorHoverMonochrome : Colors.statusTextBehaviorDefaultMonochrome
+            return isHovered ? Colors.behaviorBadgeForegroundHoverMonochrome : Colors.behaviorBadgeForegroundDefaultMonochrome
         }
-        return isHovered ? Colors.statusTextBehaviorHover : Colors.statusTextBehaviorDefault
+        return isHovered ? Colors.behaviorBadgeForegroundHover : Colors.behaviorBadgeForegroundDefault
     }
 }

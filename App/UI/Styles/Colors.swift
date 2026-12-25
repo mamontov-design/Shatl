@@ -174,6 +174,10 @@ enum Colors {
     static let statusBadgeSeedingHover = Color(light: Palette.mauve4, dark: Palette.mauveDark7)
     static let statusBadgeSeedingStalledDefault = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeSeedingStalledHover = Color(light: Palette.clear, dark: Palette.clear)
+    static let statusBadgeBehaviorDefault = Color(light: Palette.teal3, dark: Palette.tealDark7)
+    static let statusBadgeBehaviorHover = Color(light: Palette.teal4, dark: Palette.tealDark8)
+    static let statusBadgeBehaviorStalledDefault = Color(light: Palette.clear, dark: Palette.clear)
+    static let statusBadgeBehaviorStalledHover = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeCompletedDefault = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeCompletedHover = Color(light: Palette.clear, dark: Palette.clear)
     static let statusBadgeErrorDefault = Color(light: Palette.clear, dark: Palette.clear)
@@ -189,13 +193,14 @@ enum Colors {
     static let statusBadgeOutlinePausedHover = Color(light: Palette.purple7, dark: Palette.purpleDark8)
     static let statusBadgeOutlineSeedingStalledDefault = Color(light: Palette.mauve6, dark: Palette.mauveDark7)
     static let statusBadgeOutlineSeedingStalledHover = Color(light: Palette.mauve7, dark: Palette.mauveDark8)
+    static let statusBadgeOutlineBehaviorStalledDefault = Color(light: Palette.teal6, dark: Palette.tealDark7)
+    static let statusBadgeOutlineBehaviorStalledHover = Color(light: Palette.teal7, dark: Palette.tealDark8)
     static let statusBadgeOutlineCompletedDefault = Color(light: Palette.slate6, dark: Palette.slateDark7)
     static let statusBadgeOutlineCompletedHover = Color(light: Palette.slate7, dark: Palette.slateDark8)
     /// A step brighter than the other outlines, so an error reads stronger;
     /// red in the monochrome appearance too.
     static let statusBadgeOutlineErrorDefault = Color(light: Palette.red9, dark: Palette.redDark9)
     static let statusBadgeOutlineErrorHover = Color(light: Palette.red10, dark: Palette.redDark10)
-
     static let statusTextDownloadingDefault = Color(light: Palette.violet10, dark: Palette.violetDark12)
     static let statusTextDownloadingHover = Color(light: Palette.violet11, dark: Palette.violetDark12)
     static let statusTextDownloadingStalledDefault = Color(light: Palette.violet9, dark: Palette.violetDark12)
@@ -204,6 +209,7 @@ enum Colors {
     static let statusTextPausedHover = Color(light: Palette.violet10, dark: Palette.violetDark12)
     static let statusTextSeedingDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA11)
     static let statusTextSeedingHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA11)
+    static let statusTextBehaviorDefault = Color(light: Palette.teal9, dark: Palette.tealDarkA11)
     static let statusTextSeedingStalledDefault = Color(light: Palette.mauve9, dark: Palette.mauveDarkA11)
     static let statusTextSeedingStalledHover = Color(light: Palette.mauve10, dark: Palette.mauveDarkA11)
     static let statusTextCompletedDefault = Color(light: Palette.slate9, dark: Palette.slateDark11)
@@ -501,6 +507,11 @@ struct StatusBadgePalette {
         outline: nil,
         text: Colors.statusTextBehaviorDefault
     )
+    static let behaviorStalled = Self(
+        fill: Tone(rest: Colors.statusBadgeBehaviorStalledDefault, hover: Colors.statusBadgeBehaviorStalledHover),
+        outline: Tone(rest: Colors.statusBadgeOutlineBehaviorStalledDefault, hover: Colors.statusBadgeOutlineBehaviorStalledHover),
+        text: Colors.statusTextBehaviorDefault
+    )
     static let downloading = Self(
         fill: Tone(rest: Colors.statusBadgeDownloadingDefault, hover: Colors.statusBadgeDownloadingHover),
         outline: nil,
@@ -600,15 +611,15 @@ extension Colors {
 extension Colors {
     static let messageHeroBackground = Color(light: Palette.gray2, dark: Color(rgb: 0x2A2A2A))
 
-    static let statusBadgeBehaviorIntroduction = Color(light: Palette.teal5, dark: Palette.tealDark6)
-    static let statusBadgeBehaviorDefault = Color(light: Palette.teal3, dark: Palette.tealDark7)
-    static let statusBadgeBehaviorHover = Color(light: Palette.teal4, dark: Palette.tealDark8)
-    static let statusBadgeBehaviorDefaultMonochrome = Color(light: Palette.gray11, dark: Palette.grayDark11)
-    static let statusBadgeBehaviorHoverMonochrome = Color(light: Palette.gray12, dark: Palette.grayDark12)
-    static let statusTextBehaviorDefault = Color(light: Palette.teal9, dark: Palette.tealDark10)
-    static let statusTextBehaviorHover = Color(light: Palette.teal10, dark: Palette.tealDark11)
-    static let statusTextBehaviorDefaultMonochrome = Color(light: Palette.gray1, dark: Palette.grayDark1)
-    static let statusTextBehaviorHoverMonochrome = Color(light: Palette.gray1, dark: Palette.grayDark1)
+    static let behaviorBadgeBackgroundIntroduction = Color(light: Palette.teal5, dark: Palette.tealDark6)
+    static let behaviorBadgeBackgroundDefault = Color(light: Palette.teal3, dark: Palette.tealDark7)
+    static let behaviorBadgeBackgroundHover = Color(light: Palette.teal4, dark: Palette.tealDark8)
+    static let behaviorBadgeBackgroundDefaultMonochrome = Color(light: Palette.gray11, dark: Palette.grayDark11)
+    static let behaviorBadgeBackgroundHoverMonochrome = Color(light: Palette.gray12, dark: Palette.grayDark12)
+    static let behaviorBadgeForegroundDefault = Color(light: Palette.teal9, dark: Palette.tealDark10)
+    static let behaviorBadgeForegroundHover = Color(light: Palette.teal10, dark: Palette.tealDark11)
+    static let behaviorBadgeForegroundDefaultMonochrome = Color(light: Palette.gray1, dark: Palette.grayDark1)
+    static let behaviorBadgeForegroundHoverMonochrome = Color(light: Palette.gray1, dark: Palette.grayDark1)
 }
 
 // Automatic-exit message: Figma mint-a/8 and mint-dark-a/11.

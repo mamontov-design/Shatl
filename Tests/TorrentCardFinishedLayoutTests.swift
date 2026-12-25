@@ -67,7 +67,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         XCTAssertEqual(titleWidth, 344, accuracy: 0.5)
     }
 
-    func testProbeKeepsWaitingTextIdentityAcrossRuntimeStatusChanges() throws {
+    func testAnalysisKeepsItsIdentityAcrossRuntimeStatusChanges() throws {
         var record = makeTestRecord(status: .stopped)
         record.downloadQueueOrder = 1
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
@@ -83,14 +83,14 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         }
         let waitingKey = key(row)
         row.showsSpeedProbe = true
-        XCTAssertEqual(key(row), waitingKey, "Admission must not replace the waiting text")
+        XCTAssertEqual(key(row), "analysis")
         row.status = .downloading
         row.isWaitingInDownloadQueue = false
-        XCTAssertEqual(key(row), waitingKey, "Live probe activity must not replace the waiting text")
+        XCTAssertEqual(key(row), "analysis")
         row.status = .stopped
         row.isWaitingInDownloadQueue = true
         row.showsSpeedProbe = false
-        XCTAssertEqual(key(row), waitingKey, "Returning to the queue must not replace the text")
+        XCTAssertEqual(key(row), waitingKey)
         row.status = .downloading
         row.isWaitingInDownloadQueue = false
         XCTAssertNotEqual(key(row), waitingKey, "An admitted regular download still changes its title")

@@ -760,7 +760,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(ended["torrent"] as? Int, candidate)
         let rowUpdates = entries.filter { $0["reason"] as? String == "rowPresentation" && $0["torrent"] as? Int == candidate }
         let states = rowUpdates.compactMap { $0["current"] as? [String: Any] }
-        XCTAssertTrue(states.contains { $0["analyzing"] as? Bool == true && $0["badgeVisible"] as? Bool == true })
+        XCTAssertTrue(states.contains { $0["analyzing"] as? Bool == true && $0["badgeVisible"] as? Bool == false })
         XCTAssertTrue(states.contains { $0["analyzing"] as? Bool == false && $0["waiting"] as? Bool == true })
         XCTAssertTrue(entries.contains { $0["reason"] as? String == "rowRefresh" && $0["total"] as? Int == 2 && ($0["rebuilt"] as? Int ?? 0) > 0 })
         let evidence = try XCTUnwrap(ended["context"] as? [String: Any])
@@ -831,8 +831,8 @@ final class DownloadQueueStoreTests: XCTestCase {
         let removed = await engine.recordedRemoveCalls()
         XCTAssertEqual(started.map(\.torrentID), [candidate])
         XCTAssertEqual(removed.map(\.id), [candidate])
-        let analyzing = try XCTUnwrap(publishedRows.first { $0.showsSpeedProbe && $0.behavior.isVisible })
-        XCTAssertEqual(analyzing.statusTitle, L10n.string("torrent.status.queued", localeOverride: analyzing.localeOverride))
+        let analyzing = try XCTUnwrap(publishedRows.first { $0.showsSpeedProbe && !$0.behavior.isVisible })
+        XCTAssertEqual(analyzing.statusTitle, L10n.string("torrent.status.analysis", localeOverride: analyzing.localeOverride))
         XCTAssertTrue(row.state.isWaitingInDownloadQueue)
         XCTAssertFalse(row.state.behavior.isVisible)
         XCTAssertEqual(row.state.statusTitle, L10n.string("torrent.status.queued", localeOverride: row.state.localeOverride))
@@ -876,19 +876,6 @@ final class DownloadQueueStoreTests: XCTestCase {
         events.removeAll()
 
         let queued = candidate.state.statusTitle
-        // Admission locks commands and can make the expand button available.
-        // The slide itself must not add a root evaluation.
-        var previousRow = candidate.state
-        var structuralChanges = 0
-        let changes = candidate.$state.sink { row in
-            if row.canRemoveFromList != previousRow.canRemoveFromList
-                || row.canToggleRunningState != previousRow.canToggleRunningState
-                || row.canExpand != previousRow.canExpand {
-                structuralChanges += 1
-            }
-            previousRow = row
-        }
-        defer { changes.cancel() }
         var analyzing = false
         var phases: [Bool] = []
         try await drivePeerlessProbe(store, records: records) {
@@ -897,16 +884,20 @@ final class DownloadQueueStoreTests: XCTestCase {
             phases.append(analyzing)
             try await Task.sleep(for: .milliseconds(1_200))
             host.layoutSubtreeIfNeeded()
-            XCTAssertEqual(candidate.state.statusTitle, queued)
-            XCTAssertEqual(candidate.state.behavior.isVisible, analyzing)
+            let title = analyzing ? L10n.string("torrent.status.analysis", localeOverride: candidate.state.localeOverride) : queued
+            XCTAssertEqual(candidate.state.statusTitle, title)
+            XCTAssertFalse(candidate.state.behavior.isVisible)
             XCTAssertNil(events[other.id])
             let parts = events[candidate.id] ?? []
-            XCTAssertTrue(parts.contains(.header))
-            if analyzing { XCTAssertTrue(parts.contains(.behavior)) }
-            let roots = parts.filter { $0 == .card }.count
-            XCTAssertLessThanOrEqual(roots, structuralChanges, "\(parts)")
-            XCTAssertLessThanOrEqual(parts.filter { $0 == .menu }.count, roots)
-            structuralChanges = 0
+            XCTAssertTrue(parts.contains(.status(title)))
+            XCTAssertTrue(parts.contains { if case .badge = $0 { true } else { false } })
+            // Command locks and the expand slot must stay local throughout admission.
+            for part in parts {
+                switch part {
+                case .menu, .button, .badge, .status, .metric: break
+                default: XCTFail("Unexpected probe work: \(part)")
+                }
+            }
             events.removeAll()
         }
         XCTAssertEqual(phases, [true, false])
@@ -1331,8 +1322,8 @@ final class DownloadQueueStoreTests: XCTestCase {
             XCTAssertEqual(store.torrentRecord(for: record.id)?.downloadTasterOrder, record.downloadQueueOrder)
             XCTAssertTrue(store.rowState(for: record.id)?.showsSpeedProbe == true)
             let row = try XCTUnwrap(store.rowState(for: record.id))
-            XCTAssertTrue(row.behavior.isAnalyzing)
-            XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.queued", localeOverride: row.localeOverride))
+            XCTAssertFalse(row.showsBehaviorBadge)
+            XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.analysis", localeOverride: row.localeOverride))
             XCTAssertFalse(row.rollsDownloadSpeedDigits)
             XCTAssertNil(row.compactTransferMetricSet)
 
@@ -1373,12 +1364,8 @@ final class DownloadQueueStoreTests: XCTestCase {
             window.cancel()
         }
         let inListOrder = store.torrentRowIDs.filter { id in trials.contains(where: { $0.id == id }) }
-        func heldBadges() -> [UUID] {
-            inListOrder.filter { store.torrentRowPresentationModel(for: $0)?.state.holdsDepartingAnalysisBadge == true }
-        }
         // Check the preference update before the main actor can promote any probe.
         let checkedBeforeDisable = store.recordRowInputEvaluationCountForTesting
-        let disabledAt = ContinuousClock.now
         store.setDownloadQueueEnabled(false)
         let checksBeforePromotions = store.recordRowInputEvaluationCountForTesting
         XCTAssertEqual(checksBeforePromotions - checkedBeforeDisable, trials.count)
@@ -1386,7 +1373,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(Set(publications.map(\.id)), Set(trials.map(\.id)))
         XCTAssertEqual(queueSettings, [false])
         XCTAssertEqual(windowUpdates, 0)
-        XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
+        XCTAssertTrue(inListOrder.allSatisfy { store.rowState(for: $0)?.showsBehaviorBadge == false })
         for id in inListOrder {
             let row = try XCTUnwrap(store.torrentRowPresentationModel(for: id)).state
             XCTAssertFalse(row.showsSpeedProbe)
@@ -1422,33 +1409,15 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(store.torrents.count(where: DownloadQueuePolicy.occupiesSlot), 9)
         XCTAssertTrue(store.torrents.allSatisfy { $0.downloadTasterOrder == nil })
         XCTAssertTrue(store.rowUpdateConductor.isConducting, "Nine ordinary downloads must enable pacing without another engine tick")
-        // Disable ends the analysis and releases all caps before the last icons slide away.
-        XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
+        // No delayed badge work survives a disable or quick re-enable.
+        XCTAssertTrue(inListOrder.allSatisfy { store.rowState(for: $0)?.showsBehaviorBadge == false })
         windowUpdates = 0
         store.setDownloadQueueEnabled(true)
         XCTAssertEqual(queueSettings.last, true)
         XCTAssertGreaterThan(windowUpdates, 0)
         store.setDownloadQueueEnabled(false)
         await store.waitForDownloadQueueForTesting()
-        XCTAssertEqual(heldBadges(), Array(inListOrder.dropFirst()))
-
-        for removed in 2...4 {
-            let leavingID = inListOrder[removed - 1]
-            let model = try XCTUnwrap(store.torrentRowPresentationModel(for: leavingID))
-            var expectedState = model.state
-            expectedState.holdsDepartingAnalysisBadge = false
-            let checked = store.recordRowInputEvaluationCountForTesting
-            let built = store.recordRowStateBuildCountForTesting
-            publications.removeAll()
-            let expected = Array(inListOrder.dropFirst(removed))
-            let advanced = await waitForCondition(timeoutNanoseconds: 1_800_000_000) { heldBadges() == expected }
-            XCTAssertTrue(advanced)
-            XCTAssertGreaterThanOrEqual(disabledAt.duration(to: .now), .seconds(removed - 1))
-            XCTAssertEqual(store.recordRowInputEvaluationCountForTesting - checked, 1)
-            XCTAssertEqual(store.recordRowStateBuildCountForTesting - built, 1)
-            XCTAssertEqual(publications.map(\.id), [leavingID])
-            XCTAssertEqual(model.state, expectedState)
-        }
+        XCTAssertTrue(inListOrder.allSatisfy { store.rowState(for: $0)?.showsBehaviorBadge == false })
 
         // A settings change that also affects visible text must still reach the window.
         store.setDownloadQueueEnabled(true)
@@ -1490,7 +1459,6 @@ final class DownloadQueueStoreTests: XCTestCase {
         XCTAssertEqual(starts.filter { $0.probeDownloadLimit == nil }.map(\.torrentID), [waiter])
         let row = try XCTUnwrap(store.rowState(for: individual))
         XCTAssertTrue(row.showsBehaviorBadge)
-        XCTAssertFalse(row.holdsDepartingAnalysisBadge)
         XCTAssertFalse(row.behavior.isAnalyzing)
         XCTAssertFalse(row.showsSpeedProbe)
         XCTAssertEqual(row.statusTitle, TorrentStatus.downloading.localizedTitle(localeOverride: row.localeOverride))

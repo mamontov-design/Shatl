@@ -224,8 +224,7 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var groupCanStart = false
     var groupCanStop = false
     var behavior = TorrentBehaviorPresentation()
-    var holdsDepartingAnalysisBadge = false
-    var showsBehaviorBadge: Bool { behavior.isVisible || holdsDepartingAnalysisBadge }
+    var showsBehaviorBadge: Bool { behavior.isVisible }
     var isAutomaticRemovalPending = false
     var stopAfterDownload = false
     var showsStopAfterDownloadSetting = false
@@ -245,6 +244,16 @@ nonisolated struct TorrentRowState: Identifiable, Equatable, Sendable {
     var isSavedForLater = false
     var isWaitingInDownloadQueue = false
     var showsSpeedProbe = false
+
+    /// Only crossing zero changes the badge. Metric digits have a separate delivery path.
+    enum ProbePhase: Equatable { case inactive, connecting, transferring }
+    var probePhase: ProbePhase {
+        guard showsSpeedProbe, errorState == nil, status != .error else { return .inactive }
+        guard let speed = compactTransferMetricSet?.items.first, speed.id == "download-speed",
+              let value = speed.numericValue, value > 0 else { return .connecting }
+        return .transferring
+    }
+
     var canStartNow = false
     var startsOnToggle: Bool { status.isSleeping && !isWaitingInDownloadQueue }
     /// Saved by choice, not for lack of room: what its "i" says first.

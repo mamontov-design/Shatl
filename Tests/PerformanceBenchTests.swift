@@ -401,6 +401,9 @@ final class PerformanceBenchTests: XCTestCase {
         var initial = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id)?.state)
         initial.progressPercent = 1
         initial.progressBarStep = 2
+        initial.canExpand = true
+        initial.showsStopAfterDownloadSetting = true
+        initial.stopAfterDownload = false
         initial.compactTransferMetricSet = .init(items: [
             .init(id: "download-speed", iconName: "figure.run", number: "2", unit: "MB/s",
                   usesAccentIcon: true, numericValue: 2),
@@ -453,6 +456,29 @@ final class PerformanceBenchTests: XCTestCase {
             XCTAssertTrue(mounted.contains(.metric("download-speed", "2")) && mounted.contains(.metric("eta", "10")))
         }
 
+        // SwiftUI can defer a closed menu until AppKit requests it. Ask the
+        // mounted card for its actual menu, without sending a click or an action.
+        func checkMenu(_ row: TorrentRowState, file: StaticString, line: UInt) throws {
+            let rect = try XCTUnwrap(frames[id], file: file, line: line)
+            let point = host.convert(CGPoint(x: rect.midX, y: rect.midY), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ), file: file, line: line)
+            let menu = try XCTUnwrap(host.menu(for: event), file: file, line: line)
+            // Skip Open and Reveal. Compare the commands in display order in every locale.
+            let items = menu.items.filter { !$0.isSeparatorItem }.dropFirst(2)
+            var enabled = row.isSelectedWithOthers ? [row.groupCanStart, row.groupCanStop] : [row.canToggleRunningState]
+            enabled += [row.canRemoveFromList, row.canRemoveWithFiles]
+            if row.isSelectedWithOthers {
+                if let group = row.groupSeedingSelection { enabled.append(group.isEnabled) }
+            } else if row.showsStopAfterDownloadSetting {
+                enabled.append(row.canChangeStopAfterDownload)
+                XCTAssertEqual(items.last?.state, row.stopAfterDownload ? .off : .on, file: file, line: line)
+            }
+            XCTAssertEqual(items.map(\.isEnabled), enabled, file: file, line: line)
+        }
+
         func check(_ name: String, _ expected: [Part], allowed: [Part] = [], resize: Bool = false,
                    file: StaticString = #filePath, line: UInt = #line,
                    change: (inout TorrentRowState) -> Void) async throws {
@@ -466,8 +492,9 @@ final class PerformanceBenchTests: XCTestCase {
             // Cover the 480 ms slide, including removal of the outgoing view.
             try await Task.sleep(for: .milliseconds(movesBadge ? 1_200 : 160))
             host.layoutSubtreeIfNeeded()
+            if expected == [.menu] { try checkMenu(next, file: file, line: line) }
             let observed = events[id] ?? []
-            if movesBadge {
+            if movesBadge || expected == [.menu] {
                 for part in expected + allowed {
                     XCTAssertLessThanOrEqual(observed.filter { $0 == part }.count, 1,
                                              "\(name) repeated \(part): \(observed)", file: file, line: line)
@@ -496,6 +523,25 @@ final class PerformanceBenchTests: XCTestCase {
             XCTAssertEqual(events[id], [.button(inside)])
             XCTAssertNil(events[other.id])
         }
+        try await check("run command", [.menu]) { $0.canToggleRunningState.toggle() }
+        try await check("remove command", [.menu]) { $0.canRemoveFromList.toggle() }
+        try await check("remove files command", [.menu]) { $0.canRemoveWithFiles.toggle() }
+        try await check("seeding command", [.menu]) { $0.canChangeStopAfterDownload.toggle() }
+        try await check("seeding choice", [.menu]) { $0.stopAfterDownload.toggle() }
+        try await check("hide seeding command", [.menu]) { $0.showsStopAfterDownloadSetting = false }
+        try await check("start now command", [.menu]) { $0.canStartNow.toggle() }
+        try await check("group menu", [.menu]) {
+            $0.isSelectedWithOthers = true
+            $0.groupSeedingSelection = .init(entries: [
+                .init(id: id, seedsAfterDownload: true), .init(id: other.id, seedsAfterDownload: false)
+            ], isEnabled: true)
+        }
+        try await check("group start", [.menu]) { $0.groupCanStart.toggle() }
+        try await check("group stop", [.menu]) { $0.groupCanStop.toggle() }
+        try await check("group seeding lock", [.menu]) { $0.groupSeedingSelection?.isEnabled = false }
+        try await check("restore individual commands", [.menu]) { $0 = initial }
+        try await check("hide expand button", []) { $0.canExpand = false }
+        try await check("restore expand button", [.button(false)]) { $0.canExpand = true }
         try await check("same display", []) { $0.compactTransferMetricSet?.items[0].numericValue = 2.01 }
         try await check("speed", [.metric("download-speed", "3")]) {
             $0.compactTransferMetricSet?.items[0].number = "3"
@@ -528,10 +574,10 @@ final class PerformanceBenchTests: XCTestCase {
             $0.progressBarStep = 2
         }
         try await check("behavior on", [.behavior], allowed: [.header, .button(false), .selection, .title("New name")]) {
-            $0.behavior.isAnalyzing = true
+            $0.behavior.items = [.init(kind: .sequential, source: .addition)]
         }
         try await check("behavior off", [.header], allowed: [.button(false), .selection, .title("New name")]) {
-            $0.behavior.isAnalyzing = false
+            $0.behavior.items = []
         }
         try await check("status icon", [.badge("10%")]) { $0.status = .checking }
         try await check("one batch", [.metric("download-speed", "11"), .metric("eta", "12"), .badge("11%")]) {
@@ -567,6 +613,19 @@ final class PerformanceBenchTests: XCTestCase {
             $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 6
         }
 
+        // A change to the visibility of the actual details still needs layout.
+        for available in [false, true] {
+            var current = model.state
+            current.canExpand = available
+            events.removeAll()
+            model.update(state: current)
+            try await Task.sleep(for: .milliseconds(500))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertTrue(events[id]?.contains(.card) == true)
+            XCTAssertEqual(events[id]?.contains(.metric("upload-speed", "6")), available)
+            XCTAssertNil(events[other.id])
+        }
+
         // The last value wins even when two changes arrive before layout.
         var next = model.state
         events.removeAll()
@@ -590,25 +649,121 @@ final class PerformanceBenchTests: XCTestCase {
         model.updateNumbers(waiting, animated: false)
         try await Task.sleep(for: .milliseconds(450))
         host.layoutSubtreeIfNeeded()
-        try await check("probe start", [.behavior], allowed: [.header, .button(false), .title(initial.title)]) {
-            $0.behavior.isAnalyzing = true
+        try await check("probe start", [.badge("1%"), .status("Analysis")]) {
+            $0.statusTitle = "Analysis"
             $0.showsSpeedProbe = true
         }
-        try await check("probe speed appears", [.metric("download-speed", "500")], resize: true) {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let speed: Part = .metric("download-speed", "500")
+        try await check("probe fills", reduced ? [.badge("1%"), speed] : [.badge("1%")], resize: reduced) {
             $0.compactTransferMetricSet = .init(items: [
                 .init(id: "download-speed", number: "500", unit: "KB/s",
                       usesAccentIcon: false, numericValue: 500)
             ])
         }
+        if !reduced {
+            events.removeAll()
+            try await Task.sleep(for: .milliseconds(550))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(events[id], [speed])
+            XCTAssertNil(events[other.id])
+        }
         try await check("probe speed", [.metric("download-speed", "600")]) {
             $0.compactTransferMetricSet?.items[0].number = "600"
             $0.compactTransferMetricSet?.items[0].numericValue = 600
         }
-        try await check("probe end", [.header], allowed: [.button(false), .title(initial.title)]) {
-            $0.compactTransferMetricSet = nil
-            $0.behavior.isAnalyzing = false
+        try await check("probe stalls", [.badge("1%")]) { $0.compactTransferMetricSet = nil }
+        try await check("probe end", [.badge("1%"), .status("Waiting")]) {
             $0.showsSpeedProbe = false
+            $0.statusTitle = "Waiting"
         }
+
+        // Pending removal keeps the regular height and the individual settings badge.
+        var finishing = initial
+        finishing.status = .downloading
+        finishing.progressPercent = 99
+        finishing.behavior.items = [.init(kind: .removal, source: .addition)]
+        model.updateNumbers(finishing, animated: false)
+        try await Task.sleep(for: .milliseconds(750))
+        host.layoutSubtreeIfNeeded()
+        try await check("automatic removal", [.bar(1), .badge(nil), .status("Removing")], allowed: [.menu]) {
+            $0.status = .completed
+            $0.progressPercent = 100
+            $0.isAutomaticRemovalPending = true
+            $0.statusTitle = "Removing"
+            $0.compactTransferMetricSet = nil
+            $0.canToggleRunningState = false
+            $0.canRemoveFromList = false
+            $0.canRemoveWithFiles = false
+        }
+        try await check("pending removal unchanged", []) { _ in }
+    }
+
+    func testProbeMetricDelayUsesLatestReadingAndCancelsSupersededChanges() async throws {
+        let bench = PerformanceBenchEnvironment(environment: [:])
+        bench.reset(population: .init(count: 5), scenario: .dynamic)
+        let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
+        var row = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id)?.state)
+        row.showsSpeedProbe = true
+        row.status = .stopped
+        row.isWaitingInDownloadQueue = true
+        row.compactTransferMetricSet = nil
+        let updates = TorrentCardUpdates(row)
+        let speed = MetricItemPresentation(id: "download-speed", number: "500", unit: "KB/s",
+                                           usesAccentIcon: false, numericValue: 500)
+        row.compactTransferMetricSet = .init(items: [speed])
+        updates.apply(row, animateProbe: true)
+        XCTAssertEqual(updates.probePhase, .transferring)
+        XCTAssertNil(updates.compact)
+        try await Task.sleep(for: .milliseconds(300))
+        row.compactTransferMetricSet?.items[0].number = "600"
+        row.compactTransferMetricSet?.items[0].numericValue = 600
+        updates.apply(row, animateProbe: true)
+        XCTAssertNil(updates.compact)
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(updates.compact?.items.first?.number, "600")
+
+        row.status = .downloading
+        row.isWaitingInDownloadQueue = false
+        row.showsSpeedProbe = false
+        row.compactTransferMetricSet?.items[0].iconName = "hare.fill"
+        row.compactTransferMetricSet?.items.append(.init(id: "eta", number: "10", unit: "min", usesAccentIcon: false))
+        updates.apply(row, animateProbe: true)
+        XCTAssertEqual(updates.probePhase, .inactive)
+        XCTAssertTrue(updates.usesProbeSpeed)
+        XCTAssertEqual(updates.compact?.items.count, 1)
+        XCTAssertNil(updates.compact?.items.first?.iconName)
+        row.compactTransferMetricSet?.items[0].number = "700"
+        row.compactTransferMetricSet?.items[0].numericValue = 700
+        updates.apply(row, animateProbe: true)
+        let live = updates.readings.displayed(try XCTUnwrap(updates.compact?.items.first))
+        XCTAssertEqual(live.number, "700")
+        XCTAssertNil(live.iconName)
+        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertFalse(updates.usesProbeSpeed)
+        XCTAssertEqual(updates.compact?.items.first?.iconName, "hare.fill")
+        XCTAssertEqual(updates.compact?.items.last?.id, "eta")
+
+        row.showsSpeedProbe = true
+        row.compactTransferMetricSet = .init(items: [speed])
+        updates.apply(row, animateProbe: true)
+        XCTAssertNil(updates.compact)
+        row.compactTransferMetricSet = nil
+        updates.apply(row, animateProbe: true)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(updates.compact)
+        XCTAssertEqual(updates.probePhase, .connecting)
+        row.compactTransferMetricSet = .init(items: [speed])
+        updates.apply(row, animateProbe: false)
+        XCTAssertNotNil(updates.compact)
+        row.showsSpeedProbe = false
+        updates.apply(row, animateProbe: true)
+        XCTAssertTrue(updates.usesProbeSpeed)
+        row.status = .stopped
+        row.compactTransferMetricSet = nil
+        updates.apply(row, animateProbe: true)
+        XCTAssertFalse(updates.usesProbeSpeed)
+        XCTAssertNil(updates.compact)
     }
 
     func testRealCardReceivesWidthOverrideOnlyOnRequestedUpdate() async throws {

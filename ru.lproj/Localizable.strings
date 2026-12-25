@@ -149,6 +149,7 @@
 "torrent.status.completed" = "Скачана";
 "torrent.status.error" = "Ошибка";
 "torrent.status.checking" = "Проверяется";
+"torrent.status.analysis" = "Анализ";
 "torrent.status.queued" = "Ожидает…";
 "torrent.status.idle" = "Простаивает";
 

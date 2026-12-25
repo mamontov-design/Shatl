@@ -58,7 +58,7 @@ private struct BadgeParagraph: View {
                        let run = line.first(where: { $0[BadgeSlot.self] != nil }) {
                         let rect = run.typographicBounds.rect
                         let origin = geometry[item.origin]
-                        BehaviorBadge(monochrome: monochrome, backgroundOverride: Colors.statusBadgeBehaviorIntroduction)
+                        BehaviorBadge(monochrome: monochrome, backgroundOverride: Colors.behaviorBadgeBackgroundIntroduction)
                             .scaleEffect(0.9)
                             .frame(width: 18, height: 14)
                             .offset(y: 1)

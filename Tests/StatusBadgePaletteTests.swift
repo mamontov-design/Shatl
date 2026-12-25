@@ -15,7 +15,7 @@ final class StatusBadgePaletteTests: XCTestCase {
     func testOnlyWorkingStatusesAreFilled() {
         let filled: [StatusBadgePalette] = [.downloading, .seeding, .behavior, .monochromaticFilled]
         let outlined: [StatusBadgePalette] = [
-            .downloadingStalled, .saved, .paused, .seedingStalled, .completed, .error,
+            .downloadingStalled, .behaviorStalled, .saved, .paused, .seedingStalled, .completed, .error,
             .monochromaticStalled, .monochromaticSaved, .monochromaticError,
         ]
 
@@ -54,14 +54,10 @@ final class StatusBadgePaletteTests: XCTestCase {
 
         row.status = .completed
         row.isAutomaticRemovalPending = true
-        let removing = palette()
-        XCTAssertNil(removing.outline)
-        XCTAssertEqual(removing.fill.rest, Colors.statusBadgeBehaviorDefault)
-        XCTAssertEqual(removing.fill.hover, Colors.statusBadgeBehaviorHover)
-        XCTAssertEqual(removing.text, Colors.statusTextBehaviorDefault)
-        XCTAssertEqual(palette(system: true).fill.rest, StatusBadgePalette.monochromaticFilled.fill.rest)
+        assertSamePalette(palette(), .behaviorStalled)
+        assertSamePalette(palette(system: true), .monochromaticStalled)
         row.usesMonochromeAppearance = true
-        XCTAssertEqual(palette().text, StatusBadgePalette.monochromaticFilled.text)
+        assertSamePalette(palette(), .monochromaticStalled)
 
         row.usesMonochromeAppearance = false
         row.isAutomaticRemovalPending = false
@@ -78,7 +74,7 @@ final class StatusBadgePaletteTests: XCTestCase {
         XCTAssertEqual(actual.text, expected.text)
     }
 
-    func testProbeBadgeTracksPositiveSpeedWithoutChangingTheWaitingTitle() throws {
+    func testAnalysisBadgeTracksPositiveSpeedAcrossRuntimeStatusChanges() throws {
         var record = makeTestRecord(status: .stopped, progress: 0.42)
         record.downloadQueueOrder = 1
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
@@ -95,8 +91,6 @@ final class StatusBadgePaletteTests: XCTestCase {
             let ordinary: StatusBadgePalette = monochrome ? .monochromaticStalled : .downloadingStalled
             assertSamePalette(waiting, ordinary)
 
-            // An active probe keeps the waiting badge even when the runtime
-            // status changes before the queue flag reaches the row.
             row.showsSpeedProbe = true
             for mode in [MetricsPresentationMode.simplified, .detailed] {
                 row.metricsMode = mode
@@ -114,8 +108,12 @@ final class StatusBadgePaletteTests: XCTestCase {
                             XCTAssertEqual(row.compactTransferMetricSet?.items.first?.numericValue, Double(speed))
                         }
                         let card = makeCard(row)
-                        XCTAssertEqual(card.statusPresentationKey, "queued")
-                        assertSamePalette(card.badgePalette(usesSystemAccent: system), waiting)
+                        XCTAssertEqual(card.statusPresentationKey, "analysis")
+                        let active = (speed ?? 0) > 0
+                        let expected: StatusBadgePalette = monochrome || system
+                            ? (active ? .monochromaticFilled : .monochromaticStalled)
+                            : (active ? .behavior : .behaviorStalled)
+                        assertSamePalette(card.badgePalette(usesSystemAccent: system), expected)
                     }
                 }
             }
