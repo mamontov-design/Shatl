@@ -17,6 +17,15 @@ final class ColorTokenTests: XCTestCase {
         XCTAssertEqual(try components(token, in: .dark), [0xDD, 0xEE, 0xFF, 0x80])
     }
 
+    func testQuickAddBehaviorGradientAndOuterEdgeFollowAppearance() throws {
+        for edge in [Colors.Extra.quickAddBehaviorTop, Colors.Extra.quickAddBehaviorOutline] {
+            XCTAssertEqual(try components(edge, in: .light), [224, 248, 243, 255])
+            XCTAssertEqual(try components(edge, in: .dark), [13, 45, 42, 255])
+        }
+        XCTAssertEqual(try components(Colors.Extra.quickAddBehaviorBottom, in: .light), [243, 251, 249, 255])
+        XCTAssertEqual(try components(Colors.Extra.quickAddBehaviorBottom, in: .dark), [17, 28, 27, 255])
+    }
+
     func testBehaviorIndicatorMatchesFigmaInBothAppearances() throws {
         let tokens: [(Color, [Int], [Int])] = [
             (Colors.Extra.behaviorHighlightDefault, [83,185,171,255], [32,126,115,255]),

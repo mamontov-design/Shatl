@@ -34,7 +34,7 @@ private struct AddTorrentReviewWindowContent: View {
     var body: some View {
         let quickAdd = review.isQuickAddPresented
         reviewContent
-            .windowResizeAnchor(quickAdd ? .top : nil)
+            .windowResizeAnchor(quickAdd ? .top : .center)
             // SwiftUI keeps the scene's title in step; on macOS 26 it also
             // cleared a subtitle set only through AppKit, leaving the room
             // for it empty. Given here too, the torrent's name stays.

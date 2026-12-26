@@ -8,14 +8,32 @@ import SwiftUI
 /// the card. Only measure the visible prefix and the first name that spills.
 enum AddTorrentQuickNames {
     struct Line {
-        let names: String
+        let leading: String
+        var conjunction = ""
+        var trailing = ""
         var more = ""
+        var titleCount = 1
+
+        var names: String { leading + conjunction + trailing }
     }
 
-    static func lines(
-        _ names: [String], width: CGFloat, profile: TypographyProfile, locale: LocaleOverride
-    ) -> [Line] {
-        guard !names.isEmpty else { return [] }
+    struct Page {
+        let lines: [Line]
+        let nextStart: Int?
+        let nextRow: Int
+
+        init(_ lines: [Line], nextStart: Int? = nil, nextRow: Int = 0) {
+            self.lines = lines
+            self.nextStart = nextStart
+            self.nextRow = nextRow
+        }
+    }
+
+    static func page(
+        _ names: [String], after previous: Page? = nil, width: CGFloat,
+        profile: TypographyProfile, locale: LocaleOverride
+    ) -> Page {
+        guard !names.isEmpty else { return Page([]) }
         let font = NSFont.systemFont(
             ofSize: Typography.bodyRegular.variant(for: profile).size,
             weight: profile == .standard ? .regular : .light
@@ -23,15 +41,17 @@ enum AddTorrentQuickNames {
         func fits(_ text: String) -> Bool {
             (text as NSString).size(withAttributes: [.font: font]).width <= width
         }
-        func singleLine(_ name: String) -> String {
+        func cleaned(_ name: String) -> String {
             let text = name.split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")
-            guard !text.isEmpty else { return "…" }
-            guard !fits(text) else { return text }
+            return text.isEmpty ? "…" : text
+        }
+        func shortened(_ text: String, prefix: String = "", suffix: String = "") -> String {
+            guard !fits(prefix + text + suffix) else { return text }
             var low = 1
             var high = text.count
             while low + 1 < high {
                 let limit = (low + high) / 2
-                if fits(ErrorCatalog.shortenedTorrentName(text, limit: limit)) {
+                if fits(prefix + ErrorCatalog.shortenedTorrentName(text, limit: limit) + suffix) {
                     low = limit
                 } else {
                     high = limit
@@ -42,45 +62,117 @@ enum AddTorrentQuickNames {
 
         let language = L10n.locale(for: locale)
         let cjk = ["ja", "zh"].contains(language.language.languageCode?.identifier ?? "")
-        let separator = cjk ? "、" : ", "
-        var lines = [Line]()
-        var row = [String]()
-        var shown = 0
-        for name in names {
-            let next = singleLine(name)
-            let candidate = row + [next]
-            if shown + 1 == names.count {
-                let last = candidate.formatted(.list(type: .and).locale(language))
-                if fits(last) { return lines + [Line(names: last)] }
-            }
-            if !row.isEmpty && !fits(candidate.joined(separator: separator)) {
-                guard lines.count < 2 else { break }
-                let joined = row.joined(separator: separator)
-                let withComma = joined + (cjk ? "、" : ",")
-                lines.append(Line(names: fits(withComma) ? withComma : joined))
-                row.removeAll(keepingCapacity: true)
-            }
-            row.append(next)
-            shown += 1
-        }
-        if shown == names.count { return lines + [Line(names: row.joined(separator: separator))] }
-
-        // Recompute the count and its plural whenever a whole name yields
-        // its space. Even if every name is very long, the tail gets a line.
-        while true {
-            let remaining = names.count - shown
-            let joined = row.joined(separator: separator)
-            let more = (row.isEmpty || cjk ? "" : " ") + L10n.format(
+        let comma = cjk ? "、" : ","
+        let space = cjk ? "" : " "
+        let separator = comma + space
+        func more(_ remaining: Int) -> String {
+            space + L10n.format(
                 L10n.pluralKey("add_torrent.quick.more", count: remaining, localeOverride: locale),
                 localeOverride: locale, defaultValue: "%lld", remaining
             )
-            if row.isEmpty || fits(joined + more) {
-                lines.append(Line(names: joined, more: more))
-                return lines
-            }
-            row.removeLast()
-            shown -= 1
         }
+
+        // The count can grow when a different row trades short titles for
+        // a long one. Leave room so the last title stays absolutely still.
+        func reservedTail() -> String {
+            let maximum = names.count - 3
+            guard names.count >= 6 else { return more(maximum) }
+            // For a maximum of 17 the tens digit can only be 1. Reserving
+            // two wide digits would needlessly truncate a fitting name.
+            let widths = (0...9).map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
+            var leading = true
+            return more(maximum).map { character in
+                guard let digit = character.wholeNumberValue else { return String(character) }
+                let candidates = leading ? 1...digit : 0...9
+                leading = false
+                return String(candidates.max { widths[$0] < widths[$1] } ?? digit)
+            }.joined()
+        }
+
+        // Only draw from the hidden part of the circular list. The next
+        // row to leave is always the oldest group of visible titles.
+        func fill(_ lines: [Line], row: Int, start: Int, available: Int) -> Page {
+            let suffix = row == 2 ? reservedTail() : comma
+            var titles = [String]()
+            for offset in 0..<available {
+                let title = cleaned(names[(start + offset) % names.count])
+                if titles.isEmpty {
+                    titles.append(shortened(title, suffix: suffix))
+                } else if fits((titles + [title]).joined(separator: separator) + suffix) {
+                    titles.append(title)
+                } else {
+                    break
+                }
+            }
+            var result = lines
+            let text = titles.joined(separator: separator) + (row == 2 ? "" : comma)
+            result[row] = Line(leading: text, titleCount: titles.count)
+            let visible = result.reduce(0) { $0 + $1.titleCount }
+            result[2].more = more(names.count - visible)
+            let next = names.count >= 6 ? (start + titles.count) % names.count : nil
+            return Page(result, nextStart: next, nextRow: (row + 1) % 3)
+        }
+
+        if let previous, let start = previous.nextStart {
+            let visible = previous.lines.reduce(0) { $0 + $1.titleCount }
+            return fill(previous.lines, row: previous.nextRow, start: start, available: names.count - visible)
+        }
+
+        // Isolate the final list connector by title boundaries. A title can
+        // itself contain “and”, and Spanish may use “e” instead of “y”.
+        func joinedLine(_ titles: [String]) -> Line {
+            let text = titles.formatted(.list(type: .and).locale(language))
+            guard titles.count > 1, let last = titles.last else { return Line(leading: text) }
+            let prefix = titles.dropLast().joined(separator: separator)
+            guard text.hasPrefix(prefix), text.hasSuffix(last) else { return Line(leading: text) }
+            let join = text.dropFirst(prefix.count).dropLast(last.count)
+            // Keep a serial comma with the preceding name. In Japanese
+            // the punctuation itself is the localized list connector.
+            let punctuation = join.contains(where: \.isLetter) ? String(join.prefix(while: { $0.isPunctuation })) : ""
+            return Line(leading: prefix + punctuation, conjunction: String(join.dropFirst(punctuation.count)), trailing: last)
+        }
+        if names.count == 2 {
+            let first = cleaned(names[0]), second = cleaned(names[1])
+            let pair = joinedLine([first, second])
+            if fits(pair.names) { return Page([pair]) }
+            // Keep a word like “and” with the second title, but punctuation
+            // like the Japanese list separator belongs to the first.
+            let end = String(pair.conjunction.prefix(while: { $0.isPunctuation }))
+            let start = String(pair.conjunction.dropFirst(end.count).drop(while: { $0.isWhitespace }))
+            return Page([
+                Line(leading: shortened(first, suffix: end), conjunction: end),
+                Line(leading: "", conjunction: start, trailing: shortened(second, prefix: start))
+            ])
+        }
+
+        var lines = [Line]()
+        var row = [String]()
+        var shown = 0
+        while shown < names.count {
+            let next = cleaned(names[shown])
+            let candidate = row + [next]
+            if shown + 1 == names.count {
+                let last = joinedLine(candidate)
+                if fits(last.names) { return Page(lines + [last]) }
+            }
+            // A wrapped row always ends with punctuation. Include its width
+            // when packing the row and when shortening a single long name.
+            if !row.isEmpty && !fits(candidate.joined(separator: separator) + comma) {
+                guard lines.count < 2 else { break }
+                lines.append(Line(leading: row.joined(separator: separator) + comma, titleCount: row.count))
+                row.removeAll(keepingCapacity: true)
+            }
+            let suffix = shown + 1 == names.count ? "" : comma
+            row.append(shortened(next, suffix: suffix))
+            shown += 1
+        }
+        if shown == names.count { return Page(lines + [Line(leading: row.joined(separator: separator))]) }
+
+        // At least one title did not fit. Repack the last row with
+        // the localized count, then start the rotation at the top.
+        let start = shown - row.count
+        lines.append(Line(leading: ""))
+        return fill(lines, row: 2, start: start, available: row.count)
     }
 }
 

@@ -1109,7 +1109,9 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   the combined disk check, starting both together. Present as soon as ready.
   Keep a visible card's previous totals during an append. The primary
   `ShatlButton` shows «Обработка…» while busy and ignores Return. Deduplicate
-  before summing. Require at least two ready drafts, full selections,
+  before summing. Reopening a source already on a visible card (same path
+  or matching info hash) expands it on the first item without adding a copy
+  or showing a toast. Require at least two ready drafts, full selections,
   matching captured destinations and behavior, access to the folder and
   space for the group plus other promises on this volume (`.additionReview`).
   Refresh capacity while visible and check again at confirmation.
@@ -1119,14 +1121,29 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   presentation. Keep existing per-item disk messages. Stay in detailed
   review through closing, including after a problem clears.
 - The card is 280 pt wide with content-driven height and no user resizing
-  or zoom. Its position and size must never overwrite the saved full frame.
-  Expand immediately around its center, constrained to the visible screen.
+  or zoom. Drag it only by the transparent native title bar. Remember its
+  position separately from the full frame. Expand immediately around its
+  center, constrained to the visible screen, without applying the full
+  window's saved origin. Restore that origin on a direct detailed opening.
   Show the folder path on hover. Fit whole names into up to three 248 pt
-  lines, shortening individual names and reserving space for the rest count.
-  Stack metric plates vertically if needed. Show only enabled behavior
-  options as read-only marks. Use the group's Quick Add labels for original
-  removal, seeding and completed cards. Each label fits in two lines at
-  230 pt in all seven languages. The card closes silently. Detailed review
+  lines, reserving room for punctuation, the localized conjunction for a
+  pair, and the rest count. For six or more torrents with hidden names,
+  replace one line every two seconds, cycling from top to bottom. Fill
+  it with the next hidden titles in arrival order, wrapping at the end.
+  Apply `blurReplace` only to that line. Update the hidden count without
+  shifting or blurring the other titles. Pause on
+  hover, during preparation or a drag, while hidden and with Reduce Motion
+  or VoiceOver. Restart at the first name for a new summary. Give unused
+  lines to the cover, moving its contents smoothly without moving the
+  buttons. Stack metric plates vertically if needed. Show only enabled
+  behavior options as full-width, read-only text. Keep the behavior
+  badge in the header and all controls in the detailed review.
+  Use the group's Quick Add labels for original removal, seeding and
+  completed cards. Each label fits in two lines at 248 pt in
+  all seven languages. Only the app accent uses the vertical teal 3 to 2
+  gradient and 0.5 pt outer teal 3 stroke in both appearances. With no
+  behavior rows leave 14 pt above the actions. The card closes silently
+  including on Escape in its own window. Detailed review
   keeps its close guard and individual confirmation.
 - Quick Add binds the button and Return to the displayed summary ID.
   Revalidate the exact selection before handing any item to the list.
@@ -1303,7 +1320,8 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
 
 - The main window’s AppKit and SwiftUI drop handlers share the parsed offer for
   each drag pasteboard revision. Both add layouts use the same parser.
-  Quick Add reuses `MainWindowDropScreen` at the card's text width.
+  Quick Add reuses `MainWindowDropScreen` at the card's text width with
+  the main window's stage transition and motion timing.
   Both windows check
   availability on release. Repeated files and magnet links keep their first
   position. Unrelated files still contribute to the drop message.

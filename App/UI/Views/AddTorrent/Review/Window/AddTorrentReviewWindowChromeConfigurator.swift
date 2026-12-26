@@ -20,7 +20,10 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         let saveFrame = LaunchMode.current == .live &&
             ProcessInfo.processInfo.environment["SHATL_TEST_USER_DEFAULTS_SUITE"] == nil
-        return Coordinator(shouldClose: shouldClose, onClose: onClose, usesSavedFrame: saveFrame)
+        return Coordinator(
+            shouldClose: shouldClose, onClose: onClose, usesSavedFrame: saveFrame,
+            frameDefaults: saveFrame ? .standard : nil
+        )
     }
 
     func makeNSView(context: Context) -> ChromeNSView {
@@ -94,18 +97,33 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
         var onClose: () -> Void
         fileprivate private(set) weak var observedWindow: NSWindow?
         private var observations: [NSObjectProtocol] = []
+        private var escapeMonitor: Any?
         private var styleObservation: NSKeyValueObservation?
         private var cardFrame: NSRect?
+        private var wasMovable = true
+        private var wasMovableByBackground = false
         private var detailedStyle: NSWindow.StyleMask = []
         private var transparentTitlebar = false
         private var automaticFrame: NSRect?
         private var isApplying = false
         private let usesSavedFrame: Bool
 
-        init(shouldClose: @escaping (NSWindow) -> Bool, onClose: @escaping () -> Void, usesSavedFrame: Bool) {
+        // AppKit restores a named frame by moving the window. Keep the
+        // preferred size separately so expanding a card never visits the
+        // editor's saved origin, even briefly.
+        private let frameDefaults: UserDefaults?
+        private let editorSizeKey = WindowID.addTorrentReview + ".preferredSize"
+        private let cardFrameName = WindowID.addTorrentReview + ".quick"
+        private var preferredSize: NSSize?
+
+        init(
+            shouldClose: @escaping (NSWindow) -> Bool, onClose: @escaping () -> Void,
+            usesSavedFrame: Bool, frameDefaults: UserDefaults? = nil
+        ) {
             self.shouldClose = shouldClose
             self.onClose = onClose
             self.usesSavedFrame = usesSavedFrame
+            self.frameDefaults = frameDefaults
         }
 
         fileprivate func attach(to window: NSWindow) {
@@ -125,8 +143,38 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
                     // SwiftUI can retain the same window after a previous full review.
                     detachAutosave(window)
                     automaticFrame = nil
+                    wasMovable = window.isMovable
+                    wasMovableByBackground = window.isMovableByWindowBackground
+                    if usesSavedFrame {
+                        if let stored = frameDefaults?.string(forKey: editorSizeKey) {
+                            preferredSize = NSSizeFromString(stored)
+                        } else if preferredSize == nil {
+                            // Import a pre-Quick Add window once, before
+                            // fitting the first card, never during expansion.
+                            if window.setFrameUsingName(WindowID.addTorrentReview, force: true) {
+                                rememberSize(window.frame.size)
+                            } else {
+                                rememberSize(AddTorrentReviewLayout.minimumWindowSize)
+                            }
+                        }
+                        if window.setFrameUsingName(cardFrameName, force: true) {
+                            cardFrame = window.frame
+                        }
+                    }
                     detailedStyle = window.styleMask.union(.resizable)
                     transparentTitlebar = window.titlebarAppearsTransparent
+                    // This card has no Cancel button. Scope the same local
+                    // Escape handling as AddTorrentSkipQuestion to it alone.
+                    escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+                        guard let self, let window, self.cardFrame != nil,
+                              event.keyCode == 53, !event.isARepeat, event.window === window,
+                              window.isVisible, window.attachedSheet == nil,
+                              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
+                            return event
+                        }
+                        window.performClose(nil)
+                        return nil
+                    }
                     styleObservation = window.observe(\.styleMask) { [weak self] _, _ in
                         Task { @MainActor [weak self] in self?.enforceCardStyle() }
                     }
@@ -158,7 +206,9 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
                     // Automatic placement on a smaller monitor must not
                     // replace the user's preferred review size or position.
                     if let window = self.observedWindow, self.usesSavedFrame,
-                       let automatic = self.automaticFrame, window.frame != automatic {
+                       self.cardFrame == nil, window.frame != self.automaticFrame,
+                       self.automaticFrame != nil || window.frameAutosaveName == WindowID.addTorrentReview {
+                        self.rememberSize(window.frame.size)
                         window.saveFrame(usingName: WindowID.addTorrentReview)
                     }
                     // A retained scene may open again with the same NSWindow.
@@ -174,15 +224,33 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
                     guard let self, !self.isApplying, let frame = self.observedWindow?.frame,
                           frame.size == self.cardFrame?.size else { return }
                     self.cardFrame = frame
+                    if self.usesSavedFrame {
+                        self.observedWindow?.saveFrame(usingName: self.cardFrameName)
+                    }
                 }
             })
         }
 
+        private func rememberSize(_ size: NSSize) {
+            preferredSize = size
+            frameDefaults?.set(NSStringFromSize(size), forKey: editorSizeKey)
+        }
+
         private func fitCard(height: CGFloat, in window: NSWindow) {
             let screen = cardFrame == nil ? NSScreen.main ?? window.screen : window.screen ?? NSScreen.main
-            let content = NSSize(width: AddTorrentReviewLayout.quickAddWidth, height: ceil(height))
             enforceCardStyle()
+            // The full-size content view extends its background under the
+            // title bar. Keep the card itself inside the unobscured area.
+            let titlebar = max(0, window.frame.height - window.contentLayoutRect.height)
+            let content = NSSize(width: AddTorrentReviewLayout.quickAddWidth, height: ceil(height + titlebar))
             let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
+            // The window server moves the frame while dragging the title
+            // bar. A layout pass must never put it back at an old origin.
+            if cardFrame?.size == size, window.frame.size == size,
+               window.contentMinSize == content, window.contentMaxSize == content {
+                cardFrame = window.frame
+                return
+            }
             let target = AddTorrentReviewLayout.windowFrame(
                 size: size, from: cardFrame, keepingTop: true,
                 visibleFrame: screen?.visibleFrame ?? NSRect(origin: window.frame.origin, size: size)
@@ -197,10 +265,12 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
         /// the native close and minimize buttons and an ordinary title bar.
         private func enforceCardStyle() {
             guard styleObservation != nil, let window = observedWindow else { return }
-            let style = window.styleMask.subtracting([.resizable, .fullSizeContentView])
+            let style = window.styleMask.subtracting(.resizable).union(.fullSizeContentView)
             if window.styleMask != style { window.styleMask = style }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
-            if window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = false }
+            if !window.isMovable { window.isMovable = true }
+            if window.isMovableByWindowBackground { window.isMovableByWindowBackground = false }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
             if window.toolbar?.isVisible == true { window.toolbar?.isVisible = false }
             if window.standardWindowButton(.zoomButton)?.isEnabled == true {
@@ -210,10 +280,14 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
 
         private func restoreDetailedStyle(_ window: NSWindow) {
             cardFrame = nil
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+            escapeMonitor = nil
             styleObservation = nil
             window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
             window.contentMinSize = .zero
             window.styleMask = detailedStyle
+            window.isMovable = wasMovable
+            window.isMovableByWindowBackground = wasMovableByBackground
             window.titleVisibility = .visible
             window.titlebarAppearsTransparent = transparentTitlebar
             window.titlebarSeparatorStyle = .line
@@ -225,20 +299,17 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
             let screen = window.screen ?? NSScreen.main
             restoreDetailedStyle(window)
             let minimum = AddTorrentReviewLayout.minimumWindowSize
-            window.contentMinSize = minimum
             let minimumFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: minimum))
-            // Read the saved size without tying automatic movement to
-            // autosave. If the user moves or resizes it, save on close.
-            let restored = usesSavedFrame && window.setFrameUsingName(WindowID.addTorrentReview, force: true)
             let size = NSSize(
-                width: max(minimumFrame.width, restored ? window.frame.width : 0),
-                height: max(minimumFrame.height, restored ? window.frame.height : 0)
+                width: max(minimumFrame.width, preferredSize?.width ?? 0),
+                height: max(minimumFrame.height, preferredSize?.height ?? 0)
             )
             let target = AddTorrentReviewLayout.windowFrame(
                 size: size, from: card, keepingTop: false,
                 visibleFrame: screen?.visibleFrame ?? NSRect(origin: card.origin, size: size)
             )
             window.setFrame(target, display: false, animate: false)
+            window.contentMinSize = minimum
             automaticFrame = window.frame
         }
 
@@ -269,6 +340,7 @@ struct AddTorrentReviewWindowChromeConfigurator: NSViewRepresentable {
         }
 
         isolated deinit {
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
             for observation in observations { NotificationCenter.default.removeObserver(observation) }
         }
     }

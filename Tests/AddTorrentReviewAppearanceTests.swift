@@ -30,6 +30,104 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         )
     }
 
+    func testQuickAddKeepsThreeLinesAndUsesGradientOnlyForTheAppAccent() throws {
+        let names = ["Orion Drift", "Solar Wind Notes", "Stellar Cartography and Observatory Atlas",
+                     "Deep Sky Field Guide and Observatory Atlas"]
+        for scheme in [ColorScheme.light, .dark] {
+            var heights = Set<Int>()
+            for count in 2...4 {
+                let items = names.prefix(count).enumerated().map { index, name in
+                    var draft = makeDraft()
+                    draft.suggestedSavePath = "/Downloads"
+                    draft.originalName = name
+                    draft.infoHash = "hash-\(index)"
+                    draft.removesOriginalTorrent = true
+                    return AddTorrentReviewModel.Item(id: UUID(), arrival: index, draft: draft)
+                }
+                let summary = try XCTUnwrap(AddTorrentQuickSummary(items))
+                for (mode, mono, system) in [("app", false, false), ("mono", true, false), ("system", false, true)] {
+                    let card = AddTorrentQuickCard(
+                        summary: summary, locale: .russian, metricsMode: .simplified,
+                        busy: false, confirm: {}, configure: {}
+                    )
+                    .background(Colors.backgroundWindow)
+                    .environment(\.colorScheme, scheme)
+                    .environment(\.shatlUsesMonochromeAppearance, mono)
+                    .environment(\.shatlUsesSystemAccent, system)
+                    let renderer = ImageRenderer(content: card)
+                    renderer.scale = 2
+                    let image = try XCTUnwrap(renderer.cgImage)
+                    heights.insert(image.height)
+                    let bitmap = NSBitmapImageRep(cgImage: image)
+                    // Sample the left inset above the action buttons, away
+                    // from rounded corners, icons, and translated text.
+                    let a = try XCTUnwrap(bitmap.colorAt(x: 24, y: image.height - 212)?.usingColorSpace(.sRGB))
+                    let b = try XCTUnwrap(bitmap.colorAt(x: 24, y: image.height - 274)?.usingColorSpace(.sRGB))
+                    if mono || system {
+                        XCTAssertEqual(a, b, mode)
+                    } else {
+                        XCTAssertGreaterThan(abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent), 0.01)
+                    }
+                    if let folder = ProcessInfo.processInfo.environment["SHATL_QUICK_ADD_PREVIEW_DIR"], folder.hasPrefix("/") {
+                        let url = URL(fileURLWithPath: folder).appendingPathComponent("\(scheme)-\(mode)-\(count).png")
+                        try bitmap.representation(using: .png, properties: [:])?.write(to: url, options: .withoutOverwriting)
+                    }
+                }
+            }
+            XCTAssertEqual(heights.count, 1)
+        }
+    }
+
+    func testQuickNamesChangeAfterTwoSecondsAndStandStillWhenHidden() async throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || NSWorkspace.shared.isVoiceOverEnabled)
+        let names = (1...6).map { "Series \($0) " + String(repeating: "W", count: 40) }
+        let page = AddTorrentQuickNames.page(names, width: 248, profile: .standard, locale: .english)
+        func list(_ visible: Bool) -> some View {
+            AddTorrentQuickNameList(names: names, firstPage: page, locale: .english, isVisible: visible)
+                .shatlTypography(Typography.bodyRegular)
+                .frame(width: 248, height: 48)
+                .background(Colors.backgroundWindow)
+        }
+        let host = NSHostingView(rootView: list(true))
+        let window = ReviewTestWindow(contentRect: NSRect(x: 0, y: 0, width: 248, height: 48),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        // Compare the three rendered rows independently. No screenshots
+        // of the desktop or interaction with the user's windows.
+        func snapshot() throws -> [Data] {
+            host.layoutSubtreeIfNeeded()
+            return try (0..<3).map { row in
+                let y = host.isFlipped ? row : 2 - row
+                let rect = NSRect(x: 0, y: 16 * y, width: 248, height: 16)
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+                host.cacheDisplay(in: rect, to: image)
+                return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        let first = try snapshot()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try snapshot(), first)
+        try await Task.sleep(for: .milliseconds(1500))
+        let second = try snapshot()
+        XCTAssertEqual(first.indices.filter { first[$0] != second[$0] }, [0])
+        host.rootView = list(false)
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertEqual(try snapshot(), second)
+        host.rootView = list(true)
+        try await Task.sleep(for: .milliseconds(2600))
+        let third = try snapshot()
+        XCTAssertEqual(second.indices.filter { second[$0] != third[$0] }, [1])
+        try await Task.sleep(for: .seconds(2))
+        let fourth = try snapshot()
+        XCTAssertEqual(third.indices.filter { third[$0] != fourth[$0] }, [2])
+    }
+
     private actor CountingDisk: DiskSpaceReading {
         private(set) var reads = 0
 

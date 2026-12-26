@@ -263,6 +263,10 @@ extension Colors {
     /// Colours of small, rare elements, kept apart so they do not crowd the
     /// main tokens; `extra/…` in Figma.
     enum Extra {
+        static let quickAddBehaviorTop = Color(light: Palette.teal3, dark: Palette.tealDark3)
+        static let quickAddBehaviorBottom = Color(light: Palette.teal2, dark: Palette.tealDark2)
+        static let quickAddBehaviorOutline = Color(light: Palette.teal3, dark: Palette.tealDark3)
+
         /// Figma extra/behavior-highlight-indicator, 5807:23302.
         static let behaviorHighlightDefault = Color(light: Palette.teal8, dark: Palette.tealDark8)
         static let behaviorHighlightHover = Color(light: Palette.teal9, dark: Palette.tealDark9)

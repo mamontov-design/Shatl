@@ -12,7 +12,7 @@ import XCTest
 /// to check.
 @MainActor
 final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
-    func testQuickAddWindowPresentsGrowsAndExpandsInPlace() async throws {
+    func testQuickAddKeepsWindowHeightWhileNamesGrowAndExpandsInPlace() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ShatlTests-\(UUID().uuidString)")
         let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
@@ -74,10 +74,10 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
             "Stellar Cartography", "Aurora Relay", "Deep Sky Field Guide and Observatory Atlas, Part I",
             "Deep Sky Field Guide and Observatory Atlas, Part II", "Lunar Map", "NGC 1300"
         ]).map(DraggedDownload.torrentFile))
-        let grew = await waitForCondition {
-            review.quickSummary?.names.count == 8 && window.frame.height > originalFrame.height
-        }
-        XCTAssertTrue(grew, "Before \(originalFrame), after \(window.frame)")
+        let appended = await waitForCondition { review.quickSummary?.names.count == 8 }
+        XCTAssertTrue(appended)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(window.frame.height, originalFrame.height, accuracy: 0.5)
         XCTAssertEqual(window.frame.width, 280)
         XCTAssertEqual(window.frame.maxY, originalFrame.maxY, accuracy: 1)
         try await recordPreview(host, as: "quick-add-grown.png")
@@ -131,6 +131,9 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
         )
         window.isReleasedWhenClosed = false
         let ordinaryStyle = window.styleMask
+        window.isMovable = false
+        window.isMovableByWindowBackground = false
+        window.titlebarAppearsTransparent = false
         let zoom = try XCTUnwrap(window.standardWindowButton(.zoomButton))
         var closes = 0
         let coordinator = AddTorrentReviewWindowChromeConfigurator.Coordinator(
@@ -144,11 +147,15 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
         coordinator.present(.quickAdd(height: 403), in: window)
         let first = window.frame
         XCTAssertEqual(first.width, 280)
-        XCTAssertEqual(window.contentView?.frame.size, NSSize(width: 280, height: 403))
+        XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
+        XCTAssertEqual(window.contentLayoutRect.size, NSSize(width: 280, height: 403))
         XCTAssertEqual(window.contentMinSize, window.contentMaxSize)
         XCTAssertTrue(window.styleMask.contains([.closable, .miniaturizable]))
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertFalse(zoom.isEnabled)
+        XCTAssertTrue(window.isMovable)
+        XCTAssertFalse(window.isMovableByWindowBackground)
+        XCTAssertTrue(window.titlebarAppearsTransparent)
         XCTAssertEqual(window.titleVisibility, .hidden)
         XCTAssertTrue(window.frameAutosaveName.isEmpty)
         let closeGuard = try XCTUnwrap(window.delegate as? AddTorrentReviewWindowCloseGuard)
@@ -164,6 +171,8 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
 
         coordinator.present(.detailed, in: window)
         XCTAssertEqual(window.styleMask, ordinaryStyle)
+        XCTAssertFalse(window.titlebarAppearsTransparent)
+        XCTAssertFalse(window.isMovable)
         XCTAssertTrue(zoom.isEnabled)
         XCTAssertEqual(window.titleVisibility, .visible)
         XCTAssertEqual(window.contentMinSize, AddTorrentReviewLayout.minimumWindowSize)
@@ -199,6 +208,8 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
     private final class MemoryFrameWindow: NSWindow {
         private var name: NSWindow.FrameAutosaveName = ""
         var savedFrame: NSRect?
+        var savedCardFrame: NSRect?
+        var restorationCount = 0
 
         override var frameAutosaveName: NSWindow.FrameAutosaveName { name }
 
@@ -209,13 +220,16 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
         }
 
         override func setFrameUsingName(_ name: NSWindow.FrameAutosaveName, force: Bool) -> Bool {
-            guard !name.isEmpty, let savedFrame else { return false }
-            setFrame(savedFrame, display: false)
+            restorationCount += 1
+            guard !name.isEmpty,
+                  let restored = name == WindowID.addTorrentReview ? savedFrame : savedCardFrame else { return false }
+            setFrame(restored, display: false)
             return true
         }
 
         override func saveFrame(usingName name: NSWindow.FrameAutosaveName) {
-            if !name.isEmpty { savedFrame = frame }
+            if name == WindowID.addTorrentReview { savedFrame = frame }
+            else if !name.isEmpty { savedCardFrame = frame }
         }
     }
 
@@ -252,14 +266,26 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
         coordinator.present(.quickAdd(height: 403), in: window)
         XCTAssertTrue(window.frameAutosaveName.isEmpty)
         XCTAssertEqual(window.frame.width, AddTorrentReviewLayout.quickAddWidth)
+        window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width, y: screen.minY))
+        let moved = window.frame
+        NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+        coordinator.present(.quickAdd(height: 403), in: window)
+        XCTAssertEqual(window.frame, moved)
+        XCTAssertEqual(window.savedCardFrame, moved)
+        let reads = window.restorationCount
         coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.restorationCount, reads, "Expansion must not first visit the saved editor position")
         XCTAssertEqual(window.frame.size, preferred.size)
+        XCTAssertEqual(window.frame.maxX, screen.maxX, accuracy: 1)
+        XCTAssertEqual(window.frame.minY, screen.minY, accuracy: 1)
         window.close()
         XCTAssertEqual(closures, 2)
         XCTAssertEqual(window.savedFrame, preferred, "Automatic expansion must preserve the saved origin")
 
         window.orderBack(nil)
         coordinator.present(.quickAdd(height: 431), in: window)
+        XCTAssertEqual(window.frame.maxX, moved.maxX, accuracy: 1)
+        XCTAssertEqual(window.frame.minY, screen.minY, accuracy: 1)
         coordinator.present(.detailed, in: window)
         let adjusted = NSRect(origin: preferred.origin, size: AddTorrentReviewLayout.minimumWindowSize)
         window.setFrame(adjusted, display: false)
@@ -276,6 +302,33 @@ final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
         XCTAssertEqual(window.frameAutosaveName, WindowID.addTorrentReview)
         XCTAssertEqual(window.frame, adjusted)
         XCTAssertTrue(window.styleMask.contains(.resizable))
+    }
+
+    func testEscapeUsesTheGuardInQuickAddOnly() throws {
+        let window = makeWindow()
+        window.alphaValue = 0
+        window.orderBack(nil)
+        var asks = 0
+        let coordinator = AddTorrentReviewWindowChromeConfigurator.Coordinator(
+            shouldClose: { _ in asks += 1; return false }, onClose: {}, usesSavedFrame: false
+        )
+        coordinator.present(.quickAdd(height: 403), in: window)
+        defer {
+            coordinator.stopObserving()
+            window.close()
+        }
+        // Dispatch to the test host's local event monitor only, with
+        // an explicit window number and no posting to the system queue.
+        let escape = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
+        ))
+        guard escape.window === window else { return XCTFail("Missing test window") }
+        NSApp.sendEvent(escape)
+        XCTAssertEqual(asks, 1)
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(asks, 1)
     }
 
     func testProgrammaticCloseUsesTheSameGuardAsTheWindowButton() {

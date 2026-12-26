@@ -33,14 +33,14 @@ final class AddTorrentSummaryTests: XCTestCase {
     }
 
     func testQuickNamesKeepEachTorrentOnOneLineAndCountTheRemainder() throws {
-        let pair = AddTorrentQuickNames.lines(
+        let pair = AddTorrentQuickNames.page(
             ["Orion Drift", "Solar Wind Notes"], width: 248, profile: .standard, locale: .english
-        )
+        ).lines
         XCTAssertEqual(pair.map(\.names), ["Orion Drift and Solar Wind Notes"])
         XCTAssertEqual(pair.first?.more, "")
 
         let names = (1...20).map { "Solar Wind Notes Episode \($0)" }
-        let lines = AddTorrentQuickNames.lines(names, width: 248, profile: .standard, locale: .english)
+        let lines = AddTorrentQuickNames.page(names, width: 248, profile: .standard, locale: .english).lines
         XCTAssertEqual(lines.count, 3)
         let visible = names.prefix { name in lines.contains { $0.names.contains(name) } }.count
         XCTAssertTrue((2...3).contains(visible))
@@ -49,8 +49,110 @@ final class AddTorrentSummaryTests: XCTestCase {
         XCTAssertTrue(lines.dropLast().allSatisfy { $0.more.isEmpty })
     }
 
+    func testQuickNamesSeparateOnlyTheLocalizedFinalConnector() throws {
+        let connectors: [(LocaleOverride, String)] = [
+            (.russian, "и"), (.english, "and"), (.german, "und"), (.french, "et"),
+            (.spanish, "e"), (.simplifiedChinese, "和"), (.japanese, "、")
+        ]
+        for (language, connector) in connectors {
+            let first = "A \(connector) B"
+            let last = "Iris"
+            for names in [[first, last], [first, "C", last]] {
+                let page = AddTorrentQuickNames.page(names, width: 248, profile: .standard, locale: language)
+                let line = try XCTUnwrap(page.lines.first)
+                XCTAssertEqual(line.names, names.formatted(.list(type: .and).locale(L10n.locale(for: language))))
+                XCTAssertTrue(line.leading.hasPrefix(first))
+                XCTAssertEqual(line.conjunction.trimmingCharacters(in: .whitespaces), connector)
+                XCTAssertEqual(line.trailing, last)
+            }
+            let wrapped = AddTorrentQuickNames.page(
+                [String(repeating: "W", count: 60), last], width: 248, profile: .standard, locale: language
+            )
+            XCTAssertEqual(wrapped.lines.count, 2)
+            XCTAssertEqual(wrapped.lines.map(\.conjunction).joined().trimmingCharacters(in: .whitespaces), connector)
+        }
+        let example = ["[ART] ZBaiArt", "[ACG1018 Collection] (PART 1)", "As109"]
+        let rows = AddTorrentQuickNames.page(example, width: 248, profile: .standard, locale: .russian).lines
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.first?.conjunction, "")
+        XCTAssertEqual(rows.last?.conjunction, " и ")
+    }
+
+    func testQuickNamesRotateOnlyOneRowWhenSixOrMoreDoNotFit() {
+        let names = (0..<6).map { "Track \($0) " + String(repeating: "W", count: 50) }
+        func page(_ titles: [String], after previous: AddTorrentQuickNames.Page? = nil) -> AddTorrentQuickNames.Page {
+            AddTorrentQuickNames.page(titles, after: previous, width: 248, profile: .standard, locale: .english)
+        }
+        XCTAssertNil(page(["A", "B", "C", "D", "E", "F"]).nextStart)
+        XCTAssertNil(page(Array(names.prefix(5))).nextStart)
+        var current = page(names)
+        for expected in [[0,1,2], [3,1,2], [3,4,2], [3,4,5], [0,4,5], [0,1,5], [0,1,2]] {
+            XCTAssertEqual(current.lines.count, 3)
+            for (row, line) in current.lines.enumerated() {
+                XCTAssertTrue(line.names.hasPrefix("Track \(expected[row]) "))
+            }
+            XCTAssertEqual(current.lines.last?.more.filter(\.isNumber), "3")
+            current = page(names, after: current)
+        }
+    }
+
+    func testQuickNamesContinueAfterTheLastVisibleTitleInEachLanguage() throws {
+        let titles = (0..<14).map { "[\($0)] " + String(repeating: "W", count: $0 % 7 * 3) }
+        for language in LocaleOverride.allCases where language != .system {
+            for profile in [TypographyProfile.standard, .cjk] {
+                let font = NSFont.systemFont(ofSize: Typography.bodyRegular.variant(for: profile).size,
+                                             weight: profile == .standard ? .regular : .light)
+                var page = AddTorrentQuickNames.page(titles, width: 248, profile: profile, locale: language)
+                var visited = Set<Int>()
+                for step in 0..<(titles.count * 2) {
+                    let start = try XCTUnwrap(page.nextStart)
+                    let row = step % 3
+                    let updated = AddTorrentQuickNames.page(titles, after: page, width: 248, profile: profile, locale: language)
+                    for i in page.lines.indices where i != row {
+                        XCTAssertEqual(updated.lines[i].names, page.lines[i].names)
+                    }
+                    let changed = updated.lines[row].names
+                    let count = changed.filter { $0 == "[" }.count
+                    XCTAssertGreaterThan(count, 0)
+                    for offset in 0..<count {
+                        let index = (start + offset) % titles.count
+                        XCTAssertTrue(changed.contains("[\(index)]"), changed)
+                        visited.insert(index)
+                    }
+                    XCTAssertEqual(updated.nextStart, (start + count) % titles.count)
+                    let names = updated.lines.map(\.names).joined()
+                    let visible = titles.indices.filter { names.contains("[\($0)]") }.count
+                    XCTAssertEqual(names.filter { $0 == "[" }.count, visible)
+                    XCTAssertEqual(updated.lines.last?.more.filter(\.isNumber), String(titles.count - visible))
+                    for line in updated.lines {
+                        let text = line.names + line.more
+                        XCTAssertLessThanOrEqual((text as NSString).size(withAttributes: [.font: font]).width, 248)
+                    }
+                    page = updated
+                }
+                XCTAssertEqual(visited, Set(titles.indices))
+            }
+        }
+    }
+
+    func testWrappedPairKeepsConjunctionAndLongRowsKeepSeparators() {
+        let names = ["Alpha", "Beta", "Gamma", "Delta"].map { $0 + String(repeating: "Ж", count: 80) }
+        let pair = AddTorrentQuickNames.page(Array(names.prefix(2)), width: 248, profile: .standard, locale: .russian).lines
+        XCTAssertEqual(pair.count, 2)
+        XCTAssertTrue(pair.last?.names.hasPrefix("и Beta") == true)
+        XCTAssertFalse(pair.first?.names.hasSuffix(",") == true)
+        let rows = AddTorrentQuickNames.page(names, width: 248, profile: .standard, locale: .russian).lines
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertTrue(rows.dropLast().allSatisfy { $0.names.hasSuffix(",") })
+        XCTAssertTrue(rows.last?.more.hasSuffix("1") == true)
+        for row in pair + rows {
+            let text = row.names + row.more
+            XCTAssertLessThanOrEqual((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width, 248)
+        }
+    }
+
     func testQuickBehaviorRowsAndDownloadButtonFitEveryLanguage() throws {
-        let width = AddTorrentQuickCard.textWidth - 18
+        let width = AddTorrentQuickCard.textWidth
         for language in LocaleOverride.allCases where language != .system {
             for scale: CGFloat in [1, 2] {
                 let profile = language.shatlTypographyProfile(backingScaleFactor: scale)
@@ -96,9 +198,9 @@ final class AddTorrentSummaryTests: XCTestCase {
         let title = "Orion\n" + String(repeating: "🧑🏽‍🚀", count: 60) + ".mkv"
         for language in LocaleOverride.allCases where language != .system {
             for profile in [TypographyProfile.standard, .cjk] {
-                let lines = AddTorrentQuickNames.lines(
+                let lines = AddTorrentQuickNames.page(
                     Array(repeating: title, count: 102), width: 248, profile: profile, locale: language
-                )
+                ).lines
                 XCTAssertEqual(lines.count, 3)
                 let font = NSFont.systemFont(
                     ofSize: Typography.bodyRegular.variant(for: profile).size,

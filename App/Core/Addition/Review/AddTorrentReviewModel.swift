@@ -553,7 +553,9 @@ final class AddTorrentReviewModel: ObservableObject {
         savePathBookmarkData: Data?
     ) {
         if let index = items.firstIndex(where: { Self.isSameSource($0.draft.source, as: source) }) {
-            if !isQuickAddPresented, index != currentIndex {
+            if quickSummary != nil {
+                showDetailedReview()
+            } else if !isQuickAddPresented, index != currentIndex {
                 publish { currentIndex = index }
             }
             return
@@ -798,6 +800,7 @@ final class AddTorrentReviewModel: ObservableObject {
                     // The same torrent already waits here: one place for it.
                     self.releasePreparedDraft(preparedDraft.id)
                     self.removeItem(itemID)
+                    if self.quickSummary != nil { self.showDetailedReview() }
                 } else {
                     self.setDraft(preparedDraft, forItem: itemID)
                 }
@@ -814,6 +817,7 @@ final class AddTorrentReviewModel: ObservableObject {
                 if engineError.kind == .duplicateTorrent,
                    self.anotherItemHolds(infoHash: engineError.infoHash, besides: itemID) {
                     self.removeItem(itemID)
+                    if self.quickSummary != nil { self.showDetailedReview() }
                     return
                 }
                 if engineError.kind == .duplicateTorrent,

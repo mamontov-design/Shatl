@@ -252,6 +252,28 @@ final class AddTorrentQueueTests: XCTestCase {
         XCTAssertEqual(summary.byteCount, 2048)
     }
 
+    func testRepeatingAVisibleQuickTorrentRevealsFirstItemWithoutAddingACopy() async throws {
+        for samePath in [true, false] {
+            let (engine, bundle) = await quickBundle()
+            let store = bundle.store
+            let review = store.addTorrentReview
+            await engine.setInfoHash("second", forSource: fileURL("B").path)
+            await engine.setInfoHash("SECOND", forSource: fileURL("Copy").path)
+            store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+            let card = try await awaitQuickSummary(review, count: 2)
+            let ids = review.items.map(\.id)
+            store.addDraggedDownloads([.torrentFile(fileURL(samePath ? "B" : "Copy"))])
+            let expanded = await waitForCondition { !review.isQuickAddPresented && review.count == 2 }
+            XCTAssertTrue(expanded)
+            XCTAssertEqual(review.items.map(\.id), ids)
+            XCTAssertEqual(review.currentItemID, ids.first)
+            XCTAssertTrue(review.items.allSatisfy { $0.draft.canConfirmDownload })
+            store.confirmQuickAdd(summaryID: card.id)
+            XCTAssertTrue(store.torrents.isEmpty)
+            store.dismissModal()
+        }
+    }
+
     func testQuickAddCloseDuringExpansionCancelsTheOldOffer() async throws {
         let (engine, bundle) = await quickBundle()
         let store = bundle.store
