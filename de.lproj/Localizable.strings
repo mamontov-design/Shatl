@@ -255,6 +255,10 @@
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.configure" = "Konfigurieren";
 "add_torrent.quick.busy" = "Verarbeitung…";
+"add_torrent.quick.remove_torrent.trash" = ".torrent-Dateien in den Papierkorb verschieben";
+"add_torrent.quick.remove_torrent.permanently" = ".torrent-Dateien endgültig löschen";
+"add_torrent.quick.seed_after_download" = "Dateien nach dem Download weiter teilen";
+"add_torrent.quick.remove_after_download" = "Downloadkarten nach Abschluss entfernen";
 "add_torrent.quick.more.one" = "und %lld weitere";
 "add_torrent.quick.more.other" = "und %lld weitere";
 "add_torrent.quick.download.one" = "%lld Torrent laden";
@@ -645,7 +649,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d Dateien und ihre übergeordneten Ordner sind geschützt.";
 "original_removal.advice.locked" = "Wenn Sie den Schutz nicht mehr benötigen, können Sie die geschützten Dateien oder ihre Ordner im Finder auswählen und versuchen, unter „Ablage“ → „Informationen“ das Markierungsfeld „Geschützt“ zu deaktivieren und die Dateien anschließend manuell zu löschen.";
 
-"settings.behavior.sequential_download" = "Sequenziell herunterladen";
+"settings.behavior.sequential_download" = "Teile sequenziell herunterladen";
 
 "settings.behavior.sequential_download.caption" = "Teile näher am Anfang werden zuerst heruntergeladen. So können Sie Videos möglicherweise schon vor Abschluss des Downloads ansehen, wenn das Dateiformat und der Player dies unterstützen.";
 "settings.behavior.sequential_download.caption.speed" = "Die Downloadgeschwindigkeit kann sinken.";

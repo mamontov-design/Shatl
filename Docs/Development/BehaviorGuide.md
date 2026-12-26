@@ -1124,7 +1124,9 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   Show the folder path on hover. Fit whole names into up to three 248 pt
   lines, shortening individual names and reserving space for the rest count.
   Stack metric plates vertically if needed. Show only enabled behavior
-  options as read-only marks. The card closes silently. Detailed review
+  options as read-only marks. Use the group's Quick Add labels for original
+  removal, seeding and completed cards. Each label fits in two lines at
+  230 pt in all seven languages. The card closes silently. Detailed review
   keeps its close guard and individual confirmation.
 - Quick Add binds the button and Return to the displayed summary ID.
   Revalidate the exact selection before handing any item to the list.
@@ -1231,8 +1233,9 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   consumes the rule so manual Start can seed again. The group presentation is
   computed once per row refresh; row inputs carry it only for selected cards.
 
-- Sequential download: Settings → Behavior and the single/batch add panel use
-  the same “Скачивать последовательно” key. Off by default; copied when each
+- Sequential download: Settings → Behavior, detailed review and Quick Add use
+  the same “Скачивать части последовательно” key. The download card's Behavior
+  popover keeps its separate on/off headings. Off by default; copied when each
   draft is created, including before magnet metadata preparation. Changes to
   the global default never rewrite a draft or an existing download. The choice
   participates in the unsaved-changes guard and is immutable after adding.

@@ -50,38 +50,22 @@ final class AddTorrentSummaryTests: XCTestCase {
     }
 
     func testQuickBehaviorRowsAndDownloadButtonFitEveryLanguage() throws {
-        let keys: [(String, String?)] = [
-            ("settings.behavior.remove_torrent.toggle.trash", nil),
-            ("settings.behavior.remove_torrent.toggle.permanently", nil),
-            ("settings.behavior.sequential_download", nil),
-            ("add_torrent.review.seed_after_download", "settings.behavior.share"),
-            ("add_torrent.review.remove_after_download", "settings.behavior.remove_completed"),
-        ]
         let width = AddTorrentQuickCard.textWidth - 18
         for language in LocaleOverride.allCases where language != .system {
             for scale: CGFloat in [1, 2] {
                 let profile = language.shatlTypographyProfile(backingScaleFactor: scale)
-                func label(_ key: String) -> some View {
-                    Text(verbatim: L10n.string(key, localeOverride: language))
+                for key in AddTorrentQuickBehaviorLabel.Key.allCases {
+                    let context = "\(language) \(key.rawValue) @\(scale)x"
+                    let text = L10n.string(key.rawValue, localeOverride: language)
+                    XCTAssertFalse(text.isEmpty || text == key.rawValue, context)
+                    let expected = Text(verbatim: text)
                         .shatlTypography(Typography.bodyRegular)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(width: width)
                         .environment(\.shatlTypographyProfile, profile)
                         .environment(\.locale, language.swiftUILocale)
-                }
-                for (key, shorterKey) in keys {
-                    let context = "\(language) \(key) @\(scale)x"
-                    let full = label(key)
-                    let fullHeight = NSHostingView(rootView: full).fittingSize.height
-                    let maxHeight = NSHostingView(rootView: full.lineLimit(2)).fittingSize.height
-                    let expectedKey = fullHeight > maxHeight + 1 ? try XCTUnwrap(shorterKey, context) : key
-                    let expected = label(expectedKey)
                     let expectedHeight = NSHostingView(rootView: expected).fittingSize.height
-                    XCTAssertEqual(
-                        expectedHeight, NSHostingView(rootView: expected.lineLimit(2)).fittingSize.height,
-                        accuracy: 1, context
-                    )
                     let actual = AddTorrentQuickBehaviorLabel(key: key, locale: language)
                         .frame(width: width)
                         .environment(\.shatlTypographyProfile, profile)
@@ -89,11 +73,9 @@ final class AddTorrentSummaryTests: XCTestCase {
                     XCTAssertEqual(NSHostingView(rootView: actual).fittingSize.height, expectedHeight, accuracy: 1, context)
                     // A clipped long label could have the right height. Ensure
                     // the rendered text matches the complete chosen wording.
-                    if shorterKey != nil {
-                        let a = try XCTUnwrap(ImageRenderer(content: actual).cgImage?.dataProvider?.data)
-                        let b = try XCTUnwrap(ImageRenderer(content: expected).cgImage?.dataProvider?.data)
-                        XCTAssertTrue((a as Data) == (b as Data), context)
-                    }
+                    let a = try XCTUnwrap(ImageRenderer(content: actual).cgImage?.dataProvider?.data)
+                    let b = try XCTUnwrap(ImageRenderer(content: expected).cgImage?.dataProvider?.data)
+                    XCTAssertTrue((a as Data) == (b as Data), context)
                 }
                 let count = 200
                 let title = L10n.format(

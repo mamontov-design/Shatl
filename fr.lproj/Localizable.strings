@@ -255,6 +255,10 @@
 "add_torrent.quick.torrents" = "Torrents :";
 "add_torrent.quick.configure" = "Configurer";
 "add_torrent.quick.busy" = "Traitement…";
+"add_torrent.quick.remove_torrent.trash" = "Placer les fichiers .torrent dans la Corbeille";
+"add_torrent.quick.remove_torrent.permanently" = "Supprimer définitivement les fichiers .torrent";
+"add_torrent.quick.seed_after_download" = "Continuer le partage après le téléchargement";
+"add_torrent.quick.remove_after_download" = "Retirer les cartes après le téléchargement";
 "add_torrent.quick.more.one" = "et %lld de plus";
 "add_torrent.quick.more.other" = "et %lld de plus";
 "add_torrent.quick.download.one" = "Télécharger %lld torrent";
@@ -645,7 +649,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d fichiers et leurs dossiers sont verrouillés.";
 "original_removal.advice.locked" = "Si le verrouillage n’est plus nécessaire, vous pouvez sélectionner les fichiers verrouillés ou leurs dossiers dans le Finder et essayer de choisir Fichier → Lire les informations, de décocher « Verrouillé », puis de supprimer les fichiers manuellement.";
 
-"settings.behavior.sequential_download" = "Télécharger séquentiellement";
+"settings.behavior.sequential_download" = "Télécharger les morceaux séquentiellement";
 
 "settings.behavior.sequential_download.caption" = "Les parties les plus proches du début sont téléchargées en premier. Cela peut permettre de regarder une vidéo avant la fin du téléchargement, si le format du fichier et le lecteur le prennent en charge.";
 "settings.behavior.sequential_download.caption.speed" = "La vitesse de téléchargement peut diminuer.";

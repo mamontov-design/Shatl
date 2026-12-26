@@ -249,6 +249,10 @@
 "add_torrent.quick.torrents" = "トレント：";
 "add_torrent.quick.configure" = "設定";
 "add_torrent.quick.busy" = "処理中…";
+"add_torrent.quick.remove_torrent.trash" = ".torrentファイルをゴミ箱に移動";
+"add_torrent.quick.remove_torrent.permanently" = ".torrentファイルを完全に削除";
+"add_torrent.quick.seed_after_download" = "ダウンロード後も共有を続ける";
+"add_torrent.quick.remove_after_download" = "ダウンロード完了後にカードを削除";
 "add_torrent.quick.more.other" = "ほか%lld件";
 "add_torrent.quick.download.other" = "%lld件のトレントをダウンロード";
 "add_torrent.review.position" = "ダウンロード %lld／%lld";
@@ -634,7 +638,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d個のファイルとそのフォルダがロックされています。";
 "original_removal.advice.locked" = "ロックが不要であれば、Finderでロックされたファイルまたはそのフォルダを選択し、「ファイル」→「情報を見る」で「ロック」を解除してから、ファイルを手動で削除してみてください。";
 
-"settings.behavior.sequential_download" = "順番にダウンロード";
+"settings.behavior.sequential_download" = "ピースを順番にダウンロード";
 
 "settings.behavior.sequential_download.caption" = "先頭に近い部分から優先的にダウンロードします。ファイル形式とプレーヤーが対応していれば、ダウンロードが完了する前に動画を視聴できる場合があります。";
 "settings.behavior.sequential_download.caption.speed" = "ダウンロード速度が低下する場合があります。";

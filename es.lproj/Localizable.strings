@@ -255,6 +255,10 @@
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.configure" = "Configurar";
 "add_torrent.quick.busy" = "Procesando…";
+"add_torrent.quick.remove_torrent.trash" = "Mover los archivos .torrent a la Papelera";
+"add_torrent.quick.remove_torrent.permanently" = "Eliminar definitivamente los archivos .torrent";
+"add_torrent.quick.seed_after_download" = "Seguir compartiendo tras la descarga";
+"add_torrent.quick.remove_after_download" = "Quitar las tarjetas de descarga al terminar";
 "add_torrent.quick.more.one" = "y %lld más";
 "add_torrent.quick.more.other" = "y %lld más";
 "add_torrent.quick.download.one" = "Descargar %lld torrent";
@@ -645,7 +649,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d archivos y sus carpetas están bloqueados.";
 "original_removal.advice.locked" = "Si ya no necesitas los bloqueos, puedes seleccionar los archivos bloqueados o sus carpetas en el Finder y probar a elegir Archivo → Obtener información, desmarcar «Bloqueado» y eliminar los archivos manualmente.";
 
-"settings.behavior.sequential_download" = "Descargar secuencialmente";
+"settings.behavior.sequential_download" = "Descargar las partes secuencialmente";
 
 "settings.behavior.sequential_download.caption" = "Las partes más cercanas al principio se descargan primero. Esto puede ayudarte a ver vídeos antes de que termine la descarga, si el formato del archivo y el reproductor lo permiten.";
 "settings.behavior.sequential_download.caption.speed" = "La velocidad de descarga puede disminuir.";

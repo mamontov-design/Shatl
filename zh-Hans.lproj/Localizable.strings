@@ -249,6 +249,10 @@
 "add_torrent.quick.torrents" = "种子：";
 "add_torrent.quick.configure" = "配置";
 "add_torrent.quick.busy" = "正在处理…";
+"add_torrent.quick.remove_torrent.trash" = "将 .torrent 文件移到废纸篓";
+"add_torrent.quick.remove_torrent.permanently" = "永久删除 .torrent 文件";
+"add_torrent.quick.seed_after_download" = "下载完成后继续做种";
+"add_torrent.quick.remove_after_download" = "下载完成后移除下载卡片";
 "add_torrent.quick.more.other" = "等另外 %lld 个";
 "add_torrent.quick.download.other" = "下载 %lld 个种子";
 "add_torrent.review.position" = "下载 %lld／%lld";
@@ -634,7 +638,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d 个文件及其所在文件夹已锁定。";
 "original_removal.advice.locked" = "如果不再需要锁定，可以在访达中选择已锁定的文件或其所在文件夹，尝试选择“文件”→“显示简介”，取消勾选“已锁定”，然后手动删除文件。";
 
-"settings.behavior.sequential_download" = "按顺序下载";
+"settings.behavior.sequential_download" = "按顺序下载分块";
 
 "settings.behavior.sequential_download.caption" = "优先下载靠近开头的部分。如果文件格式和播放器支持，这可能有助于在下载完成前观看视频。";
 "settings.behavior.sequential_download.caption.speed" = "下载速度可能会降低。";

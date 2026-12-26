@@ -267,6 +267,10 @@
 "add_torrent.quick.torrents" = "Торренты:";
 "add_torrent.quick.configure" = "Настроить";
 "add_torrent.quick.busy" = "Обработка…";
+"add_torrent.quick.remove_torrent.trash" = "Удалить .torrent‑файлы в Корзину";
+"add_torrent.quick.remove_torrent.permanently" = "Удалить .torrent‑файлы безвозвратно";
+"add_torrent.quick.seed_after_download" = "Продолжать раздачу после скачивания";
+"add_torrent.quick.remove_after_download" = "Удалять карточки загрузок после скачивания";
 "add_torrent.quick.more.one" = "и ещё %lld";
 "add_torrent.quick.more.few" = "и ещё %lld";
 "add_torrent.quick.more.many" = "и ещё %lld";
@@ -667,7 +671,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "У %d файла и содержащей его папки включена защита от изменений.";
 "original_removal.advice.locked" = "Если защита больше не нужна, можно выбрать защищённые файлы или их папки в Finder и попробовать открыть «Файл» → «Свойства», снять флажок «Защита», затем удалить файлы вручную.";
 
-"settings.behavior.sequential_download" = "Скачивать последовательно";
+"settings.behavior.sequential_download" = "Скачивать части последовательно";
 
 "settings.behavior.sequential_download.caption" = "Части ближе к началу скачиваются в первую очередь. Это может помочь смотреть видео до завершения скачивания, если формат файла и проигрыватель это поддерживают.";
 "settings.behavior.sequential_download.caption.speed" = "Скорость скачивания может снизиться.";

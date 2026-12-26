@@ -255,6 +255,10 @@
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.configure" = "Configure";
 "add_torrent.quick.busy" = "Processing…";
+"add_torrent.quick.remove_torrent.trash" = "Move .torrent files to Trash";
+"add_torrent.quick.remove_torrent.permanently" = "Delete .torrent files permanently";
+"add_torrent.quick.seed_after_download" = "Continue seeding after downloading";
+"add_torrent.quick.remove_after_download" = "Remove download cards after downloading";
 "add_torrent.quick.more.one" = "and %lld more";
 "add_torrent.quick.more.other" = "and %lld more";
 "add_torrent.quick.download.one" = "Download %lld Torrent";
@@ -645,7 +649,7 @@
 "original_removal.reason.fileAndFolderLocked.other" = "%d files and their containing folders are locked.";
 "original_removal.advice.locked" = "If you no longer need the locks, you can select the locked files or their folders in Finder and try choosing File → Get Info, deselecting “Locked”, then deleting the files manually.";
 
-"settings.behavior.sequential_download" = "Download sequentially";
+"settings.behavior.sequential_download" = "Download pieces sequentially";
 
 "settings.behavior.sequential_download.caption" = "Parts closer to the beginning are downloaded first. This may help you watch videos before the download finishes, if the file format and player support it.";
 "settings.behavior.sequential_download.caption.speed" = "Download speed may decrease.";

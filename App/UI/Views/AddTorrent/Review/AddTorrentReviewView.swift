@@ -218,16 +218,14 @@ struct AddTorrentQuickCard: View, Equatable {
         }
     }
 
-    private var behaviorKeys: [String] {
-        var keys = [String]()
+    private var behaviorKeys: [AddTorrentQuickBehaviorLabel.Key] {
+        var keys = [AddTorrentQuickBehaviorLabel.Key]()
         if let mode = summary.originalRemoval {
-            keys.append(mode == .trash
-                ? "settings.behavior.remove_torrent.toggle.trash"
-                : "settings.behavior.remove_torrent.toggle.permanently")
+            keys.append(mode == .trash ? .trash : .deletePermanently)
         }
-        if summary.sequential { keys.append("settings.behavior.sequential_download") }
-        if summary.seeding { keys.append("add_torrent.review.seed_after_download") }
-        if summary.removesCompleted { keys.append("add_torrent.review.remove_after_download") }
+        if summary.sequential { keys.append(.sequential) }
+        if summary.seeding { keys.append(.seed) }
+        if summary.removesCompleted { keys.append(.removeCompleted) }
         return keys
     }
 
@@ -294,44 +292,24 @@ struct AddTorrentQuickCard: View, Equatable {
     }
 }
 
-/// Keep the complete label wherever it fits. The shorter Settings labels
-/// describe the same enabled choices if a third line would be needed.
+/// Quick Add describes the whole group. Only the piece order has the
+/// same wording in Settings, detailed review and Quick Add.
 struct AddTorrentQuickBehaviorLabel: View {
-    let key: String
+    enum Key: String, CaseIterable {
+        case trash = "add_torrent.quick.remove_torrent.trash"
+        case deletePermanently = "add_torrent.quick.remove_torrent.permanently"
+        case sequential = "settings.behavior.sequential_download"
+        case seed = "add_torrent.quick.seed_after_download"
+        case removeCompleted = "add_torrent.quick.remove_after_download"
+    }
+
+    let key: Key
     let locale: LocaleOverride
 
-    @Environment(\.shatlTypographyProfile) private var profile
-
-    private var shorterKey: String? {
-        switch key {
-        case "add_torrent.review.seed_after_download": "settings.behavior.share"
-        case "add_torrent.review.remove_after_download": "settings.behavior.remove_completed"
-        default: nil
-        }
-    }
-
     var body: some View {
-        let full = L10n.string(key, localeOverride: locale)
-        if let shorterKey {
-            let roundedLine = Typography.bodyRegular.variant(for: profile).lineHeight + (profile == .cjk ? 1 : 0)
-            ViewThatFits(in: .vertical) {
-                label(full)
-                label(L10n.string(shorterKey, localeOverride: locale))
-                    .help(Text(verbatim: full))
-                    .accessibilityLabel(Text(verbatim: full))
-            }
-            // SwiftUI rounds fallback glyph metrics per line. Japanese at
-            // 1× needs 19 pt for the 18 pt style. Allow that rounding while
-            // still rejecting any label that needs a third line.
-            .frame(maxHeight: roundedLine * 2)
-        } else {
-            label(full)
-        }
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(verbatim: text)
+        Text(verbatim: L10n.string(key.rawValue, localeOverride: locale))
             .shatlTypography(Typography.bodyRegular)
+            .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
