@@ -9,8 +9,12 @@ import Foundation
 final class ExternalOpenRouter {
     static let shared = ExternalOpenRouter()
 
-    private var pendingURLs: [URL] = []
-    private var handler: ((URL) -> Void)?
+    // An AppKit event is the boundary of a single user action. Two calls with
+    // one URL each never turn into one multi-file open during startup.
+    private var pendingGroups: [[URL]] = []
+    private var handler: (([URL]) -> Void)?
+    private var isFlushing = false
+    private(set) var isDeliveringHeldOpens = false
 
     var pendingOpens: PendingOpens?
     var reportHandoffError: (Error) -> Void = { _ in }
@@ -25,43 +29,54 @@ final class ExternalOpenRouter {
         if let pendingOpens {
             try pendingOpens.append(urls)
         } else {
-            pendingURLs.append(contentsOf: urls)
+            pendingGroups.append(urls)
         }
         if holdsOpensForQuit { receivedOpenDuringQuit = true }
     }
 
     func deliverHeldOpens() {
-        guard !holdsOpensForQuit, canDeliverHeldOpens(), let handler else { return }
+        guard !holdsOpensForQuit, !isDeliveringHeldOpens, !isFlushing,
+              canDeliverHeldOpens(), let handler else { return }
         do {
-            try pendingOpens?.deliver(handler)
-            flushPendingURLs()
+            isDeliveringHeldOpens = true
+            defer { isDeliveringHeldOpens = false }
+            try pendingOpens?.deliverGroups(handler)
         } catch {
             reportHandoffError(error)
         }
+        flushPendingGroups()
     }
 
     func attach(whenReady: @escaping () -> Bool, handler: @escaping (URL) -> Void) {
+        attachGroups(whenReady: whenReady) { $0.forEach(handler) }
+    }
+
+    func attachGroups(whenReady: @escaping () -> Bool, handler: @escaping ([URL]) -> Void) {
         self.handler = handler
         canDeliverHeldOpens = whenReady
-        flushPendingURLs()
+        flushPendingGroups()
     }
 
     func receive(urls: [URL]) {
         guard !urls.isEmpty else { return }
 
+        pendingGroups.append(urls)
         deliverHeldOpens()
-        if let handler {
-            urls.forEach(handler)
-        } else {
-            pendingURLs.append(contentsOf: urls)
-        }
+        // Before bootstrap the store also needs to protect arriving files.
+        flushPendingGroups()
     }
 
-    private func flushPendingURLs() {
-        guard !holdsOpensForQuit, let handler, !pendingURLs.isEmpty else { return }
-
-        let urls = pendingURLs
-        pendingURLs.removeAll()
-        urls.forEach(handler)
+    private func flushPendingGroups() {
+        guard !holdsOpensForQuit, !isDeliveringHeldOpens, !isFlushing,
+              let handler, !pendingGroups.isEmpty else { return }
+        isFlushing = true
+        defer { isFlushing = false }
+        // A callback can enter another event loop. Preserve the earlier tail.
+        var delivered = 0
+        while delivered < pendingGroups.count && !holdsOpensForQuit {
+            handler(pendingGroups[delivered])
+            delivered += 1
+        }
+        pendingGroups.removeFirst(delivered)
     }
 }

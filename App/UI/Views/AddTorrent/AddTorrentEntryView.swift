@@ -434,9 +434,7 @@ struct AddTorrentEntryView: View {
 
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         blurMagnetField()
-        for url in panel.urls {
-            store.continueFromTorrentFile(at: url.path)
-        }
+        store.continueFromTorrentFiles(panel.urls)
     }
 
     private func continueWithMagnet() {

@@ -99,8 +99,9 @@ final class SecondaryInstanceDelegate: NSObject, NSApplicationDelegate {
     static let handoffTimeout: TimeInterval = 10
 
     private let handoff: SecondaryInstanceHandoff
-    private var pendingURLs: [URL] = []
-    private var didHandOff = false
+    private var pendingGroups: [[URL]] = []
+    private var finishHandoff: (@MainActor () -> Void)?
+    private var forwarding = false
 
     init(handoff: SecondaryInstanceHandoff) {
         self.handoff = handoff
@@ -109,7 +110,11 @@ final class SecondaryInstanceDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.openEventGracePeriod) { [self] in
-            handOff()
+            beginHandoff { NSApp.terminate(nil) }
+            // Armed after the notice, so it never closes the notice under the user.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.handoffTimeout) {
+                NSApp.terminate(nil)
+            }
         }
     }
 
@@ -122,25 +127,30 @@ final class SecondaryInstanceDelegate: NSObject, NSApplicationDelegate {
         sender.reply(toOpenOrPrint: .success)
     }
 
-    private func receive(_ urls: [URL]) {
+    func receive(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        guard didHandOff else {
-            pendingURLs.append(contentsOf: urls)
-            return
-        }
-        handoff.run(urls: urls) {}
+        pendingGroups.append(urls)
+        forwardNextGroup()
     }
 
-    private func handOff() {
-        didHandOff = true
-        let urls = pendingURLs
-        pendingURLs.removeAll()
-        handoff.run(urls: urls) {
-            NSApp.terminate(nil)
-        }
-        // Armed after the notice, so it never closes the notice under the user.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.handoffTimeout) {
-            NSApp.terminate(nil)
+    func beginHandoff(_ completion: @escaping @MainActor () -> Void) {
+        finishHandoff = completion
+        forwardNextGroup()
+    }
+
+    /// A grace period distinguishes a plain launch from opening a document.
+    /// It must never combine separate Finder actions into a quick add.
+    private func forwardNextGroup() {
+        guard let finishHandoff, !forwarding else { return }
+        forwarding = true
+        let urls = pendingGroups.isEmpty ? [] : pendingGroups.removeFirst()
+        handoff.run(urls: urls) { [self] in
+            forwarding = false
+            if pendingGroups.isEmpty {
+                finishHandoff()
+            } else {
+                forwardNextGroup()
+            }
         }
     }
 }

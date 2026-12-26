@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import Darwin
 import SwiftUI
 import XCTest
 @testable import Shatl
@@ -151,8 +152,10 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         }
     }
 
-    private func makeWindow<V: View>(content: V) -> HostedWindow {
-        let size = NSSize(width: AddTorrentReviewLayout.minimumWindowWidth, height: AddTorrentReviewLayout.minimumWindowHeight)
+    private func makeWindow<V: View>(
+        content: V,
+        size: NSSize = NSSize(width: AddTorrentReviewLayout.minimumWindowWidth, height: AddTorrentReviewLayout.minimumWindowHeight)
+    ) -> HostedWindow {
         let hosting = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = ReviewTestWindow(
@@ -467,5 +470,99 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         let last = try XCTUnwrap(samples.last)
         XCTAssertEqual(labelsShown(in: last), 0, "The files are out of the window once the message has come")
         XCTAssertTrue(labelsInAppKitViews(samples, labels: labels).isEmpty)
+    }
+
+    private struct ObservedList: View {
+        @ObservedObject var store: AppStore
+        var onRows: ([UUID]) -> Void
+
+        var body: some View {
+            TorrentListView(searchText: "", bottomContentPadding: 0, onRemoveSelected: {})
+                .environmentObject(store)
+                .onChange(of: store.torrentRowIDs) { _, ids in onRows(ids) }
+        }
+    }
+
+    private struct ListReading {
+        let wall = CACurrentMediaTime()
+        let cpu: Double
+
+        init() {
+            var usage = rusage()
+            XCTAssertEqual(getrusage(RUSAGE_SELF, &usage), 0)
+            func seconds(_ time: timeval) -> Double {
+                Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000
+            }
+            cpu = seconds(usage.ru_utime) + seconds(usage.ru_stime)
+        }
+    }
+
+    /// Observe the production list without changing its animations. Row changes
+    /// are SwiftUI observations, not frame counts. CPU includes all host threads.
+    func testQuickAddPublishesConfirmedRowsInHostedList() async throws {
+        let benchmark = ProcessInfo.processInfo.environment["SHATL_QUICK_ADD_LIST_BENCH"] == "1"
+        for count in benchmark ? [10, 30, 50] : [2] {
+            let engine = FakeTorrentEngine()
+            await engine.setNamesDraftsBySource(true)
+            await engine.setRequiresPreparedDrafts(true)
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("QuickList-\(UUID())", isDirectory: true)
+            let folder = root.appendingPathComponent("Downloads", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            var preferences = Preferences.defaultValue
+            preferences.hasCompletedOnboarding = true
+            preferences.downloadQueueEnabled = false
+            preferences.defaultDownloadPath = folder.path
+            let existing = makeTestRecord(originalName: "Existing", savePath: folder.path, status: .completed, progress: 1)
+            let store = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(), rootURL: root,
+                                            torrents: [existing], preferences: preferences, diskSpaceReader: CountingDisk()).store
+            let allRows = expectation(description: "List includes all \(count) confirmed additions")
+            var changes = 0
+            var published: ListReading?
+            let list = ObservedList(store: store) { ids in
+                changes += 1
+                if ids.count == count + 1, published == nil {
+                    published = ListReading()
+                    allRows.fulfill()
+                }
+            }
+            .environmentObject(AccentState())
+            .shatlTypographyProfile(localeOverride: .english)
+            let hosted = makeWindow(content: list, size: NSSize(width: 440, height: 640))
+            defer {
+                hosted.window.close()
+                store.rowUpdateConductor.setConducting(false)
+            }
+            hosted.window.orderFrontRegardless()
+            let mounted = await waitForCondition {
+                self.allViews(in: hosted.hosting).contains { ($0 as? NSScrollView)?.documentView != nil }
+            }
+            XCTAssertTrue(mounted)
+            let names = (1...count).map { "List sample \($0)" }
+            store.continueFromTorrentFiles(names.map { root.appendingPathComponent("\($0).torrent") })
+            let ready = await waitForCondition { store.addTorrentReview.quickSummary != nil }
+            XCTAssertTrue(ready)
+            let summary = try XCTUnwrap(store.addTorrentReview.quickSummary)
+            XCTAssertEqual(store.torrentRowIDs, [existing.id])
+
+            let start = ListReading()
+            store.confirmQuickAdd(summaryID: summary.id)
+            await fulfillment(of: [allRows], timeout: 30)
+            let shown = try XCTUnwrap(published)
+            if benchmark {
+                // Include the full transition interval following the last insertion.
+                try await Task.sleep(for: .seconds(Motion.cardListMutationDuration))
+                hosted.hosting.layoutSubtreeIfNeeded()
+                let settled = ListReading()
+                let visible = hosted.window.occlusionState.contains(.visible)
+                print(String(format: "quick-list torrents=%d changes=%d visible=%d publishedWall=%.4f publishedCPU=%.4f totalWall=%.4f totalCPU=%.4f",
+                             count, changes, visible ? 1 : 0, shown.wall - start.wall, shown.cpu - start.cpu,
+                             settled.wall - start.wall, settled.cpu - start.cpu))
+            }
+            XCTAssertEqual(store.torrentRowIDs.first, existing.id)
+            XCTAssertEqual(store.torrentRowIDs.compactMap { store.torrentRecord(for: $0)?.originalName }, ["Existing"] + names)
+            XCTAssertFalse(store.hasPendingTorrentAdditions)
+            XCTAssertEqual(store.addTorrentReview.count, 0)
+        }
     }
 }

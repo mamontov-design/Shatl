@@ -110,11 +110,13 @@ struct MainWindowView: View {
         .onChange(of: store.addTorrentReviewWindowRequestID, initial: true) { _, requestID in
             guard !store.onboardingPresentation.isPresented,
                   requestID > 0,
-                  store.isAddTorrentReviewWindowActive else {
+                  store.isAddTorrentReviewWindowActive, !store.addTorrentReview.awaitsQuickAddPresentation else {
                 return
             }
             Task { @MainActor in
                 await Task.yield()
+                guard store.isAddTorrentReviewWindowActive, store.addTorrentReviewWindowRequestID == requestID,
+                      !store.addTorrentReview.awaitsQuickAddPresentation else { return }
                 openWindow(id: WindowID.addTorrentReview)
             }
         }

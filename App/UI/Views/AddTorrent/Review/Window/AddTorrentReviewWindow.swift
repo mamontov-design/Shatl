@@ -32,7 +32,9 @@ private struct AddTorrentReviewWindowContent: View {
     @State private var isAskingToClose = false
 
     var body: some View {
-        AddTorrentReviewView()
+        let quickAdd = review.isQuickAddPresented
+        reviewContent
+            .windowResizeAnchor(quickAdd ? .top : nil)
             // SwiftUI keeps the scene's title in step; on macOS 26 it also
             // cleared a subtitle set only through AppKit, leaving the room
             // for it empty. Given here too, the torrent's name stays.
@@ -41,7 +43,7 @@ private struct AddTorrentReviewWindowContent: View {
             // Outside the review itself, which a message disables: the
             // arrows lead away from a message too.
             .toolbar {
-                if review.isBatch {
+                if !quickAdd && review.isBatch {
                     ToolbarItem(placement: .navigation) {
                         downloadNavigation
                     }
@@ -51,13 +53,16 @@ private struct AddTorrentReviewWindowContent: View {
             // `AddTorrentReviewView`.
             .containerBackground(Colors.backgroundWindow, for: .window)
             .background {
-                AddTorrentReviewWindowChromeConfigurator(
-                    title: reviewWindowTitle,
-                    subtitle: reviewWindowSubtitle,
-                    shouldClose: reviewWindowShouldClose,
-                    onClose: finishReviewWindowClosure
-                )
-                .frame(width: 0, height: 0)
+                GeometryReader { geometry in
+                    AddTorrentReviewWindowChromeConfigurator(
+                        title: reviewWindowTitle,
+                        subtitle: reviewWindowSubtitle,
+                        presentation: presentation(height: geometry.size.height),
+                        shouldClose: reviewWindowShouldClose,
+                        onClose: finishReviewWindowClosure
+                    )
+                    .frame(width: 0, height: 0)
+                }
             }
             .onChange(of: store.presentedModal) { _, presentation in
                 guard presentation != .addTorrentReview else { return }
@@ -65,8 +70,40 @@ private struct AddTorrentReviewWindowContent: View {
             }
     }
 
+    private var reviewContent: some View {
+        let quick = review.isQuickAddPresented
+        return ZStack {
+            if review.count == 0 {
+                // Dismissal empties the model before willClose. Keep the
+                // window observer attached without mounting the other view.
+                Color.clear
+            } else {
+                AddTorrentReviewView()
+                    .frame(
+                        minWidth: quick ? AddTorrentReviewLayout.quickAddWidth : AddTorrentReviewLayout.minimumWindowWidth,
+                        maxWidth: quick ? AddTorrentReviewLayout.quickAddWidth : .infinity,
+                        minHeight: quick ? nil : AddTorrentReviewLayout.minimumWindowHeight,
+                        maxHeight: quick ? nil : .infinity
+                    )
+                    .fixedSize(horizontal: false, vertical: quick)
+            }
+        }
+    }
+
+    private func presentation(height: CGFloat) -> AddTorrentReviewWindowChromeConfigurator.Presentation {
+        guard review.count > 0 else { return .closing }
+        return review.isQuickAddPresented ? .quickAdd(height: height) : .detailed
+    }
+
     private var reviewWindowTitle: String {
-        review.isBatch
+        if review.isQuickAddPresented {
+            return L10n.string(
+                "add_torrent.quick.title",
+                localeOverride: store.preferences.localeOverride,
+                defaultValue: "Добавление загрузок"
+            )
+        }
+        return review.isBatch
             ? L10n.string(
                 "add_torrent.title.several",
                 localeOverride: store.preferences.localeOverride,
@@ -84,7 +121,7 @@ private struct AddTorrentReviewWindowContent: View {
     /// one is on screen (the owner's decision, November 2026). A subtitle
     /// that came and went would move the title up and down.
     private var reviewWindowSubtitle: String {
-        guard review.isBatch else { return "" }
+        guard review.isBatch, !review.isQuickAddPresented else { return "" }
         // The last one waiting, not a bare "1 of 1": it says why the title
         // still speaks of several while one is shown.
         if review.count == 1 {

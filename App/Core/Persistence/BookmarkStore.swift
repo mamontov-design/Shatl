@@ -176,6 +176,15 @@ actor BookmarkStore {
         return result
     }
 
+    /// Quick Add must never offer a one-click start for a missing or replaced
+    /// folder. Probe the same grant without writing or retaining a bookmark.
+    func canReviewDownloadFolder(path: String, data: Data?) -> Bool {
+        let probe = UUID()
+        defer { _ = clearActiveScopedURL(for: probe) }
+        guard case let .available(folder) = openFirstFolder(id: probe, path: path, data: data) else { return false }
+        return fileManager.isWritableFile(atPath: folder.url.path)
+    }
+
     private func openFirstFolder(id: UUID, path: String, data: Data?) -> FirstDestination {
         guard path.hasPrefix("/"), !path.utf8.contains(0) else { return .unavailable }
         let chosen = URL(fileURLWithPath: path, isDirectory: true)

@@ -155,6 +155,31 @@ final class DraggedDownloadTests: XCTestCase {
     }
 
     @MainActor
+    func testSeparateMagnetItemSurvivesADragWithFilesInSourceOrder() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let first = NSPasteboardItem()
+        first.setString(torrent.absoluteString, forType: .fileURL)
+        first.setString("magnet:?xt=urn:btih:not-a-separate-link", forType: .string)
+        let link = NSPasteboardItem()
+        link.setString(magnet, forType: .string)
+        let last = NSPasteboardItem()
+        last.setString(otherTorrent.absoluteString, forType: .fileURL)
+        XCTAssertTrue(board.writeObjects([first, link, last]))
+        let url = try XCTUnwrap(URL(string: magnet))
+        XCTAssertEqual(DraggedContent(pasteboard: board).offer,
+                       .accept([.torrentFile(torrent), .magnetLink(url), .torrentFile(otherTorrent)]))
+    }
+
+    @MainActor
+    func testMixedPastePreservesInterleavedItemsAndDropsRepeats() async throws {
+        let link = try XCTUnwrap(URL(string: magnet))
+        let providers = [torrent, link, otherTorrent, link].map { NSItemProvider(object: $0 as NSURL) }
+        let content = await DraggedContent.pasted(providers)
+        XCTAssertEqual(content.offer, .accept([.torrentFile(torrent), .magnetLink(link), .torrentFile(otherTorrent)]))
+    }
+
+    @MainActor
     func testLargeDragIsReadOncePerPasteboardRevisionAndRechecksAvailability() {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -230,6 +255,54 @@ final class DraggedDownloadStoreTests: XCTestCase {
         XCTAssertFalse(bundle.store.acceptsDraggedDownloads)
         bundle.store.addDraggedDownloads([.torrentFile(URL(fileURLWithPath: "/tmp/early.torrent"))])
         XCTAssertNil(bundle.store.currentAddTorrentDraft)
+    }
+
+    func testOnlyOneMultiFileOpeningEntersQuickAddAfterBootstrap() async {
+        let a = URL(fileURLWithPath: "/tmp/First.torrent")
+        let b = URL(fileURLWithPath: "/tmp/Next.torrent")
+        let c = URL(fileURLWithPath: "/tmp/Last.TORRENT")
+        for separate in [false, true] {
+            let engine = FakeTorrentEngine()
+            await engine.setNamesDraftsBySource(true)
+            var preferences = Preferences.defaultValue
+            preferences.defaultDownloadPath = NSTemporaryDirectory()
+            preferences.defaultDownloadBookmarkData = nil
+            preferences.hasCompletedOnboarding = true
+            let router = ExternalOpenRouter()
+            router.receive(urls: separate ? [a] : [a, b])
+            let bundle = makeTestStoreBundle(engine: engine, router: router, preferences: preferences,
+                                             diskSpaceReader: FakeDiskSpaceReader(availableBytes: 1_000_000))
+            addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+            router.receive(urls: separate ? [b, c] : [c])
+            bundle.store.bootstrapRuntimeState()
+            let review = bundle.store.addTorrentReview
+            let ready = await waitForCondition {
+                review.count == 3 && review.items.allSatisfy { $0.draft.canConfirmDownload }
+                    && !review.awaitsQuickAddPresentation
+            }
+            XCTAssertTrue(ready)
+            XCTAssertEqual(review.items.compactMap(\.draft.source.openedFileURL), [a, b, c])
+            XCTAssertEqual(review.isQuickAddPresented, !separate)
+            bundle.store.dismissModal()
+        }
+    }
+
+    func testMixedSourcesAndRepeatedFilesNeverStartQuickAdd() async throws {
+        let bundle = await makeReadyStore()
+        let a = URL(fileURLWithPath: "/tmp/First.torrent")
+        let b = URL(fileURLWithPath: "/tmp/Next.torrent")
+        let link = try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:abcdef1234567890"))
+        let review = bundle.store.addTorrentReview
+        bundle.store.handleIncomingURLs([a, a, URL(fileURLWithPath: "/tmp/Other.jpg")])
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.count, 1)
+        bundle.store.dismissModal()
+        bundle.store.addTorrentReviewWindowDidClose()
+
+        bundle.store.addDraggedDownloads([.torrentFile(a), .torrentFile(b), .magnetLink(link)])
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.items.map(\.draft.source.rawValue), [a.path, b.path, link.absoluteString])
+        bundle.store.dismissModal()
     }
 
     /// With the add window open, the next drop or paste waits at its end,

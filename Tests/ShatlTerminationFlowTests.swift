@@ -277,6 +277,64 @@ final class ShatlTerminationFlowTests: XCTestCase {
         XCTAssertEqual(launches, 1)
     }
 
+    func testColdStartAndQuitBufferKeepEachOpeningSeparate() throws {
+        let router = ExternalOpenRouter()
+        let files = ["A", "B", "C", "D"].map { URL(fileURLWithPath: "/tmp/\($0).torrent") }
+        router.receive(urls: [files[0]])
+        router.receive(urls: [files[1], files[2]])
+        var events: [[URL]] = []
+        router.attachGroups(whenReady: { true }) { events.append($0) }
+        XCTAssertEqual(events, [[files[0]], [files[1], files[2]]])
+        router.holdsOpensForQuit = true
+        try router.hold([files[3]])
+        try router.hold([files[1], files[0]])
+        router.deliverHeldOpens()
+        XCTAssertEqual(events.count, 2)
+        router.holdsOpensForQuit = false
+        router.deliverHeldOpens()
+        router.receive(urls: [files[2], files[3]])
+        XCTAssertEqual(events, [[files[0]], [files[1], files[2]], [files[3]],
+                                [files[1], files[0]], [files[2], files[3]]])
+    }
+
+    func testAnotherOpenDuringDeliveryWaitsBehindEarlierGroups() {
+        let router = ExternalOpenRouter()
+        let files = ["A", "B", "C", "D"].map { URL(fileURLWithPath: "/tmp/\($0).torrent") }
+        router.receive(urls: [files[0], files[1]])
+        router.receive(urls: [files[2]])
+        var received: [[URL]] = []
+        router.attachGroups(whenReady: { true }) { [weak router] urls in
+            received.append(urls)
+            if received.count == 1 { router?.receive(urls: [files[3]]) }
+        }
+        XCTAssertEqual(received, [[files[0], files[1]], [files[2]], [files[3]]])
+    }
+
+    func testRelaunchKeepsGroupsAndTreatsOlderUngroupedEntriesAsSeparateOpens() throws {
+        struct LegacyEntry: Codable { var url: URL; var bookmark: Data? }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = ["A", "B", "C", "D", "E"].map { root.appendingPathComponent("\($0).torrent") }
+        for file in files { try Data([1]).write(to: file) }
+        let legacy = files.prefix(2).map { LegacyEntry(url: $0) }
+        try PropertyListEncoder().encode(legacy).write(to: root.appendingPathComponent("PendingOpens.plist"))
+        let outgoing = PendingOpens(directory: root)
+        try outgoing.append([files[2], files[3]])
+        try outgoing.append([files[4]])
+        let next = ExternalOpenRouter()
+        next.pendingOpens = PendingOpens(directory: root)
+        var ready = false
+        var events: [[String]] = []
+        next.attachGroups(whenReady: { ready }) { events.append($0.map(\.lastPathComponent)) }
+        next.deliverHeldOpens()
+        XCTAssertTrue(events.isEmpty)
+        ready = true
+        next.deliverHeldOpens()
+        next.deliverHeldOpens()
+        XCTAssertEqual(events, [["A.torrent"], ["B.torrent"], ["C.torrent", "D.torrent"], ["E.torrent"]])
+    }
+
     func testOpenArrivingDuringRelaunchReachesSuccessor() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

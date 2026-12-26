@@ -28,6 +28,21 @@ final class PendingOpens {
     private struct Entry: Codable {
         var url: URL
         var bookmark: Data?
+        // Entries written by older versions lack a reliable group boundary.
+        // Each of those is replayed as an individual open.
+        var groupID: UUID?
+
+        var resolvedURL: URL {
+            var stale = false
+            guard let bookmark,
+                  let resolved = try? URL(resolvingBookmarkData: bookmark,
+                                          options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                                          relativeTo: nil, bookmarkDataIsStale: &stale) else {
+                // A missing document gets the usual error in the full review.
+                return url
+            }
+            return resolved
+        }
     }
 
     private let file: URL
@@ -44,11 +59,12 @@ final class PendingOpens {
     func append(_ urls: [URL]) throws {
         guard !urls.isEmpty else { return }
         var entries = try load()
+        let groupID = UUID()
         let additions = try urls.map { url in
             let bookmark = url.isFileURL
                 ? try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
                 : nil
-            return Entry(url: url, bookmark: bookmark)
+            return Entry(url: url, bookmark: bookmark, groupID: groupID)
         }
         entries.append(contentsOf: additions)
         try save(entries)
@@ -56,20 +72,22 @@ final class PendingOpens {
     }
 
     func deliver(_ receive: (URL) -> Void) throws {
+        try deliverGroups { $0.forEach(receive) }
+    }
+
+    func deliverGroups(_ receive: ([URL]) -> Void) throws {
         guard needsDelivery, !delivering else { return }
         delivering = true
         defer { delivering = false }
         let entries = try load()
-        for entry in entries.dropFirst(acknowledgedInMemory) {
-            var stale = false
-            let resolved = entry.bookmark.flatMap {
-                try? URL(resolvingBookmarkData: $0, options: [.withSecurityScope, .withoutUI, .withoutMounting],
-                         relativeTo: nil, bookmarkDataIsStale: &stale)
+        while acknowledgedInMemory < entries.count {
+            let first = acknowledgedInMemory
+            var end = first + 1
+            if let groupID = entries[first].groupID {
+                while end < entries.count && entries[end].groupID == groupID { end += 1 }
             }
-            // If the document disappeared, let the ordinary add window
-            // explain that the original file could not be opened.
-            receive(resolved ?? entry.url)
-            acknowledgedInMemory += 1
+            receive(entries[first..<end].map(\.resolvedURL))
+            acknowledgedInMemory = end
         }
         // A callback can enter an AppKit event loop and accept another open.
         // Remove only the prefix just delivered.

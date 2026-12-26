@@ -273,6 +273,31 @@ final class SingleInstanceLockTests: XCTestCase {
 
     // MARK: - Handing the launch over
 
+    func testSecondaryHandsOffEachOpenInOrderEvenWhenAnotherArrivesDuringHandoff() {
+        let files = ["A", "B", "C", "D"].map { URL(fileURLWithPath: "/tmp/\($0).torrent") }
+        var handoff = HandoffRecorder().handoff(holderPath: firstCopyPath)
+        var opened: [[URL]] = []
+        var reply: (@MainActor () -> Void)?
+        var finishes = 0
+        handoff.openURLs = { urls, _, done in
+            opened.append(urls)
+            reply = done
+        }
+        let delegate = SecondaryInstanceDelegate(handoff: handoff)
+        delegate.receive([files[0]])
+        delegate.receive([files[1], files[2]])
+        delegate.beginHandoff { finishes += 1 }
+        delegate.receive([files[3]])
+        XCTAssertEqual(opened, [[files[0]]])
+        reply?()
+        XCTAssertEqual(opened, [[files[0]], [files[1], files[2]]])
+        reply?()
+        XCTAssertEqual(opened, [[files[0]], [files[1], files[2]], [files[3]]])
+        XCTAssertEqual(finishes, 0)
+        reply?()
+        XCTAssertEqual(finishes, 1)
+    }
+
     func testTorrentGoesToTheRunningCopyWithoutNotice() {
         let recorder = HandoffRecorder()
         let torrentURL = URL(fileURLWithPath: "/Users/example/Downloads/Movie.torrent")

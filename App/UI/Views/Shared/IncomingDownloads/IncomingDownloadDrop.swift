@@ -133,15 +133,30 @@ struct DraggedDownloadCatcher: NSViewRepresentable {
 }
 
 extension DraggedContent {
-    /// What a pasteboard carries: files, and links and text as text.
+    /// Retain AppKit's file URLs (including their access grants). A file item's
+    /// alternative text is its name, but a separate item can be a magnet.
     init(pasteboard: NSPasteboard) {
         let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]) ?? []
-        let texts = (pasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
-
-        self.init(
-            fileURLs: urls.filter(\.isFileURL),
-            texts: urls.filter { !$0.isFileURL }.map(\.absoluteString) + texts
-        )
+        let items = pasteboard.pasteboardItems ?? []
+        let files = urls.filter(\.isFileURL)
+        if files.isEmpty {
+            self.init(texts: urls.map(\.absoluteString) + items.compactMap { $0.string(forType: .string) })
+        } else if files.count == items.count {
+            self.init(fileURLs: files)
+        } else {
+            self.init()
+            var remaining = files.makeIterator()
+            for item in items {
+                let link = item.string(forType: .URL).flatMap { URL(string: $0) }
+                if item.types.contains(.fileURL) || link?.isFileURL == true {
+                    if let file = remaining.next() { append(file) }
+                    continue
+                }
+                if let link { append(link) }
+                if let text = item.string(forType: .string) { append(text) }
+            }
+            while let file = remaining.next() { append(file) }
+        }
     }
 
     /// What a paste carries, as the system hands it over.
@@ -150,13 +165,9 @@ extension DraggedContent {
 
         for provider in providers {
             if provider.canLoadObject(ofClass: URL.self), let url = await provider.loadURL() {
-                if url.isFileURL {
-                    content.fileURLs.append(url)
-                } else {
-                    content.texts.append(url.absoluteString)
-                }
+                content.append(url)
             } else if provider.canLoadObject(ofClass: String.self), let text = await provider.loadText() {
-                content.texts.append(text)
+                content.append(text)
             }
         }
 

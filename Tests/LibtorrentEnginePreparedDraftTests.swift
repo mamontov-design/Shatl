@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Combine
+import CryptoKit
 import Foundation
 import XCTest
 @testable import Shatl
@@ -251,5 +253,136 @@ final class LibtorrentEnginePreparedDraftTests: XCTestCase {
             suggestedSavePath: fixture.entry.suggestedSavePath,
             stopAfterDownload: false
         )
+    }
+
+    /// Measure from a single picker action to the window request, including native
+    /// metadata preparation and the real volume check. No torrent is confirmed.
+    /// TEST_RUNNER_SHATL_QUICK_ADD_BENCH=1 adds five samples per size and layout.
+    func testQuickAddPreparationWithRealFiles() async throws {
+        let benchmark = ProcessInfo.processInfo.environment["SHATL_QUICK_ADD_BENCH"] == "1"
+        let fixture = try EngineFixture.make(named: "QuickAdd")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        try await engine.boot()
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = fixture.entry.suggestedSavePath
+        let store = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(),
+                                        rootURL: fixture.rootURL, preferences: preferences).store
+        let sizes = benchmark ? [2, 10, 20, 30, 50, 100] : [2]
+        let piecesPerTorrent = 512
+        for files in benchmark ? [1, 16] : [1] {
+            let sources = try quickAddSources(in: fixture.rootURL, count: try XCTUnwrap(sizes.max()),
+                                              files: files, pieces: piecesPerTorrent)
+            for size in sizes {
+                let batch = Array(sources.prefix(size))
+                var samples = [Double]()
+                var cards = 0
+                for _ in 0..<(benchmark ? 5 : 1) {
+                    let presented = expectation(description: "Window requested for \(size) torrents")
+                    var requestedAt: ContinuousClock.Instant?
+                    let observation = store.$addTorrentReviewWindowRequestID.dropFirst().prefix(1).sink { _ in
+                        requestedAt = .now
+                        presented.fulfill()
+                    }
+                    let start = ContinuousClock.now
+                    store.continueFromTorrentFiles(batch)
+                    await fulfillment(of: [presented], timeout: 5)
+                    observation.cancel()
+                    let elapsed = try XCTUnwrap(requestedAt) - start
+                    let parts = elapsed.components
+                    samples.append(Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1e15)
+
+                    let review = store.addTorrentReview
+                    XCTAssertEqual(review.count, size)
+                    if let summary = review.quickSummary {
+                        cards += 1
+                        XCTAssertTrue(review.isQuickAddPresented)
+                        XCTAssertEqual(summary.names, batch.map { $0.deletingPathExtension().lastPathComponent })
+                        XCTAssertEqual(summary.fileCount, size * files)
+                        XCTAssertEqual(summary.byteCount, Int64(size * piecesPerTorrent * piece))
+                    } else {
+                        // A slow sample may legitimately open the detailed review.
+                        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(500))
+                        let ready = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+                            review.items.allSatisfy { $0.draft.reviewState == .ready }
+                        }
+                        XCTAssertTrue(ready)
+                    }
+                    XCTAssertTrue(store.torrents.isEmpty)
+                    store.addTorrentReviewWindowDidClose()
+                    let released = await waitForAsyncCondition { await engine.preparedDraftCount() == 0 }
+                    XCTAssertTrue(released)
+                }
+                if benchmark {
+                    let times = samples.map { String(format: "%.2f", $0) }.joined(separator: ",")
+                    print("quick-add torrents=\(size) filesPerTorrent=\(files) cards=\(cards)/\(samples.count) ms=[\(times)]")
+                }
+            }
+        }
+    }
+
+    func testQuickAddCommitsBothRealArchivesFromOneConfirmation() async throws {
+        let fixture = try EngineFixture.make(named: "QuickAddCommit")
+        let engine = LibtorrentEngine(directories: fixture.directories)
+        addTeardownBlock { await engine.shutdown(); fixture.remove() }
+        try await engine.boot()
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = fixture.entry.suggestedSavePath
+        preferences.downloadQueueEnabled = true
+        preferences.removesOriginalTorrent = false
+        let bundle = makeTestStoreBundle(engine: engine, router: ExternalOpenRouter(),
+                                         rootURL: fixture.rootURL, preferences: preferences)
+        let store = bundle.store
+        // Occupy the slots with synthetic rows. A real queue commit and
+        // archive export can then be verified without starting transfers.
+        store.torrents = (1...5).map {
+            makeTestRecord(infoHash: "existing-\($0)", originalName: "Existing \($0)",
+                           savePath: fixture.entry.suggestedSavePath, status: .downloading)
+        }
+        let files = try quickAddSources(in: fixture.rootURL, count: 2, files: 16, pieces: 512)
+        store.continueFromTorrentFiles(files)
+        let review = store.addTorrentReview
+        let appeared = await waitForCondition { review.quickSummary != nil }
+        XCTAssertTrue(appeared)
+        let summary = try XCTUnwrap(review.quickSummary)
+        XCTAssertEqual(summary.fileCount, 32)
+        store.confirmQuickAdd(summaryID: summary.id)
+        let committed = await waitForCondition { review.count == 0 && !store.hasPendingTorrentAdditions }
+        XCTAssertTrue(committed)
+        let rows = store.torrents.filter(\.isWaitingInDownloadQueue).reversed()
+        XCTAssertEqual(rows.map(\.originalName), summary.names)
+        let snapshot = await bundle.sessionStore.load().snapshot
+        XCTAssertEqual(snapshot?.torrents.reversed().map(\.torrentID), rows.map(\.id))
+        for (row, source) in zip(rows, files) {
+            let archive = try await bundle.archiveStore.destinationURL(for: row.id)
+            XCTAssertEqual(try Data(contentsOf: archive), try Data(contentsOf: source))
+        }
+        let released = await waitForAsyncCondition { await engine.preparedDraftCount() == 0 }
+        XCTAssertTrue(released)
+    }
+
+    /// Each distinct trackerless v1 torrent describes 8 MiB of zeroes, split
+    /// into equal files. Only the .torrent metadata is written to disk.
+    private func quickAddSources(in root: URL, count: Int, files: Int, pieces: Int) throws -> [URL] {
+        let digest = Insecure.SHA1.hash(data: Data(count: piece))
+        var hashes = Data()
+        for _ in 0..<pieces { hashes.append(contentsOf: digest) }
+        let length = "6:lengthi\(pieces * piece / files)e"
+        let entries = (0..<files).map { index in
+            let name = "file-\(index).bin"
+            return "d\(length)4:pathl\(name.utf8.count):\(name)ee"
+        }
+        let layout = files == 1 ? length : "5:filesl\(entries.joined())e"
+        return try (0..<count).map { index in
+            let name = "batch-\(files)-\(index)"
+            let path = root.appendingPathComponent("\(name).torrent")
+            var data = Data("d4:infod\(layout)4:name\(name.utf8.count):\(name)12:piece lengthi\(piece)e6:pieces\(hashes.count):".utf8)
+            data.append(hashes)
+            data.append(contentsOf: "ee".utf8)
+            try data.write(to: path)
+            return path
+        }
     }
 }

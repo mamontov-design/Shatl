@@ -211,6 +211,15 @@ struct AddTorrentReviewContent: View {
     @FocusState private var isWindowFocused: Bool
     @State private var windowFocus = AddTorrentReviewWindowFocus()
 
+    init(review: AddTorrentReviewModel) {
+        self.review = review
+        // A prepared card already has a ready first draft. Mount its detailed
+        // view without playing the ordinary initial waiting-cover transition.
+        if review.switchedFromQuickAdd, review.draft?.reviewState == .ready {
+            _settledStage = State(initialValue: .review)
+        }
+    }
+
     var body: some View {
         let spaceTask = spaceReview.map {
             AddTorrentSpaceReviewTask(review: $0, confirmsDownload: downloadAwaitingSpace == $0)

@@ -27,12 +27,14 @@ struct MainWindowDropScreen: View {
     @Environment(\.shatlAccent) private var accent
     let offer: DraggedDownloadOffer
     let localeOverride: LocaleOverride
+    var messageWidth: CGFloat = 340
 
     var body: some View {
         MessageBlockPrimary(
             systemImage: systemImage,
             title: title,
-            message: message
+            message: message,
+            width: messageWidth
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {

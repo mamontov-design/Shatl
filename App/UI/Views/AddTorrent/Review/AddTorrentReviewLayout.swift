@@ -5,8 +5,29 @@ import AppKit
 import SwiftUI
 
 enum AddTorrentReviewLayout {
+    static let quickAddWidth: CGFloat = 280
     static let minimumWindowWidth: CGFloat = 800
     static let minimumWindowHeight: CGFloat = 570
+    static let minimumWindowSize = NSSize(width: minimumWindowWidth, height: minimumWindowHeight)
+
+    /// Work in screen coordinates, including the title bar. On a second
+    /// display either origin may be negative. Keep the card's top when its
+    /// summary grows, or its centre when opening the detailed review.
+    static func windowFrame(
+        size: NSSize, from card: NSRect?, keepingTop: Bool, visibleFrame: NSRect
+    ) -> NSRect {
+        let width = min(size.width, visibleFrame.width)
+        let height = min(size.height, visibleFrame.height)
+        let anchor = card ?? visibleFrame
+        let left = anchor.midX - width / 2
+        let bottom = keepingTop && card != nil ? anchor.maxY - height : anchor.midY - height / 2
+        return NSRect(
+            x: min(max(left.rounded(), visibleFrame.minX), visibleFrame.maxX - width),
+            y: min(max(bottom.rounded(), visibleFrame.minY), visibleFrame.maxY - height),
+            width: width, height: height
+        )
+    }
+
     static let settingsColumnWidth: CGFloat = 380
     /// The window's corners are rounder on macOS 26: the buttons and cards
     /// near them keep more room, so the two curves sit together.

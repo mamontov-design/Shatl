@@ -1,7 +1,88 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import SwiftUI
+
+/// A name may contain spaces (or even line breaks) but is a single unit in
+/// the card. Only measure the visible prefix and the first name that spills.
+enum AddTorrentQuickNames {
+    struct Line {
+        let names: String
+        var more = ""
+    }
+
+    static func lines(
+        _ names: [String], width: CGFloat, profile: TypographyProfile, locale: LocaleOverride
+    ) -> [Line] {
+        guard !names.isEmpty else { return [] }
+        let font = NSFont.systemFont(
+            ofSize: Typography.bodyRegular.variant(for: profile).size,
+            weight: profile == .standard ? .regular : .light
+        )
+        func fits(_ text: String) -> Bool {
+            (text as NSString).size(withAttributes: [.font: font]).width <= width
+        }
+        func singleLine(_ name: String) -> String {
+            let text = name.split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")
+            guard !text.isEmpty else { return "…" }
+            guard !fits(text) else { return text }
+            var low = 1
+            var high = text.count
+            while low + 1 < high {
+                let limit = (low + high) / 2
+                if fits(ErrorCatalog.shortenedTorrentName(text, limit: limit)) {
+                    low = limit
+                } else {
+                    high = limit
+                }
+            }
+            return ErrorCatalog.shortenedTorrentName(text, limit: low)
+        }
+
+        let language = L10n.locale(for: locale)
+        let cjk = ["ja", "zh"].contains(language.language.languageCode?.identifier ?? "")
+        let separator = cjk ? "、" : ", "
+        var lines = [Line]()
+        var row = [String]()
+        var shown = 0
+        for name in names {
+            let next = singleLine(name)
+            let candidate = row + [next]
+            if shown + 1 == names.count {
+                let last = candidate.formatted(.list(type: .and).locale(language))
+                if fits(last) { return lines + [Line(names: last)] }
+            }
+            if !row.isEmpty && !fits(candidate.joined(separator: separator)) {
+                guard lines.count < 2 else { break }
+                let joined = row.joined(separator: separator)
+                let withComma = joined + (cjk ? "、" : ",")
+                lines.append(Line(names: fits(withComma) ? withComma : joined))
+                row.removeAll(keepingCapacity: true)
+            }
+            row.append(next)
+            shown += 1
+        }
+        if shown == names.count { return lines + [Line(names: row.joined(separator: separator))] }
+
+        // Recompute the count and its plural whenever a whole name yields
+        // its space. Even if every name is very long, the tail gets a line.
+        while true {
+            let remaining = names.count - shown
+            let joined = row.joined(separator: separator)
+            let more = (row.isEmpty || cjk ? "" : " ") + L10n.format(
+                L10n.pluralKey("add_torrent.quick.more", count: remaining, localeOverride: locale),
+                localeOverride: locale, defaultValue: "%lld", remaining
+            )
+            if row.isEmpty || fits(joined + more) {
+                lines.append(Line(names: joined, more: more))
+                return lines
+            }
+            row.removeLast()
+            shown -= 1
+        }
+    }
+}
 
 /// The free space the summary shows, as far as it is known.
 enum AddTorrentFreeSpace: Equatable {
@@ -56,6 +137,23 @@ enum AddTorrentSummaryPresentation {
     /// With no file chosen the group keeps its place and its title says why
     /// "Скачать" is off; the icon holds the plate.
     static let nothingSelectedIconName = "sparkle"
+
+    /// The two titleless plates on the quick card use the same numbers and
+    /// rolling direction as the detailed summary. The folder's plural key
+    /// already supplies the word for the unit, including CJK count suffixes.
+    static func quickMetrics(
+        fileCount: Int, bytes: Int64, mode: MetricsPresentationMode, localeOverride: LocaleOverride
+    ) -> [MetricItemPresentation] {
+        let key = L10n.pluralKey("add_torrent.review.folder.files.count", count: fileCount, localeOverride: localeOverride)
+        let unit = L10n.string(key, localeOverride: localeOverride)
+            .replacingOccurrences(of: "%lld", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        let files = MetricItemPresentation(
+            id: "files", iconName: nil, number: count(fileCount, localeOverride: localeOverride),
+            unit: unit, usesAccentIcon: false, numericValue: Double(fileCount)
+        )
+        return [sizeItem(selectedBytes: bytes, mode: mode, localeOverride: localeOverride), files]
+    }
 
     static func groups(
         selectedFileCount: Int,
@@ -160,6 +258,18 @@ enum AddTorrentSummaryPresentation {
         mode: MetricsPresentationMode,
         localeOverride: LocaleOverride
     ) -> MetricGroupPresentation {
+        MetricGroupPresentation(
+            id: "size",
+            title: L10n.string("add_torrent.review.summary.size", localeOverride: localeOverride),
+            items: [sizeItem(selectedBytes: selectedBytes, mode: mode, localeOverride: localeOverride)]
+        )
+    }
+
+    private static func sizeItem(
+        selectedBytes: Int64,
+        mode: MetricsPresentationMode,
+        localeOverride: LocaleOverride
+    ) -> MetricItemPresentation {
         let value = TorrentPresentation.splitMetricValue(
             AddTorrentSummaryByteFormatter.format(
                 selectedBytes,
@@ -168,19 +278,13 @@ enum AddTorrentSummaryPresentation {
                 localeOverride: localeOverride
             )
         )
-        return MetricGroupPresentation(
+        return MetricItemPresentation(
             id: "size",
-            title: L10n.string("add_torrent.review.summary.size", localeOverride: localeOverride),
-            items: [
-                MetricItemPresentation(
-                    id: "size",
-                    iconName: nil,
-                    number: value.number,
-                    unit: value.unit,
-                    usesAccentIcon: false,
-                    numericValue: Double(selectedBytes)
-                ),
-            ]
+            iconName: nil,
+            number: value.number,
+            unit: value.unit,
+            usesAccentIcon: false,
+            numericValue: Double(selectedBytes)
         )
     }
 

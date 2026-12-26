@@ -244,6 +244,13 @@
 "add_torrent.loading_metadata" = "正在获取文件列表…";
 "add_torrent.title" = "添加下载";
 "add_torrent.title.several" = "添加多个下载";
+"add_torrent.quick.title" = "添加下载";
+"add_torrent.quick.folder" = "下载到：";
+"add_torrent.quick.torrents" = "种子：";
+"add_torrent.quick.configure" = "配置";
+"add_torrent.quick.busy" = "正在处理…";
+"add_torrent.quick.more.other" = "等另外 %lld 个";
+"add_torrent.quick.download.other" = "下载 %lld 个种子";
 "add_torrent.review.position" = "下载 %lld／%lld";
 "add_torrent.review.one_left" = "还剩一个下载";
 "add_torrent.review.previous" = "上一个下载";

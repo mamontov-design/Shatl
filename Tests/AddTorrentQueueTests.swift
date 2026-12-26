@@ -12,6 +12,291 @@ import XCTest
 /// first was dropped without a word.
 @MainActor
 final class AddTorrentQueueTests: XCTestCase {
+    private func quickBundle(_ disk: FakeDiskSpaceReader = FakeDiskSpaceReader(availableBytes: 1_000_000))
+        async -> (FakeTorrentEngine, TestStoreBundle) {
+        let engine = FakeTorrentEngine()
+        await engine.setNamesDraftsBySource(true)
+        await engine.setRequiresPreparedDrafts(true)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = NSTemporaryDirectory()
+        preferences.defaultDownloadBookmarkData = nil
+        preferences.downloadQueueEnabled = false
+        let bundle = makeTestStoreBundle(engine: engine, preferences: preferences, diskSpaceReader: disk)
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.bootstrapRuntimeState()
+        let started = await waitForCondition { bundle.store.acceptsDraggedDownloads }
+        XCTAssertTrue(started)
+        return (engine, bundle)
+    }
+
+    private func awaitQuickSummary(_ review: AddTorrentReviewModel, count: Int) async throws -> AddTorrentQuickSummary {
+        let ready = await waitForCondition { review.quickSummary?.names.count == count && !review.isQuickAddBusy }
+        XCTAssertTrue(ready)
+        return try XCTUnwrap(review.quickSummary)
+    }
+
+    func testQuickAddOpensOnceForAGroupAndNeverReplacesDetailedReview() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        await engine.setPrepareSuspended(true)
+        bundle.router.receive(urls: [fileURL("A"), fileURL("B")])
+        XCTAssertEqual(store.addTorrentReviewWindowRequestID, 0)
+        store.addDraggedDownloads([.torrentFile(fileURL("C"))])
+        XCTAssertEqual(review.count, 3)
+        XCTAssertEqual(store.addTorrentReviewWindowRequestID, 0)
+        await engine.setPrepareSuspended(false)
+        let first = try await awaitQuickSummary(review, count: 3)
+        XCTAssertEqual(first.names, ["A", "B", "C"])
+        XCTAssertEqual(first.fileCount, 3)
+        XCTAssertEqual(first.byteCount, 3072)
+        XCTAssertEqual(store.addTorrentReviewWindowRequestID, 1)
+        XCTAssertNil(review.closingLoss)
+        let ids = review.items.map(\.id)
+        review.showDetailedReview()
+        XCTAssertEqual(review.items.map(\.id), ids)
+        XCTAssertEqual(review.position, 1)
+        XCTAssertNotNil(review.closingLoss)
+        bundle.router.receive(urls: [fileURL("D"), fileURL("E")])
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.count, 5)
+        store.dismissModal()
+        store.addTorrentReviewWindowDidClose()
+        bundle.router.receive(urls: [fileURL("A")])
+        bundle.router.receive(urls: [fileURL("B")])
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.count, 2)
+    }
+
+    func testQuickAddCannotConfirmStaleCountsOrRepeatTheSameClick() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        let old = try await awaitQuickSummary(review, count: 2)
+        store.addDraggedDownloads([.torrentFile(fileURL("C"))])
+        XCTAssertTrue(review.isQuickAddBusy)
+        XCTAssertEqual(review.quickSummary?.id, old.id)
+        store.confirmQuickAdd(summaryID: old.id)
+        let updated = try await awaitQuickSummary(review, count: 3)
+        store.confirmQuickAdd(summaryID: old.id)
+        XCTAssertFalse(review.isQuickAddBusy)
+        store.confirmQuickAdd(summaryID: updated.id)
+        store.confirmQuickAdd(summaryID: updated.id)
+        let committed = await waitForCondition { store.torrents.count == 3 && review.count == 0 }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(store.torrents.reversed().map(\.originalName), ["A", "B", "C"])
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 3)
+    }
+
+    func testQuickAddRequiresRoomForTheEntireGroupOnOpenAndAgainOnConfirm() async throws {
+        for capacity: Int64 in [2047, 2048] {
+            let disk = FakeDiskSpaceReader(availableBytes: capacity)
+            let (engine, bundle) = await quickBundle(disk)
+            let store = bundle.store
+            let review = store.addTorrentReview
+            store.addDraggedDownloads([.torrentFile(fileURL("A")), .torrentFile(fileURL("B"))])
+            if capacity == 2048 {
+                let shown = try await awaitQuickSummary(review, count: 2)
+                disk.setAvailableBytes(2047)
+                store.confirmQuickAdd(summaryID: shown.id)
+            }
+            let detailed = await waitForCondition { !review.isQuickAddPresented && review.count == 2 }
+            XCTAssertTrue(detailed)
+            XCTAssertEqual(review.position, 1)
+            XCTAssertEqual(store.addTorrentReviewWindowRequestID, 1)
+            XCTAssertTrue(store.torrents.isEmpty)
+            let calls = await engine.addCallCount()
+            XCTAssertEqual(calls, 0)
+        }
+    }
+
+    func testQuickAddCountsSameVolumeQueueAndRechecksTheVisibleCard() async throws {
+        let disk = FakeDiskSpaceReader(availableBytes: 12_048)
+        let (_, bundle) = await quickBundle(disk)
+        let store = bundle.store
+        let review = store.addTorrentReview
+        var queued = makeTestRecord(infoHash: "waiting", savePath: "/Other/Folder", status: .stopped, progress: 0)
+        queued.downloadQueueOrder = 1
+        store.torrents = [queued]
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        let shown = try await awaitQuickSummary(review, count: 2)
+        disk.setAvailableBytes(12_047)
+        await review.refreshQuickCapacity(summaryID: shown.id)
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.position, 1)
+        XCTAssertNil(review.draft?.errorState)
+        XCTAssertEqual(store.torrents.map(\.id), [queued.id])
+    }
+
+    func testUnknownSpaceOrAnInvalidFileGoesDirectlyToDetailedReview() async throws {
+        for broken in [true, false] {
+            let (engine, bundle) = await quickBundle(FakeDiskSpaceReader(availableBytes: broken ? 100_000 : nil))
+            let store = bundle.store
+            let review = store.addTorrentReview
+            if broken {
+                await engine.setPrepareError(.init(kind: .engineFailure, debugReason: "invalid"), forSource: fileURL("B").path)
+            }
+            store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+            let presented = await waitForCondition { store.addTorrentReviewWindowRequestID > 0 }
+            XCTAssertTrue(presented)
+            XCTAssertFalse(review.isQuickAddPresented)
+            XCTAssertFalse(review.switchedFromQuickAdd)
+            XCTAssertEqual(review.position, 1)
+            XCTAssertEqual(review.count, 2)
+            XCTAssertNil(review.quickSummary)
+        }
+    }
+
+    func testQuickAddExpirationDoesNotRestartPreparationOrReopenTheCard() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        await engine.setPrepareSuspended(true)
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        XCTAssertTrue(review.isQuickAddPresented)
+        let expired = await waitForCondition { store.addTorrentReviewWindowRequestID == 1 }
+        XCTAssertTrue(expired)
+        XCTAssertFalse(review.isQuickAddPresented)
+        await engine.setPrepareSuspended(false)
+        let ready = await waitUntilReady(review, count: 2)
+        XCTAssertTrue(ready)
+        XCTAssertNil(review.quickSummary)
+        let reads = await engine.recordedPrepareSources()
+        XCTAssertEqual(reads.count, 2)
+    }
+
+    func testClosingEarlierWindowCannotDiscardANewQuickGroup() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.continueFromTorrentFile(at: fileURL("First").path)
+        let ready = await waitUntilReady(review, count: 1)
+        XCTAssertTrue(ready)
+        store.dismissModal()
+        await engine.setPrepareSuspended(true)
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        store.addTorrentReviewWindowDidClose()
+        XCTAssertTrue(review.awaitsQuickAddPresentation)
+        XCTAssertEqual(review.count, 2)
+        await engine.setPrepareSuspended(false)
+        let summary = try await awaitQuickSummary(review, count: 2)
+        XCTAssertEqual(summary.names, ["A", "B"])
+        XCTAssertEqual(store.addTorrentReviewWindowRequestID, 2)
+    }
+
+    func testLateQuickAddEngineDuplicatesReturnWithTheirOwnErrorsInOrder() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        let shown = try await awaitQuickSummary(review, count: 2)
+        await engine.setAddError(.init(kind: .duplicateTorrent, debugReason: "duplicate"))
+        store.confirmQuickAdd(summaryID: shown.id)
+        let returned = await waitForCondition { review.count == 2 && !review.isQuickAddPresented && !store.hasPendingDraftSaves }
+        XCTAssertTrue(returned)
+        XCTAssertEqual(names(review), ["A", "B"])
+        XCTAssertEqual(review.position, 1)
+        XCTAssertTrue(store.torrents.isEmpty)
+        for item in review.items {
+            XCTAssertEqual(item.draft.errorState?.kind, .duplicateTorrent)
+            XCTAssertNil(item.draft.archiveRetry)
+            XCTAssertNil(item.failedSaveID)
+        }
+    }
+
+    func testQuickAdditionRetainsOnlyTheFailedItemAndItsChoicesForRetry() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.preferences.sequentialDownload = true
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B"), fileURL("C")])
+        let summary = try await awaitQuickSummary(review, count: 3)
+        let failed = review.items[1]
+        await engine.planExport(failed.draft.id, failure: .engineFailure)
+        store.confirmQuickAdd(summaryID: summary.id)
+        let partial = await waitForCondition {
+            store.torrents.count == 2 && review.currentFailedSave?.id == failed.id
+        }
+        XCTAssertTrue(partial)
+        XCTAssertEqual(review.count, 1)
+        XCTAssertFalse(review.isQuickAddPresented)
+        XCTAssertEqual(review.draft?.sequentialDownload, true)
+        XCTAssertEqual(store.torrents.reversed().map(\.originalName), ["A", "C"])
+        XCTAssertEqual(review.draft?.archiveRetry, .download)
+        await store.retryArchiveConfirmation(draftID: failed.draft.id, failedSaveID: review.currentFailedSave?.failedSaveID)
+        let completed = await waitForCondition { store.torrents.count == 3 && review.count == 0 }
+        XCTAssertTrue(completed)
+        let exports = await engine.archiveExports
+        XCTAssertEqual(exports.count, 4)
+        XCTAssertEqual(exports.filter { $0 == failed.draft.id }.count, 2)
+    }
+
+    func testQuickAddDeduplicatesBeforeCountingAndFallsBackWithOneRemaining() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        await engine.setInfoHash("same", forSource: fileURL("A").path)
+        await engine.setInfoHash("SAME", forSource: fileURL("B").path)
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        let detailed = await waitForCondition { review.count == 1 && !review.isQuickAddPresented }
+        XCTAssertTrue(detailed)
+        XCTAssertEqual(names(review), ["A"])
+        store.dismissModal()
+        store.addTorrentReviewWindowDidClose()
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B"), fileURL("C")])
+        let summary = try await awaitQuickSummary(review, count: 2)
+        XCTAssertEqual(summary.names, ["A", "C"])
+        XCTAssertEqual(summary.byteCount, 2048)
+    }
+
+    func testQuickAddCloseDuringExpansionCancelsTheOldOffer() async throws {
+        let (engine, bundle) = await quickBundle()
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+        let shown = try await awaitQuickSummary(review, count: 2)
+        await engine.setPrepareSuspended(true)
+        store.continueFromTorrentFile(at: fileURL("C").path)
+        XCTAssertNil(review.closingLoss)
+        store.addTorrentReviewWindowDidClose()
+        await engine.setPrepareSuspended(false)
+        store.confirmQuickAdd(summaryID: shown.id)
+        let released = await waitForAsyncCondition { await engine.heldPreparedDraftIDs().isEmpty }
+        XCTAssertTrue(released)
+        XCTAssertNil(review.quickSummary)
+        XCTAssertFalse(store.isAddTorrentReviewWindowActive)
+        XCTAssertTrue(store.torrents.isEmpty)
+    }
+
+    func testQuickAddRevealsFirstItemForMagnetErrorOrDifferentDefaults() async throws {
+        for reason in ["magnet", "invalid", "preferences"] {
+            let (engine, bundle) = await quickBundle()
+            let store = bundle.store
+            let review = store.addTorrentReview
+            store.continueFromTorrentFiles([fileURL("A"), fileURL("B")])
+            _ = try await awaitQuickSummary(review, count: 2)
+            let first = review.currentItemID
+            switch reason {
+            case "magnet":
+                store.continueFromEntry(with: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111")
+            case "invalid":
+                await engine.setPrepareError(.init(kind: .engineFailure, debugReason: "unreadable"), forSource: fileURL("C").path)
+                store.continueFromTorrentFile(at: fileURL("C").path)
+            default:
+                store.preferences.sequentialDownload.toggle()
+                store.continueFromTorrentFile(at: fileURL("C").path)
+            }
+            let switched = await waitForCondition { !review.isQuickAddPresented }
+            XCTAssertTrue(switched, reason)
+            XCTAssertEqual(review.count, 3)
+            XCTAssertEqual(review.currentItemID, first)
+            XCTAssertEqual(review.position, 1)
+        }
+    }
+
     func testPendingDownloadsAndSavesKeepConfirmationOrderThroughCommit() async throws {
         let (_, bundle) = await makeBundle(requiresPreparedDrafts: true)
         let store = bundle.store

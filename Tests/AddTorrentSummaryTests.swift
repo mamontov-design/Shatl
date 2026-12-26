@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import SwiftUI
 import XCTest
 @testable import Shatl
@@ -11,6 +12,131 @@ import XCTest
 @MainActor
 final class AddTorrentSummaryTests: XCTestCase {
     private let gigabyte: Int64 = 1_000_000_000
+
+    func testQuickSummaryUsesTotalBytesAndLocalizedFileCount() throws {
+        for language in LocaleOverride.allCases where language != .system {
+            for count in [1, 2, 5, 1_172] {
+                let items = AddTorrentSummaryPresentation.quickMetrics(
+                    fileCount: count, bytes: 24 * gigabyte, mode: .simplified, localeOverride: language
+                )
+                XCTAssertEqual(items.map(\.id), ["size", "files"])
+                XCTAssertEqual(items[0].numericValue, Double(24 * gigabyte))
+                XCTAssertEqual(items[1].numericValue, Double(count))
+                XCTAssertEqual(items[1].number?.filter(\.isNumber), String(count))
+                let unit = try XCTUnwrap(items[1].unit)
+                XCTAssertFalse(unit.isEmpty || unit.contains("%"), "\(language)")
+                if language == .russian {
+                    XCTAssertEqual(unit, count == 1 ? "файл" : (count == 5 ? "файлов" : "файла"))
+                }
+            }
+        }
+    }
+
+    func testQuickNamesKeepEachTorrentOnOneLineAndCountTheRemainder() throws {
+        let pair = AddTorrentQuickNames.lines(
+            ["Orion Drift", "Solar Wind Notes"], width: 248, profile: .standard, locale: .english
+        )
+        XCTAssertEqual(pair.map(\.names), ["Orion Drift and Solar Wind Notes"])
+        XCTAssertEqual(pair.first?.more, "")
+
+        let names = (1...20).map { "Solar Wind Notes Episode \($0)" }
+        let lines = AddTorrentQuickNames.lines(names, width: 248, profile: .standard, locale: .english)
+        XCTAssertEqual(lines.count, 3)
+        let visible = names.prefix { name in lines.contains { $0.names.contains(name) } }.count
+        XCTAssertTrue((2...3).contains(visible))
+        let remainder = try XCTUnwrap(lines.last?.more)
+        XCTAssertEqual(remainder.filter(\.isNumber), String(names.count - visible))
+        XCTAssertTrue(lines.dropLast().allSatisfy { $0.more.isEmpty })
+    }
+
+    func testQuickBehaviorRowsAndDownloadButtonFitEveryLanguage() throws {
+        let keys: [(String, String?)] = [
+            ("settings.behavior.remove_torrent.toggle.trash", nil),
+            ("settings.behavior.remove_torrent.toggle.permanently", nil),
+            ("settings.behavior.sequential_download", nil),
+            ("add_torrent.review.seed_after_download", "settings.behavior.share"),
+            ("add_torrent.review.remove_after_download", "settings.behavior.remove_completed"),
+        ]
+        let width = AddTorrentQuickCard.textWidth - 18
+        for language in LocaleOverride.allCases where language != .system {
+            for scale: CGFloat in [1, 2] {
+                let profile = language.shatlTypographyProfile(backingScaleFactor: scale)
+                func label(_ key: String) -> some View {
+                    Text(verbatim: L10n.string(key, localeOverride: language))
+                        .shatlTypography(Typography.bodyRegular)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(width: width)
+                        .environment(\.shatlTypographyProfile, profile)
+                        .environment(\.locale, language.swiftUILocale)
+                }
+                for (key, shorterKey) in keys {
+                    let context = "\(language) \(key) @\(scale)x"
+                    let full = label(key)
+                    let fullHeight = NSHostingView(rootView: full).fittingSize.height
+                    let maxHeight = NSHostingView(rootView: full.lineLimit(2)).fittingSize.height
+                    let expectedKey = fullHeight > maxHeight + 1 ? try XCTUnwrap(shorterKey, context) : key
+                    let expected = label(expectedKey)
+                    let expectedHeight = NSHostingView(rootView: expected).fittingSize.height
+                    XCTAssertEqual(
+                        expectedHeight, NSHostingView(rootView: expected.lineLimit(2)).fittingSize.height,
+                        accuracy: 1, context
+                    )
+                    let actual = AddTorrentQuickBehaviorLabel(key: key, locale: language)
+                        .frame(width: width)
+                        .environment(\.shatlTypographyProfile, profile)
+                        .environment(\.locale, language.swiftUILocale)
+                    XCTAssertEqual(NSHostingView(rootView: actual).fittingSize.height, expectedHeight, accuracy: 1, context)
+                    // A clipped long label could have the right height. Ensure
+                    // the rendered text matches the complete chosen wording.
+                    if shorterKey != nil {
+                        let a = try XCTUnwrap(ImageRenderer(content: actual).cgImage?.dataProvider?.data)
+                        let b = try XCTUnwrap(ImageRenderer(content: expected).cgImage?.dataProvider?.data)
+                        XCTAssertTrue((a as Data) == (b as Data), context)
+                    }
+                }
+                let count = 200
+                let title = L10n.format(
+                    L10n.pluralKey("add_torrent.quick.download", count: count, localeOverride: language),
+                    localeOverride: language, defaultValue: "%lld", count
+                )
+                let button = ShatlButton(title: title, role: .borderedColored) {}
+                    .environment(\.shatlTypographyProfile, profile)
+                XCTAssertLessThanOrEqual(
+                    NSHostingView(rootView: button).fittingSize.width,
+                    AddTorrentReviewLayout.quickAddWidth - 16, "\(language) @\(scale)x"
+                )
+            }
+        }
+    }
+
+    func testQuickNamesShortenWholeCharactersAndMakeRoomForTheLocalizedSuffix() throws {
+        let title = "Orion\n" + String(repeating: "🧑🏽‍🚀", count: 60) + ".mkv"
+        for language in LocaleOverride.allCases where language != .system {
+            for profile in [TypographyProfile.standard, .cjk] {
+                let lines = AddTorrentQuickNames.lines(
+                    Array(repeating: title, count: 102), width: 248, profile: profile, locale: language
+                )
+                XCTAssertEqual(lines.count, 3)
+                let font = NSFont.systemFont(
+                    ofSize: Typography.bodyRegular.variant(for: profile).size,
+                    weight: profile == .standard ? .regular : .light
+                )
+                for line in lines {
+                    let text = line.names + line.more
+                    XCTAssertFalse(text.contains("\n"))
+                    XCTAssertLessThanOrEqual((text as NSString).size(withAttributes: [.font: font]).width, 248)
+                    if !line.names.isEmpty {
+                        XCTAssertTrue(line.names.hasPrefix("Orion"))
+                        XCTAssertTrue(line.names.contains("…"))
+                        XCTAssertTrue(line.names.contains(".mkv"))
+                    }
+                }
+                let count = 102 - lines.filter { !$0.names.isEmpty }.count
+                XCTAssertEqual(try XCTUnwrap(lines.last?.more).filter(\.isNumber), String(count))
+            }
+        }
+    }
 
     private func groups(
         selected: Int,

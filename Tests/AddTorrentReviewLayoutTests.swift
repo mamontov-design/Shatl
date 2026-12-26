@@ -8,6 +8,54 @@ import XCTest
 
 @MainActor
 final class AddTorrentReviewLayoutTests: XCTestCase {
+    func testQuickAddKeepsItsTopUnlessMoreLinesWouldCrossTheDock() {
+        let display = NSRect(x: -1440, y: -170, width: 1390, height: 820)
+        let card = AddTorrentReviewLayout.windowFrame(
+            size: NSSize(width: AddTorrentReviewLayout.quickAddWidth, height: 433),
+            from: nil, keepingTop: true, visibleFrame: display
+        )
+        XCTAssertEqual(card.width, 280)
+        XCTAssertEqual(card.midX, display.midX, accuracy: 0.5)
+        XCTAssertEqual(card.midY, display.midY, accuracy: 0.5)
+
+        let taller = NSSize(width: 280, height: 449)
+        let grown = AddTorrentReviewLayout.windowFrame(
+            size: taller, from: card, keepingTop: true, visibleFrame: display
+        )
+        XCTAssertEqual(grown.maxY, card.maxY)
+        XCTAssertEqual(grown.minX, card.minX)
+        let bottom = NSRect(x: display.maxX - card.width, y: display.minY, width: card.width, height: card.height)
+        let raised = AddTorrentReviewLayout.windowFrame(
+            size: taller, from: bottom, keepingTop: true, visibleFrame: display
+        )
+        XCTAssertEqual(raised.minY, display.minY)
+        XCTAssertEqual(raised.maxX, display.maxX)
+        XCTAssertEqual(raised.maxY, bottom.maxY + 16)
+    }
+
+    func testQuickAddExpandsAroundItsCentreAndStaysOnItsCurrentScreen() {
+        let display = NSRect(x: -1536, y: -64, width: 1536, height: 920)
+        let saved = NSSize(width: 1200, height: 850)
+        for x in [display.minX, display.midX - 140, display.maxX - 280] {
+            for y in [display.minY, display.midY - 224, display.maxY - 448] {
+                let card = NSRect(x: x, y: y, width: 280, height: 448)
+                let expanded = AddTorrentReviewLayout.windowFrame(
+                    size: saved, from: card, keepingTop: false, visibleFrame: display
+                )
+                XCTAssertTrue(display.contains(expanded))
+                XCTAssertTrue(expanded.contains(card))
+                XCTAssertEqual(expanded.size, saved)
+                if card.midX == display.midX { XCTAssertEqual(expanded.midX, card.midX) }
+                if card.midY == display.midY { XCTAssertEqual(expanded.midY, card.midY) }
+            }
+        }
+        let smaller = NSRect(x: 200, y: 80, width: 990, height: 700)
+        XCTAssertEqual(
+            AddTorrentReviewLayout.windowFrame(size: saved, from: nil, keepingTop: false, visibleFrame: smaller),
+            smaller
+        )
+    }
+
     func testSaveFolderButtonsShareSpaceInEitherDirection() throws {
         for (a, b, left, right): (CGFloat, CGFloat, CGFloat, CGFloat) in [
             (73, 96, 162, 162), (200, 80, 200, 124), (77, 217, 107, 217), (160, 164, 160, 164)

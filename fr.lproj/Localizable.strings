@@ -250,6 +250,15 @@
 "add_torrent.loading_metadata" = "Récupération de la liste des fichiers…";
 "add_torrent.title" = "Ajouter un téléchargement";
 "add_torrent.title.several" = "Ajouter plusieurs téléchargements";
+"add_torrent.quick.title" = "Ajouter des téléchargements";
+"add_torrent.quick.folder" = "Télécharger dans :";
+"add_torrent.quick.torrents" = "Torrents :";
+"add_torrent.quick.configure" = "Configurer";
+"add_torrent.quick.busy" = "Traitement…";
+"add_torrent.quick.more.one" = "et %lld de plus";
+"add_torrent.quick.more.other" = "et %lld de plus";
+"add_torrent.quick.download.one" = "Télécharger %lld torrent";
+"add_torrent.quick.download.other" = "Télécharger %lld torrents";
 "add_torrent.review.position" = "Téléchargement %lld sur %lld";
 "add_torrent.review.one_left" = "Il reste un téléchargement";
 "add_torrent.review.previous" = "Téléchargement précédent";

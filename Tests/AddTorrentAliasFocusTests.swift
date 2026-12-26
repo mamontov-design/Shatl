@@ -220,6 +220,7 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         let ready = await waitForCondition { review.items.count == 2 && review.items.allSatisfy { $0.draft.canConfirmDownload } }
         XCTAssertTrue(ready)
         let nextID = try XCTUnwrap(review.items.last?.id)
+        review.showDetailedReview()
         let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true, fullWindow: true)
         defer { window.orderOut(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -267,6 +268,7 @@ final class AddTorrentAliasFocusTests: XCTestCase {
         let review = bundle.store.addTorrentReview
         let ready = await waitForCondition { review.items.count == 3 && review.items.allSatisfy { $0.draft.canConfirmDownload } }
         XCTAssertTrue(ready)
+        review.showDetailedReview()
         let window = makeWindow(store: bundle.store, modelsUncoveredDisplay: true, fullWindow: true)
         defer { window.orderOut(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -279,6 +281,52 @@ final class AddTorrentAliasFocusTests: XCTestCase {
             guard added else { return }
         }
         XCTAssertNil(review.currentItemID)
+        let calls = await engine.addCallCount()
+        XCTAssertEqual(calls, 3)
+    }
+
+    func testQuickAddReturnConfirmsTheRefreshedSummaryWithoutClicking() async throws {
+        let engine = FakeTorrentEngine()
+        await engine.setNamesDraftsBySource(true)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = NSTemporaryDirectory()
+        preferences.defaultDownloadBookmarkData = nil
+        preferences.downloadQueueEnabled = false
+        let bundle = makeTestStoreBundle(engine: engine, preferences: preferences,
+                                        diskSpaceReader: AliasTestDisk(bytes: 4_000_000_000))
+        addTeardownBlock { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        store.bootstrapRuntimeState()
+        let acceptsDrop = await waitForCondition { store.acceptsDraggedDownloads }
+        XCTAssertTrue(acceptsDrop)
+        let review = store.addTorrentReview
+        store.addDraggedDownloads([
+            .torrentFile(bundle.rootURL.appendingPathComponent("First.torrent")),
+            .torrentFile(bundle.rootURL.appendingPathComponent("Second.torrent"))
+        ])
+        let ready = await waitForCondition { review.quickSummary?.names.count == 2 }
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        let window = makeWindow(store: store, modelsUncoveredDisplay: true)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        await engine.setPrepareSuspended(true)
+        store.addDraggedDownloads([.torrentFile(bundle.rootURL.appendingPathComponent("Third.torrent"))])
+        XCTAssertTrue(review.isQuickAddBusy)
+        try pressReturn(window: window)
+        await engine.setPrepareSuspended(false)
+        let refreshed = await waitForCondition { review.quickSummary?.names.count == 3 && !review.isQuickAddBusy }
+        XCTAssertTrue(refreshed)
+        XCTAssertTrue(store.torrents.isEmpty)
+        guard refreshed else { return }
+
+        try await Task.sleep(for: .milliseconds(200))
+        try pressReturn(window: window)
+        let added = await waitForCondition { store.torrents.count == 3 }
+        XCTAssertTrue(added, "Return must register the new count without a mouse click")
         let calls = await engine.addCallCount()
         XCTAssertEqual(calls, 3)
     }

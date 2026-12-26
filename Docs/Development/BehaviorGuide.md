@@ -104,7 +104,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   known origin below the corresponding explanation.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
   its consumers are the Behavior introduction (scaled to 18 × 18 pt in an 18 × 14 pt slot),
-  the add-window Behavior header and the card's `TorrentBehaviorBadge` wrapper in
+  the detailed and Quick Add Behavior headers and the card's `TorrentBehaviorBadge` wrapper in
   `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
   diagnostics and popover lifetime. `SavedDownloadInfoPopover` also lives in
   that card file; its existing two-second refresh remains active only while open.
@@ -611,7 +611,7 @@ when changing shared formats or rolling numbers.
   (`DockSpeedBadgeModel`, `DockSpeedBadgeView`, layout from Figma `Иконка / app-icon-speed-badges`,
   colour tokens from `components / other / badge-speed`); the menu bar's
   one-line speeds (`MenuBarSpeedState`, `MenuBarSpeedImage`);
-  the add window's file sizes, summary and
+  the add window's file sizes, detailed summary, Quick Add totals and
   low-space text (`AddTorrentSummaryByteFormatter`, `DiskSpaceCheck`); the
   "Точность значений" popover, whose examples must be what the formatter
   shows; README ("simplified metrics").
@@ -626,7 +626,8 @@ when changing shared formats or rolling numbers.
   immediate; Debug previews use the same two-second interval.
 
 - Metric plates (`MetricSet`, `MetricItem`, `MetricGroup`):
-  the card's speed set and expanded groups, the demo cards, and the add
+  the card's speed set and expanded groups, the demo cards, Quick Add's
+  total size and file count (`AddTorrentSummaryPresentation.quickMetrics`), and the add
   window's summary (`AddTorrentSummaryMetrics`), which also shows counts
   ("1 из 2", `of` / `total`) and a spinner (`isPending`); Figma
   `components / metric / metric-set` and `metric-item` (`Type=Value` /
@@ -1097,6 +1098,41 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
 Also read [settings groups](#settings-and-shared-controls), [original files](#original-files-and-payload-deletion),
 [queue](#queue-and-adaptive-taster), [messages](#messages-and-brand-marks) and [metrics](#metrics-and-transfer-limits) when they participate in the change.
 
+- Quick Add («Карточка быстрого добавления») shares the detailed window,
+  `AddTorrentReviewModel`, preparation tasks and source ownership. Offer it
+  only for a first action with multiple distinct torrent files. Keep each
+  open event, panel selection, paste and drop together through startup,
+  relaunch and secondary-instance handoff. Legacy ungrouped opens are
+  individual actions. A single file, any magnet or an existing detailed
+  review uses the detailed layout. Never infer a group from timing.
+- On opening and appending, allow up to 500 ms for file preparation and
+  the combined disk check, starting both together. Present as soon as ready.
+  Keep a visible card's previous totals during an append. The primary
+  `ShatlButton` shows «Обработка…» while busy and ignores Return. Deduplicate
+  before summing. Require at least two ready drafts, full selections,
+  matching captured destinations and behavior, access to the folder and
+  space for the group plus other promises on this volume (`.additionReview`).
+  Refresh capacity while visible and check again at confirmation.
+- Configure, incompatible arrivals, an error, timeout or insufficient
+  space reveal the first item in the detailed window. Preserve pending
+  work and the original order. Skip the card entirely if discovered before
+  presentation. Keep existing per-item disk messages. Stay in detailed
+  review through closing, including after a problem clears.
+- The card is 280 pt wide with content-driven height and no user resizing
+  or zoom. Its position and size must never overwrite the saved full frame.
+  Expand immediately around its center, constrained to the visible screen.
+  Show the folder path on hover. Fit whole names into up to three 248 pt
+  lines, shortening individual names and reserving space for the rest count.
+  Stack metric plates vertically if needed. Show only enabled behavior
+  options as read-only marks. The card closes silently. Detailed review
+  keeps its close guard and individual confirmation.
+- Quick Add binds the button and Return to the displayed summary ID.
+  Revalidate the exact selection before handing any item to the list.
+  Preserve the ordinary queue, list animation and per-addition commit
+  path, including original cleanup only after success. A rejected item
+  returns in arrival order with its own error. Retrying a failed save
+  cannot repeat its successful neighbors.
+
 - Original-torrent removal controls:
   Original-torrent removal defaults off, mode Trash. Each review item snapshots
   enablement and removal mode when it is created, before metadata preparation.
@@ -1263,7 +1299,9 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   question owns the discard decision. System shutdown adds no new dialog.
 
 - The main window’s AppKit and SwiftUI drop handlers share the parsed offer for
-  each drag pasteboard revision. The add window uses the same parser. Both check
+  each drag pasteboard revision. Both add layouts use the same parser.
+  Quick Add reuses `MainWindowDropScreen` at the card's text width.
+  Both windows check
   availability on release. Repeated files and magnet links keep their first
   position. Unrelated files still contribute to the drop message.
 
@@ -1282,7 +1320,7 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   resizes with it. Recheck the click's original choice against current
   readiness and capacity before acting. A pending Download cannot become
   a Save to List during the transition.
-  The regression also sends Return for three dropped files without field focus
+  The regression also sends Return in detailed review for three dropped files without field focus
   or intervening clicks; Save to List stays excluded in both focus paths.
 
 - In the add window nothing is shown or hidden through an effect of its own
@@ -1882,7 +1920,7 @@ Popover locale handling is in `App/UI/Views/Shared/LocalizedPopover.swift`;
 
 - Message block (`MessageBlockPrimary` in
   `App/UI/Views/Shared/Messages/MessageBlockPrimary.swift`): session
-  loading and recovery, both empty searches, the drop screen, the 1.0.6
+  loading and recovery, both empty searches, the main and Quick Add drop screens, the 1.0.6
   update message, the launch statistics notice in Settings → Data, and the
   add window's messages and summary. Callers supply
   content, actions, tone and width. The block owns the layout and motion:

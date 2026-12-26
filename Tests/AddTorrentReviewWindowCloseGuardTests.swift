@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Shatl
 
@@ -11,6 +12,272 @@ import XCTest
 /// to check.
 @MainActor
 final class AddTorrentReviewWindowCloseGuardTests: XCTestCase {
+    func testQuickAddWindowPresentsGrowsAndExpandsInPlace() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ShatlTests-\(UUID().uuidString)")
+        let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let engine = FakeTorrentEngine()
+        await engine.setNamesDraftsBySource(true)
+        var preferences = Preferences.defaultValue
+        preferences.hasCompletedOnboarding = true
+        preferences.defaultDownloadPath = downloads.path
+        preferences.localeOverride = .russian
+        preferences.removesOriginalTorrent = true
+        let bundle = makeTestStoreBundle(
+            engine: engine, router: ExternalOpenRouter(), rootURL: root,
+            preferences: preferences, diskSpaceReader: FakeDiskSpaceReader(availableBytes: 1_000_000)
+        )
+        let store = bundle.store
+        let review = store.addTorrentReview
+        store.bootstrapRuntimeState()
+        let started = await waitForCondition { store.acceptsDraggedDownloads }
+        XCTAssertTrue(started)
+
+        func files(_ names: [String]) -> [URL] {
+            names.map { root.appendingPathComponent($0).appendingPathExtension("torrent") }
+        }
+        bundle.router.receive(urls: files(["Orion Drift", "Solar Wind Notes"]))
+        let ready = await waitForCondition { review.quickSummary?.names.count == 2 && store.isAddTorrentReviewWindowActive }
+        XCTAssertTrue(ready)
+        let original = try XCTUnwrap(review.currentItem)
+        let host = NSHostingView(rootView:
+            AddTorrentReviewWindowRoot()
+                .environmentObject(store)
+                .environment(\.locale, preferences.localeOverride.swiftUILocale)
+                .shatlTypographyProfile(localeOverride: preferences.localeOverride)
+                .background(Colors.backgroundWindow)
+        )
+        // Simulate a retained editor, including an initial size wider than the card.
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 900, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        window.orderFrontRegardless()
+        window.makeKey()
+        let appeared = await waitForCondition {
+            window.frame.width == 280 && window.frame.height > 300 && window.titleVisibility == .hidden
+        }
+        XCTAssertTrue(appeared, "First frame \(window.frame)")
+        let originalFrame = window.frame
+        let closeGuard = try XCTUnwrap(window.delegate as? AddTorrentReviewWindowCloseGuard)
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+        XCTAssertFalse(window.standardWindowButton(.zoomButton)?.isEnabled ?? true)
+        try await recordPreview(host, as: "quick-add.png")
+
+        store.addDraggedDownloads(files([
+            "Stellar Cartography", "Aurora Relay", "Deep Sky Field Guide and Observatory Atlas, Part I",
+            "Deep Sky Field Guide and Observatory Atlas, Part II", "Lunar Map", "NGC 1300"
+        ]).map(DraggedDownload.torrentFile))
+        let grew = await waitForCondition {
+            review.quickSummary?.names.count == 8 && window.frame.height > originalFrame.height
+        }
+        XCTAssertTrue(grew, "Before \(originalFrame), after \(window.frame)")
+        XCTAssertEqual(window.frame.width, 280)
+        XCTAssertEqual(window.frame.maxY, originalFrame.maxY, accuracy: 1)
+        try await recordPreview(host, as: "quick-add-grown.png")
+
+        // Configure is the lower button, 8 pt from the bottom.
+        let point = NSPoint(x: host.bounds.midX, y: 22)
+        for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            let click = try XCTUnwrap(NSEvent.mouseEvent(
+                with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0
+            ))
+            window.sendEvent(click)
+        }
+        let expanded = await waitForCondition {
+            !review.isQuickAddPresented && window.frame.width >= AddTorrentReviewLayout.minimumWindowWidth
+                && window.styleMask.contains(.resizable)
+        }
+        XCTAssertTrue(expanded, "Detailed frame \(window.frame)")
+        XCTAssertTrue(host.window === window)
+        XCTAssertTrue(window.delegate === closeGuard)
+        XCTAssertEqual(window.titleVisibility, .visible)
+        XCTAssertEqual(review.currentItem?.id, original.id)
+        XCTAssertEqual(review.currentItem?.draft.id, original.draft.id)
+        XCTAssertEqual(review.count, 8)
+        XCTAssertTrue(store.torrents.isEmpty)
+        let reads = await engine.recordedPrepareSources()
+        XCTAssertEqual(reads.count, 8)
+        try await recordPreview(host, as: "quick-add-detailed.png")
+    }
+
+    /// Opt in with an existing, empty scratch directory. Only the hosted test
+    /// content is rendered, with no desktop capture or access to live data.
+    private func recordPreview(_ host: NSView, as name: String) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["SHATL_QUICK_ADD_PREVIEW_DIR"],
+              folder.hasPrefix("/") else { return }
+        try await Task.sleep(for: .milliseconds(600))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(name),
+                      options: .withoutOverwriting)
+    }
+
+    func testCardLocksTheSameWindowAndRestoresDetailedReviewWithoutClosing() async throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 900, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let ordinaryStyle = window.styleMask
+        let zoom = try XCTUnwrap(window.standardWindowButton(.zoomButton))
+        var closes = 0
+        let coordinator = AddTorrentReviewWindowChromeConfigurator.Coordinator(
+            shouldClose: { _ in true }, onClose: { closes += 1 }, usesSavedFrame: false
+        )
+        defer {
+            coordinator.stopObserving()
+            window.close()
+        }
+
+        coordinator.present(.quickAdd(height: 403), in: window)
+        let first = window.frame
+        XCTAssertEqual(first.width, 280)
+        XCTAssertEqual(window.contentView?.frame.size, NSSize(width: 280, height: 403))
+        XCTAssertEqual(window.contentMinSize, window.contentMaxSize)
+        XCTAssertTrue(window.styleMask.contains([.closable, .miniaturizable]))
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+        XCTAssertFalse(zoom.isEnabled)
+        XCTAssertEqual(window.titleVisibility, .hidden)
+        XCTAssertTrue(window.frameAutosaveName.isEmpty)
+        let closeGuard = try XCTUnwrap(window.delegate as? AddTorrentReviewWindowCloseGuard)
+
+        // SwiftUI can put the ordinary window buttons back after attachment.
+        window.styleMask.insert(.resizable)
+        let relocked = await waitForCondition { !window.styleMask.contains(.resizable) }
+        XCTAssertTrue(relocked)
+        XCTAssertFalse(zoom.isEnabled)
+        coordinator.present(.quickAdd(height: 419), in: window)
+        XCTAssertEqual(window.frame.height, first.height + 16, accuracy: 0.5)
+        XCTAssertEqual(window.frame.maxY, first.maxY, accuracy: 0.5)
+
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.styleMask, ordinaryStyle)
+        XCTAssertTrue(zoom.isEnabled)
+        XCTAssertEqual(window.titleVisibility, .visible)
+        XCTAssertEqual(window.contentMinSize, AddTorrentReviewLayout.minimumWindowSize)
+        XCTAssertGreaterThan(window.contentMaxSize.width, 1200)
+        XCTAssertTrue(window.delegate === closeGuard)
+        XCTAssertEqual(closes, 0)
+        let expanded = window.frame
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.frame, expanded)
+        await Task.yield()
+        XCTAssertTrue(window.styleMask.contains(.resizable), "A stale lock must not affect the editor")
+    }
+
+    func testClosingACompactReviewDoesNotExpandItOrLeaveItsLockOnTheNextReview() {
+        let window = makeWindow()
+        window.styleMask.insert(.resizable)
+        defer { window.close() }
+        let coordinator = AddTorrentReviewWindowChromeConfigurator.Coordinator(
+            shouldClose: { _ in true }, onClose: {}, usesSavedFrame: false
+        )
+        coordinator.present(.quickAdd(height: 403), in: window)
+        let card = window.frame
+        coordinator.present(.closing, in: window)
+        XCTAssertEqual(window.frame, card)
+        coordinator.stopObserving()
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertGreaterThan(window.contentMaxSize.width, 1200)
+        XCTAssertTrue(window.frameAutosaveName.isEmpty)
+    }
+
+    /// Exercise the same retained NSWindow without letting AppKit see a
+    /// persistence key or load any real window positions in the test host.
+    private final class MemoryFrameWindow: NSWindow {
+        private var name: NSWindow.FrameAutosaveName = ""
+        var savedFrame: NSRect?
+
+        override var frameAutosaveName: NSWindow.FrameAutosaveName { name }
+
+        override func setFrameAutosaveName(_ name: NSWindow.FrameAutosaveName) -> Bool {
+            self.name = name
+            if !name.isEmpty { _ = setFrameUsingName(name, force: false) }
+            return true
+        }
+
+        override func setFrameUsingName(_ name: NSWindow.FrameAutosaveName, force: Bool) -> Bool {
+            guard !name.isEmpty, let savedFrame else { return false }
+            setFrame(savedFrame, display: false)
+            return true
+        }
+
+        override func saveFrame(usingName name: NSWindow.FrameAutosaveName) {
+            if !name.isEmpty { savedFrame = frame }
+        }
+    }
+
+    func testRetainedWindowPreservesEditorSizeAndRestoresOrdinaryAutosaveAfterQuickAdd() throws {
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let preferred = NSRect(
+            x: screen.minX, y: screen.minY, width: min(screen.width, 1200), height: min(screen.height, 850)
+        )
+        let window = MemoryFrameWindow(
+            contentRect: preferred,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.savedFrame = preferred
+        window.alphaValue = 0
+        var closures = 0
+        let coordinator = AddTorrentReviewWindowChromeConfigurator.Coordinator(
+            shouldClose: { _ in true }, onClose: { closures += 1 }, usesSavedFrame: true
+        )
+        defer {
+            coordinator.stopObserving()
+            window.close()
+        }
+
+        // A retained window only emits willClose again after it reopens.
+        window.orderBack(nil)
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.frameAutosaveName, WindowID.addTorrentReview)
+        window.close()
+        XCTAssertEqual(closures, 1)
+        XCTAssertTrue(window.frameAutosaveName.isEmpty)
+        window.orderBack(nil)
+        coordinator.present(.quickAdd(height: 403), in: window)
+        XCTAssertTrue(window.frameAutosaveName.isEmpty)
+        XCTAssertEqual(window.frame.width, AddTorrentReviewLayout.quickAddWidth)
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.frame.size, preferred.size)
+        window.close()
+        XCTAssertEqual(closures, 2)
+        XCTAssertEqual(window.savedFrame, preferred, "Automatic expansion must preserve the saved origin")
+
+        window.orderBack(nil)
+        coordinator.present(.quickAdd(height: 431), in: window)
+        coordinator.present(.detailed, in: window)
+        let adjusted = NSRect(origin: preferred.origin, size: AddTorrentReviewLayout.minimumWindowSize)
+        window.setFrame(adjusted, display: false)
+        window.close()
+        XCTAssertEqual(closures, 3)
+        XCTAssertEqual(window.savedFrame, adjusted)
+
+        window.orderBack(nil)
+        coordinator.present(.quickAdd(height: 403), in: window)
+        window.close()
+        XCTAssertEqual(closures, 4)
+        window.orderBack(nil)
+        coordinator.present(.detailed, in: window)
+        XCTAssertEqual(window.frameAutosaveName, WindowID.addTorrentReview)
+        XCTAssertEqual(window.frame, adjusted)
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+    }
+
     func testProgrammaticCloseUsesTheSameGuardAsTheWindowButton() {
         let window = makeWindow()
         defer { window.close() }

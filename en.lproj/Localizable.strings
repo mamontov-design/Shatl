@@ -250,6 +250,15 @@
 "add_torrent.loading_metadata" = "Fetching the file list…";
 "add_torrent.title" = "Add Download";
 "add_torrent.title.several" = "Add Multiple Downloads";
+"add_torrent.quick.title" = "Add Downloads";
+"add_torrent.quick.folder" = "Download to:";
+"add_torrent.quick.torrents" = "Torrents:";
+"add_torrent.quick.configure" = "Configure";
+"add_torrent.quick.busy" = "Processing…";
+"add_torrent.quick.more.one" = "and %lld more";
+"add_torrent.quick.more.other" = "and %lld more";
+"add_torrent.quick.download.one" = "Download %lld Torrent";
+"add_torrent.quick.download.other" = "Download %lld Torrents";
 "add_torrent.review.position" = "Download %lld of %lld";
 "add_torrent.review.one_left" = "One download left";
 "add_torrent.review.previous" = "Previous Download";

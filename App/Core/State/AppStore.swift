@@ -1197,7 +1197,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     private var cancelledPendingTorrentAdditionIDs: Set<UUID> = []
     private var deferredAddTorrentFailures: [DeferredAddTorrentFailure] = []
     private var checkingArchiveRetryIDs: Set<UUID> = []
-    private var pendingIncomingURLs: [URL] = []
+    private var pendingIncomingGroups: [[URL]] = []
+    // Deletion and original-file cleanup must still see every waiting source.
+    private var pendingIncomingURLs: [URL] { pendingIncomingGroups.flatMap { $0 } }
     /// Torrents that must intentionally ignore engine snapshots.
     /// Prevents delayed polling from resurrecting an already stopped torrent.
     private var detachedTorrentIDs: Set<UUID> = []
@@ -1360,11 +1362,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         refreshAutomaticRemoval()
         addTorrentReview.host = self
 
-        externalOpenRouter.attach(whenReady: { [weak self] in
+        externalOpenRouter.attachGroups(whenReady: { [weak self] in
             self?.isReadyToProcessIncomingURLs == true
-        }) { [weak self] url in
+        }) { [weak self] urls in
             self?.automaticQuit.cancel()
-            self?.handleIncomingURL(url)
+            self?.handleIncomingURLs(urls)
         }
 
         #if DEBUG
@@ -2151,6 +2153,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         finishedOnboardingThisLaunch = true
         onboardingPresentation = .hidden
         externalOpenRouter.deliverHeldOpens()
+        flushPendingIncomingURLs()
     }
 
     func presentInitialOnboardingIfNeeded() {
@@ -2744,7 +2747,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     func requestAddTorrentReviewWindowActivation() {
-        guard isAddTorrentReviewWindowActive else { return }
+        guard isAddTorrentReviewWindowActive, !addTorrentReview.awaitsQuickAddPresentation else { return }
         addTorrentReviewWindowRequestID &+= 1
     }
 
@@ -2757,6 +2760,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func addTorrentReviewWindowDidClose() {
         let closing = closingReviewRequest
         closingReviewRequest = nil
+        // The next group already owns the modal, but has not asked for its
+        // first frame yet. This willClose belongs to the preceding review.
+        if closing != nil, addTorrentReview.awaitsQuickAddPresentation { return }
         // A fresh open or failed save can overtake the previous willClose.
         if !returnedDraftSaveIDs.isEmpty ||
             (closing != nil && closing != addTorrentReviewWindowRequestID && addTorrentReview.count > 0) {
@@ -4853,14 +4859,14 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     func continueFromTorrentFile(at path: String) {
         guard canAddTorrent else { return }
         let source = AddTorrentSource(kind: .torrentFile, rawValue: path)
-        startDraftPreparation(
-            for: source,
-            suggestedSavePath: preferences.defaultDownloadPath,
-            stopAfterDownload: preferences.alwaysStopAfterDownload,
-            sequentialDownload: preferences.sequentialDownload,
-            removesAfterDownload: preferences.removesCompletedDownloads,
-            savePathBookmarkData: preferences.defaultDownloadBookmarkData
-        )
+        prepareIncomingSources([source])
+    }
+
+    /// Keep the panel's original URLs and multi-selection together.
+    func continueFromTorrentFiles(_ urls: [URL]) {
+        guard canAddTorrent else { return }
+        flushPendingIncomingURLs()
+        processIncomingURLs(urls, fileKind: .torrentFile)
     }
 
     /// Whether a drop or a paste can add downloads right now: the list is
@@ -4872,51 +4878,67 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             && (presentedModal == nil || isAddTorrentReviewWindowActive)
     }
 
-    /// Adds downloads dragged into a window or pasted, in their order, the
-    /// way files opened from Finder are added: the first opens the add
-    /// window, the others wait in it, and with the window open all of them
-    /// wait at its end.
+    /// One drop or paste is one event, just like one selection in Finder.
     func addDraggedDownloads(_ downloads: [DraggedDownload]) {
         guard acceptsDraggedDownloads else { return }
-        for download in downloads {
-            handleIncomingURL(download.url)
-        }
+        handleIncomingURLs(downloads.map(\.url))
     }
 
     func handleIncomingURL(_ url: URL) {
+        handleIncomingURLs([url])
+    }
+
+    func handleIncomingURLs(_ urls: [URL]) {
         // An external URL cannot explain why no visible add flow appears while
         // first-run onboarding owns the window, so deliberately discard it.
-        guard !onboardingPresentation.isPresented else { return }
+        guard !urls.isEmpty, !onboardingPresentation.isPresented else { return }
 
         if !isReadyToProcessIncomingURLs {
             for removal in activePayloadRemovals.values where removal.issuingFiles { removal.cancel() }
-            pendingIncomingURLs.append(url)
+            pendingIncomingGroups.append(urls)
             return
         }
 
-        processIncomingURL(url)
+        // A successor receives the previous process's events first. Otherwise
+        // a new open during restore must not jump ahead of the buffered ones.
+        if !externalOpenRouter.isDeliveringHeldOpens { flushPendingIncomingURLs() }
+        processIncomingURLs(urls)
     }
 
     private var isReadyToProcessIncomingURLs: Bool {
         didBootstrap && canAddTorrent
     }
 
-    private func processIncomingURL(_ url: URL) {
-        if url.isFileURL {
-            handleIncomingTorrentFileURL(url)
-            return
+    private func processIncomingURLs(_ urls: [URL], fileKind: AddTorrentSourceKind = .externalOpen) {
+        let sources = urls.compactMap { url -> AddTorrentSource? in
+            if url.isFileURL {
+                guard url.pathExtension.lowercased() == "torrent" else { return nil }
+                return AddTorrentSource(kind: fileKind, rawValue: url.path, openedFileURL: url)
+            }
+            guard url.scheme?.lowercased() == "magnet" else { return nil }
+            return AddTorrentSource(kind: .magnet, rawValue: url.absoluteString)
         }
+        prepareIncomingSources(sources)
+    }
 
-        guard url.scheme?.lowercased() == "magnet" else { return }
-
-        startDraftPreparation(
-            for: AddTorrentSource(kind: .magnet, rawValue: url.absoluteString),
-            suggestedSavePath: preferences.defaultDownloadPath,
-            stopAfterDownload: preferences.alwaysStopAfterDownload,
-            sequentialDownload: preferences.sequentialDownload,
-            removesAfterDownload: preferences.removesCompletedDownloads,
-            savePathBookmarkData: preferences.defaultDownloadBookmarkData
-        )
+    private func prepareIncomingSources(_ sources: [AddTorrentSource]) {
+        // The first preparation opens the review. Choose its presentation
+        // before that, and never reconsider an existing review on arrival.
+        if addTorrentReview.count == 0, sources.count > 1,
+           !sources.contains(where: { $0.kind == .magnet }),
+           Set(sources.map { NSString(string: $0.rawValue).standardizingPath }).count > 1 {
+            addTorrentReview.requestQuickAdd()
+        }
+        for source in sources {
+            startDraftPreparation(
+                for: source,
+                suggestedSavePath: preferences.defaultDownloadPath,
+                stopAfterDownload: preferences.alwaysStopAfterDownload,
+                sequentialDownload: preferences.sequentialDownload,
+                removesAfterDownload: preferences.removesCompletedDownloads,
+                savePathBookmarkData: preferences.defaultDownloadBookmarkData
+            )
+        }
     }
 
     /// The archive of an old session can return after bootstrap. Commit its actual
@@ -5209,6 +5231,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         addCurrentDraft(savesToList: false)
     }
 
+    func confirmQuickAdd(summaryID: UUID) {
+        guard canAddTorrent, isAddTorrentReviewWindowActive, presentedModal == .addTorrentReview else { return }
+        addTorrentReview.confirmQuickAdd(summaryID: summaryID)
+    }
+
     /// The add window's answer to a disk with no room for the download: it
     /// goes to the list stopped, to be started by hand once there is room.
     /// The engine never sees it, so no peer is asked and nothing is written
@@ -5267,6 +5294,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func addCurrentDraft(savesToList: Bool, byChoice: Bool = false) {
+        guard !addTorrentReview.isQuickAddPresented else { return }
         guard mayBeginListChange() else { return }
         guard canAddTorrent else { return }
         guard let item = addTorrentReview.currentItem else { return }
@@ -5515,6 +5543,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
         var addedRecord: TorrentRecord?
         var reservedForStart = false
+        var engineRejected = false
         defer {
             unpublishedTransfers[addition.id] = nil
             if reservedForStart { releaseColdSlot(addition.id) }
@@ -5562,6 +5591,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                                 return await refuseAccessSave()
                             }
                             folderIssue = folderFailure(unconfirmed: rejection == .unconfirmed)
+                        } catch {
+                            engineRejected = true
+                            throw error
                         }
                     }
                 }
@@ -5638,10 +5670,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 await sessionStore.abortAdd(addLease)
             }
 
-            if !isPendingAdditionCancelled(id: addition.id) {
-                handlePendingAdditionFailure(error, addition: addition)
-            }
+            let outcome: AdditionResult = isPendingAdditionCancelled(id: addition.id) ? .finished
+                : handlePendingAdditionFailure(error, addition: addition, engineRejected: engineRejected)
             finishPendingTorrentAddition(id: addition.id)
+            return outcome
         }
         return .finished
     }
@@ -5923,7 +5955,10 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         }
     }
 
-    private func handlePendingAdditionFailure(_ error: Error, addition: PendingTorrentAddition) {
+    @discardableResult
+    private func handlePendingAdditionFailure(
+        _ error: Error, addition: PendingTorrentAddition, engineRejected: Bool = false
+    ) -> AdditionResult {
         addition.draft.originalTorrentSource?.trace.error("addition.failed", error)
         removePendingTorrentAdditionFromPresentation(id: addition.id)
         var duplicateID: UUID?
@@ -5939,6 +5974,17 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
         }
         if var item = promisedDrafts[addition.attemptID] {
+            // A fresh quick addition can still be refused by the engine, e.g.
+            // when a duplicate is discovered only on opening the archive.
+            // Keep its ordinary review error and transfer the draft back once.
+            if engineRejected, item.failedSaveID == nil, engineShutdownTask == nil {
+                promisedDrafts[addition.attemptID] = nil
+                item.duplicateID = duplicateID
+                item.draft.errorState = errorState
+                item.draft.reviewState = .invalid(message: errorState.message)
+                addTorrentReview.returnToReview(item)
+                return .returnedToReview
+            }
             let locale = preferences.localeOverride
             if errorState.kind == .draftPreparationLost {
                 var lost = errorState
@@ -5959,7 +6005,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                 item.draft.archiveRetry = addition.savesToList ? .saveToList(byChoice: addition.savesByChoice) : .download
             }
             promisedDrafts[addition.attemptID] = item
-            return
+            return .finished
         }
         if isAddTorrentReviewWindowActive {
             deferredAddTorrentFailures.append(
@@ -5968,7 +6014,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
                     errorState: errorState
                 )
             )
-            return
+            return .finished
         }
 
         addTorrentReview.presentInvalid(
@@ -5983,6 +6029,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             duplicateOfTorrentID: duplicateID,
             preservingBehaviorFrom: addition.draft
         )
+        return .finished
     }
 
     func updateDraftRemovesAfterDownload(_ enabled: Bool) {
@@ -7693,19 +7740,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         )
     }
 
-    private func handleIncomingTorrentFileURL(_ url: URL) {
-        guard url.pathExtension.lowercased() == "torrent" else { return }
-
-        startDraftPreparation(
-            for: AddTorrentSource(kind: .externalOpen, rawValue: url.path, openedFileURL: url),
-            suggestedSavePath: preferences.defaultDownloadPath,
-            stopAfterDownload: preferences.alwaysStopAfterDownload,
-            sequentialDownload: preferences.sequentialDownload,
-            removesAfterDownload: preferences.removesCompletedDownloads,
-            savePathBookmarkData: preferences.defaultDownloadBookmarkData
-        )
-    }
-
     private func presentAddTorrentReviewWindow() {
         isAddTorrentReviewWindowActive = true
         presentedModal = .addTorrentReview
@@ -7720,13 +7754,11 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     private func flushPendingIncomingURLs() {
-        guard isReadyToProcessIncomingURLs, !pendingIncomingURLs.isEmpty else { return }
-
-        let urls = pendingIncomingURLs
-        pendingIncomingURLs.removeAll()
-
-        for url in urls {
-            processIncomingURL(url)
+        guard isReadyToProcessIncomingURLs, !pendingIncomingGroups.isEmpty else { return }
+        let groups = pendingIncomingGroups
+        pendingIncomingGroups.removeAll()
+        for urls in groups {
+            processIncomingURLs(urls)
         }
     }
 
@@ -8648,6 +8680,41 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 // The add window's model asks the list through these; see
 // `AddTorrentReviewModel`.
 extension AppStore: AddTorrentReviewHost {
+    func addTorrentReviewWillPrepareQuickAdd() {
+        // Reserve the existing modal and queue immediately, including during
+        // bootstrap. Only send the actual window request after the decision.
+        isAddTorrentReviewWindowActive = true
+        presentedModal = .addTorrentReview
+    }
+
+    func quickAddCapacity(folder: String, bookmark: Data?) async -> DiskSpaceInfo? {
+        guard canAddTorrent, await bookmarkStore.canReviewDownloadFolder(path: folder, data: bookmark),
+              !Task.isCancelled else { return nil }
+        return await diskSpace(atPath: folder)
+    }
+
+    func quickAddFits(_ summary: AddTorrentQuickSummary, disk: DiskSpaceInfo) async -> Bool {
+        guard summary.byteCount <= disk.availableBytes else { return false }
+        let members = diskSpaceReviewRevision
+        let check = await refinedDiskSpaceCheck(neededBytes: summary.byteCount, savePath: summary.folder,
+                                                initialDisk: disk, scope: .additionReview)
+        return !Task.isCancelled && members == diskSpaceReviewRevision && check?.fits == true
+    }
+
+    /// There is no suspension between validation of the entire set and its
+    /// handoff. Each promised addition keeps its existing retry and cleanup.
+    func acceptQuickAdd(_ items: [AddTorrentReviewModel.Item]) -> Bool {
+        guard canAddTorrent, isAddTorrentReviewWindowActive, presentedModal == .addTorrentReview,
+              addTorrentReview.isQuickAddPresented, addTorrentReview.quickSummary != nil,
+              mayBeginListChange(), items.count >= 2, items == addTorrentReview.items,
+              items.allSatisfy({ $0.draft.canConfirmDownload && !isDuplicateDraft($0.draft) }) else { return false }
+        for item in items {
+            startAddition(of: item, savesToList: false, byChoice: false, promised: true)
+        }
+        dismissModal()
+        return true
+    }
+
     var addTorrentReviewLocaleOverride: LocaleOverride {
         preferences.localeOverride
     }

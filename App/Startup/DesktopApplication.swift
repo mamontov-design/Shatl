@@ -85,20 +85,21 @@ struct DesktopApplication: App {
                 .modifier(ApplicationAppearanceModifier(theme: store.preferences.theme))
                 .shatlMonochromeAppearance(store.preferences.usesMonochromeAppearance)
                 .environment(\.shatlUsesSystemAccent, accentState.usesSystemAccent)
-                .frame(
-                    minWidth: AddTorrentReviewLayout.minimumWindowWidth,
-                    minHeight: AddTorrentReviewLayout.minimumWindowHeight
-                )
                 .windowFullScreenBehavior(.disabled)
         }
-        .defaultSize(
-            width: AddTorrentReviewLayout.minimumWindowWidth,
-            height: AddTorrentReviewLayout.minimumWindowHeight
-        )
+        .defaultWindowPlacement { content, _ in
+            // The first frame belongs to the chosen presentation. In
+            // particular, don't order an 800 pt window and then shrink it.
+            let minimum = content.sizeThatFits(.zero)
+            if minimum.width == AddTorrentReviewLayout.quickAddWidth {
+                return WindowPlacement(.center, size: minimum)
+            }
+            return WindowPlacement(size: AddTorrentReviewLayout.minimumWindowSize)
+        }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
-        .windowResizability(.contentMinSize)
+        .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
 
         #if DEBUG

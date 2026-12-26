@@ -19,7 +19,59 @@ protocol AddTorrentReviewHost: AnyObject {
     ) -> (errorState: TorrentErrorState, duplicateID: UUID?)
     /// A confirmed draft hands its prepared metadata to its addition.
     func addTorrentReviewHasHandedOver(draftID: UUID) -> Bool
+    func addTorrentReviewWillPrepareQuickAdd()
+    func quickAddCapacity(folder: String, bookmark: Data?) async -> DiskSpaceInfo?
+    func quickAddFits(_ summary: AddTorrentQuickSummary, disk: DiskSpaceInfo) async -> Bool
+    func acceptQuickAdd(_ items: [AddTorrentReviewModel.Item]) -> Bool
     func addTorrentReviewPresentWindow()
+}
+
+/// A single immutable display revision. A button from the previous revision
+/// cannot confirm a new group, even when its count is unchanged.
+struct AddTorrentQuickSummary: Identifiable {
+    let id = UUID()
+    let names: [String]
+    let byteCount: Int64
+    let fileCount: Int
+    let folder: String
+    let originalRemoval: OriginalTorrentRemovalMode?
+    let sequential: Bool
+    let seeding: Bool
+    let removesCompleted: Bool
+
+    init?(_ items: [AddTorrentReviewModel.Item]) {
+        guard items.count >= 2, let first = items.first?.draft else { return nil }
+        var bytes: Int64 = 0
+        var count = 0
+        var hashes = Set<String>()
+        for item in items {
+            let draft = item.draft
+            guard item.failedSaveID == nil, draft.source.kind != .magnet, draft.reviewState == .ready,
+                  draft.errorState == nil, draft.archiveRetry == nil, !draft.files.isEmpty,
+                  let hash = draft.infoHash, !hash.isEmpty, hashes.insert(hash.lowercased()).inserted,
+                  Self.sameDefaults(draft, first) else { return nil }
+            for file in draft.files {
+                guard file.isSelected, file.sizeBytes >= 0, file.sizeBytes <= Int64.max - bytes else { return nil }
+                bytes += file.sizeBytes
+            }
+            count += draft.files.count
+        }
+        names = items.map(\.draft.originalName)
+        byteCount = bytes
+        fileCount = count
+        folder = first.suggestedSavePath
+        originalRemoval = first.removesOriginalTorrent ? first.originalRemovalMode : nil
+        sequential = first.sequentialDownload
+        seeding = !first.effectiveStopAfterDownload
+        removesCompleted = first.removesAfterDownload
+    }
+
+    static func sameDefaults(_ a: AddTorrentDraft, _ b: AddTorrentDraft) -> Bool {
+        a.suggestedSavePath == b.suggestedSavePath && a.savePathBookmarkData == b.savePathBookmarkData
+            && a.sequentialDownload == b.sequentialDownload && a.effectiveStopAfterDownload == b.effectiveStopAfterDownload
+            && a.removesAfterDownload == b.removesAfterDownload && a.removesOriginalTorrent == b.removesOriginalTorrent
+            && (!a.removesOriginalTorrent || a.originalRemovalMode == b.originalRemovalMode)
+    }
 }
 
 /// The add window's downloads: those waiting for a decision, one of them on
@@ -118,6 +170,20 @@ final class AddTorrentReviewModel: ObservableObject {
     /// download, so its toolbar never jumps as downloads leave.
     private(set) var isBatch = false
 
+    // A single open event selects this mode before the first draft arrives.
+    // isBatch alone cannot distinguish two separate opens from one selection.
+    private var requestsQuickAdd = false
+    private(set) var isQuickAddPresented = false
+    private(set) var quickSummary: AddTorrentQuickSummary?
+    private(set) var switchedFromQuickAdd = false
+    private var quickDeadline: ContinuousClock.Instant?
+    private var quickTimeout: Task<Void, Never>?
+    private var quickCapacity: Task<DiskSpaceInfo?, Never>?
+    private var quickValidation: Task<Void, Never>?
+    private var confirmingQuickAdd = false
+    var isQuickAddBusy: Bool { quickDeadline != nil || confirmingQuickAdd }
+    var awaitsQuickAddPresentation: Bool { isQuickAddPresented && quickSummary == nil }
+
     private let engine: any TorrentEngine
     private var preparationTasks: [UUID: Task<Void, Never>] = [:]
     /// `.torrent` files are read one after another: each read holds the
@@ -133,6 +199,9 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     deinit {
+        quickTimeout?.cancel()
+        quickCapacity?.cancel()
+        quickValidation?.cancel()
         for task in preparationTasks.values {
             task.cancel()
         }
@@ -241,6 +310,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
     /// A failure is work even when no file can currently be saved.
     var closingLoss: ClosingLoss? {
+        guard !isQuickAddPresented else { return nil }
         let waiting = items.filter { $0.failedSaveID != nil || Self.canStillBeAdded($0.draft) }
         let failures = Set(waiting.compactMap(\.failedSaveID))
         guard !failures.isEmpty || waiting.count >= 2 || waiting.contains(where: \.isEdited) else { return nil }
@@ -297,6 +367,123 @@ final class AddTorrentReviewModel: ObservableObject {
         publish { currentIndex += 1 }
     }
 
+    // MARK: - Quick Add
+
+    func requestQuickAdd() {
+        guard items.isEmpty else { return }
+        requestsQuickAdd = true
+    }
+
+    /// Reveal the same items, including work in progress. Only a new opening
+    /// can choose Quick Add again. The timer never owns preparation tasks.
+    func showDetailedReview() {
+        guard isQuickAddPresented else { return }
+        let wasWaiting = awaitsQuickAddPresentation
+        publish {
+            switchedFromQuickAdd = !wasWaiting
+            clearQuickAdd()
+            currentIndex = 0
+        }
+        if wasWaiting { host?.addTorrentReviewPresentWindow() }
+    }
+
+    private func clearQuickAdd() {
+        quickTimeout?.cancel()
+        quickCapacity?.cancel()
+        quickValidation?.cancel()
+        quickTimeout = nil
+        quickCapacity = nil
+        quickValidation = nil
+        quickDeadline = nil
+        quickSummary = nil
+        isQuickAddPresented = false
+        confirmingQuickAdd = false
+    }
+
+    /// Start the volume read alongside the file reads. Additional files in
+    /// the same group share its deadline, including the final space check.
+    private func prepareQuickAdd() {
+        guard isQuickAddPresented, let first = items.first?.draft, let latest = items.last?.draft else { return }
+        guard latest.source.kind != .magnet, AddTorrentQuickSummary.sameDefaults(first, latest) else {
+            showDetailedReview()
+            return
+        }
+        quickValidation?.cancel()
+        quickValidation = nil
+        confirmingQuickAdd = false
+        guard quickDeadline == nil else { return }
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        quickDeadline = deadline
+        quickTimeout = Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled, self?.quickDeadline == deadline else { return }
+            self?.showDetailedReview()
+        }
+        let path = first.suggestedSavePath
+        let bookmark = first.savePathBookmarkData
+        quickCapacity = Task { [weak self] in
+            let disk = await self?.host?.quickAddCapacity(folder: path, bookmark: bookmark)
+            if disk == nil, !Task.isCancelled, self?.quickDeadline == deadline { self?.showDetailedReview() }
+            return disk
+        }
+    }
+
+    private func finishQuickPreparation() {
+        guard isQuickAddPresented, preparationTasks.isEmpty, let deadline = quickDeadline else { return }
+        guard let summary = AddTorrentQuickSummary(items), let capacity = quickCapacity else {
+            showDetailedReview()
+            return
+        }
+        quickValidation = Task { [weak self] in
+            let disk = await capacity.value
+            guard !Task.isCancelled, let self, self.quickDeadline == deadline else { return }
+            let fits = if let disk { await self.host?.quickAddFits(summary, disk: disk) == true } else { false }
+            guard !Task.isCancelled, self.quickDeadline == deadline else { return }
+            guard fits, .now < deadline else { self.showDetailedReview(); return }
+            let firstShow = self.quickSummary == nil
+            self.quickTimeout?.cancel()
+            self.quickTimeout = nil
+            self.quickCapacity = nil
+            self.publish {
+                self.quickDeadline = nil
+                self.quickSummary = summary
+            }
+            self.quickValidation = nil
+            if firstShow { self.host?.addTorrentReviewPresentWindow() }
+        }
+    }
+
+    private func recheckQuickCapacity(_ summary: AddTorrentQuickSummary) async -> Bool {
+        guard let host, let draft = items.first?.draft,
+              let disk = await host.quickAddCapacity(folder: summary.folder, bookmark: draft.savePathBookmarkData),
+              !Task.isCancelled else { return false }
+        return await host.quickAddFits(summary, disk: disk)
+    }
+
+    /// Owned by the visible card's task, independent of the confirmation.
+    func refreshQuickCapacity(summaryID: UUID) async {
+        guard !isQuickAddBusy, let summary = quickSummary, summary.id == summaryID else { return }
+        let fits = await recheckQuickCapacity(summary)
+        guard !Task.isCancelled, !isQuickAddBusy, quickSummary?.id == summaryID else { return }
+        if !fits { showDetailedReview() }
+    }
+
+    func confirmQuickAdd(summaryID: UUID) {
+        guard !isQuickAddBusy, let summary = quickSummary, summary.id == summaryID else { return }
+        let confirmed = items
+        quickValidation?.cancel()
+        publish { confirmingQuickAdd = true }
+        quickValidation = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let fits = await self.recheckQuickCapacity(summary)
+            guard !Task.isCancelled, self.quickSummary?.id == summaryID, self.confirmingQuickAdd else { return }
+            guard fits, self.host?.acceptQuickAdd(confirmed) == true else {
+                self.showDetailedReview()
+                return
+            }
+        }
+    }
+
     // MARK: - Downloads coming in
 
     /// Starts the window anew with one download: a waiting draft at once, the
@@ -312,9 +499,11 @@ final class AddTorrentReviewModel: ObservableObject {
         alias: String,
         savePathBookmarkData: Data?
     ) {
+        let quick = requestsQuickAdd && source.kind != .magnet
         removeAll()
         let itemID = UUID()
         publish {
+            isQuickAddPresented = quick
             items = [newItem(
                 id: itemID,
                 draft: makeLoadingDraft(
@@ -331,7 +520,12 @@ final class AddTorrentReviewModel: ObservableObject {
             )]
             currentIndex = 0
         }
-        host?.addTorrentReviewPresentWindow()
+        if quick {
+            host?.addTorrentReviewWillPrepareQuickAdd()
+            prepareQuickAdd()
+        } else {
+            host?.addTorrentReviewPresentWindow()
+        }
         startPreparation(
             of: itemID,
             source: source,
@@ -359,7 +553,7 @@ final class AddTorrentReviewModel: ObservableObject {
         savePathBookmarkData: Data?
     ) {
         if let index = items.firstIndex(where: { Self.isSameSource($0.draft.source, as: source) }) {
-            if index != currentIndex {
+            if !isQuickAddPresented, index != currentIndex {
                 publish { currentIndex = index }
             }
             return
@@ -385,6 +579,7 @@ final class AddTorrentReviewModel: ObservableObject {
                 isBatch = true
             }
         }
+        prepareQuickAdd()
         startPreparation(
             of: itemID,
             source: source,
@@ -441,14 +636,19 @@ final class AddTorrentReviewModel: ObservableObject {
         }
     }
 
-    /// The addition still owns the source until this handoff. Keep the original
-    /// arrival and edits even if a later export failed first or a new row arrived.
     func restoreAfterSaveFailure(_ original: Item) {
         var item = original
         item.failedSaveID = UUID()
+        returnToReview(item)
+    }
+
+    /// The addition still owns the source until this handoff. Keep the original
+    /// arrival and edits even if a later export failed first or a new row arrived.
+    func returnToReview(_ item: Item) {
         payloadAccess.trackOriginal(OriginalTorrentSource.fileURL(item.draft.source), for: item.id)
         let index = items.firstIndex { $0.arrival > item.arrival } ?? items.count
         publish {
+            clearQuickAdd()
             items.insert(item, at: index)
             currentIndex = 0
             isBatch = isBatch || items.count > 1
@@ -513,6 +713,9 @@ final class AddTorrentReviewModel: ObservableObject {
 
     private func removeAll() {
         cancelPreparation()
+        requestsQuickAdd = false
+        switchedFromQuickAdd = false
+        clearQuickAdd()
         let draftIDs = items.map(\.draft.id)
         for item in items { payloadAccess.trackOriginal(nil, for: item.id) }
         if !items.isEmpty || isBatch || currentIndex != 0 {
@@ -662,6 +865,7 @@ final class AddTorrentReviewModel: ObservableObject {
 
     private func finishPreparation(of itemID: UUID) {
         preparationTasks[itemID] = nil
+        finishQuickPreparation()
     }
 
     private func contains(_ itemID: UUID) -> Bool {
@@ -785,6 +989,10 @@ final class AddTorrentReviewModel: ObservableObject {
             invalidDraft.savePathBookmarkData = live.draft.savePathBookmarkData
         }
         setDraft(invalidDraft, forItem: targetID, duplicateID: duplicateOfTorrentID)
+        if isQuickAddPresented {
+            showDetailedReview()
+            return
+        }
         // A message about the download on screen brings the window forward,
         // as it always did; one about a download off screen waits for it.
         if targetID == currentItem?.id {
@@ -806,6 +1014,7 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func applySaveLocationToAll(_ path: String, bookmarkData: Data?) {
+        guard !isQuickAddPresented else { return }
         guard items.contains(where: { $0.draft.suggestedSavePath != path || $0.draft.savePathBookmarkData != bookmarkData }) else { return }
         publish {
             for index in items.indices {
@@ -838,17 +1047,19 @@ final class AddTorrentReviewModel: ObservableObject {
     }
 
     func setFileSelection(id: UUID, isSelected: Bool) {
+        guard !isQuickAddPresented else { return }
         guard var draft, draft.setFileSelection(id: id, isSelected: isSelected) else { return }
         self.draft = draft
     }
 
     func setFolderSelection(path: String, isSelected: Bool) {
+        guard !isQuickAddPresented else { return }
         guard var draft, draft.setFolderSelection(path: path, isSelected: isSelected) else { return }
         self.draft = draft
     }
 
     private func editCurrentDraft(_ edit: (inout AddTorrentDraft) -> Void) {
-        guard let original = draft else { return }
+        guard !isQuickAddPresented, let original = draft else { return }
         var edited = original
         edit(&edited)
         guard edited != original else { return }

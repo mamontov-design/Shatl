@@ -39,45 +39,51 @@ nonisolated enum DraggedDownloadOffer: Equatable, Sendable {
 
 /// What a drag or the clipboard carries, as the system lists it.
 nonisolated struct DraggedContent: Equatable, Sendable {
-    var fileURLs: [URL] = []
-    /// Links and plain text. A browser puts a dragged link here twice, as a
-    /// link and as its text.
-    var texts: [String] = []
+    private enum Item: Equatable, Sendable {
+        case file(URL)
+        case text(String)
+    }
 
-    /// Files decide alone: a drag of files also carries their names as text.
-    /// Only `.torrent` files and magnet links count; a web link to a
-    /// `.torrent` does not, as the app downloads nothing from the web itself.
-    /// A text may hold several links, one to a line.
+    private var items: [Item]
+
+    /// Without item boundaries, text beside files may just be their names.
+    init(fileURLs: [URL] = [], texts: [String] = []) {
+        items = fileURLs.isEmpty ? texts.map(Item.text) : fileURLs.map(Item.file)
+    }
+
+    mutating func append(_ url: URL) {
+        items.append(url.isFileURL ? .file(url) : .text(url.absoluteString))
+    }
+
+    mutating func append(_ text: String) {
+        items.append(.text(text))
+    }
+
+    /// Keep separate items in order. A browser can offer a magnet twice, as
+    /// a URL and as text. A web link to a `.torrent` is never downloaded.
     var offer: DraggedDownloadOffer {
-        guard fileURLs.isEmpty else {
-            var seen = Set<URL>()
-            var torrents: [DraggedDownload] = []
-            var leftOut: LeftOutFiles?
-            for url in fileURLs where seen.insert(url).inserted {
+        var seen = Set<URL>()
+        var downloads: [DraggedDownload] = []
+        var leftOut: LeftOutFiles?
+        for item in items {
+            switch item {
+            case let .file(url):
+                guard seen.insert(url).inserted else { continue }
                 if url.pathExtension.lowercased() == "torrent" {
-                    torrents.append(.torrentFile(url))
+                    downloads.append(.torrentFile(url))
                 } else {
                     leftOut = leftOut == nil ? .one(name: url.lastPathComponent) : .several
                 }
-            }
-            guard !torrents.isEmpty else { return .unsupported }
-            return .accept(torrents, leftOut: leftOut)
-        }
-
-        var seen = Set<URL>()
-        var magnets: [DraggedDownload] = []
-        for text in texts {
-            for word in text.split(whereSeparator: \.isWhitespace) {
-                guard let url = URL(string: String(word)),
-                      url.scheme?.lowercased() == "magnet",
-                      seen.insert(url).inserted else {
-                    continue
+            case let .text(text):
+                for word in text.split(whereSeparator: \.isWhitespace) {
+                    guard let url = URL(string: String(word)),
+                          url.scheme?.lowercased() == "magnet",
+                          seen.insert(url).inserted else { continue }
+                    downloads.append(.magnetLink(url))
                 }
-                magnets.append(.magnetLink(url))
             }
         }
-
-        guard !magnets.isEmpty else { return .unsupported }
-        return .accept(magnets)
+        guard !downloads.isEmpty else { return .unsupported }
+        return .accept(downloads, leftOut: leftOut)
     }
 }
