@@ -373,7 +373,7 @@ struct AddTorrentBehaviorHelpButton: View {
         .accessibilityLabel(Text("add_torrent.behavior.help"))
         .shatlPopover(isPresented: $showsBehaviorExplanation) {
             if quickAdd {
-                InfoPopover(titleKey: "settings.tab.behavior", paragraphKeys: ["add_torrent.quick.behavior.description"])
+                InfoPopover(paragraphKeys: ["add_torrent.quick.behavior.description"])
             } else {
                 AddTorrentBehaviorPopover(explanation: .overview)
             }

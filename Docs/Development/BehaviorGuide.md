@@ -1191,7 +1191,8 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   lines to the cover, moving its contents smoothly without moving the
   buttons. Stack metric plates vertically if needed. Show only enabled
   behavior options as full-width, read-only text. Both layouts use the same
-  20 × 16 pt Behavior help button. Quick Add explains the settings applied
+  20 × 16 pt Behavior help button. Quick Add omits the popover title and
+  explains the settings applied
   to the group on confirmation. Only detailed review offers individual edits.
   The section has 8 pt vertical insets and 8 pt before the action group. Quick Add (Figma 6027:25697)
   uses plain folder, torrent and optional Behavior sections separated by
