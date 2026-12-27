@@ -958,8 +958,9 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
   `settings.downloads.performance.section`).
 
 Settings uses adding / downloading / after-downloading groups (Figma 5586:15346).
-Their headings and the Behavior headings in Quick Add and detailed review
-use `shatlBehaviorHeading`. The app accent uses `typographySecondaryBehavior`.
+All three group headings use the default `typographyPrimary` in every theme.
+Quick Add and detailed review use `shatlBehaviorHeading` for Behavior.
+The app accent uses `typographySecondaryBehavior`.
 System accents and monochrome use `typographyPrimary`.
 Removal selectors hide visible labels but retain help and accessibility names;
 only the row title changes with native blurReplace. The queue row uses

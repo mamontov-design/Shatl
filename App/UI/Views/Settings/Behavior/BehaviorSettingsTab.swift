@@ -10,7 +10,6 @@ struct BehaviorSettingsTab: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
-    @Environment(\.shatlBehaviorHeading) private var behaviorHeading
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var queueChoices = SelectionChoiceAvailability(isEnabled: false)
@@ -34,7 +33,7 @@ struct BehaviorSettingsTab: View {
                     .padding(.top, 16)
                     .transition(reduceMotion ? .opacity : Motion.appearFromTop)
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.adding", color: behaviorHeading)
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
                 SettingsParameter {
                     OriginalTorrentRemovalOptions(
                         isOn: Binding(get: { store.preferences.removesOriginalTorrent },
@@ -46,7 +45,7 @@ struct BehaviorSettingsTab: View {
                                                  store.preferences.originalTorrentRemovalMode = permanent ? .permanently : .trash
                                              }))
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.during", color: behaviorHeading)
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.during")
                 SettingsParameter {
                     SettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.allow_sleep",
@@ -98,7 +97,7 @@ struct BehaviorSettingsTab: View {
                         }
                     }
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.after", color: behaviorHeading)
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
                 SettingsParameter {
                     SettingsToggleRow(localizedTitle: "settings.behavior.share",
                         isOn: Binding(get: {

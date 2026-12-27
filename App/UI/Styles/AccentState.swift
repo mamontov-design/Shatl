@@ -120,7 +120,7 @@ extension EnvironmentValues {
         set { self[SystemAccentKey.self] = newValue }
     }
 
-    /// Shared by the Behavior headings in Settings and both add layouts.
+    /// Shared by the Behavior headings in both add layouts.
     var shatlBehaviorHeading: Color {
         shatlUsesMonochromeAppearance || shatlUsesSystemAccent
             ? Colors.typographyPrimary : Colors.typographySecondaryBehavior
