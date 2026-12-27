@@ -96,18 +96,11 @@ private struct AddTorrentReviewWindowContent: View {
     }
 
     private var reviewWindowTitle: String {
-        if review.isQuickAddPresented {
-            return L10n.string(
+        review.isQuickAddPresented || review.isBatch
+            ? L10n.string(
                 "add_torrent.quick.title",
                 localeOverride: store.preferences.localeOverride,
                 defaultValue: "Добавление загрузок"
-            )
-        }
-        return review.isBatch
-            ? L10n.string(
-                "add_torrent.title.several",
-                localeOverride: store.preferences.localeOverride,
-                defaultValue: "Добавление нескольких загрузок"
             )
             : L10n.string(
                 "add_torrent.title",

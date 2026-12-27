@@ -385,8 +385,10 @@ test_args=(-configuration Debug -parallel-testing-enabled NO -only-testing:Shatl
 if [ "$profile" = focused ]; then
     test_args=(-configuration Debug -parallel-testing-enabled NO "-only-testing:ShatlTests/$filter")
 elif [ "$profile" = performance ]; then
+    # The optimized test host needs the same DEBUG-only bridge API as its Swift callers.
     test_args=(-configuration Release -parallel-testing-enabled NO -only-testing:ShatlTests/CardMotionBenchTests
-               -only-testing:ShatlTests/BadgeSlotScrollBenchTests ENABLE_TESTABILITY=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG)
+               -only-testing:ShatlTests/BadgeSlotScrollBenchTests ENABLE_TESTABILITY=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+               'GCC_PREPROCESSOR_DEFINITIONS=$(inherited) DEBUG=1')
     export TEST_RUNNER_SHATL_BENCH=1 TEST_RUNNER_SHATL_BADGE_SLOT_EXPERIMENT=1
     export TEST_RUNNER_SHATL_BADGE_SCROLL_BENCH=1 TEST_RUNNER_SHATL_CARD_PARTS_BENCH=1
 fi

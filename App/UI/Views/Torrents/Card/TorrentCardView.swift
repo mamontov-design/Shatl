@@ -926,6 +926,9 @@ struct TorrentCardView: View, Equatable {
     private func extraMetric(_ metricGroups: ExpandedMetricGroupsPresentation) -> some View {
         let dynamicGroups = compactedDynamicMetricGroups(metricGroups.dynamicGroups)
         let sizeGroup = compactedMetricGroup(metricGroups.sizeGroup)
+        #if DEBUG
+        PerformanceBenchRecorder.current?.onExpandedSizeIcon?(row.id, sizeGroup.items.first?.iconName != nil)
+        #endif
         let keepsSizeTrailing = !dynamicGroups.isEmpty || metricGroups.holdsSizeTrailing
         let animationKey = ExpandedMetricAnimationKey(
             dynamicGroups: dynamicGroups.groupWidthAnimationSignature,

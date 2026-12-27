@@ -8,7 +8,7 @@ struct SelectionCardGroup<Content: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) { content }
-            .padding(.top, 8)
+            .padding(.top, 4)
     }
 }
 

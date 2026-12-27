@@ -145,7 +145,7 @@ struct AddTorrentQuickCard: View, Equatable {
 
                     SettingsParameterDivider().opacity(0.5)
 
-                    detail("add_torrent.quick.torrents") {
+                    detail("add_torrent.quick.torrents", spacing: 2) {
                         AddTorrentQuickNameList(
                             names: summary.names, firstPage: firstPage, locale: locale,
                             isVisible: namesVisible && !busy
@@ -158,7 +158,7 @@ struct AddTorrentQuickCard: View, Equatable {
 
                     if !keys.isEmpty {
                         SettingsParameterDivider().opacity(0.5)
-                        detail("add_torrent.quick.behavior", color: behaviorHeading) {
+                        detail("add_torrent.quick.behavior", showsBehaviorHelp: true) {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(keys, id: \.self) { key in
                                     AddTorrentQuickBehaviorLabel(key: key, locale: locale)
@@ -167,7 +167,7 @@ struct AddTorrentQuickCard: View, Equatable {
                         }
                     }
                 }
-                actions.padding(.top, keys.isEmpty ? 6 : 14)
+                actions.padding(.top, keys.isEmpty ? 6 : 8)
             }
             .padding(8)
             .background(Colors.backgroundTertiary)
@@ -222,20 +222,26 @@ struct AddTorrentQuickCard: View, Equatable {
     }
 
     private func detail(
-        _ title: String, color: Color = Colors.typographyPrimary, spacing: CGFloat = 6,
+        _ title: String, showsBehaviorHelp: Bool = false, spacing: CGFloat = 6,
         @ViewBuilder value: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
-            Text(L10n.string(title, localeOverride: locale))
-                .shatlTypography(Typography.bodyMedium)
-                .foregroundStyle(color)
+            HStack(spacing: 8) {
+                Text(L10n.string(title, localeOverride: locale))
+                    .shatlTypography(Typography.bodySemibold)
+                    .foregroundStyle(showsBehaviorHelp ? behaviorHeading : Colors.typographyPrimary)
+                if showsBehaviorHelp {
+                    Spacer(minLength: 0)
+                    AddTorrentBehaviorHelpButton(quickAdd: true)
+                }
+            }
             value()
                 .shatlTypography(Typography.bodyRegular)
                 .foregroundStyle(Colors.typographySecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: showsBehaviorHelp ? .contain : .combine)
     }
 
     private var behaviorKeys: [AddTorrentQuickBehaviorLabel.Key] {

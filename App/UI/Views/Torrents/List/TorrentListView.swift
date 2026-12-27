@@ -142,7 +142,10 @@ struct TorrentListView: View {
                                     resolveSavedSpaceStatus: {
                                         await store.savedDownloadSpaceStatus(for: torrentID)
                                     },
-                                    usesCompactExpandedMetricsLayout: usesCompactExpandedMetricsLayout
+                                    // Only the open detailed row changes its icons at the width threshold.
+                                    usesCompactExpandedMetricsLayout: row.isExpanded && row.canExpand
+                                        && row.errorState == nil && row.metricsMode == .detailed
+                                        && usesCompactExpandedMetricsLayout
                                 )
                                 .equatable()
                             }
@@ -563,6 +566,8 @@ final class TorrentCardUpdates {
     func apply(_ next: TorrentRowState, animateProbe: @autoclosure () -> Bool = false) {
         let previousPhase = probePhase
         let phase = next.probePhase
+        // Compare the last live readings, not the older equal-width templates.
+        let detailsChanged = latest.expandedMetricGroups != next.expandedMetricGroups
         latest = next
         // Fail closed for new fields. Only explicitly routed changes can
         // bypass the root. Details appearing or disappearing still need layout.
@@ -620,7 +625,7 @@ final class TorrentCardUpdates {
         } else if previousPhase == .transferring && promoting && compact != nil && animateProbe() {
             schedule(.promote)
         }
-        applyMetrics(next)
+        applyMetrics(next, detailsChanged: detailsChanged)
     }
 
     private func cancelDelay() {
@@ -632,7 +637,7 @@ final class TorrentCardUpdates {
     func settleProbe() {
         guard delay != nil else { return }
         cancelDelay()
-        applyMetrics(latest)
+        applyMetrics(latest, detailsChanged: false)
     }
 
     private func schedule(_ phase: Delay) {
@@ -646,7 +651,7 @@ final class TorrentCardUpdates {
         }
     }
 
-    private func applyMetrics(_ next: TorrentRowState) {
+    private func applyMetrics(_ next: TorrentRowState, detailsChanged: Bool) {
         usesProbeSpeed = next.showsSpeedProbe || delay == .promote
 
         // Keep the plate stable for digit changes of equal width. Its cells
@@ -659,7 +664,7 @@ final class TorrentCardUpdates {
             transfer = .init(items: [speed])
         }
         let groups = next.expandedMetricGroups
-        readings.update(transfer, groups)
+        readings.update(transfer, detailsChanged ? groups : nil)
         #if DEBUG
         // The diagnostic modifier records actual item values with onChange.
         if next.enablesMetricAnimationDiagnostics {
@@ -669,38 +674,52 @@ final class TorrentCardUpdates {
         }
         #endif
         var plate = transfer
-        if let previous = compact, let transfer {
-            plate?.items = Self.templates(previous.items, transfer.items)
+        if let previous = compact, let transfer,
+           let items = Self.reusingTemplates(previous.items, transfer.items) {
+            plate?.items = items
         }
         compact = plate
+        guard detailsChanged else { return }
         var details = groups
         if let previous = expanded, var nextGroups = groups {
-            for index in nextGroups.dynamicGroups.indices where previous.dynamicGroups.indices.contains(index) {
+            for index in nextGroups.dynamicGroups.indices {
                 let group = nextGroups.dynamicGroups[index]
-                let old = previous.dynamicGroups[index]
-                if old.id == group.id {
-                    nextGroups.dynamicGroups[index].items = Self.templates(old.items, group.items)
+                if let old = Self.match(previous.dynamicGroups, id: group.id, at: index),
+                   let items = Self.reusingTemplates(old.items, group.items) {
+                    nextGroups.dynamicGroups[index].items = items
                 }
             }
-            nextGroups.sizeGroup.items = Self.templates(previous.sizeGroup.items, nextGroups.sizeGroup.items)
+            if let items = Self.reusingTemplates(previous.sizeGroup.items, nextGroups.sizeGroup.items) {
+                nextGroups.sizeGroup.items = items
+            }
             details = nextGroups
         }
         expanded = details
     }
 
-    // Do not replace an unchanged sibling's template when another cell
-    // changes width. Its displayed number may have advanced independently.
-    private static func templates(_ previous: [MetricItemPresentation],
-                                  _ next: [MetricItemPresentation]) -> [MetricItemPresentation] {
+    // Groups and cells usually stay in place. If a sibling came or went,
+    // follow the same ID as ForEach within this card's short metric arrays.
+    private static func match<T: Identifiable>(_ previous: [T], id: T.ID, at index: Int) -> T? {
+        if previous.indices.contains(index), previous[index].id == id { return previous[index] }
+        return previous.first { $0.id == id }
+    }
+
+    // A cell's live number may have advanced independently of its template.
+    // Return nil to leave the incoming array in place when no substitution is needed.
+    private static func reusingTemplates(_ previous: [MetricItemPresentation],
+                                         _ next: [MetricItemPresentation]) -> [MetricItemPresentation]? {
         var result = next
-        for index in next.indices where previous.indices.contains(index) {
-            let old = previous[index], new = next[index]
-            if old != new, old.usesAccentIcon == new.usesAccentIcon,
+        var changed = false
+        for index in next.indices {
+            let new = next[index]
+            if let old = match(previous, id: new.id, at: index),
+               old != new, old.usesAccentIcon == new.usesAccentIcon,
                old.widthAnimationSignature == new.widthAnimationSignature {
                 result[index] = old
+                changed = true
             }
         }
-        return result
+        return changed ? result : nil
     }
 }
 

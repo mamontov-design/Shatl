@@ -43,7 +43,8 @@
 
 For Pulsar, check [the current host isolation status](Docs/Development/TestingGuide.md)
 before using the standard commands below. Even test enumeration can launch
-the host. The shared scheme's Run action uses Debug and the regular profile.
+the host. The shared scheme's Run action uses Release and the regular profile.
+The Test action uses Debug.
 The offline harness self-test is `./Scripts/release-check.sh --hosted-probe-self-test`.
 
 For local pre-release verification, run `./Scripts/release-check.sh`. The

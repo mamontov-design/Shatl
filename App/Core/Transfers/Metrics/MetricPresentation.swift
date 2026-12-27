@@ -15,6 +15,7 @@ nonisolated struct MetricItemPresentation: Identifiable, Equatable, Sendable {
     var number: String?
     var unit: String?
     var usesAccentIcon: Bool
+    var iconLabel: String? = nil
     /// A count, Figma's `Type=Count`: the word after the number, "из" in
     /// "1 из 2", or "(все)" alone after it when everything is counted.
     var of: String? = nil
@@ -31,7 +32,7 @@ nonisolated struct MetricItemPresentation: Identifiable, Equatable, Sendable {
     /// round to the same number, especially in simplified mode.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.iconName == rhs.iconName && lhs.number == rhs.number
-            && lhs.unit == rhs.unit && lhs.usesAccentIcon == rhs.usesAccentIcon
+            && lhs.iconLabel == rhs.iconLabel && lhs.unit == rhs.unit && lhs.usesAccentIcon == rhs.usesAccentIcon
             && lhs.of == rhs.of && lhs.total == rhs.total && lhs.isPending == rhs.isPending
     }
 

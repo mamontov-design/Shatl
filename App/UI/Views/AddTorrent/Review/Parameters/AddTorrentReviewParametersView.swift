@@ -6,11 +6,8 @@ import SwiftUI
 /// The add window's parameter groups. The review owns the draft, focus and
 /// window actions; this view receives their values and bindings.
 struct AddTorrentReviewParametersView: View {
-    @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
     @Environment(\.shatlBehaviorHeading) private var behaviorHeading
     @State private var presentation = AddTorrentBehaviorPresentation()
-    @State private var showsBehaviorExplanation = false
-    @State private var behaviorHovered = false
 
     let localeOverride: LocaleOverride
     let displayedFolderName: String
@@ -54,21 +51,10 @@ struct AddTorrentReviewParametersView: View {
     private var behaviorHeader: some View {
         SettingsParameterHeader(localizedTitle: "settings.tab.behavior", color: behaviorHeading)
             .overlay(alignment: .trailing) {
-                Button { showsBehaviorExplanation = true } label: {
-                    BehaviorBadge(monochrome: monochrome, isHovered: behaviorHovered)
-                        .frame(width: 20, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { behaviorHovered = $0 }
-                .help(Text("add_torrent.behavior.help"))
-                .accessibilityLabel(Text("add_torrent.behavior.help"))
-                .shatlPopover(isPresented: $showsBehaviorExplanation) {
-                    AddTorrentBehaviorPopover(explanation: .overview)
-                }
-                .padding(.trailing, 12)
-                .padding(.top, 24)
-                .padding(.bottom, 2)
+                AddTorrentBehaviorHelpButton()
+                    .padding(.trailing, 12)
+                    .padding(.top, 24)
+                    .padding(.bottom, 2)
             }
     }
 
@@ -365,6 +351,32 @@ struct SaveFolderButtonsLayout: Layout {
         for (view, frame) in zip(subviews, [first, second]) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.midY),
                        anchor: .leading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
+struct AddTorrentBehaviorHelpButton: View {
+    var quickAdd = false
+    @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
+    @State private var showsBehaviorExplanation = false
+    @State private var behaviorHovered = false
+
+    var body: some View {
+        Button { showsBehaviorExplanation = true } label: {
+            BehaviorBadge(monochrome: monochrome, isHovered: behaviorHovered)
+                .frame(width: 20, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { behaviorHovered = $0 }
+        .help(Text("add_torrent.behavior.help"))
+        .accessibilityLabel(Text("add_torrent.behavior.help"))
+        .shatlPopover(isPresented: $showsBehaviorExplanation) {
+            if quickAdd {
+                InfoPopover(titleKey: "settings.tab.behavior", paragraphKeys: ["add_torrent.quick.behavior.description"])
+            } else {
+                AddTorrentBehaviorPopover(explanation: .overview)
+            }
         }
     }
 }

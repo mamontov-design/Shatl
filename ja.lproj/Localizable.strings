@@ -243,11 +243,11 @@
 
 "add_torrent.loading_metadata" = "ファイルリストを取得中…";
 "add_torrent.title" = "ダウンロードを追加";
-"add_torrent.title.several" = "複数のダウンロードを追加";
 "add_torrent.quick.title" = "ダウンロードを追加";
 "add_torrent.quick.folder" = "ダウンロード先：";
 "add_torrent.quick.torrents" = "トレント：";
 "add_torrent.quick.behavior" = "動作：";
+"add_torrent.quick.behavior.description" = "「ダウンロード」をクリックすると、「動作」で選択した設定が今回追加するすべてのトレントに適用されます。";
 "add_torrent.quick.configure" = "設定";
 "add_torrent.quick.busy" = "処理中…";
 "add_torrent.quick.remove_torrent.trash" = ".torrentファイルをゴミ箱に移動";

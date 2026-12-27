@@ -104,7 +104,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   known origin below the corresponding explanation.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
   its consumers are the Behavior introduction (scaled to 18 × 18 pt in an 18 × 14 pt slot),
-  the detailed review's Behavior header and the card's `TorrentBehaviorBadge` wrapper in
+  both add layouts through `AddTorrentBehaviorHelpButton` and the card's `TorrentBehaviorBadge` wrapper in
   `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
   diagnostics and popover lifetime. `SavedDownloadInfoPopover` also lives in
   that card file; its existing two-second refresh remains active only while open.
@@ -166,6 +166,15 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   the badge and the bar, while 2 → 3 updates just the percentage.
   Metric IDs are unique within a card, including the expanded groups.
   `MetricReadings` delivers equal-width numbers to the individual cells.
+  Match templates by group and cell ID when a neighbor appears or disappears.
+  A template can still carry an old digit while its cell shows a newer one.
+  Compare incoming details with the last live readings before revisiting the templates.
+  For the one expanded row, AppStore retains the latest prepared groups even
+  while the conductor holds delivery. Keep `ExpandedMetricInputs` in sync with
+  `TorrentPresentation.expandedMetricGroups`, including the settled peer title,
+  locale, precision and selected size. Apply the size placement flag separately.
+  Only pass the compact width flag to an expanded detailed card showing
+  its metrics. Crossing 480 pt must leave other card bodies idle.
   Keep width, icon and unit changes on the plate's resize path. Preserve
   the full row update for structural changes such as expansion or an error.
   `CardContextMenu` reads `TorrentCardCommandState` inside the modifier.
@@ -388,7 +397,8 @@ when shatlUsesSystemAccent is true, as well as in monochrome appearance.
 
 ### Debug list performance bench
 
-Run in Xcode and direct Debug launches use the live session by default.
+The shared scheme uses Release for Run and Debug for Test. Run in Xcode
+and direct Debug launches use the live session by default.
 For an isolated run, first select Debug as the scheme's Run configuration,
 then enable `SHATL_PERFORMANCE_BENCH=1`. Release ignores that variable and
 opens the live session. The isolated UI test runner retains its separate
@@ -1161,10 +1171,12 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   or VoiceOver. Restart at the first name for a new summary. Give unused
   lines to the cover, moving its contents smoothly without moving the
   buttons. Stack metric plates vertically if needed. Show only enabled
-  behavior options as full-width, read-only text. Keep the badge and
-  interactive controls in the detailed review. Quick Add (Figma 6027:25697)
+  behavior options as full-width, read-only text. Both layouts use the same
+  20 × 16 pt Behavior help button. Quick Add explains the settings applied
+  to the group on confirmation. Only detailed review offers individual edits.
+  The section has 8 pt vertical insets and 8 pt before the action group. Quick Add (Figma 6027:25697)
   uses plain folder, torrent and optional Behavior sections separated by
-  1 pt dividers at half opacity. Titles use bodyMedium with a localized
+  1 pt dividers at half opacity. Titles use bodySemibold with a localized
   colon. Values use bodyRegular and typographySecondary.
   Use the group's Quick Add labels for original removal, seeding and
   completed cards. Each label fits in two lines at 248 pt in
@@ -1854,11 +1866,11 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   waiting, resume after bootstrap, and never remove payload. Once the shorter
   list is committed, relinquish the timer task before publishing that list.
   This keeps the task alive for writer retirement and native partfile cleanup.
-  Pending cards skip
-  compact completion layout, use the behaviorStalled outline with trash.fill and
-  the removing caption, and cannot start/stop or be removed manually. Group
-  commands skip them. Persistence failures keep the card and restore ordinary
-  actions through the existing persistence notice. Tests inject the waiting clock.
+  Pending cards keep the ordinary height and show the behaviorStalled
+  outline, trash.fill and the removing caption. They cannot be started,
+  stopped or removed manually. Group commands skip them. Persistence failures
+  keep the card and restore ordinary actions through the existing persistence
+  notice. Tests inject the waiting clock.
 
 ## Session saves
 

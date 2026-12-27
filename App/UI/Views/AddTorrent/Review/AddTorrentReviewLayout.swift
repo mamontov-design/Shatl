@@ -6,7 +6,7 @@ import SwiftUI
 
 enum AddTorrentReviewLayout {
     static let quickAddWidth: CGFloat = 280
-    static let minimumWindowWidth: CGFloat = 800
+    static let minimumWindowWidth: CGFloat = 730
     static let minimumWindowHeight: CGFloat = 570
     static let minimumWindowSize = NSSize(width: minimumWindowWidth, height: minimumWindowHeight)
 
@@ -28,7 +28,7 @@ enum AddTorrentReviewLayout {
         )
     }
 
-    static let settingsColumnWidth: CGFloat = 380
+    static let settingsColumnWidth: CGFloat = 370
     /// The window's corners are rounder on macOS 26: the buttons and cards
     /// near them keep more room, so the two curves sit together.
     static var settingsColumnPadding: CGFloat {

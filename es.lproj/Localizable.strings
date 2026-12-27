@@ -249,11 +249,11 @@
 
 "add_torrent.loading_metadata" = "Obteniendo la lista de archivos…";
 "add_torrent.title" = "Añadir descarga";
-"add_torrent.title.several" = "Añadir varias descargas";
 "add_torrent.quick.title" = "Añadir descargas";
 "add_torrent.quick.folder" = "Descargar en:";
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.behavior" = "Comportamiento:";
+"add_torrent.quick.behavior.description" = "Al hacer clic en Descargar, estos ajustes de la sección Comportamiento se aplicarán a todos los torrents que estás añadiendo.";
 "add_torrent.quick.configure" = "Configurar";
 "add_torrent.quick.busy" = "Procesando…";
 "add_torrent.quick.remove_torrent.trash" = "Mover los archivos .torrent a la Papelera";

@@ -89,7 +89,7 @@ struct DesktopApplication: App {
         }
         .defaultWindowPlacement { content, _ in
             // The first frame belongs to the chosen presentation. In
-            // particular, don't order an 800 pt window and then shrink it.
+            // particular, don't order a 730 pt window and then shrink it.
             let minimum = content.sizeThatFits(.zero)
             if minimum.width == AddTorrentReviewLayout.quickAddWidth {
                 return WindowPlacement(.center, size: minimum)

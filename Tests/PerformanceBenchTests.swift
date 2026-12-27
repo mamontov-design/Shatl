@@ -400,6 +400,9 @@ final class PerformanceBenchTests: XCTestCase {
         bench.reset(population: .init(count: 5), scenario: .dynamic)
         let id = try XCTUnwrap(bench.store.torrentRowIDs.first)
         var initial = try XCTUnwrap(bench.store.torrentRowPresentationModel(for: id)?.state)
+        initial.status = .downloading
+        initial.statusTitle = "Downloading"
+        initial.isIdle = false
         initial.progressPercent = 1
         initial.progressBarStep = 2
         initial.canExpand = true
@@ -569,11 +572,11 @@ final class PerformanceBenchTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             if expected == [.menu] { try checkMenu(next, file: file, line: line) }
             let observed = events[id] ?? []
-            if movesBadge || expected == [.menu] {
-                for part in expected + allowed {
-                    XCTAssertLessThanOrEqual(observed.filter { $0 == part }.count, 1,
-                                             "\(name) repeated \(part): \(observed)", file: file, line: line)
-                }
+            // A navigation lookup can resolve separately from a status update.
+            // Every visible part should still be evaluated at most once.
+            for part in expected + allowed where part != .menu || expected == [.menu] || movesBadge {
+                XCTAssertLessThanOrEqual(observed.filter { $0 == part }.count, 1,
+                                         "\(name) repeated \(part): \(observed)", file: file, line: line)
             }
             if finishes {
                 XCTAssertEqual(observed.filter { $0 != .menu }.count, expected.count,
@@ -649,14 +652,60 @@ final class PerformanceBenchTests: XCTestCase {
             $0.compactTransferMetricSet?.items[1].number = "11"
             $0.compactTransferMetricSet?.items[1].numericValue = 11
         }
+        try await check("ETA unit", [.metric("eta", "11")], resize: true) {
+            $0.compactTransferMetricSet?.items[1].unit = "sec"
+        }
+        // The speed owns the divider/coloured cell next to the ETA. Its layout
+        // changes with the ETA's presence even though the speed stays at 3.
+        var eta = try XCTUnwrap(model.state.compactTransferMetricSet?.items.last)
+        try await check("ETA disappears", [.metric("download-speed", "3")], resize: true) {
+            $0.compactTransferMetricSet?.items.removeLast()
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        // Returning with a new value must update even a retained outgoing cell.
+        eta.number = "10"
+        eta.numericValue = 10
+        try await check("ETA returns", [.metric("download-speed", "3"), .metric("eta", "10")], resize: true) {
+            $0.compactTransferMetricSet?.items.append(eta)
+        }
+        try await check("first percent hidden", [.badge(nil)]) { $0.progressPercent = 0 }
+        try await check("first percent visible", [.badge("1%")]) { $0.progressPercent = 1 }
         try await check("1 → 2", [.badge("2%"), .bar(0.02)]) { $0.progressPercent = 2 }
         try await check("2 → 3", [.badge("3%")]) { $0.progressPercent = 3 }
         try await check("bar step only", [.bar(0.03)]) { $0.progressBarStep = 1 }
         XCTAssertEqual(activeLookup.requests, requestsBeforeTicks)
+        let transfer = model.state.compactTransferMetricSet
+        try await check("download stalls", [.badge("3%"), .status("Idle")]) {
+            $0.isIdle = true
+            $0.statusTitle = "Idle"
+            $0.compactTransferMetricSet = nil
+        }
+        try await check("stop stalled download", [.badge("3%"), .status("Stopped")], allowed: [.menu]) {
+            $0.isIdle = false
+            $0.status = .stopped
+            $0.statusTitle = "Stopped"
+        }
+        try await check("resume download", [.badge("3%"), .status("Downloading"),
+                                           .metric("download-speed", "3"), .metric("eta", "11")],
+                        allowed: [.menu], resize: true) {
+            $0.status = .downloading
+            $0.statusTitle = "Downloading"
+            $0.compactTransferMetricSet = transfer
+            $0.compactTransferMetricSet?.items[1].number = "11"
+            $0.compactTransferMetricSet?.items[1].numericValue = 11
+        }
         try await check("status text", [.status("New")]) { $0.statusTitle = "New" }
         try await check("title", [.title("New name")]) { $0.title = "New name" }
         try await check("selection", [.selection, .outline(true), .badge("3%")], allowed: [.header, .button(false), .title("New name")]) {
             $0.isSelected = true
+        }
+        for number in [1, 2, nil] as [Int?] {
+            try await check("selection number", [.header, .selection], allowed: [.button(false), .title("New name")]) {
+                $0.selectionNumber = number
+            }
+        }
+        try await check("deselect", [.header, .outline(false), .badge("3%")], allowed: [.button(false), .title("New name")]) {
+            $0.isSelected = false
         }
         try await check("speed level", [.metric("download-speed", "9")], resize: true) {
             $0.compactTransferMetricSet?.items[0].number = "9"
@@ -674,6 +723,9 @@ final class PerformanceBenchTests: XCTestCase {
         }
         try await check("behavior on", [.behavior], allowed: [.header, .button(false), .selection, .title("New name")]) {
             $0.behavior.items = [.init(kind: .sequential, source: .addition)]
+        }
+        try await check("another individual setting", [.behavior, .header], allowed: [.button(false), .title("New name")]) {
+            $0.behavior.items.append(.init(kind: .seeding, source: .contextMenu))
         }
         try await check("behavior off", [.header], allowed: [.button(false), .selection, .title("New name")]) {
             $0.behavior.items = []
@@ -708,6 +760,50 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertTrue(visible.contains(.metric("upload-speed", "5")))
         XCTAssertNil(events[other.id])
         try await check("upload speed", [.metric("upload-speed", "6")]) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "6"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 6
+        }
+
+        // First move a group whose live number advanced independently of
+        // its template. Repeat for a cell inside the peers group.
+        let connections = MetricGroupPresentation(id: "peers", title: "Seeds and peers", items: [
+            .init(id: "seeds", iconName: "arrow.up", number: "3", usesAccentIcon: false, numericValue: 3),
+            .init(id: "peers", iconName: "arrow.up.and.down", number: "4", usesAccentIcon: false, numericValue: 4)
+        ])
+        let amount = MetricGroupPresentation(id: "uploaded", title: "Uploaded", items: [
+            .init(id: "uploaded", number: "7", unit: "MB", usesAccentIcon: false, numericValue: 7)
+        ])
+        let upload = try XCTUnwrap(model.state.expandedMetricGroups?.dynamicGroups.first)
+        try await check("insert around speed", [.metric("seeds", "3"), .metric("peers", "4"),
+                                              .metric("uploaded", "7")], resize: true) {
+            $0.expandedMetricGroups?.dynamicGroups = [connections, upload, amount]
+        }
+        try await check("live peer and upload digits", [.metric("peers", "5"), .metric("uploaded", "8")]) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items[1].number = "5"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[1].numericValue = 5
+            $0.expandedMetricGroups?.dynamicGroups[2].items[0].number = "8"
+            $0.expandedMetricGroups?.dynamicGroups[2].items[0].numericValue = 8
+        }
+        try await check("seeds leave, peers stay", [], resize: true) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items.removeFirst()
+        }
+        try await check("peer group leaves, both uploads stay", []) {
+            $0.expandedMetricGroups?.dynamicGroups.removeFirst()
+        }
+        try await check("speed leaves, amount stays", []) {
+            $0.expandedMetricGroups?.dynamicGroups.removeFirst()
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        try await check("new width while moving", [.metric("upload-speed", "8"), .metric("uploaded", "10")],
+                        resize: true) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "10"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 10
+            $0.expandedMetricGroups?.dynamicGroups.insert(upload, at: 0)
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "8"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 8
+        }
+        try await check("remove amount", [.metric("upload-speed", "6")]) {
+            $0.expandedMetricGroups?.dynamicGroups.removeLast()
             $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "6"
             $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 6
         }
@@ -824,6 +920,34 @@ final class PerformanceBenchTests: XCTestCase {
         }
         XCTAssertEqual(try menuItems(for: id).prefix(2).map(\.isEnabled), [true, true])
 
+        // The error block replaces the bar and expands the row. Its recovery
+        // restores the same height without evaluating the adjacent card.
+        let finished = model.state
+        var failed = finished
+        failed.status = .error
+        failed.errorState = TorrentRowErrorState(ErrorCatalog.torrentActionError(
+            for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
+        ))
+        failed.statusTitle = try XCTUnwrap(failed.errorState?.title)
+        let regularHeight = try XCTUnwrap(frames[id]?.height)
+        for row in [failed, finished] {
+            events.removeAll()
+            model.update(state: row)
+            try await Task.sleep(for: .milliseconds(650))
+            host.layoutSubtreeIfNeeded()
+            let parts = events[id] ?? []
+            XCTAssertEqual(parts.filter { $0 == .card }.count, 1, "\(row.status): \(parts)")
+            XCTAssertNil(events[other.id])
+            let height = try XCTUnwrap(frames[id]?.height)
+            if row.errorState != nil {
+                XCTAssertTrue(parts.contains(.badge(row.statusTitle)))
+                XCTAssertGreaterThan(height, regularHeight)
+            } else {
+                XCTAssertTrue(parts.contains(.bar(1)) && parts.contains(.badge(nil)))
+                XCTAssertEqual(height, regularHeight, accuracy: 0.5)
+            }
+        }
+
         // Pending removal keeps the regular height and the individual settings badge.
         finishing.behavior.items = [.init(kind: .removal, source: .addition)]
         model.updateNumbers(finishing, animated: false)
@@ -840,6 +964,84 @@ final class PerformanceBenchTests: XCTestCase {
             $0.canRemoveWithFiles = false
         }
         try await check("pending removal unchanged", []) { _ in }
+    }
+
+    func testCompactWidthOnlyRebuildsExpandedDetailedCard() async throws {
+        var prefs = Preferences.defaultValue
+        prefs.metricsMode = .detailed
+        let records = (0..<40).map { index in
+            var record = makeTestRecord(
+                infoHash: "sample-\(index)", originalName: "Sample \(index)",
+                status: index == 0 ? .downloading : index.isMultiple(of: 2) ? .stopped : .completed,
+                progress: index.isMultiple(of: 2) ? 0.4 : 1
+            )
+            record.metrics.selectedBytes = 80_000_000
+            return record
+        }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()), preferences: prefs)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let id = records[0].id
+        var roots: [UUID] = []
+        var sizeIcons: [Bool] = []
+        let recorder = PerformanceBenchRecorder(metadata: [:], detailed: true)
+        let previous = PerformanceBenchRecorder.current
+        PerformanceBenchRecorder.current = recorder
+        recorder.onCardPart = { uid, part in
+            if part == .card { roots.append(uid) }
+        }
+        recorder.onExpandedSizeIcon = { uid, visible in
+            if uid == id { sizeIcons.append(visible) }
+        }
+
+        let host = NSHostingView(rootView: TorrentListView(searchText: "", bottomContentPadding: 8,
+            onRemoveSelected: {}).environmentObject(store))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 550),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.setFrameOrigin(NSPoint(x: (NSScreen.screens.map { $0.frame.maxX }.max() ?? 0) + 100, y: 0))
+        window.contentView = host
+        defer {
+            recorder.onCardPart = nil
+            recorder.onExpandedSizeIcon = nil
+            PerformanceBenchRecorder.current = previous
+            window.close()
+        }
+        func settle() async throws {
+            try await Task.sleep(for: .milliseconds(600))
+            host.layoutSubtreeIfNeeded()
+        }
+        func measure(_ action: () -> Void) async throws {
+            roots.removeAll()
+            sizeIcons.removeAll()
+            action()
+            try await settle()
+        }
+        func resize(_ width: CGFloat, icon: Bool? = nil, line: UInt = #line) async throws {
+            try await measure { window.setContentSize(NSSize(width: width, height: 550)) }
+            XCTAssertEqual(host.frame.width, width, accuracy: 0.5, line: line)
+            XCTAssertEqual(roots, icon == nil ? [] : [id], line: line)
+            XCTAssertEqual(sizeIcons, icon.map { [$0] } ?? [], line: line)
+        }
+
+        // AppKit may already have mounted the cards when attaching the host.
+        window.orderFrontRegardless()
+        try await settle()
+        XCTAssertEqual(Set(roots), Set(records.map(\.id)))
+        try await resize(440)
+        // Opening after a resize must pick up the latest width.
+        try await measure { store.toggleExpanded(for: id) }
+        XCTAssertEqual(roots, [id])
+        XCTAssertEqual(sizeIcons.last, false)
+        try await resize(460)
+        try await resize(560, icon: true)
+        try await resize(440, icon: false)
+        try await measure { store.preferences.metricsMode = .simplified }
+        XCTAssertEqual(sizeIcons.last, true)
+        try await resize(560)
+        try await resize(440)
     }
 
     func testProbeMetricDelayUsesLatestReadingAndCancelsSupersededChanges() async throws {

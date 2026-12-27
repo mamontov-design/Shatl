@@ -1243,6 +1243,9 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     /// cards whose inputs changed, not the whole list.
     private var torrentRowInputsByID: [UUID: TorrentRowInputs] = [:]
     private let expandedMetricSizePlacement = ExpandedMetricSizePlacement()
+    /// Only one card can be open. The latest prepared groups can be newer
+    /// than the published ones while the conductor holds a numeric update.
+    private var expandedMetrics: (key: ExpandedMetricInputs, groups: ExpandedMetricGroupsPresentation)?
     /// Positions in `torrents`, so lookups by ID do not scan the list.
     private var torrentIndexByID: [UUID: Int] = [:]
     #if DEBUG
@@ -1260,6 +1263,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
 
     private(set) var recordRowInputEvaluationCountForTesting = 0
     private(set) var recordRowStateBuildCountForTesting = 0
+    private(set) var expandedMetricBuildCountForTesting = 0
     #endif
 
     init(
@@ -1770,7 +1774,59 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         ].joined(separator: "|")
     }
 
-    private static func makeRowState(_ inputs: TorrentRowInputs) -> TorrentRowState {
+    /// The inputs consumed by TorrentPresentation.expandedMetricGroups.
+    /// Keep the raw values for rolling direction, but ignore hidden counters,
+    /// the peer title's timers and the size cell's placement.
+    private struct ExpandedMetricInputs: Equatable {
+        let id, attempt: UUID
+        let mode: MetricsPresentationMode
+        let locale: LocaleOverride
+        let seeds, peers: Int
+        let namesSeeds, namesPeers, namesOne: Bool
+        let uploadSpeed, uploaded: Int64
+        let size: Int64?
+
+        init(_ inputs: TorrentRowInputs) {
+            let record = inputs.record
+            let metrics = record.metrics
+            id = record.id
+            attempt = record.attemptID
+            mode = inputs.shared.metricsMode
+            locale = inputs.shared.localeOverride
+            let connected = record.status == .downloading || record.status == .seeding
+            seeds = connected ? max(0, metrics.seeds ?? 0) : 0
+            peers = connected ? max(0, metrics.peers ?? 0) : 0
+            let title = seeds > 0 || peers > 0 ? inputs.speedLevels?.peerGroupTitle : nil
+            namesSeeds = title?.namesSeeds ?? (seeds > 0)
+            namesPeers = title?.namesPeers ?? (peers > 0)
+            namesOne = title?.namesOne ?? false
+            uploadSpeed = connected ? max(0, metrics.uploadSpeedBytesPerSecond) : 0
+            uploaded = max(0, metrics.uploadedBytes)
+            let bytes = metrics.selectedBytes > 0 ? metrics.selectedBytes : metrics.totalBytes
+            size = record.isWaitingInDownloadQueue && bytes == 0 ? nil : bytes
+        }
+    }
+
+    private func makeExpandedRowState(_ inputs: TorrentRowInputs) -> TorrentRowState {
+        let key = ExpandedMetricInputs(inputs)
+        let reused = expandedMetrics?.key == key ? expandedMetrics?.groups : nil
+        let state = Self.makeRowState(inputs, reusing: reused)
+        if let groups = state.expandedMetricGroups {
+            if reused == nil {
+                expandedMetrics = (key, groups)
+                #if DEBUG
+                expandedMetricBuildCountForTesting += 1
+                #endif
+            }
+        } else {
+            expandedMetrics = nil
+        }
+        return state
+    }
+
+    private static func makeRowState(
+        _ inputs: TorrentRowInputs, reusing groups: ExpandedMetricGroupsPresentation? = nil
+    ) -> TorrentRowState {
         let record = inputs.record
         let shared = inputs.shared
         let errorState = TorrentRowErrorState(
@@ -1795,7 +1851,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
         } else { nil }
         var expandedMetricGroups = errorState == nil && inputs.isExpanded
-            ? TorrentPresentation.expandedMetricGroups(
+            ? groups ?? TorrentPresentation.expandedMetricGroups(
                 for: record,
                 mode: shared.metricsMode,
                 localeOverride: shared.localeOverride,
@@ -1948,6 +2004,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         if expandedMetricSizePlacement.torrentID != expandedTorrentID
             || expandedTorrentID.flatMap({ torrentRecord(for: $0) }) == nil {
             expandedMetricSizePlacement.reset()
+            expandedMetrics = nil
         }
         let sources = rowInputSources(pendingIDs: Set(pendingTorrentAdditions.map(\.id)))
         for record in records {
@@ -1972,7 +2029,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             let recorder = PerformanceBenchRecorder.current
             let start = recorder == nil ? 0 : ProcessInfo.processInfo.systemUptime
             #endif
-            let state = Self.makeRowState(inputs)
+            let state = inputs.isExpanded ? makeExpandedRowState(inputs) : Self.makeRowState(inputs)
             #if DEBUG
             if let recorder {
                 recorder.counts.built += 1

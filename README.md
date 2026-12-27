@@ -30,6 +30,15 @@ settings, and follow progress without unnecessary visual noise.
 
 - **Choose before downloading.** Open a `.torrent` file or magnet link, inspect
   its contents, select only the files you need, and choose where to save them.
+- **Add several torrents together.** In Pulsar (1.0.7), Quick Add shows the
+  destination, torrent names and enabled actions for compatible files opened
+  together. Choose Configure to review each download separately.
+- **Let shorter downloads finish sooner.** In Settings → Behavior, enable
+  automatic queue management and choose 1, 5, 10 or 15 simultaneous downloads.
+  Shatl checks waiting downloads and can pause a slower download to let a
+  faster one finish sooner. The paused download keeps its progress.
+- **Keep your place in the list.** Finished cards keep their height and show
+  a muted full progress bar. Expanded details stay open when a download finishes.
 - **See the right amount of detail.** Use simplified metrics for an at-a-glance
   view or switch to detailed values when precision matters. Settings → Display
   also lets you show total speeds in the Dock or menu bar, always in simplified
@@ -113,7 +122,8 @@ Before adding or reorganizing code, read the
 The [behavior guide](Docs/Development/BehaviorGuide.md) describes how the
 app saves sessions, checks download locations and removes files.
 Review the [test isolation notes](Docs/Development/TestingGuide.md) before
-running tests. The shared scheme runs Debug with the usual app profile.
+running tests. The shared scheme uses Release for Run with your regular
+profile and Debug for Test.
 Building the app does not require launching it or running the test host.
 The standalone sequential-download diagnostic has its own
 [recorded results and instructions](Scripts/Diagnostics/SequentialDownload/SequentialDownloadResults.md).

@@ -417,13 +417,13 @@ enum AddTorrentSummaryPresentation {
                 numericValue: Double(bytes)
             )
         case .unavailable:
-            // A word in the unit's grey: a dash would read as no room at all.
             item = MetricItemPresentation(
                 id: id,
-                iconName: nil,
+                iconName: "questionmark",
                 number: nil,
-                unit: L10n.string("add_torrent.review.summary.unavailable", localeOverride: localeOverride),
-                usesAccentIcon: false
+                unit: nil,
+                usesAccentIcon: false,
+                iconLabel: L10n.string("add_torrent.review.summary.unavailable", localeOverride: localeOverride)
             )
         }
 

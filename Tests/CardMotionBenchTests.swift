@@ -28,7 +28,7 @@ import XCTest
 ///     xcodebuild build-for-testing -project Shatl.xcodeproj -scheme Shatl \
 ///       -destination 'platform=macOS' -configuration Release \
 ///       -derivedDataPath <folder> ENABLE_TESTABILITY=YES \
-///       SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+///       SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG 'GCC_PREPROCESSOR_DEFINITIONS=$(inherited) DEBUG=1'
 ///     TEST_RUNNER_SHATL_BENCH=1 xcodebuild test-without-building \
 ///       -xctestrun <folder>/Build/Products/<name>.xctestrun \
 ///       -destination 'platform=macOS' \
@@ -117,7 +117,7 @@ final class CardMotionBenchTests: XCTestCase {
                 changes: [.badge]
             ),
             BenchStep(
-                "Время: 1 цифра, без тени (от 10 загрузок)",
+                "Время: 1 цифра, без тени (прежний уровень)",
                 base.with(\.simplification, .lighter).with(\.eta, 240),
                 base.with(\.simplification, .lighter).with(\.eta, 300),
                 changes: [.etaNumber]
@@ -142,7 +142,7 @@ final class CardMotionBenchTests: XCTestCase {
         var lines = [
             Self.row("Стоит: в начале", shown: "—", samples: stillFirst, still: nil),
             Self.row("Стоит: в конце", shown: "—", samples: stillLast, still: nil),
-            Self.row("Стоит без тени (от 10 загрузок)", shown: "—", samples: stillWithoutShadow, still: nil),
+            Self.row("Стоит без тени (прежний уровень)", shown: "—", samples: stillWithoutShadow, still: nil),
         ]
         lines += stepRows.map { Self.row($0.0.name, shown: $0.0.shown, samples: $0.1, still: still, window: $0.0.window) }
 
@@ -330,21 +330,22 @@ final class CardMotionBenchTests: XCTestCase {
     /// Many downloads at once in the real list, fed by the store the way
     /// the engine feeds it every second: the store's own rounding, speed
     /// levels and simplification levels apply. 1, 5, 15, 25 downloads, and
-    /// 9 against 10 and 24 against 25 to see each simplification level come
-    /// in. The speed chips under the list are not part of it.
+    /// 9 against 10 (historical threshold) and 24 against 25 (live threshold).
+    /// The speed chips under the list are not part of it.
     func testManyCardsInTheList() throws {
         let runs: [(count: Int, mode: MetricsPresentationMode)] = [
             (1, .simplified), (5, .simplified), (9, .simplified), (10, .simplified),
             (15, .simplified), (24, .simplified), (25, .simplified),
             (5, .detailed), (15, .detailed),
         ]
-        // Without a window: the store must put 9 and 24 downloads on the
-        // level below the one 10 and 25 bring, and the numbers must move.
-        for (count, level) in [(9, CardSimplificationLevel.full), (10, .lighter), (24, .lighter), (25, .lightest)] {
+        // Live cards skip the historical intermediate level. Even when the
+        // speed is folded at 25, the remaining time must still update.
+        for (count, level) in [(9, CardSimplificationLevel.full), (10, .full), (24, .full), (25, .lightest)] {
             let list = try ListBench(count: count, mode: .simplified, showsWindow: false)
             let result = list.measureSeconds(3, settling: 0)
             try? FileManager.default.removeItem(at: list.rootURL)
             XCTAssertEqual(result.level, "\(level)", "\(count) downloads")
+            XCTAssertEqual(list.visibleSpeedCount, count < 25 ? count : 0, "\(count) downloads")
             XCTAssertGreaterThan(result.changesPerSecond, 0, "\(count) downloads: the numbers must move")
         }
         guard try checkSteps([]) else { return }
@@ -355,13 +356,17 @@ final class CardMotionBenchTests: XCTestCase {
             addTeardownBlock { [rootURL = list.rootURL] in
                 try? FileManager.default.removeItem(at: rootURL)
             }
-            let result = list.measureSeconds(Self.realSecondCount)
+            // Let every offscreen row take a turn and any initial animation
+            // finish before measuring the idle list.
+            let result = list.measureSeconds(Self.realSecondCount,
+                                             settling: TimeInterval(TorrentRowUpdateConductor.backgroundSeconds) + 2)
             list.close()
             let perCard = result.instructions / Double(run.count)
             lines.append(
                 "| \(run.count) | \(run.mode == .simplified ? "упрощённый" : "подробный") | \(result.level) | "
                     + "\(Self.format(result.changesPerSecond, digits: 1)) | \(Self.format(result.instructions)) | "
-                    + "\(Self.format(perCard)) | \(Self.format(result.mainMilliseconds)) | "
+                    + "\(Self.format(perCard)) | \(Self.format(result.idleMilliseconds)) | "
+                    + "\(Self.format(result.activeMilliseconds)) | \(Self.format(result.mainMilliseconds)) | "
                     + "\(Self.format(result.mainMilliseconds / 10, digits: 1)) % |"
             )
         }
@@ -371,14 +376,15 @@ final class CardMotionBenchTests: XCTestCase {
             file: "card-motion-bench-list.md",
             lines: [],
             extra: """
-            Настоящий список (`TorrentListView`) с N загрузками на скорости; хранилище получает новые \
-            показания каждую секунду, как от движка. У каждой загрузки своя скорость (от 1,5 до 12 МБ/с) \
-            и своё колебание; время убывает, прогресс ползёт. \(Self.realSecondCount) секунд, в среднем за \
-            секунду, вычтен фон того же списка в покое. «Смен в секунду» — сколько чисел скорости и \
-            времени на всех карточках сменилось за секунду.
+            В списке (`TorrentListView`) хранилище получает новые показания каждую секунду. \
+            Числа обновляются по расписанию приложения. У каждой загрузки своя скорость (от 1,5 до 12 МБ/с). \
+            У первой видимой загрузки отсчёт начинается с 45 секунд. При 25 загрузках видны только значки \
+            скорости и оставшееся время. Для главного потока приведены медиана пяти секунд в покое \
+            и среднее за \(Self.realSecondCount) секунд с обновлениями. Из числа инструкций и доли ядра \
+            вычтен фон. Отрицательная разница означает, что нагрузка оказалась ниже измеренного фона.
 
-            | Загрузок | Режим | Упрощение карточек | Смен чисел в секунду | Инструкции, млн/с | На карточку, млн/с | Главный поток, мс/с | Доля ядра |
-            |---|---|---|---|---|---|---|---|
+            | Загрузок | Режим | Упрощение | Смен чисел в секунду | Инструкции, млн/с | На карточку, млн/с | Фон, мс/с | С обновлениями, мс/с | Разница, мс/с | Доля ядра |
+            |---|---|---|---|---|---|---|---|---|---|
             \(lines.joined(separator: "\n"))
             """,
             bench: nil
@@ -582,7 +588,10 @@ private struct BenchState: Equatable {
 
     var speedLevels: TransferSpeedLevels? {
         guard speedLevel != nil || peerTitle != nil else { return nil }
-        return TransferSpeedLevels(download: speedLevel, peerGroupTitle: peerTitle?.settled ?? PeerGroupTitle())
+        return TransferSpeedLevels(
+            download: speedLevel, peerGroupTitle: peerTitle?.settled ?? PeerGroupTitle(),
+            shownDownload: isFinished ? nil : ShownDownload(bytesPerSecond: speed, etaSeconds: eta)
+        )
     }
 
     var visibleParts: [Part: String] {
@@ -909,7 +918,7 @@ private final class BenchPhase: ObservableObject {
 }
 
 private struct BenchCardHost: View {
-    @ObservedObject var model: TorrentRowPresentationModel
+    let model: TorrentRowPresentationModel
     let phase: BenchPhase
 
     var body: some View {
@@ -920,19 +929,23 @@ private struct BenchCardHost: View {
     }
 
     private var card: some View {
-        TorrentCardView(
-            row: model.state,
-            resolvePrimaryLocation: { nil },
-            onSelect: { false },
-            onToggleExpanded: {},
-            onOpen: {},
-            onRevealInFinder: {},
-            onToggleRunningState: {},
-            onRedownload: {},
-            onChooseAnotherFolder: {},
-            onRemove: {},
-            onRemoveWithFiles: {}
-        )
+        TorrentRowPresentationObserver(model: model) { row, updates in
+            TorrentCardView(
+                row: row,
+                updates: updates,
+                resolvePrimaryLocation: { nil },
+                onSelect: { false },
+                onToggleExpanded: {},
+                onOpen: {},
+                onRevealInFinder: {},
+                onToggleRunningState: {},
+                onRedownload: {},
+                onChooseAnotherFolder: {},
+                onRemove: {},
+                onRemoveWithFiles: {}
+            )
+            .equatable()
+        }
     }
 }
 
@@ -964,7 +977,8 @@ private final class ListBench {
         var preferences = Preferences.defaultValue
         preferences.hasCompletedOnboarding = true
         preferences.metricsMode = mode
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, preferences: preferences,
+                                         spreadsCardNumbers: showsWindow)
         rootURL = bundle.rootURL
         store = bundle.store
 
@@ -1002,14 +1016,16 @@ private final class ListBench {
 
     struct Result {
         var instructions: Double
-        var mainMilliseconds: Double
+        var idleMilliseconds: Double
+        var activeMilliseconds: Double
+        var mainMilliseconds: Double { activeMilliseconds - idleMilliseconds }
         var changesPerSecond: Double
         var level: String
     }
 
     /// The list standing for a while, then `count` seconds of new numbers;
     /// the average second, less a second of the list standing.
-    func measureSeconds(_ count: Int, settling: TimeInterval = 3) -> Result {
+    func measureSeconds(_ count: Int, settling: TimeInterval) -> Result {
         feedNextSecond()
         RunLoop.current.run(until: Date().addingTimeInterval(settling))
         let still = (0..<5).map { _ in Self.measure(seconds: 1) {} }
@@ -1024,11 +1040,12 @@ private final class ListBench {
         let stillInstructions = still.map(\.instructions).sorted()[still.count / 2]
         let stillMain = still.map(\.main).sorted()[still.count / 2]
         let instructions = samples.map(\.instructions).reduce(0, +) / Double(count) - stillInstructions
-        let main = samples.map(\.main).reduce(0, +) / Double(count) - stillMain
+        let main = samples.map(\.main).reduce(0, +) / Double(count)
         let level = store.torrentRowPresentationModel(for: records[0].id).map { "\($0.state.simplification)" } ?? "?"
         return Result(
             instructions: instructions,
-            mainMilliseconds: main,
+            idleMilliseconds: stillMain,
+            activeMilliseconds: main,
             changesPerSecond: Double(changes) / Double(count),
             level: level
         )
@@ -1049,7 +1066,9 @@ private final class ListBench {
                 metrics: TorrentMetrics(
                     downloadSpeedBytesPerSecond: speed,
                     uploadSpeedBytesPerSecond: 256 * 1_024,
-                    etaSeconds: 2_400 + index * 97 - second,
+                    // The last input is the top row. A short countdown remains
+                    // measurable even with folded speeds and rounded minutes.
+                    etaSeconds: index == records.count - 1 ? 45 - second : 2_400 + index * 97 - second,
                     seeds: 40 + index,
                     peers: 12 + index,
                     uploadedBytes: 200_000_000,
@@ -1061,6 +1080,13 @@ private final class ListBench {
         }
         second += 1
         store.applySnapshotsForTesting(snapshots)
+    }
+
+    var visibleSpeedCount: Int {
+        records.count { record in
+            let row = store.torrentRowPresentationModel(for: record.id)?.state
+            return row?.compactTransferMetricSet?.items.contains { $0.id == "download-speed" && $0.number != nil } == true
+        }
     }
 
     /// The speed and time every card shows now.

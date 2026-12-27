@@ -290,9 +290,9 @@ final class AddTorrentReviewLayoutTests: XCTestCase {
     }
 
     func testWindowAndSplitLayoutMetricsMatchReviewDesign() {
-        XCTAssertEqual(AddTorrentReviewLayout.minimumWindowWidth, 800)
+        XCTAssertEqual(AddTorrentReviewLayout.minimumWindowWidth, 730)
         XCTAssertEqual(AddTorrentReviewLayout.minimumWindowHeight, 570)
-        XCTAssertEqual(AddTorrentReviewLayout.settingsColumnWidth, 380)
+        XCTAssertEqual(AddTorrentReviewLayout.settingsColumnWidth, 370)
         // macOS 26 rounds window corners more: the column keeps more room
         // there, and the summary card comes closer to the edges.
         if #available(macOS 27.0, *) {

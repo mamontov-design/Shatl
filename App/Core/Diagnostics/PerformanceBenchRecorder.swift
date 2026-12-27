@@ -17,6 +17,7 @@ final class PerformanceBenchRecorder {
     }
     var onExpandHoverTarget: ((UUID, @escaping (Bool) -> Void) -> Void)?
     var onCardPart: ((UUID, CardPart) -> Void)?
+    var onExpandedSizeIcon: ((UUID, Bool) -> Void)?
 
     static var current: PerformanceBenchRecorder?
     private static let signposts = OSSignposter(subsystem: "mamontov.design.shatl", category: "ListBench")

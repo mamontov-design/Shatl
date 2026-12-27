@@ -243,11 +243,11 @@
 
 "add_torrent.loading_metadata" = "正在获取文件列表…";
 "add_torrent.title" = "添加下载";
-"add_torrent.title.several" = "添加多个下载";
 "add_torrent.quick.title" = "添加下载";
 "add_torrent.quick.folder" = "下载到：";
 "add_torrent.quick.torrents" = "种子：";
 "add_torrent.quick.behavior" = "行为：";
+"add_torrent.quick.behavior.description" = "点按“下载”后，“设置”中“行为”部分的这些设置将应用于本次添加的所有种子。";
 "add_torrent.quick.configure" = "配置";
 "add_torrent.quick.busy" = "正在处理…";
 "add_torrent.quick.remove_torrent.trash" = "将 .torrent 文件移到废纸篓";

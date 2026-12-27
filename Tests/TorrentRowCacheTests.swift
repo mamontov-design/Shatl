@@ -801,6 +801,82 @@ final class TorrentRowCacheTests: XCTestCase {
         )
     }
 
+    func testExpandedMetricsReuseOnlyTheirOwnInputs() throws {
+        var record = makeTestRecord()
+        record.metrics = TorrentMetrics(downloadSpeedBytesPerSecond: 300_000, uploadSpeedBytesPerSecond: 100_000,
+            etaSeconds: 400, seeds: 2, peers: 1, uploadedBytes: 4_000_000, totalBytes: 90_000_000, selectedBytes: 60_000_000)
+        var preferences = Preferences.defaultValue
+        preferences.metricsMode = .detailed
+        preferences.localeOverride = .russian
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record], preferences: preferences)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+        let start = ContinuousClock.now
+        var sample = EngineTorrentSnapshot(id: record.id, status: .downloading, progress: record.progress,
+                                           metrics: record.metrics, errorState: nil)
+        store.applySnapshotsForTesting([sample], at: start)
+        store.expandedTorrentID = record.id
+        let initial = store.expandedMetricBuildCountForTesting
+        XCTAssertEqual(initial, 1)
+        sample.progress = 0.5
+        sample.metrics.downloadSpeedBytesPerSecond = 600_000
+        sample.metrics.etaSeconds = 100
+        sample.metrics.totalBytes += 1_000_000 // The selected size still wins.
+        store.applySnapshotsForTesting([sample], at: start + .seconds(1))
+        store.selectedTorrentID = record.id
+        XCTAssertEqual(row.state.progressPercent, 50)
+        XCTAssertEqual(store.expandedMetricBuildCountForTesting, initial)
+        assertCardsAreFresh(store, "compact and selection changes")
+
+        sample.metrics.peers = 0
+        store.applySnapshotsForTesting([sample], at: start + .seconds(2))
+        let oldTitle = try XCTUnwrap(row.state.expandedMetricGroups?.dynamicGroups.first?.title)
+        sample.progress = 0.6
+        store.applySnapshotsForTesting([sample], at: start + .seconds(8))
+        XCTAssertNotEqual(row.state.expandedMetricGroups?.dynamicGroups.first?.title, oldTitle)
+        assertCardsAreFresh(store, "same counts, newly settled peer title")
+        sample.metrics.selectedBytes = 0
+        store.applySnapshotsForTesting([sample], at: start + .seconds(9))
+        assertCardsAreFresh(store, "total size fallback")
+        store.preferences.localeOverride = .english
+        assertCardsAreFresh(store, "localized titles and units")
+        store.preferences.metricsMode = .simplified
+        assertCardsAreFresh(store, "new precision")
+        store.torrents[0].status = .stopped
+        assertCardsAreFresh(store, "connectivity groups hidden")
+        let stopped = store.expandedMetricBuildCountForTesting
+        store.torrents[0].metrics.uploadSpeedBytesPerSecond = 200_000
+        XCTAssertEqual(store.expandedMetricBuildCountForTesting, stopped)
+        store.expandedTorrentID = nil
+        store.expandedTorrentID = record.id
+        XCTAssertEqual(store.expandedMetricBuildCountForTesting, stopped + 1)
+        assertCardsAreFresh(store, "reopened")
+    }
+
+    func testExpandedMetricsReuseTheLatestPreparedValueWhileDeliveryIsHeld() throws {
+        let records = (0..<6).map { _ in makeTestRecord() }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records, spreadsCardNumbers: true)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+        store.expandedTorrentID = row.id
+        let conductor = store.rowUpdateConductor
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [row.id]) }
+        conductor.setScrollPhase(.holding)
+        var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: 0.5,
+            metrics: TorrentMetrics(uploadedBytes: 2_000_000, selectedBytes: 80_000_000), errorState: nil)
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(conductor.waitingCount, 1)
+        let builds = store.expandedMetricBuildCountForTesting
+        sample.progress = 0.6
+        store.applySnapshotsForTesting([sample])
+        XCTAssertEqual(store.expandedMetricBuildCountForTesting, builds)
+        store.selectedTorrentID = row.id
+        XCTAssertEqual(row.state.progressPercent, 60)
+        assertCardsAreFresh(store, "selection flushes pending numbers")
+    }
+
     func testExpandedSizeWaitsThreeSecondsAndOnlyRefreshesItsOwnRow() async throws {
         var record = makeTestRecord(status: .downloading)
         record.metrics = TorrentMetrics(seeds: 2, selectedBytes: 100)
@@ -822,6 +898,7 @@ final class TorrentRowCacheTests: XCTestCase {
         let observation = store.objectWillChange.sink { storePublications += 1 }
         defer { observation.cancel() }
         let builds = store.recordRowStateBuildCountForTesting
+        let metricBuilds = store.expandedMetricBuildCountForTesting
         // A repeated empty snapshot must not restart the hold or rebuild the row.
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(try XCTUnwrap(model.state.expandedMetricGroups).holdsSizeTrailing)
@@ -832,6 +909,7 @@ final class TorrentRowCacheTests: XCTestCase {
         }
         XCTAssertTrue(settled)
         XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds + 1)
+        XCTAssertEqual(store.expandedMetricBuildCountForTesting, metricBuilds)
         XCTAssertEqual(storePublications, 0, "A size-position update belongs only to its row")
         assertCardsAreFresh(store, "hold expired")
     }

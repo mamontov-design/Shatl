@@ -121,10 +121,19 @@ struct MetricItem: View {
             }
 
             if let iconName = item.iconName {
-                Image(systemName: iconName)
-                    .shatlTypography(Typography.metricIcon(iconName))
-                    .foregroundStyle(iconColor)
-                    .frame(height: MetricLayout.contentHeight, alignment: .center)
+                Group {
+                    if let label = item.iconLabel {
+                        Image(systemName: iconName)
+                            .font(.system(size: 14, weight: .medium))
+                            .accessibilityLabel(Text(verbatim: label))
+                            .help(Text(verbatim: label))
+                    } else {
+                        Image(systemName: iconName)
+                            .shatlTypography(Typography.metricIcon(iconName))
+                    }
+                }
+                .foregroundStyle(iconColor)
+                .frame(height: MetricLayout.contentHeight, alignment: .center)
             }
 
             if item.isPending {

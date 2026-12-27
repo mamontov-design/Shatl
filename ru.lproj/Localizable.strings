@@ -261,11 +261,11 @@
 
 "add_torrent.loading_metadata" = "Получение списка файлов…";
 "add_torrent.title" = "Добавление загрузки";
-"add_torrent.title.several" = "Добавление нескольких загрузок";
 "add_torrent.quick.title" = "Добавление загрузок";
 "add_torrent.quick.folder" = "Скачать в:";
 "add_torrent.quick.torrents" = "Торренты:";
 "add_torrent.quick.behavior" = "Поведение:";
+"add_torrent.quick.behavior.description" = "После нажатия кнопки «Скачать» эти настройки из раздела «Поведение» применятся ко всем добавляемым торрентам.";
 "add_torrent.quick.configure" = "Настроить";
 "add_torrent.quick.busy" = "Обработка…";
 "add_torrent.quick.remove_torrent.trash" = "Удалить .torrent‑файлы в Корзину";

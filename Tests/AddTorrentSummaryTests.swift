@@ -222,6 +222,33 @@ final class AddTorrentSummaryTests: XCTestCase {
         }
     }
 
+    func testSummaryFitsFourDigitCountsInEveryLanguageAtMinimumWindowWidth() {
+        let column = AddTorrentReviewLayout.minimumWindowWidth - AddTorrentReviewLayout.settingsColumnWidth
+        let padding = AddTorrentReviewLayout.summaryContentInset + AddTorrentReviewLayout.summaryMetricsPadding
+        let available = column - 2 * (16 + padding) // macOS 27 has the larger outer insets.
+        for language in LocaleOverride.allCases where language != .system {
+            for mode in MetricsPresentationMode.allCases {
+                for scale: CGFloat in [1, 2] {
+                    let profile = language.shatlTypographyProfile(backingScaleFactor: scale)
+                    for space in [AddTorrentFreeSpace.available(888_880_000_000), .unavailable] {
+                        let groups = AddTorrentSummaryPresentation.groups(
+                            selectedFileCount: 9998, totalFileCount: 9999, selectedBytes: 888_880_000_000,
+                            freeSpace: space, mode: mode, localeOverride: language
+                        )
+                        let view = AddTorrentSummaryMetrics(groups: groups)
+                            .fixedSize()
+                            .environment(\.locale, language.swiftUILocale)
+                            .environment(\.shatlTypographyProfile, profile)
+                        XCTAssertLessThanOrEqual(
+                            NSHostingView(rootView: view).fittingSize.width, available,
+                            "\(language) \(mode) @\(scale)x \(space)"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private func groups(
         selected: Int,
         total: Int,
@@ -385,7 +412,9 @@ final class AddTorrentSummaryTests: XCTestCase {
         let unavailable = try XCTUnwrap(groups(selected: 1, total: 2, freeSpace: .unavailable).trailing.items.first)
         XCTAssertFalse(unavailable.isPending)
         XCTAssertNil(unavailable.number)
-        XCTAssertEqual(unavailable.unit, "Недоступно")
+        XCTAssertNil(unavailable.unit)
+        XCTAssertEqual(unavailable.iconName, "questionmark")
+        XCTAssertEqual(unavailable.iconLabel, "Недоступно")
     }
 
     /// The width animates when a part comes, goes or changes length, as on
