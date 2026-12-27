@@ -217,6 +217,7 @@ struct TorrentCardView: View, Equatable {
     var cardBackgroundColorOverride: Color? = nil
     var cardOutlineColorOverride: Color? = nil
     var usesCompactExpandedMetricsLayout = false
+    var expandedMetricsWidth: ExpandedMetricsWidth? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
     @Observable
@@ -251,6 +252,7 @@ struct TorrentCardView: View, Equatable {
             && lhs.statusTitleWidth == rhs.statusTitleWidth
             && lhs.foldedDownloadSpeed === rhs.foldedDownloadSpeed
             && lhs.usesCompactExpandedMetricsLayout == rhs.usesCompactExpandedMetricsLayout
+            && lhs.expandedMetricsWidth === rhs.expandedMetricsWidth
     }
 
     // Previews render a constant row. In the list only layout comes from row.
@@ -755,10 +757,15 @@ struct TorrentCardView: View, Equatable {
         .animation(Motion.metricResize, value: compactTransferMetricAnimationKey)
     }
 
+    private var colorizesDownloadSpeed: Bool {
+        guard compactMetrics != nil, !usesProbeSpeed else { return false }
+        return updates?.colorizesDownloadSpeed ?? row.colorizesDownloadSpeed
+    }
+
     private var compactTransferMetricAnimationKey: CompactTransferMetricAnimationKey {
         CompactTransferMetricAnimationKey(
             widthSignature: compactMetrics?.items.metricWidthAnimationSignature,
-            colorizesDownloadSpeed: row.colorizesDownloadSpeed,
+            colorizesDownloadSpeed: colorizesDownloadSpeed,
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             foldsDownloadSpeed: compactMetrics != nil && foldsDownloadSpeed
         )
@@ -876,7 +883,7 @@ struct TorrentCardView: View, Equatable {
             SavedDownloadInfoPopover(
                 status: savedInfoStatus,
                 isSavedByChoice: row.isSavedByChoice,
-                metricsMode: row.metricsMode,
+                metricsMode: updates?.metricsMode ?? row.metricsMode,
                 localeOverride: row.localeOverride
             )
         }
@@ -895,7 +902,7 @@ struct TorrentCardView: View, Equatable {
     private func transferMetricSetView(_ metricSet: CompactTransferMetricSet) -> some View {
         MetricSet(
             items: metricSet.items,
-            colorizesDownloadSpeed: row.colorizesDownloadSpeed,
+            colorizesDownloadSpeed: colorizesDownloadSpeed,
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             showsShadows: showsMetricShadows,
             foldsDownloadSpeed: foldsDownloadSpeed,
@@ -982,8 +989,8 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var hidesExpandedMetricIcons: Bool {
-        row.metricsMode == .detailed
-            && usesCompactExpandedMetricsLayout
+        (updates?.metricsMode ?? row.metricsMode) == .detailed
+            && (expandedMetricsWidth?.isCompact ?? usesCompactExpandedMetricsLayout)
     }
 
     #if DEBUG

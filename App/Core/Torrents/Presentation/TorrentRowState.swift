@@ -74,6 +74,11 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
         }
     }
 
+    static func showsShortfall(_ error: TorrentErrorState) -> Bool {
+        error.kind == .notEnoughSpace && error.spaceCheck?.volumeName.isEmpty == false
+            && error.recoveryOptions != [.retryStop]
+    }
+
     private static func localizedMessage(
         for errorState: TorrentErrorState,
         saveFolderPath: String?,
@@ -84,7 +89,7 @@ nonisolated struct TorrentRowErrorState: Equatable, Sendable {
         switch errorState.kind {
         case .notEnoughSpace:
             // The disk and what it lacks; without them, the plain sentence.
-            if let check = errorState.spaceCheck, !check.volumeName.isEmpty {
+            if let check = errorState.spaceCheck, showsShortfall(errorState) {
                 L10n.format(
                     "torrent.error.not_enough_space.named_message",
                     localeOverride: localeOverride,

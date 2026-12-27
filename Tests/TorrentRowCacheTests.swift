@@ -390,10 +390,18 @@ final class TorrentRowCacheTests: XCTestCase {
         XCTAssertEqual(live.state.compactTransferMetricSet?.items.last?.number, ">1")
         tick(9, speed: 0, eta: nil)
         XCTAssertNil(live.state.compactTransferMetricSet)
+        let idle = live.state
+        store.preferences.colorizesDownloadSpeed = false
+        store.preferences.metricsMode = .simplified
+        XCTAssertEqual(live.state, idle)
         tick(10, speed: 600_000, eta: 120)
         XCTAssertNil(live.state.compactTransferMetricSet)
         tick(13, speed: 600_000, eta: 60)
+        XCTAssertFalse(live.state.colorizesDownloadSpeed)
+        XCTAssertEqual(live.state.metricsMode, .simplified)
         XCTAssertEqual(live.state.compactTransferMetricSet?.items.last?.number, "1")
+        XCTAssertEqual(live.foldedDownloadSpeed.formattedSpeed, "550 KB/s")
+        store.preferences.metricsMode = .detailed
         XCTAssertEqual(live.foldedDownloadSpeed.formattedSpeed, "600 KB/s")
     }
 
@@ -726,13 +734,81 @@ final class TorrentRowCacheTests: XCTestCase {
         XCTAssertEqual(store.recordRowStateBuildCountForTesting - buildsBefore, 4)
     }
 
-    func testSharedSettingRebuildsEveryCard() {
-        let (store, _) = makeStore(count: 1_000)
-        let buildsBefore = store.recordRowStateBuildCountForTesting
+    func testMetricPreferencesRebuildOnlyOneDownloadAmong999StoppedCards() throws {
+        let (store, id) = makeStore(count: 1_000)
+        store.preferences.localeOverride = .english
+        var sample = downloadingSnapshot(id: id, tick: 1)
+        sample.metrics.downloadSpeedBytesPerSecond = 3_500_000
+        store.applySnapshotsForTesting([sample])
+        let active = try XCTUnwrap(store.torrentRowPresentationModel(for: id))
+        let stopped = try XCTUnwrap(store.torrentRowPresentationModel(for: store.torrents[500].id))
+        let original = stopped.state
+        let builds = store.recordRowStateBuildCountForTesting
+        XCTAssertEqual(active.state.compactTransferMetricSet?.items.first?.number, "3")
 
-        store.preferences.metricsMode = store.preferences.metricsMode == .simplified ? .detailed : .simplified
+        store.preferences.colorizesDownloadSpeed = false
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, 1)
+        XCTAssertFalse(active.state.colorizesDownloadSpeed)
+        store.preferences.metricsMode = .detailed
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, 2)
+        XCTAssertEqual(active.state.compactTransferMetricSet?.items.first?.number, "3.5")
+        store.preferences.colorizesDownloadSpeed = true
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, 3)
+        XCTAssertEqual(active.state, store.rowState(for: id))
+        XCTAssertEqual(stopped.state, original)
+        XCTAssertEqual(stopped.state, store.rowState(for: stopped.id))
 
-        XCTAssertEqual(store.recordRowStateBuildCountForTesting - buildsBefore, 1_000)
+        store.torrents[500].status = .downloading
+        sample.id = stopped.id
+        store.applySnapshotsForTesting([sample])
+        XCTAssertTrue(stopped.state.colorizesDownloadSpeed)
+        XCTAssertEqual(stopped.state.compactTransferMetricSet?.items.first?.number, "3.5")
+        XCTAssertEqual(stopped.state, store.rowState(for: stopped.id))
+    }
+
+    func testMetricPreferencesSkip1000FinishedCardsUntilOneSeedingCardExpands() throws {
+        var records = (0..<1_000).map { _ in makeTestRecord(status: .completed, progress: 1) }
+        records[0].status = .seeding
+        records[0].metrics.uploadSpeedBytesPerSecond = 3_500_000
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: records)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let seeding = try XCTUnwrap(store.torrentRowPresentationModel(for: records[0].id))
+        let builds = store.recordRowStateBuildCountForTesting
+        store.preferences.metricsMode = .detailed
+        store.preferences.colorizesDownloadSpeed = false
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds)
+
+        store.expandedTorrentID = seeding.id
+        let detailed = try XCTUnwrap(seeding.state.expandedMetricGroups)
+        XCTAssertEqual(seeding.state.metricsMode, .detailed)
+        let expandedBuilds = store.recordRowStateBuildCountForTesting
+        store.preferences.colorizesDownloadSpeed = true
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, expandedBuilds)
+        store.preferences.metricsMode = .simplified
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - expandedBuilds, 1)
+        XCTAssertNotEqual(try XCTUnwrap(seeding.state.expandedMetricGroups), detailed)
+        XCTAssertEqual(seeding.state, store.rowState(for: seeding.id))
+    }
+
+    func testFoldedSpeedUsesNewPreferencesDuringABriefDropToZero() throws {
+        let (store, model, initial) = try foldedSpeedFixture()
+        var sample = initial
+        sample.metrics.downloadSpeedBytesPerSecond = 3_500_000
+        store.applySnapshotsForTesting([sample])
+        sample.metrics.downloadSpeedBytesPerSecond = 0
+        sample.metrics.etaSeconds = nil
+        store.applySnapshotsForTesting([sample])
+        store.preferences.colorizesDownloadSpeed = false
+        store.preferences.metricsMode = .simplified
+        let item = try XCTUnwrap(model.state.compactTransferMetricSet?.items.first)
+        XCTAssertNil(item.number)
+        XCTAssertEqual(model.foldedDownloadSpeed.displayItem(item, isFolded: false).number, "3")
+        store.preferences.colorizesDownloadSpeed = true
+        store.preferences.metricsMode = .detailed
+        XCTAssertTrue(model.state.colorizesDownloadSpeed)
+        XCTAssertEqual(model.foldedDownloadSpeed.displayItem(item, isFolded: false).number, "3.5")
+        XCTAssertEqual(model.state, store.rowState(for: model.id))
     }
 
     /// Guards the cache: after every kind of change each card equals a card

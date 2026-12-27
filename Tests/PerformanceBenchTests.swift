@@ -642,6 +642,16 @@ final class PerformanceBenchTests: XCTestCase {
         try await check("restore individual commands", [.menu]) { $0 = initial }
         try await check("hide expand button", []) { $0.canExpand = false }
         try await check("restore expand button", [.button(false)]) { $0.canExpand = true }
+        try await check("speed palette only", [.metric("download-speed", "2")], resize: true) {
+            $0.colorizesDownloadSpeed.toggle()
+        }
+        try await check("restore palette", [.metric("download-speed", "2")], resize: true) {
+            $0.colorizesDownloadSpeed.toggle()
+        }
+        try await check("precision with identical digits", []) {
+            $0.metricsMode = $0.metricsMode == .detailed ? .simplified : .detailed
+        }
+        try await check("restore precision with identical digits", []) { $0.metricsMode = initial.metricsMode }
         let requestsBeforeTicks = activeLookup.requests
         try await check("same display", []) { $0.compactTransferMetricSet?.items[0].numericValue = 2.01 }
         try await check("speed", [.metric("download-speed", "3")]) {
@@ -966,8 +976,10 @@ final class PerformanceBenchTests: XCTestCase {
         try await check("pending removal unchanged", []) { _ in }
     }
 
-    func testCompactWidthOnlyRebuildsExpandedDetailedCard() async throws {
+    func testListMetricPreferencesAndWidthOnlyRefreshDependentParts() async throws {
         var prefs = Preferences.defaultValue
+        prefs.localeOverride = .english
+        prefs.colorizesDownloadSpeed = true
         prefs.metricsMode = .detailed
         let records = (0..<40).map { index in
             var record = makeTestRecord(
@@ -976,6 +988,12 @@ final class PerformanceBenchTests: XCTestCase {
                 progress: index.isMultiple(of: 2) ? 0.4 : 1
             )
             record.metrics.selectedBytes = 80_000_000
+            if index == 0 {
+                record.metrics.downloadSpeedBytesPerSecond = 4_500_000
+                record.metrics.etaSeconds = 360
+                record.metrics.uploadSpeedBytesPerSecond = 2_500_000
+                record.metrics.seeds = 3
+            }
             return record
         }
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: Array(records.reversed()), preferences: prefs)
@@ -984,11 +1002,19 @@ final class PerformanceBenchTests: XCTestCase {
         let id = records[0].id
         var roots: [UUID] = []
         var sizeIcons: [Bool] = []
+        var parts: [PerformanceBenchRecorder.CardPart] = []
+        var touched: Set<UUID> = []
+        var speedStyle: (palette: Bool, icon: Bool)?
         let recorder = PerformanceBenchRecorder(metadata: [:], detailed: true)
         let previous = PerformanceBenchRecorder.current
         PerformanceBenchRecorder.current = recorder
         recorder.onCardPart = { uid, part in
+            touched.insert(uid)
+            if uid == id { parts.append(part) }
             if part == .card { roots.append(uid) }
+        }
+        recorder.onDownloadSpeedStyle = { uid, palette, icon in
+            if uid == id { speedStyle = (palette, icon) }
         }
         recorder.onExpandedSizeIcon = { uid, visible in
             if uid == id { sizeIcons.append(visible) }
@@ -1006,6 +1032,7 @@ final class PerformanceBenchTests: XCTestCase {
         defer {
             recorder.onCardPart = nil
             recorder.onExpandedSizeIcon = nil
+            recorder.onDownloadSpeedStyle = nil
             PerformanceBenchRecorder.current = previous
             window.close()
         }
@@ -1016,32 +1043,83 @@ final class PerformanceBenchTests: XCTestCase {
         func measure(_ action: () -> Void) async throws {
             roots.removeAll()
             sizeIcons.removeAll()
+            touched.removeAll()
+            parts.removeAll()
+            speedStyle = nil
+            recorder.counts = .init()
             action()
             try await settle()
         }
-        func resize(_ width: CGFloat, icon: Bool? = nil, line: UInt = #line) async throws {
+        func resize(_ cardWidth: CGFloat, icon: Bool? = nil, line: UInt = #line) async throws {
+            let width = cardWidth + BottomChipLayout.cardGap * 2
             try await measure { window.setContentSize(NSSize(width: width, height: 550)) }
             XCTAssertEqual(host.frame.width, width, accuracy: 0.5, line: line)
-            XCTAssertEqual(roots, icon == nil ? [] : [id], line: line)
+            XCTAssertTrue(roots.isEmpty, line: line)
             XCTAssertEqual(sizeIcons, icon.map { [$0] } ?? [], line: line)
+            XCTAssertTrue(touched.isSubset(of: [id]), line: line)
+            XCTAssertNil(speedStyle, line: line)
+        }
+        func checkSettings(_ name: String, line: UInt = #line) {
+            let counts = recorder.counts
+            XCTAssertEqual(counts.built, 1, name, line: line)
+            XCTAssertEqual(counts.published, 1, name, line: line)
+            XCTAssertEqual(counts.cards, 0, name, line: line)
+            XCTAssertEqual(touched, [id], name, line: line)
+            for part in parts {
+                guard case .metric = part else { return XCTFail("Unexpected update \(part)", line: line) }
+            }
+        }
+        func checkPrecision(download: String, upload: String, icon: Bool, line: UInt = #line) {
+            checkSettings("precision", line: line)
+            // On a narrow card, size changes its icon. Peers and ETA stay put.
+            XCTAssertEqual(parts.count, 3, line: line)
+            XCTAssertTrue(parts.contains(.metric("download-speed", download)), line: line)
+            XCTAssertTrue(parts.contains(.metric("upload-speed", upload)), line: line)
+            XCTAssertTrue(parts.contains(.metric("size", "80")), line: line)
+            XCTAssertEqual(sizeIcons, [icon], line: line)
         }
 
         // AppKit may already have mounted the cards when attaching the host.
         window.orderFrontRegardless()
         try await settle()
         XCTAssertEqual(Set(roots), Set(records.map(\.id)))
+        XCTAssertEqual(speedStyle?.palette, true)
+        // On a cold host the first parent invalidation can re-evaluate cards
+        // even without a model change. Warm that path before measuring.
+        try await measure { store.objectWillChange.send() }
+        XCTAssertEqual(recorder.counts.published, 0)
+        try await measure { store.objectWillChange.send() }
+        XCTAssertTrue(roots.isEmpty)
         try await resize(440)
         // Opening after a resize must pick up the latest width.
         try await measure { store.toggleExpanded(for: id) }
         XCTAssertEqual(roots, [id])
         XCTAssertEqual(sizeIcons.last, false)
-        try await resize(460)
-        try await resize(560, icon: true)
-        try await resize(440, icon: false)
+        try await resize(479)
+        try await resize(480, icon: true)
+        try await resize(481)
+        try await resize(479, icon: false)
+        try await measure { store.preferences.colorizesDownloadSpeed = false }
+        checkSettings("colors")
+        XCTAssertEqual(speedStyle?.palette, false)
+        XCTAssertEqual(parts, [.metric("download-speed", "4.5")])
+        XCTAssertTrue(sizeIcons.isEmpty)
         try await measure { store.preferences.metricsMode = .simplified }
-        XCTAssertEqual(sizeIcons.last, true)
+        checkPrecision(download: "4", upload: "2", icon: true)
         try await resize(560)
         try await resize(440)
+        try await measure { store.preferences.metricsMode = .detailed }
+        checkPrecision(download: "4.5", upload: "2.5", icon: false)
+        try await measure { store.preferences.colorizesDownloadSpeed = true }
+        checkSettings("colors restored")
+        XCTAssertEqual(speedStyle?.palette, true)
+        try await measure { store.preferences.setUsesMonochromeAppearance(true) }
+        XCTAssertEqual(speedStyle?.palette, false)
+        XCTAssertEqual(speedStyle?.icon, false)
+        try await measure { store.preferences.colorizesDownloadSpeed = true }
+        checkSettings("monochrome icon")
+        XCTAssertEqual(speedStyle?.palette, false)
+        XCTAssertEqual(speedStyle?.icon, true)
     }
 
     func testProbeMetricDelayUsesLatestReadingAndCancelsSupersededChanges() async throws {

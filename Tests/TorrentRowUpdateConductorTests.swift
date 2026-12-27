@@ -51,6 +51,62 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
     }
 
     #if DEBUG
+    func testMetricPreferencesFlushOnlyAffectedRowsWhileScrolling() throws {
+        var preferences = Preferences.defaultValue
+        preferences.metricsMode = .simplified
+        preferences.colorizesDownloadSpeed = false
+        let checking = makeTestRecord(status: .checking)
+        let downloads = (0..<5).map { _ in makeTestRecord() }
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: downloads + [checking],
+                                         preferences: preferences, spreadsCardNumbers: true)
+        removeAfterTheTest(bundle)
+        let store = bundle.store
+        let row = try XCTUnwrap(store.torrentRowPresentationModel(for: downloads[0].id))
+        let neighbor = try XCTUnwrap(store.torrentRowPresentationModel(for: checking.id))
+        let conductor = store.rowUpdateConductor
+        conductor.useViewport { _ in TorrentListVisibleRows(visible: [row.id, neighbor.id]) }
+        conductor.setScrollPhase(.holding)
+        var updates: [Int] = []
+        let observation = row.$state.dropFirst().sink { updates.append($0.progressPercent) }
+        defer { observation.cancel() }
+
+        var sample = EngineTorrentSnapshot(id: row.id, status: .downloading, progress: 0.5,
+            metrics: TorrentMetrics(downloadSpeedBytesPerSecond: 800_000, etaSeconds: 55 * 60), errorState: nil)
+        store.applySnapshotsForTesting([sample, .init(id: checking.id, status: .checking, progress: 0.7,
+            metrics: checking.metrics, errorState: nil)], at: clock.start)
+        XCTAssertEqual(conductor.waitingCount, 2)
+        store.preferences.metricsMode = .detailed
+        XCTAssertEqual(updates, [50])
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first { $0.id == "eta" }?.number, "55")
+        XCTAssertEqual(neighbor.state.progress, checking.progress)
+        XCTAssertEqual(conductor.waitingCount, 1)
+
+        // One zero-speed sample still shows the last speed and accepts its new appearance.
+        sample.progress = 0.6
+        sample.metrics.downloadSpeedBytesPerSecond = 900_000
+        store.applySnapshotsForTesting([sample], at: clock.start + .seconds(1))
+        sample.metrics.downloadSpeedBytesPerSecond = 0
+        sample.metrics.etaSeconds = nil
+        store.applySnapshotsForTesting([sample], at: clock.start + .seconds(2))
+        XCTAssertEqual(conductor.waitingCount, 2)
+        store.preferences.colorizesDownloadSpeed = true
+        XCTAssertEqual(updates, [50, 60])
+        XCTAssertTrue(row.state.colorizesDownloadSpeed)
+        XCTAssertEqual(row.state.compactTransferMetricSet?.items.first?.numericValue, 900_000)
+        XCTAssertEqual(neighbor.state.progress, checking.progress)
+        store.preferences.colorizesDownloadSpeed = false
+        store.preferences.metricsMode = .simplified
+        XCTAssertFalse(row.state.colorizesDownloadSpeed)
+        XCTAssertEqual(row.state.metricsMode, .simplified)
+        XCTAssertEqual(conductor.waitingCount, 1)
+
+        conductor.setScrollPhase(.idle)
+        conductor.publishDue()
+        XCTAssertEqual(neighbor.state.progress, 0.7)
+        XCTAssertEqual(updates, [50, 60, 60, 60], "A beat must not replay an old preference or reading")
+        XCTAssertEqual(conductor.waitingCount, 0)
+    }
+
     func testLivePolicyTracksChangingPopulationDuringTheSameGesture() throws {
         let active = (0..<26).map { _ in makeTestRecord(status: .downloading) }
         let completed = (0..<25).map { makeTestRecord(status: $0 == 0 ? .seeding : .completed, progress: 1) }

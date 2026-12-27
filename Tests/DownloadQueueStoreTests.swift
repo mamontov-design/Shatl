@@ -2872,6 +2872,15 @@ extension DownloadQueueStoreTests {
         XCTAssertFalse(shown.foldsDownloadSpeed)
         XCTAssertNil(store.rowState(for: records[6].id)?.compactTransferMetricSet)
 
+        let model = try XCTUnwrap(store.torrentRowPresentationModel(for: candidate.id))
+        let before = model.state
+        store.preferences.colorizesDownloadSpeed.toggle()
+        XCTAssertEqual(model.state, before)
+        store.preferences.metricsMode = .detailed
+        XCTAssertNotEqual(model.state.compactTransferMetricSet, before.compactTransferMetricSet)
+        XCTAssertNil(model.state.compactTransferMetricSet?.items.first?.iconName)
+        XCTAssertEqual(model.state, try row())
+
         store.applySnapshotsForTesting([snapshot(speed: 65_536, eta: nil)])
         XCTAssertEqual(try row().compactTransferMetricSet?.items.map(\.id), ["download-speed"])
         store.applySnapshotsForTesting([snapshot(speed: 0, eta: nil)])

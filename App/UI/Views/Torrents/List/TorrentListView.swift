@@ -4,6 +4,12 @@
 import AppKit
 import SwiftUI
 
+/// Only the detailed metrics section observes this window's width threshold.
+@Observable
+final class ExpandedMetricsWidth {
+    var isCompact = false
+}
+
 struct TorrentListView: View {
     @EnvironmentObject private var store: AppStore
     let searchText: String
@@ -12,7 +18,7 @@ struct TorrentListView: View {
     let onRemoveSelected: () -> Void
 
     private nonisolated static let horizontalContentPadding = BottomChipLayout.cardGap
-    @State private var usesCompactExpandedMetricsLayout = false
+    @State private var expandedMetricsWidth = ExpandedMetricsWidth()
     @FocusState private var isListFocused: Bool
     /// Moves the list with a card and after cards that leave; see the type.
     @State private var scrollDriver = TorrentListScrollDriver()
@@ -142,10 +148,7 @@ struct TorrentListView: View {
                                     resolveSavedSpaceStatus: {
                                         await store.savedDownloadSpaceStatus(for: torrentID)
                                     },
-                                    // Only the open detailed row changes its icons at the width threshold.
-                                    usesCompactExpandedMetricsLayout: row.isExpanded && row.canExpand
-                                        && row.errorState == nil && row.metricsMode == .detailed
-                                        && usesCompactExpandedMetricsLayout
+                                    expandedMetricsWidth: expandedMetricsWidth
                                 )
                                 .equatable()
                             }
@@ -263,7 +266,7 @@ struct TorrentListView: View {
                 let cardWidth = max(0, proxy.size.width - Self.horizontalContentPadding * 2)
                 return cardWidth < TorrentCardLayout.compactExpandedMetricsWidth
             } action: { newValue in
-                usesCompactExpandedMetricsLayout = newValue
+                expandedMetricsWidth.isCompact = newValue
             }
             .background {
                 Color.clear
@@ -529,6 +532,8 @@ final class TorrentCardUpdates {
     private(set) var rollsDigits: Bool
     private(set) var probePhase: TorrentRowState.ProbePhase
     private(set) var usesProbeSpeed: Bool
+    private(set) var metricsMode: MetricsPresentationMode
+    private(set) var colorizesDownloadSpeed: Bool
     private enum Delay { case reveal, promote }
     @ObservationIgnored private var delay: Delay?
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -556,6 +561,8 @@ final class TorrentCardUpdates {
         rollsDigits = row.rollsDigits
         probePhase = row.probePhase
         usesProbeSpeed = row.showsSpeedProbe
+        metricsMode = row.metricsMode
+        colorizesDownloadSpeed = row.colorizesDownloadSpeed
         compact = row.compactTransferMetricSet
         expanded = row.expandedMetricGroups
         // Construction can run under the parent's Observation tracking.
@@ -588,6 +595,8 @@ final class TorrentCardUpdates {
         projected.progressBarStep = next.progressBarStep
         projected.simplification = next.simplification
         projected.showsSpeedProbe = next.showsSpeedProbe
+        projected.metricsMode = next.metricsMode
+        projected.colorizesDownloadSpeed = next.colorizesDownloadSpeed
         projected.compactTransferMetricSet = next.compactTransferMetricSet
         projected.expandedMetricGroups = next.expandedMetricGroups
         if projected != next
@@ -610,6 +619,8 @@ final class TorrentCardUpdates {
         simplification = next.simplification
         rollsDigits = next.rollsDigits
         probePhase = phase
+        metricsMode = next.metricsMode
+        colorizesDownloadSpeed = next.colorizesDownloadSpeed
 
         // Only the two edges below may ask the viewport for visibility. New digits
         // never restart the delay. A winner keeps reading the live download cell.

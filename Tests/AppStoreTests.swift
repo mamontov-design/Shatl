@@ -2299,18 +2299,58 @@ final class AppStoreTests: XCTestCase {
     }
 
     func testSpeedColorPreferenceInvalidatesRowWithoutChangingMetrics() throws {
-        let record = makeTestRecord(status: .downloading, progress: 0.5)
+        var record = makeTestRecord(status: .downloading, progress: 0.5)
+        record.metrics.downloadSpeedBytesPerSecond = 3_500_000
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
-        let before = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id))
+        let before = row.state
+        XCTAssertEqual(before.compactTransferMetricSet?.items.first?.iconName, "figure.run")
         bundle.store.preferences.colorizesDownloadSpeed = false
-        let after = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        let after = row.state
         XCTAssertTrue(before.colorizesDownloadSpeed)
         XCTAssertFalse(after.colorizesDownloadSpeed)
         XCTAssertNotEqual(before, after)
         XCTAssertEqual(before.compactTransferMetricSet, after.compactTransferMetricSet)
         bundle.store.preferences.colorizesDownloadSpeed = true
-        XCTAssertEqual(bundle.store.rowState(for: record.id), before)
+        XCTAssertEqual(row.state, before)
+
+        bundle.store.preferences.setUsesMonochromeAppearance(true)
+        XCTAssertTrue(row.state.usesMonochromeAppearance)
+        XCTAssertFalse(row.state.colorizesDownloadSpeed)
+        bundle.store.preferences.colorizesDownloadSpeed = true
+        XCTAssertTrue(row.state.usesMonochromeAppearance)
+        XCTAssertTrue(row.state.colorizesDownloadSpeed)
+        XCTAssertEqual(row.state.compactTransferMetricSet, before.compactTransferMetricSet)
+    }
+
+    func testPrecisionReachesSavedDownloadAndNamedDiskShortfallOnly() throws {
+        var saved = makeTestRecord(status: .stopped)
+        saved.isSavedForLater = true
+        let check = DiskSpaceCheck(neededBytes: 1_500_000_000, availableBytes: 0, volumeName: "SSD")
+        let named = makeTestRecord(status: .error, runtimeErrorState: ErrorCatalog.notEnoughSpaceError(check))
+        var unnamedCheck = check
+        unnamedCheck.volumeName = ""
+        let unnamed = makeTestRecord(status: .error, runtimeErrorState: ErrorCatalog.notEnoughSpaceError(unnamedCheck))
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [saved, named, unnamed])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let store = bundle.store
+        let savedRow = try XCTUnwrap(store.torrentRowPresentationModel(for: saved.id))
+        let namedRow = try XCTUnwrap(store.torrentRowPresentationModel(for: named.id))
+        let unnamedRow = try XCTUnwrap(store.torrentRowPresentationModel(for: unnamed.id))
+        let original = try XCTUnwrap(namedRow.state.errorState?.message)
+        let unchanged = unnamedRow.state
+        let builds = store.recordRowStateBuildCountForTesting
+        store.preferences.colorizesDownloadSpeed = false
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting, builds)
+        store.preferences.metricsMode = .detailed
+        XCTAssertEqual(store.recordRowStateBuildCountForTesting - builds, 2)
+        XCTAssertTrue(savedRow.state.isSavedForLater)
+        XCTAssertEqual(savedRow.state.metricsMode, .detailed)
+        let message = try XCTUnwrap(namedRow.state.errorState?.message)
+        XCTAssertNotEqual(message, original)
+        XCTAssertTrue(message.contains(check.shortfallText(mode: .detailed, localeOverride: store.preferences.localeOverride)))
+        XCTAssertEqual(unnamedRow.state, unchanged)
     }
 
     /// "Анимировать смену чисел" reaches every card through its row; from

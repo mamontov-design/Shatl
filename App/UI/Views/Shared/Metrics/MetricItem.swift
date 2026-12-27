@@ -107,7 +107,12 @@ struct MetricItem: View {
         let current = cardReadings?.displayed(item) ?? item
         let item = foldedDownloadSpeed?.displayItem(current, isFolded: isFolded) ?? current
         #if DEBUG
-        let _ = benchCardID.map { PerformanceBenchRecorder.current?.onCardPart?($0, .metric(item.id, item.number)) }
+        let _ = benchCardID.map { id in
+            PerformanceBenchRecorder.current?.onCardPart?(id, .metric(item.id, item.number))
+            if item.id == "download-speed" {
+                PerformanceBenchRecorder.current?.onDownloadSpeedStyle?(id, speedPalette != nil, iconColorOverride != nil)
+            }
+        }
         #endif
         let usesSpeedAccessibility = isFolded && foldedDownloadSpeed != nil && (accessibilityEnabled || voiceOverEnabled)
         HStack(spacing: 5) {

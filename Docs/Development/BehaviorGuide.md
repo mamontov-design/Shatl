@@ -173,8 +173,11 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   while the conductor holds delivery. Keep `ExpandedMetricInputs` in sync with
   `TorrentPresentation.expandedMetricGroups`, including the settled peer title,
   locale, precision and selected size. Apply the size placement flag separately.
-  Only pass the compact width flag to an expanded detailed card showing
-  its metrics. Crossing 480 pt must leave other card bodies idle.
+  Each list owns one `ExpandedMetricsWidth`. Only the expanded metrics
+  section in detailed mode observes it. Below 480 pt of card width, hide
+  the upload speed, uploaded amount and size icons. Restore them at 480 pt.
+  Crossing the threshold must leave every card body idle, including the open one.
+  Opening details or switching precision must use the latest width.
   Keep width, icon and unit changes on the plate's resize path. Preserve
   the full row update for structural changes such as expansion or an error.
   `CardContextMenu` reads `TorrentCardCommandState` inside the modifier.
@@ -195,6 +198,21 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   Extend [the mounted-card matrix](../../Tests/PerformanceBenchTests.swift)
   when adding a dependency. Check actual component evaluations and geometry
   alongside the row cache and width signature tests.
+
+- Scope speed colors and precision in `TorrentRowInputs` before comparing
+  cached inputs. A running download keeps both through a brief zero and
+  drops its speed preferences on idle. Keep the role stable before the first
+  reading so the conductor can still schedule that reading as a number.
+  Analysis uses precision alone. Expanded details, the saved download popover
+  and a named disk shortfall also need precision. A changed error message may
+  update that card's layout. During a scroll, deliver a changed preference
+  with the row's latest readings and leave unrelated pending rows on their beats.
+  Observe speed colors inside the compact plate, including its animation key.
+  Enabling monochrome clears the speed color preference. Turning speed colors
+  back on in monochrome colors only the icon. Verify these paths with
+  `testListMetricPreferencesAndWidthOnlyRefreshDependentParts`. Keep the
+  [cold-host check](TestingGuide.md#card-metric-preferences) separate from
+  the counts for each setting. Only the test sends empty notifications.
 
 - Status badges (`StatusBadgePalette`): the card's badge, the demo cards
   and the monochrome appearance. The symbol occupies

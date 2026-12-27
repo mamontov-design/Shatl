@@ -1591,6 +1591,24 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
         var showsStopping: Bool
         var isPendingAddition: Bool
         var shared: Shared
+
+        mutating func scopeMetricPreferences() {
+            // Looking up errorState would localize persistent issues on every
+            // cache hit. Only a visible runtime shortfall includes a size.
+            if stopTitle == nil, record.persistentIssue != nil || record.runtimeErrorState != nil {
+                shared.colorizesDownloadSpeed = false
+                if record.persistentIssue != nil || record.runtimeErrorState.map(TorrentRowErrorState.showsShortfall) != true {
+                    shared.metricsMode = .simplified
+                }
+                return
+            }
+            // A short zero keeps the last speed. The first reading is also a
+            // numeric update, so keep the role stable until the row goes idle.
+            let download = record.status == .downloading && !isIdle && !showsSpeedProbe
+            if !download { shared.colorizesDownloadSpeed = false }
+            let saved = record.isSavedForLater && record.status == .stopped
+            if !download && !showsSpeedProbe && !isExpanded && !saved { shared.metricsMode = .simplified }
+        }
     }
 
     private var sharedRowInputs: TorrentRowInputs.Shared {
@@ -1677,6 +1695,7 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
             // The pending trend and raw seconds never invalidate a card.
             inputs.speedLevels?.etaChange = nil
+            inputs.scopeMetricPreferences()
             // At 100% a collapsed card has neither transfer metrics nor
             // intermediate bar steps. Crossing the active-count thresholds
             // must not invalidate every finished row in the cache.
