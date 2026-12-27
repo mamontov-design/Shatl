@@ -253,6 +253,7 @@
 "add_torrent.quick.folder" = "Télécharger dans :";
 "add_torrent.quick.torrents" = "Torrents :";
 "add_torrent.quick.behavior" = "Comportement :";
+"add_torrent.quick.behavior.single" = "Lorsque vous cliquez sur Télécharger, ce réglage de la section Comportement s’applique à tous les torrents que vous ajoutez.";
 "add_torrent.quick.behavior.description" = "Lorsque vous cliquez sur Télécharger, les réglages de la section Comportement s’appliquent à tous les torrents que vous ajoutez.";
 "add_torrent.quick.configure" = "Configurer";
 "add_torrent.quick.busy" = "Traitement…";
@@ -675,7 +676,6 @@
 
 "add_torrent.review.remove_after_download" = "Retirer la carte de la liste après le téléchargement";
 
-"settings.behavior.remove_completed.seeding" = "Le retrait automatique de la carte du téléchargement désactive « Continuer le partage avec les autres participants ».";
 
 "torrent.status.removing" = "Retrait de la liste…";
 
@@ -700,7 +700,9 @@
 "torrent.behavior.origin.all_addition" = "Tous les réglages ont été choisis lors de l’ajout du téléchargement.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "L’application se ferme une fois le téléchargement terminé, si aucun autre téléchargement n’est en cours. Les téléchargements arrêtés et enregistrés ne sont pas pris en compte. La vérification des fichiers et les erreurs empêchent la fermeture.";
+"settings.behavior.quit.caption" = "L’application se ferme une fois le téléchargement terminé, si aucun autre téléchargement n’est en cours.";
+"settings.behavior.quit.excluded" = "Les téléchargements arrêtés et enregistrés ne sont pas pris en compte.";
+"settings.behavior.quit.blockers" = "La vérification des fichiers et les erreurs empêchent la fermeture.";
 "settings.behavior.quit.seeding" = "Le partage des fichiers s’arrête à la fermeture.";
 "automatic_quit.title" = "Les téléchargements sont terminés";
 "automatic_quit.message" = "La fermeture automatique est activée dans la section « Comportement ».";

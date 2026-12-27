@@ -44,7 +44,7 @@ final class PopoverLocaleTests: XCTestCase {
         XCTAssertGreaterThan(withAnalysis.height, two.height)
     }
 
-    func testQueueHelpShowsBothParagraphsInEachWindowLanguage() throws {
+    func testBehaviorHelpParagraphsAndQuickAddWordingInEachWindowLanguage() throws {
         for language in LocaleOverride.allCases where language != .system {
             let profile = language.shatlTypographyProfile(backingScaleFactor: 2)
             func render(_ view: some View) throws -> CGImage {
@@ -63,22 +63,30 @@ final class PopoverLocaleTests: XCTestCase {
             func localized(_ key: String) -> Text {
                 Text(LocalizedStringKey(key), bundle: bundle)
             }
-            let expected = InfoPopover(title: localized("settings.behavior.queue.title")) {
-                InfoPopoverSection(paragraphs: [
-                    localized("settings.behavior.queue.caption"),
-                    localized("settings.behavior.queue.analysis")
-                ])
+            func check(_ view: some View, name: String, title: String? = nil, paragraphs: [String]) throws {
+                let expected = InfoPopover(title: title.map(localized)) {
+                    InfoPopoverSection(paragraphs: paragraphs.map(localized))
+                }
+                let actual = try render(view)
+                XCTAssertEqual(CGFloat(actual.width), 2 * InfoPopoverLayout.width, accuracy: 1)
+                XCTAssertLessThanOrEqual(CGFloat(actual.height), 2 * SettingsPageLayout.viewportHeight)
+                let a = try XCTUnwrap(actual.dataProvider?.data)
+                let b = try XCTUnwrap(render(expected).dataProvider?.data)
+                XCTAssertEqual(a as Data, b as Data, "\(name)-\(language.rawValue)")
+                let attachment = XCTAttachment(image: NSImage(cgImage: actual, size: .zero))
+                attachment.name = "\(name)-\(language.rawValue)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
             }
-            let actual = try render(BehaviorSettingsTab.queueHelp)
-            XCTAssertEqual(CGFloat(actual.width), 2 * InfoPopoverLayout.width, accuracy: 1)
-            XCTAssertLessThanOrEqual(CGFloat(actual.height), 2 * SettingsPageLayout.viewportHeight)
-            let a = try XCTUnwrap(actual.dataProvider?.data)
-            let b = try XCTUnwrap(render(expected).dataProvider?.data)
-            XCTAssertTrue((a as Data) == (b as Data), language.rawValue)
-            let attachment = XCTAttachment(image: NSImage(cgImage: actual, size: .zero))
-            attachment.name = "Queue-\(language.rawValue)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
+            try check(BehaviorSettingsTab.queueHelp, name: "Queue", title: "settings.behavior.queue.title",
+                      paragraphs: ["settings.behavior.queue.caption", "settings.behavior.queue.analysis"])
+            try check(BehaviorSettingsTab.quitHelp, name: "Quit", title: "settings.behavior.quit.title",
+                      paragraphs: ["settings.behavior.quit.caption", "settings.behavior.quit.excluded",
+                                   "settings.behavior.quit.blockers"])
+            try check(AddTorrentBehaviorHelpButton.quickAddHelp(settingCount: 1), name: "QuickAdd-single",
+                      paragraphs: ["add_torrent.quick.behavior.single"])
+            try check(AddTorrentBehaviorHelpButton.quickAddHelp(settingCount: 2), name: "QuickAdd-multiple",
+                      paragraphs: ["add_torrent.quick.behavior.description"])
         }
     }
 

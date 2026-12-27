@@ -297,7 +297,10 @@ final class SettingsBuiltInCardTests: XCTestCase {
         }
         XCTAssertEqual(controls.count, 7)
         guard controls.count == 7 else { return }
-        let share = controls[4], remove = controls[5]
+        let share = controls[4], remove = controls[5], quit = controls[6]
+        func center(_ toggle: NSSwitch) -> CGFloat { toggle.convert(toggle.bounds, to: host).midY }
+        XCTAssertEqual(center(remove) - center(share), center(quit) - center(remove), accuracy: 1,
+                       "All three completion settings share one group")
         var changes: [Preferences] = []
         let observation = bundle.store.preferenceValues.$current.dropFirst().sink { changes.append($0) }
         defer { observation.cancel() }

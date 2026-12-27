@@ -356,7 +356,13 @@ struct SaveFolderButtonsLayout: Layout {
 }
 
 struct AddTorrentBehaviorHelpButton: View {
-    var quickAdd = false
+    static func quickAddHelp(settingCount: Int) -> some View {
+        InfoPopover(paragraphKeys: [settingCount == 1
+            ? "add_torrent.quick.behavior.single"
+            : "add_torrent.quick.behavior.description"])
+    }
+
+    var quickAddSettingCount: Int? = nil
     @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
     @State private var showsBehaviorExplanation = false
     @State private var behaviorHovered = false
@@ -372,8 +378,8 @@ struct AddTorrentBehaviorHelpButton: View {
         .help(Text("add_torrent.behavior.help"))
         .accessibilityLabel(Text("add_torrent.behavior.help"))
         .shatlPopover(isPresented: $showsBehaviorExplanation) {
-            if quickAdd {
-                InfoPopover(paragraphKeys: ["add_torrent.quick.behavior.description"])
+            if let quickAddSettingCount {
+                Self.quickAddHelp(settingCount: quickAddSettingCount)
             } else {
                 AddTorrentBehaviorPopover(explanation: .overview)
             }

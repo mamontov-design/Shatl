@@ -120,18 +120,14 @@ struct BehaviorSettingsTab: View {
                         InfoPopover(titleKey: "settings.behavior.remove_completed.title",
                                     paragraphKeys: ["settings.behavior.remove_completed.caption"])
                     }
-                }
-                AutomaticRemovalCaption(isEnabled: store.preferences.removesCompletedDownloads, showsGeneralDescription: false)
-                SettingsParameter {
+                    SettingsParameterDivider()
                     SettingsInfoToggleRow(localizedTitle: "settings.behavior.quit",
                         localizedHelp: "settings.behavior.quit.help",
                         isOn: Binding(get: { store.preferences.quitsAfterDownloads },
                                       set: { store.preferences.quitsAfterDownloads = $0 })) {
-                        InfoPopover(titleKey: "settings.behavior.quit.title",
-                                    paragraphKeys: ["settings.behavior.quit.caption"])
+                        Self.quitHelp
                     }
                 }
-                .padding(.top, 8)
                 SettingsParameterCaption(localizedText: "settings.behavior.quit.seeding")
             }
             .padding(.horizontal, 16)
@@ -165,6 +161,14 @@ struct BehaviorSettingsTab: View {
             queueChoices.cancel()
             queueCountCaption.cancel()
         }
+    }
+
+    static var quitHelp: some View {
+        InfoPopover(titleKey: "settings.behavior.quit.title", paragraphKeys: [
+            "settings.behavior.quit.caption",
+            "settings.behavior.quit.excluded",
+            "settings.behavior.quit.blockers"
+        ])
     }
 
     static var queueHelp: some View {

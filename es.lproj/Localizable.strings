@@ -253,6 +253,7 @@
 "add_torrent.quick.folder" = "Descargar en:";
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.behavior" = "Comportamiento:";
+"add_torrent.quick.behavior.single" = "Al hacer clic en Descargar, este ajuste de la sección Comportamiento se aplicará a todos los torrents que estás añadiendo.";
 "add_torrent.quick.behavior.description" = "Al hacer clic en Descargar, estos ajustes de la sección Comportamiento se aplicarán a todos los torrents que estás añadiendo.";
 "add_torrent.quick.configure" = "Configurar";
 "add_torrent.quick.busy" = "Procesando…";
@@ -675,7 +676,6 @@
 
 "add_torrent.review.remove_after_download" = "Eliminar la tarjeta de la lista al finalizar la descarga";
 
-"settings.behavior.remove_completed.seeding" = "La eliminación automática de la tarjeta de descarga desactiva «Seguir compartiendo con otros participantes».";
 
 "torrent.status.removing" = "Quitando de la lista…";
 
@@ -700,7 +700,9 @@
 "torrent.behavior.origin.all_addition" = "Elegiste todos estos ajustes al añadir la descarga.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "La aplicación se cierra cuando termina la descarga y no quedan otras descargas en curso. Las descargas detenidas y guardadas no se cuentan. La comprobación de archivos y los errores impiden la salida.";
+"settings.behavior.quit.caption" = "La aplicación se cierra cuando termina la descarga y no quedan otras descargas en curso.";
+"settings.behavior.quit.excluded" = "Las descargas detenidas y guardadas no se cuentan.";
+"settings.behavior.quit.blockers" = "La comprobación de archivos y los errores impiden la salida.";
 "settings.behavior.quit.seeding" = "Al salir se dejan de compartir archivos.";
 "automatic_quit.title" = "Las descargas han terminado";
 "automatic_quit.message" = "El cierre automático está activado en la sección «Comportamiento».";

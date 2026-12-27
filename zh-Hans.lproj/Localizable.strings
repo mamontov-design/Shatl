@@ -247,6 +247,7 @@
 "add_torrent.quick.folder" = "下载到：";
 "add_torrent.quick.torrents" = "种子：";
 "add_torrent.quick.behavior" = "行为：";
+"add_torrent.quick.behavior.single" = "点按“下载”后，“设置”中“行为”部分的这项设置将应用于本次添加的所有种子。";
 "add_torrent.quick.behavior.description" = "点按“下载”后，“设置”中“行为”部分的这些设置将应用于本次添加的所有种子。";
 "add_torrent.quick.configure" = "配置";
 "add_torrent.quick.busy" = "正在处理…";
@@ -664,7 +665,6 @@
 
 "add_torrent.review.remove_after_download" = "下载完成后从列表中移除下载卡片";
 
-"settings.behavior.remove_completed.seeding" = "自动移除下载卡片会停用“继续与其他参与者共享”。";
 
 "torrent.status.removing" = "正在从列表中移除…";
 
@@ -689,7 +689,9 @@
 "torrent.behavior.origin.all_addition" = "你在添加下载时选择了以上所有设置。";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "下载完成且没有其他正在下载的任务时，应用会退出。已停止和已保存的下载不计入。文件检查和错误会阻止退出。";
+"settings.behavior.quit.caption" = "下载完成且没有其他正在下载的任务时，应用会退出。";
+"settings.behavior.quit.excluded" = "已停止和已保存的下载不计入。";
+"settings.behavior.quit.blockers" = "文件检查和错误会阻止退出。";
 "settings.behavior.quit.seeding" = "退出时将停止共享文件。";
 "automatic_quit.title" = "下载已完成";
 "automatic_quit.message" = "已在“行为”中启用自动退出。";

@@ -247,6 +247,7 @@
 "add_torrent.quick.folder" = "ダウンロード先：";
 "add_torrent.quick.torrents" = "トレント：";
 "add_torrent.quick.behavior" = "動作：";
+"add_torrent.quick.behavior.single" = "「ダウンロード」をクリックすると、「動作」で選択したこの設定が今回追加するすべてのトレントに適用されます。";
 "add_torrent.quick.behavior.description" = "「ダウンロード」をクリックすると、「動作」で選択した設定が今回追加するすべてのトレントに適用されます。";
 "add_torrent.quick.configure" = "設定";
 "add_torrent.quick.busy" = "処理中…";
@@ -664,7 +665,6 @@
 
 "add_torrent.review.remove_after_download" = "ダウンロード後にダウンロードカードをリストから削除する";
 
-"settings.behavior.remove_completed.seeding" = "ダウンロードカードの自動削除を有効にすると、「他の参加者との共有を継続」は無効になります。";
 
 "torrent.status.removing" = "リストから削除中…";
 
@@ -689,7 +689,9 @@
 "torrent.behavior.origin.all_addition" = "これらの設定はすべてダウンロードの追加時に選択されました。";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "ダウンロードが完了し、ほかにダウンロード中のものがなくなると、アプリが終了します。停止中および保存済みのダウンロードは対象外です。ファイルの確認中やエラーがある場合は終了しません。";
+"settings.behavior.quit.caption" = "ダウンロードが完了し、ほかにダウンロード中のものがなくなると、アプリが終了します。";
+"settings.behavior.quit.excluded" = "停止中および保存済みのダウンロードは対象外です。";
+"settings.behavior.quit.blockers" = "ファイルの確認中やエラーがある場合は終了しません。";
 "settings.behavior.quit.seeding" = "終了するとファイルの共有も停止します。";
 "automatic_quit.title" = "ダウンロードが完了しました";
 "automatic_quit.message" = "「動作」で自動終了がオンになっています。";

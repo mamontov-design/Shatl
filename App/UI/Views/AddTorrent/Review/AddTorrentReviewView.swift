@@ -158,7 +158,7 @@ struct AddTorrentQuickCard: View, Equatable {
 
                     if !keys.isEmpty {
                         SettingsParameterDivider().opacity(0.5)
-                        detail("add_torrent.quick.behavior", showsBehaviorHelp: true) {
+                        detail("add_torrent.quick.behavior", behaviorCount: keys.count) {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(keys, id: \.self) { key in
                                     AddTorrentQuickBehaviorLabel(key: key, locale: locale)
@@ -222,17 +222,17 @@ struct AddTorrentQuickCard: View, Equatable {
     }
 
     private func detail(
-        _ title: String, showsBehaviorHelp: Bool = false, spacing: CGFloat = 6,
+        _ title: String, behaviorCount: Int = 0, spacing: CGFloat = 6,
         @ViewBuilder value: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
             HStack(spacing: 8) {
                 Text(L10n.string(title, localeOverride: locale))
                     .shatlTypography(Typography.bodySemibold)
-                    .foregroundStyle(showsBehaviorHelp ? behaviorHeading : Colors.typographyPrimary)
-                if showsBehaviorHelp {
+                    .foregroundStyle(behaviorCount > 0 ? behaviorHeading : Colors.typographyPrimary)
+                if behaviorCount > 0 {
                     Spacer(minLength: 0)
-                    AddTorrentBehaviorHelpButton(quickAdd: true)
+                    AddTorrentBehaviorHelpButton(quickAddSettingCount: behaviorCount)
                 }
             }
             value()
@@ -241,7 +241,7 @@ struct AddTorrentQuickCard: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
-        .accessibilityElement(children: showsBehaviorHelp ? .contain : .combine)
+        .accessibilityElement(children: behaviorCount > 0 ? .contain : .combine)
     }
 
     private var behaviorKeys: [AddTorrentQuickBehaviorLabel.Key] {

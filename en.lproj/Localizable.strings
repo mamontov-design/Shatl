@@ -253,6 +253,7 @@
 "add_torrent.quick.folder" = "Download to:";
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.behavior" = "Behavior:";
+"add_torrent.quick.behavior.single" = "When you click Download, this setting from the Behavior section of Settings applies to all the torrents you’re adding.";
 "add_torrent.quick.behavior.description" = "When you click Download, these settings from the Behavior section of Settings apply to all the torrents you’re adding.";
 "add_torrent.quick.configure" = "Configure";
 "add_torrent.quick.busy" = "Processing…";
@@ -675,7 +676,6 @@
 
 "add_torrent.review.remove_after_download" = "Remove the download card from the list after downloading";
 
-"settings.behavior.remove_completed.seeding" = "Automatically removing the download card disables “Continue sharing with other participants”.";
 
 "torrent.status.removing" = "Removing from the list…";
 
@@ -700,7 +700,9 @@
 "torrent.behavior.origin.all_addition" = "All settings were chosen when you added the download.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "The app quits when downloading finishes and no other downloads are still downloading. Stopped and saved downloads are not counted. File checking and errors prevent quitting.";
+"settings.behavior.quit.caption" = "The app quits when downloading finishes and no other downloads are still downloading.";
+"settings.behavior.quit.excluded" = "Stopped and saved downloads are not counted.";
+"settings.behavior.quit.blockers" = "File checking and errors prevent quitting.";
 "settings.behavior.quit.seeding" = "File sharing stops when the app quits.";
 "automatic_quit.title" = "Downloading is complete.";
 "automatic_quit.message" = "Automatic quit is enabled in Behavior settings.";

@@ -156,7 +156,6 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   so sibling cards move with the changing height; the initial state is unanimated.
   Pending removal uses the outlined behaviorStalled palette,
   neutral in monochrome or with the system accent. Real errors stay red.
-  The seeding-conflict caption highlights with typography-primary in every theme.
 
 - The conductor delivers one row snapshot. `TorrentRowPresentationObserver`
   applies it in one transaction. `TorrentCardUpdates` keeps layout stable for
@@ -968,8 +967,10 @@ only the row title changes with native blurReplace. The queue row uses
 prioritization and the analysis of waiting downloads in two paragraphs.
 The count sits 2 pt below the title in `bodyRegular` and `typographySecondary`
 with monospaced digits and numericText. Sleep, sequential, queue, removal and
-quit details use shatlPopover; seeding-conflict and quit
-consequences remain outside. Start Now is temporarily hidden in both menus through
+quit details use shatlPopover. Seeding, completed-card removal and automatic
+quit share one group with dividers. The only caption below it explains that
+quitting stops sharing. The quit popover has three paragraphs covering the
+trigger, excluded downloads and blockers. Start Now is temporarily hidden in both menus through
 QueueCommandPresentation; keep the command/model and old manual scenarios.
 Settings title blurReplace uses onboardingStepChange (0.48 s), not the short
 cardState transition. Queue-off caption says unlimited and preserves the saved
@@ -1192,8 +1193,8 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   buttons. Stack metric plates vertically if needed. Show only enabled
   behavior options as full-width, read-only text. Both layouts use the same
   20 × 16 pt Behavior help button. Quick Add omits the popover title and
-  explains the settings applied
-  to the group on confirmation. Only detailed review offers individual edits.
+  uses singular or plural wording based on the number of visible settings.
+  All apply to the entire batch. Only detailed review offers individual edits.
   The section has 8 pt vertical insets and 8 pt before the action group. Quick Add (Figma 6027:25697)
   uses plain folder, torrent and optional Behavior sections separated by
   1 pt dividers at half opacity. Titles use bodySemibold with a localized
@@ -1877,8 +1878,7 @@ and [messages](#messages-and-brand-marks) where the operation affects them.
   above. Preferences publish and persist both values together, before the 500 ms
   dependent-switch presentation delay. Disabling either choice does not enable
   the other. Legacy stored combinations still decode unchanged; the next explicit
-  choice normalizes the effective state. Settings retain AutomaticRemovalCaption
-  and its active coloring. Leaving the tab cancels delayed switch updates;
+  choice normalizes the effective state. Leaving the tab cancels delayed switch updates;
   returning resets them from saved preferences. Global changes do not rewrite
   open drafts or existing records. Neither choice changes sequential downloading.
   AutomaticRemovalCoordinator owns the 2.5 s delay and cancellation; AppStore

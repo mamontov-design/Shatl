@@ -265,6 +265,7 @@
 "add_torrent.quick.folder" = "Скачать в:";
 "add_torrent.quick.torrents" = "Торренты:";
 "add_torrent.quick.behavior" = "Поведение:";
+"add_torrent.quick.behavior.single" = "После нажатия кнопки «Скачать» эта настройка из раздела «Поведение» применится ко всем добавляемым торрентам.";
 "add_torrent.quick.behavior.description" = "После нажатия кнопки «Скачать» эти настройки из раздела «Поведение» применятся ко всем добавляемым торрентам.";
 "add_torrent.quick.configure" = "Настроить";
 "add_torrent.quick.busy" = "Обработка…";
@@ -697,7 +698,6 @@
 
 "add_torrent.review.remove_after_download" = "Удалить карточку загрузки из списка после скачивания";
 
-"settings.behavior.remove_completed.seeding" = "Автоматическое удаление карточки загрузки отключает настройку «Продолжать делиться с участниками раздачи».";
 
 "torrent.status.removing" = "Удаляется из списка…";
 
@@ -722,7 +722,9 @@
 "torrent.behavior.origin.all_addition" = "Все настройки выбраны при добавлении загрузки.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "Приложение закрывается, когда скачивание завершено и других скачивающихся загрузок не осталось. Остановленные и сохранённые загрузки не учитываются. Проверка файлов и ошибки препятствуют выходу.";
+"settings.behavior.quit.caption" = "Приложение закрывается, когда скачивание завершено и других скачивающихся загрузок не осталось.";
+"settings.behavior.quit.excluded" = "Остановленные и сохранённые загрузки не учитываются.";
+"settings.behavior.quit.blockers" = "Проверка файлов и ошибки препятствуют выходу.";
 "settings.behavior.quit.seeding" = "Раздача файлов при выходе прекращается.";
 "automatic_quit.title" = "Скачивание завершено";
 "automatic_quit.message" = "В разделе «Поведение» включён автоматический выход.";

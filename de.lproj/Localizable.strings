@@ -253,6 +253,7 @@
 "add_torrent.quick.folder" = "Laden in:";
 "add_torrent.quick.torrents" = "Torrents:";
 "add_torrent.quick.behavior" = "Verhalten:";
+"add_torrent.quick.behavior.single" = "Wenn du auf „Laden“ klickst, gilt diese Einstellung aus dem Bereich „Verhalten“ für alle Torrents, die du gerade hinzufügst.";
 "add_torrent.quick.behavior.description" = "Wenn du auf „Laden“ klickst, gelten diese Einstellungen aus dem Bereich „Verhalten“ für alle Torrents, die du gerade hinzufügst.";
 "add_torrent.quick.configure" = "Konfigurieren";
 "add_torrent.quick.busy" = "Verarbeitung…";
@@ -675,7 +676,6 @@
 
 "add_torrent.review.remove_after_download" = "Downloadkarte nach dem Herunterladen aus der Liste entfernen";
 
-"settings.behavior.remove_completed.seeding" = "Das automatische Entfernen der Downloadkarte deaktiviert „Weiterhin mit anderen Teilnehmern teilen“.";
 
 "torrent.status.removing" = "Wird aus der Liste entfernt…";
 
@@ -700,7 +700,9 @@
 "torrent.behavior.origin.all_addition" = "Alle Einstellungen wurden beim Hinzufügen des Downloads gewählt.";
 
 // Automatic exit after downloading.
-"settings.behavior.quit.caption" = "Die App wird beendet, wenn der Download abgeschlossen ist und keine weiteren Downloads mehr laufen. Angehaltene und gespeicherte Downloads werden nicht berücksichtigt. Dateiprüfungen und Fehler verhindern das Beenden.";
+"settings.behavior.quit.caption" = "Die App wird beendet, wenn der Download abgeschlossen ist und keine weiteren Downloads mehr laufen.";
+"settings.behavior.quit.excluded" = "Angehaltene und gespeicherte Downloads werden nicht berücksichtigt.";
+"settings.behavior.quit.blockers" = "Dateiprüfungen und Fehler verhindern das Beenden.";
 "settings.behavior.quit.seeding" = "Beim Beenden wird die Dateifreigabe gestoppt.";
 "automatic_quit.title" = "Das Herunterladen ist abgeschlossen";
 "automatic_quit.message" = "Im Bereich „Verhalten“ ist das automatische Beenden aktiviert.";
