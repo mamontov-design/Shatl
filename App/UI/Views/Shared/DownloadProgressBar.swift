@@ -38,25 +38,29 @@ struct DownloadProgressBar: View {
     var trackOutline: Color = Colors.outlinePrimary
 
     var body: some View {
+        let track = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let fill = progressBarFillColor
         ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(trackColor)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(trackOutline, lineWidth: 0.5)
+            track.fill(trackColor)
+                .animation(Motion.cardState) { content in
+                    content.opacity(isComplete && !isRemoving ? 0 : 1)
                 }
+            track.strokeBorder(trackOutline, lineWidth: 0.5)
 
-            TorrentProgressFillShape(progress: CGFloat(progress))
-                .fill(progressBarFillColor)
-                .animation(fillAnimation, value: progress)
-                .animation(Motion.progressBarFill, value: isComplete)
-                .animation(Motion.progressBarFill, value: isRemoving)
+            // Fade only the two inks during a change of tone. A single live
+            // contour keeps moving through the last percent of the download.
+            ZStack {
+                fill.id(fill).transition(.opacity)
+            }
+            .animation(Motion.cardState, value: fill)
+            .clipShape(TorrentProgressFillShape(progress: CGFloat(progress)))
+            .animation(fillAnimation, value: progress)
         }
         .frame(height: 12)
     }
 
     private var progressBarFillColor: Color {
-        isRemoving ? Colors.cardOutlineDefault : (isComplete ? Colors.outlinePrimary : Colors.typographyPrimary)
+        if isRemoving { return Colors.cardOutlineDefault }
+        return isComplete ? Colors.typographyPrimary.opacity(0.08) : Colors.typographyPrimary
     }
-
 }

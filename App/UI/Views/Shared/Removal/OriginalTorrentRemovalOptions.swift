@@ -3,13 +3,15 @@
 
 import SwiftUI
 
-/// The parent switch preserves the chosen mode while its choices are disabled.
+/// Keep the mark on the last active choice during the switch-off delay.
+/// Only the live binding determines the selection when switched back on.
 struct OriginalTorrentRemovalOptions: View {
     @Binding var isOn: Bool
     @Binding var permanently: Bool
     var isAvailable = true
     @State private var choices: SelectionChoiceAvailability
     @State private var caption: SelectionChoiceCaption<Bool>
+    @State private var lastActivePermanent = false
 
     init(isOn: Binding<Bool>, permanently: Binding<Bool>, isAvailable: Bool = true) {
         _isOn = isOn
@@ -20,6 +22,7 @@ struct OriginalTorrentRemovalOptions: View {
     }
 
     var body: some View {
+        let markedPermanent = isOn ? permanently : lastActivePermanent
         VStack(spacing: 4) {
             SettingsToggleRow(
                 localizedTitle: caption.value ? "settings.behavior.remove_torrent.toggle.permanently" : "settings.behavior.remove_torrent.toggle.trash",
@@ -33,7 +36,7 @@ struct OriginalTorrentRemovalOptions: View {
                     systemImage: "trash",
                     showsTitle: false,
                     symbolRenderingMode: .hierarchical,
-                    isSelected: !permanently,
+                    isSelected: !markedPermanent,
                     isEnabled: choices.isEnabled,
                     placement: .builtIn
                 ) { permanently = false }
@@ -44,7 +47,7 @@ struct OriginalTorrentRemovalOptions: View {
                     systemImage: "externaldrive.badge.minus",
                     showsTitle: false,
                     symbolRenderingMode: .hierarchical,
-                    isSelected: permanently,
+                    isSelected: markedPermanent,
                     isEnabled: choices.isEnabled,
                     placement: .builtIn
                 ) { permanently = true }
@@ -55,6 +58,10 @@ struct OriginalTorrentRemovalOptions: View {
         .onAppear {
             choices.reset(isOn && isAvailable)
             caption.reset(permanently)
+            lastActivePermanent = permanently
+        }
+        .onChange(of: isOn ? permanently : nil) { _, active in
+            if let active { lastActivePermanent = active }
         }
         .onChange(of: permanently) { _, value in caption.update(value) }
         .onChange(of: isOn && isAvailable) { _, enabled in choices.update(enabled) }

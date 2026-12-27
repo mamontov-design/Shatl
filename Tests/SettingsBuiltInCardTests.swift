@@ -189,12 +189,57 @@ final class SettingsBuiltInCardTests: XCTestCase {
         }
     }
 
+    func testDisablingPermanentRemovalClearsTheMarkWithoutMovingItToTrash() async throws {
+        func options(enabled: Bool, permanent: Bool) -> some View {
+            OriginalTorrentRemovalOptions(isOn: .constant(enabled), permanently: .constant(permanent))
+                .frame(width: 400)
+                .background(Colors.backgroundWindow)
+                .environment(\.colorScheme, .light)
+        }
+        let host = NSHostingView(rootView: options(enabled: true, permanent: true))
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        // Compare the two checkmark areas without the delayed title or the toggle.
+        func marks() throws -> [Data] {
+            host.layoutSubtreeIfNeeded()
+            return try [198, 400].map { rightEdge in
+                let rect = NSRect(x: CGFloat(rightEdge - 26), y: host.isFlipped ? host.bounds.height - 67 : 47,
+                                  width: 20, height: 20)
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+                host.cacheDisplay(in: rect, to: bitmap)
+                return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        let permanent = try marks()
+        host.rootView = options(enabled: false, permanent: false)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(try marks(), permanent)
+        try await Task.sleep(for: .milliseconds(800))
+        let disabled = try marks()
+        XCTAssertEqual(disabled[0], permanent[0])
+        XCTAssertNotEqual(disabled[1], permanent[1])
+        host.rootView = options(enabled: true, permanent: false)
+        try await Task.sleep(for: .milliseconds(1100))
+        let trash = try marks()
+        XCTAssertNotEqual(trash[0], disabled[0])
+        XCTAssertEqual(trash[1], disabled[1])
+    }
+
     func testBehaviorSettingsRendersBothEndsOfTheScrollArea() throws {
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine())
         bundle.store.preferences.localeOverride = .russian
         bundle.store.preferences.removesOriginalTorrent = true
         bundle.store.preferences.downloadQueueLimit = 15
         for scheme in [ColorScheme.light, .dark] {
+            // Capture both the numeric limit and the unlimited caption.
+            bundle.store.preferences.downloadQueueEnabled = scheme == .light
             let host = NSHostingView(rootView: BehaviorSettingsTab(preferenceValues: bundle.store.preferenceValues)
                 .environmentObject(bundle.store)
                 .environment(\.locale, Locale(identifier: "ru"))

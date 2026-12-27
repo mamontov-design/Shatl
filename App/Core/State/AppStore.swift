@@ -1673,6 +1673,13 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
             )
             // The pending trend and raw seconds never invalidate a card.
             inputs.speedLevels?.etaChange = nil
+            // At 100% a collapsed card has neither transfer metrics nor
+            // intermediate bar steps. Crossing the active-count thresholds
+            // must not invalidate every finished row in the cache.
+            if !inputs.isExpanded, !inputs.showsSpeedProbe, record.status.showsFinishedCard(at: record.progress) {
+                inputs.shared.simplification = .full
+                inputs.shared.progressBarStep = nil
+            }
             if inputs.record.status == .downloading, let levels {
                 inputs.record.metrics.etaSeconds = levels.shownDownload?.etaSeconds
             }
@@ -3171,12 +3178,6 @@ final class AppStore: ObservableObject, TerminationPreparing, UserAttentionHandl
     }
 
     func collapseExpandedTorrent() {
-        expandedTorrentID = nil
-    }
-
-    /// Closes this card only: another one may have opened meanwhile.
-    func collapseExpanded(for id: UUID) {
-        guard expandedTorrentID == id else { return }
         expandedTorrentID = nil
     }
 

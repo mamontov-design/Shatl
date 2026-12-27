@@ -44,6 +44,44 @@ final class PopoverLocaleTests: XCTestCase {
         XCTAssertGreaterThan(withAnalysis.height, two.height)
     }
 
+    func testQueueHelpShowsBothParagraphsInEachWindowLanguage() throws {
+        for language in LocaleOverride.allCases where language != .system {
+            let profile = language.shatlTypographyProfile(backingScaleFactor: 2)
+            func render(_ view: some View) throws -> CGImage {
+                let renderer = ImageRenderer(content: view
+                    .environment(\.locale, language.swiftUILocale)
+                    .environment(\.shatlTypographyProfile, profile)
+                    .environment(\.colorScheme, .light)
+                    .background(Color.white))
+                renderer.scale = 2
+                return try XCTUnwrap(renderer.cgImage)
+            }
+            // Compare with an explicitly selected bundle. Verbatim text
+            // can use different glyphs and line breaks for CJK scripts.
+            let url = try XCTUnwrap(Bundle.main.url(forResource: language.rawValue, withExtension: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(url: url))
+            func localized(_ key: String) -> Text {
+                Text(LocalizedStringKey(key), bundle: bundle)
+            }
+            let expected = InfoPopover(title: localized("settings.behavior.queue.title")) {
+                InfoPopoverSection(paragraphs: [
+                    localized("settings.behavior.queue.caption"),
+                    localized("settings.behavior.queue.analysis")
+                ])
+            }
+            let actual = try render(BehaviorSettingsTab.queueHelp)
+            XCTAssertEqual(CGFloat(actual.width), 2 * InfoPopoverLayout.width, accuracy: 1)
+            XCTAssertLessThanOrEqual(CGFloat(actual.height), 2 * SettingsPageLayout.viewportHeight)
+            let a = try XCTUnwrap(actual.dataProvider?.data)
+            let b = try XCTUnwrap(render(expected).dataProvider?.data)
+            XCTAssertTrue((a as Data) == (b as Data), language.rawValue)
+            let attachment = XCTAttachment(image: NSImage(cgImage: actual, size: .zero))
+            attachment.name = "Queue-\(language.rawValue)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testAPopoverSpeaksItsWindowsLanguage() throws {
         Self.seenLocale = nil
         Self.seenMonochrome = nil

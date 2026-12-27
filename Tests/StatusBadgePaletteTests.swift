@@ -40,6 +40,33 @@ final class StatusBadgePaletteTests: XCTestCase {
         )
     }
 
+    func testFinishedStatusTitleKeepsItsToneAtRestAndWhenHighlighted() throws {
+        let record = makeTestRecord(status: .completed, progress: 1)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
+        let cases: [(TorrentStatus, Bool, Color)] = [
+            (.completed, false, Colors.statusTextCompletedHover),
+            (.seeding, false, Colors.statusTextSeedingHover),
+            (.seeding, true, Colors.statusTextSeedingStalledHover),
+        ]
+        for (status, idle, title) in cases {
+            row.status = status
+            row.isIdle = idle
+            for selected in [false, true] {
+                row.isSelected = selected
+                row.usesMonochromeAppearance = false
+                XCTAssertEqual(makeCard(row).statusTitleColor, title)
+                row.usesMonochromeAppearance = true
+                XCTAssertEqual(makeCard(row).statusTitleColor, Colors.statusTextMonochromaticHover)
+            }
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            XCTAssertEqual(resolved(Colors.statusTextSeedingHover, scheme),
+                           resolved(Colors.statusTextSeedingStalledHover, scheme))
+        }
+    }
+
     func testPendingRemovalKeepsBehaviorTonesWithoutRecoloringOrdinaryDownloads() throws {
         let record = makeTestRecord(status: .downloading)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
@@ -54,6 +81,7 @@ final class StatusBadgePaletteTests: XCTestCase {
 
         row.status = .completed
         row.isAutomaticRemovalPending = true
+        XCTAssertEqual(makeCard(row).statusTitleColor, Colors.typographyPrimary)
         assertSamePalette(palette(), .behaviorStalled)
         assertSamePalette(palette(system: true), .monochromaticStalled)
         row.usesMonochromeAppearance = true
@@ -82,7 +110,7 @@ final class StatusBadgePaletteTests: XCTestCase {
         let queued = try XCTUnwrap(bundle.store.rowState(for: record.id))
         XCTAssertTrue(queued.isWaitingInDownloadQueue)
         XCTAssertEqual(queued.statusTitle, L10n.string("torrent.status.queued", localeOverride: queued.localeOverride))
-        XCTAssertEqual(makeCard(queued).statusPresentationKey, "queued")
+        XCTAssertEqual(queued.probePhase, .inactive)
 
         for (monochrome, system) in [(false, false), (true, false), (false, true), (true, true)] {
             var row = queued
@@ -108,8 +136,8 @@ final class StatusBadgePaletteTests: XCTestCase {
                             XCTAssertEqual(row.compactTransferMetricSet?.items.first?.numericValue, Double(speed))
                         }
                         let card = makeCard(row)
-                        XCTAssertEqual(card.statusPresentationKey, "analysis")
                         let active = (speed ?? 0) > 0
+                        XCTAssertEqual(row.probePhase, active ? .transferring : .connecting)
                         let expected: StatusBadgePalette = monochrome || system
                             ? (active ? .monochromaticFilled : .monochromaticStalled)
                             : (active ? .behavior : .behaviorStalled)

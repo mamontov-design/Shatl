@@ -253,6 +253,7 @@
 "add_torrent.quick.title" = "Add Downloads";
 "add_torrent.quick.folder" = "Download to:";
 "add_torrent.quick.torrents" = "Torrents:";
+"add_torrent.quick.behavior" = "Behavior:";
 "add_torrent.quick.configure" = "Configure";
 "add_torrent.quick.busy" = "Processing…";
 "add_torrent.quick.remove_torrent.trash" = "Move .torrent files to Trash";
@@ -660,7 +661,9 @@
 "settings.behavior.section.completion" = "When a Download Finishes";
 "settings.behavior.section.all_completed" = "When All Downloads Finish";
 "settings.behavior.queue" = "Manage the queue automatically";
-"settings.behavior.queue.caption" = "Download order depends on speed, estimated time remaining, and how long each download has been waiting. For analysis, queued downloads briefly start in addition to the number you selected.";
+"settings.behavior.queue.title" = "Automatic Queue Management";
+"settings.behavior.queue.help" = "How automatic queue management works";
+"settings.behavior.queue.caption" = "The app automatically adjusts the download order within the limit you set. Slower downloads make way for faster ones so they can finish sooner.";
 "settings.behavior.allow_sleep" = "Allow the Mac to sleep";
 "settings.behavior.allow_sleep.help" = "More about sleep while downloading";
 "settings.behavior.allow_sleep.title" = "Sleep While Downloading";
@@ -720,7 +723,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Delete the .torrent file permanently";
 
-"settings.behavior.queue.analysis" = "The Behavior icon on a download card shows when analysis is underway.";
+"settings.behavior.queue.analysis" = "To do this, the app periodically checks the speed and estimated time remaining for downloads waiting in the queue.";
 
 "settings.behavior.queue.count %@" = "Simultaneous Downloads: %@.";
 

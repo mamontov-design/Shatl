@@ -265,6 +265,7 @@
 "add_torrent.quick.title" = "Добавление загрузок";
 "add_torrent.quick.folder" = "Скачать в:";
 "add_torrent.quick.torrents" = "Торренты:";
+"add_torrent.quick.behavior" = "Поведение:";
 "add_torrent.quick.configure" = "Настроить";
 "add_torrent.quick.busy" = "Обработка…";
 "add_torrent.quick.remove_torrent.trash" = "Удалить .torrent‑файлы в Корзину";
@@ -682,7 +683,9 @@
 "settings.behavior.section.completion" = "При завершении загрузки";
 "settings.behavior.section.all_completed" = "При завершении всех загрузок";
 "settings.behavior.queue" = "Управлять очередью автоматически";
-"settings.behavior.queue.caption" = "Очерёдность скачивания зависит от скорости загрузок, оставшегося времени до завершения и времени ожидания в очереди. Для анализа ожидающие загрузки ненадолго запускаются сверх выбранного количества.";
+"settings.behavior.queue.title" = "Автоматическое управление очередью";
+"settings.behavior.queue.help" = "Как работает автоматическое управление очередью";
+"settings.behavior.queue.caption" = "Приложение автоматически меняет очерёдность скачивания в пределах заданного лимита, чтобы быстрые загрузки завершались раньше, а медленные уступали им место.";
 "settings.behavior.allow_sleep" = "Разрешать Mac засыпать";
 "settings.behavior.allow_sleep.help" = "Подробнее о сне во время скачивания";
 "settings.behavior.allow_sleep.title" = "Сон во время скачивания";
@@ -742,7 +745,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Удалять .torrent‑файл безвозвратно";
 
-"settings.behavior.queue.analysis" = "Значок «Поведение» в карточке загрузки показывает, когда идёт анализ.";
+"settings.behavior.queue.analysis" = "Для этого приложение периодически анализирует скорость и оставшееся время до завершения ожидающих загрузок.";
 
 "settings.behavior.queue.count %@" = "Количество одновременных загрузок — %@.";
 

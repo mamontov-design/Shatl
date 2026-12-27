@@ -6,8 +6,7 @@ import SwiftUI
 import XCTest
 @testable import Shatl
 
-/// A finished download takes one line in the list: its status badge beside
-/// the title, without the progress bar or the status under it.
+/// Finishing preserves the title, progress bar and status row at their usual heights.
 @MainActor
 final class TorrentCardFinishedLayoutTests: XCTestCase {
     func testNameWidthStaysStableWhenControlsAppearAndFollowsAvailableWidth() {
@@ -67,84 +66,97 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         XCTAssertEqual(titleWidth, 344, accuracy: 0.5)
     }
 
-    func testAnalysisKeepsItsIdentityAcrossRuntimeStatusChanges() throws {
+    private func card(for row: TorrentRowState) -> TorrentCardView {
+        TorrentCardView(
+            row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
+            onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
+            onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
+            onRemove: {}, onRemoveWithFiles: {}
+        )
+    }
+
+    func testAnalysisKeepsItsPaletteAcrossRuntimeStatusChanges() throws {
         var record = makeTestRecord(status: .stopped)
         record.downloadQueueOrder = 1
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
         defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
-        func key(_ row: TorrentRowState) -> String {
-            TorrentCardView(
-                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
-                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
-                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
-                onRemove: {}, onRemoveWithFiles: {}
-            ).statusPresentationKey
+        row.usesMonochromeAppearance = false
+        func outline() -> Color? {
+            card(for: row).badgePalette(usesSystemAccent: false).outline?.rest
         }
-        let waitingKey = key(row)
+        XCTAssertEqual(outline(), StatusBadgePalette.downloadingStalled.outline?.rest)
         row.showsSpeedProbe = true
-        XCTAssertEqual(key(row), "analysis")
+        XCTAssertEqual(outline(), StatusBadgePalette.behaviorStalled.outline?.rest)
         row.status = .downloading
         row.isWaitingInDownloadQueue = false
-        XCTAssertEqual(key(row), "analysis")
+        XCTAssertEqual(outline(), StatusBadgePalette.behaviorStalled.outline?.rest)
         row.status = .stopped
         row.isWaitingInDownloadQueue = true
         row.showsSpeedProbe = false
-        XCTAssertEqual(key(row), waitingKey)
+        XCTAssertEqual(outline(), StatusBadgePalette.downloadingStalled.outline?.rest)
         row.status = .downloading
         row.isWaitingInDownloadQueue = false
-        XCTAssertNotEqual(key(row), waitingKey, "An admitted regular download still changes its title")
+        XCTAssertNil(outline())
     }
 
-    func testDownloadedAndSeedingCardsTakeOneLine() throws {
-        let cases: [(record: TorrentRecord, isOneLine: Bool, name: String)] = [
-            (makeTestRecord(status: .completed, progress: 1), true, "downloaded"),
-            (makeTestRecord(status: .seeding, progress: 1), true, "seeding"),
-            (makeTestRecord(status: .checking, progress: 1), true, "checking a finished download"),
-            (makeTestRecord(status: .checking, progress: 0.999), false, "checking at 99 %"),
-            (makeTestRecord(status: .downloading, progress: 0.999), false, "downloading"),
-            (makeTestRecord(status: .stopped, progress: 0.5), false, "stopped"),
-        ]
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: cases.map(\.record))
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: bundle.rootURL)
+    func testFinishedCardsStartAtTheSameHeightWithAnIconOnlyBadge() throws {
+        let downloading = makeTestRecord(status: .downloading, progress: 0.99)
+        let records = [TorrentStatus.completed, .seeding, .checking].map {
+            makeTestRecord(status: $0, progress: 1)
         }
-
-        for (record, isOneLine, name) in cases {
-            let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id)).state
-            XCTAssertEqual(row.usesFinishedLayout, isOneLine, name)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [downloading] + records)
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        let active = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: downloading.id)).state
+        for profile in [TypographyProfile.standard, .cjk] {
+            func height(_ row: TorrentRowState) -> CGFloat {
+                NSHostingView(rootView: card(for: row).frame(width: 424)
+                    .environment(\.shatlTypographyProfile, profile)).fittingSize.height
+            }
+            let reference = height(active)
+            XCTAssertGreaterThan(reference, MetricLayout.containerHeight * 2 + 2 * TorrentCardLayout.contentInset)
+            let icon = TorrentStatusBadgeContent(symbolName: "checkmark.circle.fill", text: nil)
+            let iconWidth = NSHostingView(rootView: icon.environment(\.shatlTypographyProfile, profile)).fittingSize.width
+            for record in records {
+                let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id)).state
+                XCTAssertEqual(row.displayedBarProgress, 1)
+                XCTAssertEqual(height(row), reference, accuracy: 0.5, "\(row.status) / \(profile)")
+                let status = card(for: row).statusBadge.environment(\.shatlTypographyProfile, profile)
+                XCTAssertEqual(NSHostingView(rootView: status).fittingSize.width,
+                               iconWidth + 12 + 8 + TorrentCardLayout.statusTitleWidth,
+                               accuracy: 0.5, "\(row.status) / \(profile)")
+            }
         }
     }
 
     func testAFailedOrPendingCardKeepsTheFullLayout() throws {
         let record = makeTestRecord(status: .completed, progress: 1)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: bundle.rootURL)
-        }
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
         let finished = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id)).state
-
+        func height(_ row: TorrentRowState) -> CGFloat {
+            NSHostingView(rootView: card(for: row).frame(width: 424)).fittingSize.height
+        }
         var failed = finished
         failed.errorState = TorrentRowErrorState(
             ErrorCatalog.torrentActionError(
                 for: TorrentEngineError(kind: .torrentNotFound, debugReason: "Missing archive")
             )
         )
-        XCTAssertFalse(failed.usesFinishedLayout)
+        XCTAssertGreaterThan(height(failed), height(finished))
+        XCTAssertEqual(card(for: failed).statusTitleColor, Colors.typographyPrimary)
 
         var pending = finished
         pending.isPendingAddition = true
-        XCTAssertFalse(pending.usesFinishedLayout)
+        XCTAssertEqual(height(pending), height(finished), accuracy: 0.5)
     }
 
-    /// Seeding starts with a check; the card shows the progress it last knew
-    /// and stays on one line, only its status changes.
-    func testACheckBeforeSeedingKeepsTheCardOnOneLine() throws {
+    /// Checking starts at the last known progress. A missing piece restores
+    /// the percentage and the partially filled bar.
+    func testACheckBeforeSeedingKeepsTheFullBarUntilMissingPiecesAreFound() throws {
         let record = makeTestRecord(status: .completed, progress: 1)
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [record])
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: bundle.rootURL)
-        }
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
 
         func apply(_ status: TorrentStatus, progress: Double) throws -> TorrentRowState {
             bundle.store.applySnapshotsForTesting([
@@ -155,63 +167,32 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
 
         let checking = try apply(.checking, progress: 0.1)
         XCTAssertEqual(checking.status, .checking)
-        XCTAssertTrue(checking.usesFinishedLayout)
-        XCTAssertTrue(try apply(.seeding, progress: 1).usesFinishedLayout)
-        // Missing pieces bring the full card back.
-        XCTAssertFalse(try apply(.downloading, progress: 0.9).usesFinishedLayout)
+        XCTAssertEqual(checking.statusTitle, TorrentStatus.checking.localizedTitle(localeOverride: checking.localeOverride))
+        XCTAssertEqual(checking.displayedBarProgress, 1)
+        XCTAssertEqual(try apply(.seeding, progress: 1).displayedBarProgress, 1)
+        let repairing = try apply(.downloading, progress: 0.9)
+        XCTAssertEqual(repairing.progressPercent, 90)
+        XCTAssertEqual(repairing.displayedBarProgress, 0.9, accuracy: 0.001)
     }
 
-    /// Only the card that finished open closes: another may have opened
-    /// meanwhile.
-    func testClosingAFinishedCardLeavesAnotherOpenCardAlone() {
-        let finished = makeTestRecord(status: .completed, progress: 1)
-        let other = makeTestRecord(status: .downloading, progress: 0.4)
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [finished, other])
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: bundle.rootURL)
+    func testCompletionPreservesTheUsersExpandedCard() throws {
+        let first = makeTestRecord(status: .downloading, progress: 0.99)
+        let second = makeTestRecord(status: .downloading, progress: 0.99)
+        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [first, second])
+        defer { try? FileManager.default.removeItem(at: bundle.rootURL) }
+        bundle.store.toggleExpanded(for: first.id)
+        for (record, status) in [(first, TorrentStatus.seeding), (second, .completed), (first, .completed)] {
+            bundle.store.applySnapshotsForTesting([
+                EngineTorrentSnapshot(id: record.id, status: status, progress: 1, metrics: record.metrics, errorState: nil),
+            ])
+            XCTAssertEqual(bundle.store.torrentRowPresentationModel(for: record.id)?.state.status, status)
+            XCTAssertEqual(bundle.store.expandedTorrentID, first.id)
+            let expanded = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: first.id)).state
+            XCTAssertTrue(expanded.isExpanded)
+            XCTAssertNotNil(expanded.expandedMetricGroups)
         }
-
-        bundle.store.toggleExpanded(for: other.id)
-        bundle.store.collapseExpanded(for: finished.id)
-        XCTAssertEqual(bundle.store.expandedTorrentID, other.id)
-
-        bundle.store.toggleExpanded(for: finished.id)
-        bundle.store.collapseExpanded(for: finished.id)
+        bundle.store.toggleExpanded(for: first.id)
         XCTAssertNil(bundle.store.expandedTorrentID)
-    }
-
-    /// A card built for a finished download, as at launch, is one line from
-    /// the start: as tall as the status badge, with no steps to take.
-    func testAFinishedCardIsBuiltOnOneLine() throws {
-        let finished = makeTestRecord(status: .seeding, progress: 1)
-        let downloading = makeTestRecord(status: .downloading, progress: 0.4)
-        let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: [finished, downloading])
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: bundle.rootURL)
-        }
-
-        func height(of record: TorrentRecord) throws -> CGFloat {
-            let row = try XCTUnwrap(bundle.store.torrentRowPresentationModel(for: record.id)).state
-            let card = TorrentCardView(
-                row: row,
-                resolvePrimaryLocation: { nil },
-                onSelect: { true },
-                onToggleExpanded: {},
-                onOpen: {},
-                onRevealInFinder: {},
-                onToggleRunningState: {},
-                onRedownload: {},
-                onChooseAnotherFolder: {},
-                onRemove: {},
-                onRemoveWithFiles: {}
-            )
-            let host = NSHostingView(rootView: card.frame(width: 600))
-            return host.fittingSize.height
-        }
-
-        let cardPadding: CGFloat = 20
-        XCTAssertEqual(try height(of: finished), MetricLayout.containerHeight + cardPadding, accuracy: 0.5)
-        XCTAssertGreaterThan(try height(of: downloading), MetricLayout.containerHeight * 2 + cardPadding)
     }
 
     func testFixedStatusSlotDoesNotCompressPercentageBesideSpeedMetrics() throws {
@@ -221,12 +202,7 @@ final class TorrentCardFinishedLayoutTests: XCTestCase {
         var row = try XCTUnwrap(bundle.store.rowState(for: record.id))
         for percent in [0, 1, 10, 100] {
             row.progressPercent = percent
-            let card = TorrentCardView(
-                row: row, resolvePrimaryLocation: { nil }, onSelect: { true },
-                onToggleExpanded: {}, onOpen: {}, onRevealInFinder: {},
-                onToggleRunningState: {}, onRedownload: {}, onChooseAnotherFolder: {},
-                onRemove: {}, onRemoveWithFiles: {}
-            )
+            let card = card(for: row)
             let text = percent == 0 ? nil : "\(percent)%"
             let naturalBadge = NSHostingView(rootView: TorrentStatusBadgeContent(
                 symbolName: "square.and.arrow.down.fill", text: text))

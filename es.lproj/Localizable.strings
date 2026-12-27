@@ -253,6 +253,7 @@
 "add_torrent.quick.title" = "Añadir descargas";
 "add_torrent.quick.folder" = "Descargar en:";
 "add_torrent.quick.torrents" = "Torrents:";
+"add_torrent.quick.behavior" = "Comportamiento:";
 "add_torrent.quick.configure" = "Configurar";
 "add_torrent.quick.busy" = "Procesando…";
 "add_torrent.quick.remove_torrent.trash" = "Mover los archivos .torrent a la Papelera";
@@ -660,7 +661,9 @@
 "settings.behavior.section.completion" = "Al finalizar una descarga";
 "settings.behavior.section.all_completed" = "Al finalizar todas las descargas";
 "settings.behavior.queue" = "Gestionar la cola automáticamente";
-"settings.behavior.queue.caption" = "El orden de las descargas depende de la velocidad, del tiempo que falta para terminar y del tiempo de espera en la cola. Durante el análisis se inician brevemente descargas en espera por encima del límite elegido.";
+"settings.behavior.queue.title" = "Gestión automática de la cola";
+"settings.behavior.queue.help" = "Cómo funciona la gestión automática de la cola";
+"settings.behavior.queue.caption" = "La app ajusta automáticamente el orden de las descargas dentro del límite establecido. Las descargas más lentas ceden el paso a las más rápidas para que estas terminen antes.";
 "settings.behavior.allow_sleep" = "Permitir que el Mac entre en reposo";
 "settings.behavior.allow_sleep.help" = "Más sobre el reposo durante las descargas";
 "settings.behavior.allow_sleep.title" = "Reposo durante las descargas";
@@ -720,7 +723,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Eliminar el archivo .torrent definitivamente";
 
-"settings.behavior.queue.analysis" = "El icono «Comportamiento» de la tarjeta de descarga indica cuándo se está realizando el análisis.";
+"settings.behavior.queue.analysis" = "Para ello, la app analiza periódicamente la velocidad y el tiempo restante estimado de las descargas en espera.";
 
 "settings.behavior.queue.count %@" = "Descargas simultáneas: %@.";
 

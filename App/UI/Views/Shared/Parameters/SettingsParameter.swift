@@ -21,19 +21,22 @@ struct SettingsParameter<Content: View>: View {
 
 struct SettingsParameterHeader: View {
     let title: TextContent
+    let color: Color
 
-    init(title: String) {
+    init(title: String, color: Color = Colors.typographyPrimary) {
         self.title = .verbatim(title)
+        self.color = color
     }
 
-    init(localizedTitle key: String) {
+    init(localizedTitle key: String, color: Color = Colors.typographyPrimary) {
         self.title = .localized(key)
+        self.color = color
     }
 
     var body: some View {
         title.text
             .shatlTypography(Typography.bodySemibold)
-            .foregroundStyle(Colors.typographyPrimary)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)

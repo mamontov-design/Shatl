@@ -1687,7 +1687,7 @@ final class DownloadQueueStoreTests: XCTestCase {
 
     private enum ExchangeChange {
         case none, shortEstimate, speedUp, outsideProtection, unrelated, zeroCandidate
-        case payloadOnly, withOverhead, completePoll, finishProtectionClearsDuringCompensation
+        case payloadOnly, withOverhead, similarFinish, completePoll, finishProtectionClearsDuringCompensation
         case missingSample, unknownRemaining, negativeRemaining, negativeCounter, counterReset, heldSnapshot
         case missingFromPoll, emptyPoll
         case differentAttempt
@@ -1716,7 +1716,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         var payload: Int64 = 0
         var last: [EngineTorrentSnapshot] = []
         for t in stride(from: 0, through: decision, by: legacy ? 5 : 1) {
-            let overheadControl = change == .payloadOnly || change == .withOverhead
+            let overheadControl = change == .payloadOnly || change == .withOverhead || change == .similarFinish
             let rate: Int64 = overheadControl ? 500 : 10
             var owner = transfer(a, rate: legacy ? 0 : rate, seconds: t)
             let left = (overheadControl ? 93_500 : 42_949_674_160) + Int64(decision - t) * rate
@@ -1741,9 +1741,10 @@ final class DownloadQueueStoreTests: XCTestCase {
                 payload += Int64(rate) * (legacy ? 5 : 1)
                 var probe = transfer(b, rate: Int64(rate), seconds: t)
                 probe.tasterSample?.payloadDownloadedBytes = payload
-                // Keep the candidate close to the 187-second payload-only ETA.
-                // This fixture checks handoff protection after a valid initial win.
-                probe.tasterSample?.selectedRemainingBytes = (overheadControl ? 58_000_000 : 4_000_000_000) - payload
+                // With 187 s left, a similar ETA cannot win. The two handoff controls
+                // must first beat 140.25 s before the store rechecks the live ETA.
+                let controlSize: Int64 = change == .similarFinish ? 58_000_000 : 40_000_000
+                probe.tasterSample?.selectedRemainingBytes = (overheadControl ? controlSize : 4_000_000_000) - payload
                 batch.append(probe)
             }
             if t == decision {
@@ -1768,11 +1769,11 @@ final class DownloadQueueStoreTests: XCTestCase {
         switch change {
         case .none: wins = true
         case .shortEstimate: wins = false
-        case .payloadOnly, .withOverhead:
+        case .payloadOnly, .withOverhead, .similarFinish:
             wins = change == .payloadOnly
             XCTAssertEqual(good.tasterSample?.payloadDownloadBytesPerSecond, 500)
             XCTAssertEqual(good.tasterSample?.selectedRemainingBytes, 93_500)
-            XCTAssertEqual(good.metrics.etaSeconds, wins ? 187 : 178)
+            XCTAssertEqual(good.metrics.etaSeconds, change == .withOverhead ? 178 : 187)
         case .speedUp, .outsideProtection, .finishProtectionClearsDuringCompensation:
             let speed: Int64 = change == .outsideProtection ? 235_980_000 : 237_290_000
             let left = 42_949_674_160 - speed
@@ -2045,6 +2046,7 @@ final class DownloadQueueStoreTests: XCTestCase {
         try await exerciseExchange(.shortEstimate)
         try await exerciseExchange(.none)
         try await exerciseExchange(.completePoll, duringWrite: true)
+        try await exerciseExchange(.similarFinish)
         try await exerciseExchange(.payloadOnly)
         try await exerciseExchange(.withOverhead)
         try await exerciseExchange(.zeroCandidate, probeSide: true, duringWrite: true)

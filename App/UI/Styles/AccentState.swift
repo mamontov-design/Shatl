@@ -120,6 +120,12 @@ extension EnvironmentValues {
         set { self[SystemAccentKey.self] = newValue }
     }
 
+    /// Shared by the Behavior headings in Settings and both add layouts.
+    var shatlBehaviorHeading: Color {
+        shatlUsesMonochromeAppearance || shatlUsesSystemAccent
+            ? Colors.typographyPrimary : Colors.typographySecondaryBehavior
+    }
+
     /// The accent our views draw with. The asset's, which macOS replaces
     /// with the accent picked in System Settings; in the monochrome
     /// appearance the monochrome one, whatever macOS has.

@@ -10,7 +10,7 @@ nonisolated enum CardSimplificationLevel: Int, CaseIterable, Comparable, Sendabl
     case full
     /// Hide metric shadows and show the download number on hover.
     case lighter
-    /// Also stop digit rolls and finish a card in one move.
+    /// Also stop digit rolls.
     case lightest
 
     /// The download speed shows its level icon alone, and its number only

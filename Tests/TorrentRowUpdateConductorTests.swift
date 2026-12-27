@@ -53,12 +53,18 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
     #if DEBUG
     func testLivePolicyTracksChangingPopulationDuringTheSameGesture() throws {
         let active = (0..<26).map { _ in makeTestRecord(status: .downloading) }
-        let completed = (0..<25).map { _ in makeTestRecord(status: .completed, progress: 1) }
+        let completed = (0..<25).map { makeTestRecord(status: $0 == 0 ? .seeding : .completed, progress: 1) }
         let bundle = makeTestStoreBundle(engine: FakeTorrentEngine(), torrents: completed, spreadsCardNumbers: true)
         removeAfterTheTest(bundle)
         let store = bundle.store
         XCTAssertNil(store.benchPolicy)
         let conductor = store.rowUpdateConductor
+        var finishedUpdates = 0
+        let subscriptions = try completed.map { record in
+            let model = try XCTUnwrap(store.torrentRowPresentationModel(for: record.id))
+            return model.$state.dropFirst().sink { _ in finishedUpdates += 1 }
+        }
+        defer { subscriptions.forEach { $0.cancel() } }
         conductor.useViewport { _ in TorrentListVisibleRows(visible: [active[0].id]) }
         conductor.setScrollPhase(.reading(1))
         for count in [5, 6, 10, 24, 25, 26, 25, 24, 5] {
@@ -68,6 +74,7 @@ final class TorrentRowUpdateConductorTests: XCTestCase {
             XCTAssertEqual(conductor.listMovesFast, count >= 25)
             XCTAssertEqual(row.simplification, count >= 25 ? .lightest : .full)
             XCTAssertEqual(row.progressBarStep, count > 25 ? 5 : 2)
+            XCTAssertEqual(finishedUpdates, 0, "Updated a finished card at \(count) active downloads")
         }
     }
 

@@ -247,6 +247,7 @@
 "add_torrent.quick.title" = "ダウンロードを追加";
 "add_torrent.quick.folder" = "ダウンロード先：";
 "add_torrent.quick.torrents" = "トレント：";
+"add_torrent.quick.behavior" = "動作：";
 "add_torrent.quick.configure" = "設定";
 "add_torrent.quick.busy" = "処理中…";
 "add_torrent.quick.remove_torrent.trash" = ".torrentファイルをゴミ箱に移動";
@@ -649,7 +650,9 @@
 "settings.behavior.section.completion" = "ダウンロードの完了時";
 "settings.behavior.section.all_completed" = "すべてのダウンロードの完了時";
 "settings.behavior.queue" = "キューを自動管理";
-"settings.behavior.queue.caption" = "ダウンロードの順番は、速度、完了までの予想時間、待機時間によって決まります。分析のため、選択した数を超えて待機中のダウンロードが一時的に始まります。";
+"settings.behavior.queue.title" = "ダウンロードキューの自動管理";
+"settings.behavior.queue.help" = "ダウンロードキューの自動管理の仕組み";
+"settings.behavior.queue.caption" = "設定した同時ダウンロード数の範囲内で、ダウンロードの順序を自動的に調整します。速度の遅いダウンロードを後回しにして、速いものがより早く完了するようにします。";
 "settings.behavior.allow_sleep" = "Macのスリープを許可";
 "settings.behavior.allow_sleep.help" = "ダウンロード中のスリープについて";
 "settings.behavior.allow_sleep.title" = "ダウンロード中のスリープ";
@@ -709,7 +712,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = ".torrentファイルを完全に削除";
 
-"settings.behavior.queue.analysis" = "ダウンロードカードの「動作」アイコンは、分析中であることを示します。";
+"settings.behavior.queue.analysis" = "そのために、待機中のダウンロードの速度と完了までの予想時間を定期的に確認します。";
 
 "settings.behavior.queue.count %@" = "同時ダウンロード数：%@。";
 

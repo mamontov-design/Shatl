@@ -135,11 +135,6 @@ enum Motion {
     static let cardControlSlide = Animation.smooth(duration: 0.24)
     /// Behavior badge entrance and exit, including the title's accompanying shift.
     static let behaviorBadgeSlide = Animation.smooth(duration: 0.48)
-    /// A one-line card's trailing controls go to its top as it opens, and
-    /// back to the middle as it closes, only after this pause: by then the
-    /// expand symbol has been replaced, and a symbol replaced while it moves
-    /// draws artefacts (the owner's choice of pause).
-    static let cardControlsSettleDelay = Duration.seconds(1)
 
     /// Local animation for the selected-card indicator.
     static let selectedIndicatorAppear = Animation.spring(response: 0.48, dampingFraction: 0.62, blendDuration: 0.04)
@@ -160,27 +155,6 @@ enum Motion {
     /// A busy button keeps its progress title at least this long, so a fast
     /// result does not flicker.
     static let busyButtonMinimumDuration = Duration.seconds(1)
-
-    /// A download that finishes shows its new status for a second, once the
-    /// status has changed, before its card starts folding into one line.
-    static let finishedCardPause: TimeInterval = metricResizeDuration + 1
-    /// After that, the card rests this long once each step has settled,
-    /// before the next begins, so the steps read one by one.
-    static let finishedCardStepPause: TimeInterval = 0.5
-
-    /// A finished card's last step: the title slides aside, and the status
-    /// badge comes in once the title is out of its way. On the way back it
-    /// goes at once, before the title moves over it.
-    static let finishedStatusDelay = cardLayoutDuration * 0.6
-    static let finishedStatusSettleDuration = finishedStatusDelay + metricResizeDuration
-    static let finishedStatusBesideTitle = AnyTransition.asymmetric(
-        insertion: appearFromTop.animation(metricResize.delay(finishedStatusDelay)),
-        removal: .identity
-    )
-    /// Parts of the full card come back once the title above them has
-    /// settled, so none passes under it.
-    static let finishedCardPartReturn = AnyTransition.opacity
-        .animation(cardLayout.delay(cardLayoutDuration / 2))
 
     /// Shared transition for elements inserted into an existing layout:
     /// the element shrinks and fades when hidden, then returns to full size and opacity.

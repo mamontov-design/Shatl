@@ -136,7 +136,6 @@ struct TorrentListView: View {
                                     onSetGroupSeeding: { ids, seeds in
                                         Task { await store.setStopAfterDownload(!seeds, for: ids) }
                                     },
-                                    onCollapse: { store.collapseExpanded(for: torrentID) },
                                     onRecheckFolder: { store.recheckUnavailableFolder(id: torrentID) },
                                     onRetry: { store.retryAfterRuntimeError(id: torrentID) },
                                     onRetryStop: { store.retryStop(id: torrentID, retry: $0) },
@@ -453,6 +452,7 @@ private struct ExpandingCardFrameReader: View {
 /// their permissions together, including changes while the menu is open.
 struct TorrentCardCommandState: Equatable {
     let isRestoringSession: Bool
+    let navigationAvailabilityKey: String
     let startsOnToggle: Bool
     let canToggleRunningState: Bool
     let canRemoveFromList: Bool
@@ -468,6 +468,7 @@ struct TorrentCardCommandState: Equatable {
 
     init(_ row: TorrentRowState) {
         isRestoringSession = row.isRestoringSession
+        navigationAvailabilityKey = row.navigationAvailabilityKey
         startsOnToggle = row.startsOnToggle
         canToggleRunningState = row.canToggleRunningState
         canRemoveFromList = row.canRemoveFromList
@@ -484,6 +485,7 @@ struct TorrentCardCommandState: Equatable {
 
     func apply(to row: inout TorrentRowState) {
         row.isRestoringSession = isRestoringSession
+        row.navigationAvailabilityKey = navigationAvailabilityKey
         row.canToggleRunningState = canToggleRunningState
         row.canRemoveFromList = canRemoveFromList
         row.canRemoveWithFiles = canRemoveWithFiles
@@ -512,6 +514,7 @@ final class TorrentCardUpdates {
     private(set) var title: String
     private(set) var statusTitle: String
     private(set) var status: TorrentStatus
+    private(set) var isIdle: Bool
     private(set) var selected: Bool
     private(set) var selectionNumber: Int?
     private(set) var behavior: TorrentBehaviorPresentation
@@ -519,6 +522,8 @@ final class TorrentCardUpdates {
     private(set) var waiting: Bool
     private(set) var percent: Int
     private(set) var bar: Double
+    private(set) var simplification: CardSimplificationLevel
+    private(set) var rollsDigits: Bool
     private(set) var probePhase: TorrentRowState.ProbePhase
     private(set) var usesProbeSpeed: Bool
     private enum Delay { case reveal, promote }
@@ -536,6 +541,7 @@ final class TorrentCardUpdates {
         title = row.title
         statusTitle = row.statusTitle
         status = row.status
+        isIdle = row.isIdle
         selected = row.isSelected
         selectionNumber = row.selectionNumber
         behavior = row.behavior
@@ -543,6 +549,8 @@ final class TorrentCardUpdates {
         waiting = row.isWaitingInDownloadQueue
         percent = row.progressPercent
         bar = row.displayedBarProgress
+        simplification = row.simplification
+        rollsDigits = row.rollsDigits
         probePhase = row.probePhase
         usesProbeSpeed = row.showsSpeedProbe
         compact = row.compactTransferMetricSet
@@ -565,6 +573,7 @@ final class TorrentCardUpdates {
         projected.title = next.title
         projected.statusTitle = next.statusTitle
         projected.status = next.status
+        projected.isIdle = next.isIdle
         projected.isSelected = next.isSelected
         projected.selectionNumber = next.selectionNumber
         projected.behavior = next.behavior
@@ -572,10 +581,11 @@ final class TorrentCardUpdates {
         projected.isWaitingInDownloadQueue = next.isWaitingInDownloadQueue
         projected.progressPercent = next.progressPercent
         projected.progressBarStep = next.progressBarStep
+        projected.simplification = next.simplification
         projected.showsSpeedProbe = next.showsSpeedProbe
         projected.compactTransferMetricSet = next.compactTransferMetricSet
         projected.expandedMetricGroups = next.expandedMetricGroups
-        if projected != next || layout.usesFinishedLayout != next.usesFinishedLayout
+        if projected != next
             || (layout.expandedMetricGroups == nil) != (next.expandedMetricGroups == nil) {
             layout = next
         }
@@ -584,6 +594,7 @@ final class TorrentCardUpdates {
         title = next.title
         statusTitle = next.statusTitle
         status = next.status
+        isIdle = next.isIdle
         selected = next.isSelected
         selectionNumber = next.selectionNumber
         behavior = next.behavior
@@ -591,6 +602,8 @@ final class TorrentCardUpdates {
         waiting = next.isWaitingInDownloadQueue
         percent = next.progressPercent
         bar = next.displayedBarProgress
+        simplification = next.simplification
+        rollsDigits = next.rollsDigits
         probePhase = phase
 
         // Only the two edges below may ask the viewport for visibility. New digits

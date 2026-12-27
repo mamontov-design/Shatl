@@ -111,8 +111,7 @@ struct AddTorrentQuickCard: View, Equatable {
     let configure: () -> Void
 
     @Environment(\.shatlTypographyProfile) private var profile
-    @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
-    @Environment(\.shatlUsesSystemAccent) private var systemAccent
+    @Environment(\.shatlBehaviorHeading) private var behaviorHeading
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let textWidth = AddTorrentReviewLayout.quickAddWidth - 32
@@ -135,33 +134,40 @@ struct AddTorrentQuickCard: View, Equatable {
             header
                 .padding(.vertical, extra / 2)
             VStack(alignment: .leading, spacing: 0) {
-                detail("add_torrent.quick.folder") {
-                    Text(verbatim: ErrorCatalog.folderDisplayName(forPath: summary.folder))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .help(Text(verbatim: summary.folder))
+                let keys = behaviorKeys
+                VStack(alignment: .leading, spacing: 2) {
+                    detail("add_torrent.quick.folder", spacing: 2) {
+                        Text(verbatim: ErrorCatalog.folderDisplayName(forPath: summary.folder))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .help(Text(verbatim: summary.folder))
 
-                Colors.outlineTertiary.frame(height: 1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    SettingsParameterDivider().opacity(0.5)
 
-                detail("add_torrent.quick.torrents") {
-                    AddTorrentQuickNameList(
-                        names: summary.names, firstPage: firstPage, locale: locale,
-                        isVisible: namesVisible && !busy
-                    )
-                    .id(summary.id)
-                    .id(locale)
-                    .id(profile)
-                    .frame(height: CGFloat(lineCount) * lineHeight, alignment: .top)
-                }
-                .padding(.bottom, behaviorKeys.isEmpty ? 0 : 4)
+                    detail("add_torrent.quick.torrents") {
+                        AddTorrentQuickNameList(
+                            names: summary.names, firstPage: firstPage, locale: locale,
+                            isVisible: namesVisible && !busy
+                        )
+                        .id(summary.id)
+                        .id(locale)
+                        .id(profile)
+                        .frame(height: CGFloat(lineCount) * lineHeight, alignment: .top)
+                    }
 
-                if !behaviorKeys.isEmpty {
-                    behavior
+                    if !keys.isEmpty {
+                        SettingsParameterDivider().opacity(0.5)
+                        detail("add_torrent.quick.behavior", color: behaviorHeading) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(keys, id: \.self) { key in
+                                    AddTorrentQuickBehaviorLabel(key: key, locale: locale)
+                                }
+                            }
+                        }
+                    }
                 }
-                actions.padding(.top, behaviorKeys.isEmpty ? 6 : 14)
+                actions.padding(.top, keys.isEmpty ? 6 : 14)
             }
             .padding(8)
             .background(Colors.backgroundTertiary)
@@ -215,11 +221,14 @@ struct AddTorrentQuickCard: View, Equatable {
         }
     }
 
-    private func detail(_ title: String, @ViewBuilder value: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func detail(
+        _ title: String, color: Color = Colors.typographyPrimary, spacing: CGFloat = 6,
+        @ViewBuilder value: () -> some View
+    ) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
             Text(L10n.string(title, localeOverride: locale))
-                .shatlTypography(Typography.bodySemibold)
-                .foregroundStyle(Colors.typographyPrimary)
+                .shatlTypography(Typography.bodyMedium)
+                .foregroundStyle(color)
             value()
                 .shatlTypography(Typography.bodyRegular)
                 .foregroundStyle(Colors.typographySecondary)
@@ -238,42 +247,6 @@ struct AddTorrentQuickCard: View, Equatable {
         if summary.seeding { keys.append(.seed) }
         if summary.removesCompleted { keys.append(.removeCompleted) }
         return keys
-    }
-
-    private var behavior: some View {
-        let neutral = monochrome || systemAccent
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12,
-                                           bottomTrailingRadius: 16, topTrailingRadius: 16)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(L10n.string("settings.tab.behavior", localeOverride: locale))
-                    .shatlTypography(Typography.bodySemibold)
-                    .foregroundStyle(neutral ? Colors.typographyPrimary : Colors.lineMessageHeadlineBehavior)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                BehaviorBadge(monochrome: monochrome, backgroundOverride: Colors.behaviorBadgeBackgroundHover)
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(behaviorKeys, id: \.self) { key in
-                    AddTorrentQuickBehaviorLabel(key: key, locale: locale)
-                        .foregroundStyle(neutral ? Colors.typographySecondary : Colors.typographySecondaryBehavior)
-                }
-            }
-        }
-        .padding(8)
-        .background {
-            if neutral {
-                shape.fill(Colors.backgroundSecondary)
-            } else {
-                shape.fill(LinearGradient(
-                    colors: [Colors.Extra.quickAddBehaviorTop, Colors.Extra.quickAddBehaviorBottom],
-                    startPoint: .top, endPoint: .bottom
-                ))
-                shape.inset(by: -0.25).stroke(Colors.Extra.quickAddBehaviorOutline, lineWidth: 0.5)
-            }
-        }
     }
 
     private var actions: some View {

@@ -429,7 +429,8 @@ final class AutomaticRemovalTests: XCTestCase {
         _ = await waitForAsyncCondition { await gate.entered }
         let row = try XCTUnwrap(bundle.store.rowState(for: record.id))
         XCTAssertTrue(row.isAutomaticRemovalPending)
-        XCTAssertFalse(row.usesFinishedLayout)
+        XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.removing", localeOverride: row.localeOverride))
+        XCTAssertEqual(row.displayedBarProgress, 1)
         XCTAssertFalse(row.canToggleRunningState)
         XCTAssertFalse(row.canRemoveFromList)
         XCTAssertFalse(bundle.store.isToolbarRemoveEnabled)
@@ -506,7 +507,9 @@ final class AutomaticRemovalTests: XCTestCase {
         XCTAssertEqual(next.store.torrents.first?.isAutomaticRemovalPending, true)
         let restoredEntries = await nextEngine.recordedRestoreSessionEntries()
         XCTAssertTrue(restoredEntries.isEmpty)
-        XCTAssertEqual(next.store.rowState(for: record.id)?.usesFinishedLayout, false)
+        let row = try XCTUnwrap(next.store.rowState(for: record.id))
+        XCTAssertTrue(row.isAutomaticRemovalPending)
+        XCTAssertEqual(row.statusTitle, L10n.string("torrent.status.removing", localeOverride: row.localeOverride))
         await gate.release()
         let removed = await waitForCondition { next.store.torrents.isEmpty }
         XCTAssertTrue(removed)

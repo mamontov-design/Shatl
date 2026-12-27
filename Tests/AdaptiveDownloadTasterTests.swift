@@ -720,7 +720,8 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
     // the actual acknowledged caps and keep observing the pair after a rejection.
     private func comparePair(
         limit: Int = 1, ownerLeft: Int64 = 6_000_000_000, candidateLeft: Int64 = 6_000_000_000,
-        candidateRate: Int = 4_000_000, ownerRate: (Int) -> Int
+        candidateRate: Int = 4_000_000, neighbourLeft: Int64 = 5_500_000_000,
+        expectsNeighbour: Bool = false, ownerRate: (Int) -> Int
     ) -> [(Int, AdaptiveDownloadTaster.Action)] {
         let ids = (0...limit).map { _ in UUID() }
         let scout = ids[limit]
@@ -733,7 +734,7 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
             var active = [AdaptiveDownloadTaster.Input(id: ids[0], bytes: ownerBytes, remaining: ownerLeft,
                                                         connected: rate > 0, canYield: true)]
             for i in 1..<limit {
-                active.append(.init(id: ids[i], bytes: Int64(t + 150) * 10_000_000, remaining: 5_500_000_000,
+                active.append(.init(id: ids[i], bytes: Int64(t + 150) * 10_000_000, remaining: neighbourLeft,
                                     connected: true, canYield: true))
             }
             var waiting = [Candidate]()
@@ -750,7 +751,11 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
                 if case .cap = action.operation { continue }
                 actions.append((t, action))
                 if case .keep(let owner) = action.operation {
-                    XCTAssertEqual(owner, ids[0])
+                    if expectsNeighbour {
+                        XCTAssertTrue(ids[1..<limit].contains(owner))
+                    } else {
+                        XCTAssertEqual(owner, ids[0])
+                    }
                     return actions
                 }
             }
@@ -767,6 +772,42 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
         let shorter = comparePair(ownerLeft: 21_600_000_000, candidateLeft: 11_200_000_000) { _ in 6_000_000 }
         XCTAssertEqual(shorter.last?.1.reason, .earlierFinish)
         XCTAssertEqual(shorter.last?.0, 11)
+    }
+
+    func testLastFiveMinutesRequireAnEarlierFinishEvenForAFasterScout() {
+        for limit in [1, 5, 10, 15] {
+            // Other places finish in two minutes, so only this pair can swap.
+            func wins(_ ownerETA: Int64, _ scoutETA: Int64) -> Bool {
+                comparePair(limit: limit, ownerLeft: ownerETA * 1_000_000,
+                            candidateLeft: scoutETA * 4_000_000, neighbourLeft: 1_200_000_000) { _ in 1_000_000 }
+                    .contains { if case .keep = $0.1.operation { return true }; return false }
+            }
+            XCTAssertFalse(wins(180, 30))
+            XCTAssertTrue(wins(181, 30))
+            XCTAssertTrue(wins(300, 225))
+            XCTAssertFalse(wins(300, 226))
+            XCTAssertTrue(wins(301, 301))
+        }
+    }
+
+    func testProtectedFiveMinutePairDoesNotPreventAnEarlierFinishAgainstAnotherTarget() {
+        // At 240 s the scout misses the 225 s cutoff for the first place but beats the second (550 s).
+        let actions = comparePair(limit: 5, ownerLeft: 300_000_000, candidateLeft: 960_000_000,
+                                  expectsNeighbour: true) { _ in 1_000_000 }
+        XCTAssertEqual(actions.last?.1.reason, .earlierFinish)
+    }
+
+    func testBriefStallDoesNotGiveASubstantiallyLaterScoutThePlace() {
+        for limit in [1, 5, 10, 15] {
+            let recovered = comparePair(limit: limit) { (1...18).contains($0) ? 0 : 6_000_000 }
+            XCTAssertEqual(recovered.map { $0.1.reason }, [.freshCandidate, .noGain])
+            let idle = comparePair(limit: limit) { $0 <= 0 ? 6_000_000 : 0 }
+            XCTAssertEqual(idle.last?.1.reason, .candidateFaster)
+            XCTAssertEqual(idle.last?.0, 20)
+            let faster = comparePair(limit: limit, candidateRate: 10_000_000) { $0 <= 0 ? 6_000_000 : 0 }
+            XCTAssertEqual(faster.last?.1.reason, .candidateFaster)
+            XCTAssertEqual(faster.last?.0, 11)
+        }
     }
 
     func testReferenceIncludesThirtySecondsBeforeTheProbeAndIgnoresItsDip() throws {
@@ -792,9 +833,6 @@ final class AdaptiveDownloadTasterTests: XCTestCase {
             XCTAssertEqual(brief.map { $0.1.reason }, [.freshCandidate, .noGain])
             let lateRecovery = comparePair(limit: limit) { (1...30).contains($0) ? 500_000 : 6_000_000 }
             XCTAssertEqual(lateRecovery.map { $0.1.reason }, [.freshCandidate, .noGain])
-            let idle = comparePair(limit: limit) { $0 <= 0 ? 6_000_000 : 0 }
-            XCTAssertEqual(idle.last?.1.reason, .candidateFaster)
-            XCTAssertEqual(idle.last?.0, 11)
         }
     }
 

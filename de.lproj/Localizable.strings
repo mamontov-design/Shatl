@@ -253,6 +253,7 @@
 "add_torrent.quick.title" = "Downloads hinzufügen";
 "add_torrent.quick.folder" = "Laden in:";
 "add_torrent.quick.torrents" = "Torrents:";
+"add_torrent.quick.behavior" = "Verhalten:";
 "add_torrent.quick.configure" = "Konfigurieren";
 "add_torrent.quick.busy" = "Verarbeitung…";
 "add_torrent.quick.remove_torrent.trash" = ".torrent-Dateien in den Papierkorb verschieben";
@@ -660,7 +661,9 @@
 "settings.behavior.section.completion" = "Beim Abschluss eines Downloads";
 "settings.behavior.section.all_completed" = "Beim Abschluss aller Downloads";
 "settings.behavior.queue" = "Warteschlange automatisch verwalten";
-"settings.behavior.queue.caption" = "Die Reihenfolge hängt von der Geschwindigkeit, der geschätzten Restzeit und der Wartezeit der Downloads ab. Zur Analyse starten kurzzeitig mehr Downloads als ausgewählt.";
+"settings.behavior.queue.title" = "Automatische Warteschlangenverwaltung";
+"settings.behavior.queue.help" = "So funktioniert die automatische Warteschlangenverwaltung";
+"settings.behavior.queue.caption" = "Die App passt die Reihenfolge der Downloads automatisch an und beachtet dabei das festgelegte Limit. Langsamere Downloads machen Platz für schnellere, damit diese früher fertig werden.";
 "settings.behavior.allow_sleep" = "Ruhezustand des Mac erlauben";
 "settings.behavior.allow_sleep.help" = "Mehr zum Ruhezustand beim Herunterladen";
 "settings.behavior.allow_sleep.title" = "Ruhezustand beim Herunterladen";
@@ -720,7 +723,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = ".torrent-Datei endgültig löschen";
 
-"settings.behavior.queue.analysis" = "Das Symbol „Verhalten“ auf der Downloadkarte zeigt an, wann die Analyse läuft.";
+"settings.behavior.queue.analysis" = "Dazu prüft die App regelmäßig die Geschwindigkeit und die geschätzte Restzeit der wartenden Downloads.";
 
 "settings.behavior.queue.count %@" = "Gleichzeitige Downloads: %@.";
 

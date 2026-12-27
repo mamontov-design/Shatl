@@ -6,7 +6,7 @@ import Foundation
 /// The store serializes these commands with ordinary admissions. Each stage starts only
 /// after the corresponding engine operation succeeds. All rates use useful payload.
 nonisolated struct AdaptiveDownloadTaster {
-    static let policyVersion = 24
+    static let policyVersion = 25
     private static let fairWait: TimeInterval = 30 * 60
     private static let protectedService: TimeInterval = 120
     static let probeStartInterval: TimeInterval = 1
@@ -692,9 +692,17 @@ nonisolated struct AdaptiveDownloadTaster {
                     let margin = Self.finishMargin(before)
                     let earlier = before.isFinite && eta + margin <= before
                     let later = before.isFinite && eta >= before + margin
-                    let wins = stableRate > 0 && before > 180 && (idle || earlier || (speedWin && !later))
+                    // A brief interruption must not hand a productive place to a much later
+                    // finisher. Require uninterrupted ordinary history through the sample deadline.
+                    let idleWin = idle && (frozen == 0 || !later ||
+                        ((history.ordinarySince ?? .infinity) <= end - 20 &&
+                         history.rate(from: end - 20, to: end) == 0))
+                    // At 3–5 minutes only a 25% earlier finish can win this pair.
+                    // Keep checking other targets in the same poll.
+                    let wins = stableRate > 0 && before > 180
+                        && (earlier || (before > 300 && (idleWin || (speedWin && !later))))
                     guard wins || rejection.comparedID == nil else { continue }
-                    let byETA = earlier && !idle
+                    let byETA = earlier && !idleWin
                     var result = wins
                         ? evidence(.keep(target.id), byETA ? .earlierFinish : .candidateFaster,
                                    byETA ? stableRate : (first + last) / 2, 8)

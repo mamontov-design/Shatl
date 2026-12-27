@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mamontov Design
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
+import SwiftUI
 import XCTest
 @testable import Shatl
 
@@ -8,6 +10,36 @@ import XCTest
 /// under a resting pointer.
 @MainActor
 final class TorrentCardMotionTests: XCTestCase {
+    func testFinishedBarKeepsFullFillAndOutlineOnTransparentTrack() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let finished = DownloadProgressBar(progress: 1, isComplete: true)
+            let bar = try renderBar(finished, in: scheme)
+            let ink = try swatch(Colors.typographyPrimary.opacity(0.08), in: scheme)
+            XCTAssertEqual(bar.pixelsHigh, 24)
+            XCTAssertEqual(try XCTUnwrap(bar.colorAt(x: 100, y: 5)).alphaComponent, 0)
+            XCTAssertEqual(bar.colorAt(x: 100, y: 0), try swatch(Colors.outlinePrimary, in: scheme))
+            XCTAssertEqual(bar.colorAt(x: 100, y: 12), ink)
+            XCTAssertEqual(bar.colorAt(x: 389, y: 12), ink, "The fill must reach the final percent")
+        }
+    }
+
+    func testFullProgressAloneDoesNotClearTheMessageOrPendingRemovalTrack() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let countdown = DownloadProgressBar(progress: 1, isComplete: false,
+                                                trackColor: Colors.progressBarTrackBehavior,
+                                                trackOutline: Colors.outlinePrimaryBehavior)
+            let message = try renderBar(countdown, in: scheme)
+            XCTAssertEqual(message.colorAt(x: 100, y: 5), try swatch(Colors.progressBarTrackBehavior, in: scheme))
+            XCTAssertEqual(message.colorAt(x: 100, y: 12), try swatch(Colors.typographyPrimary, in: scheme))
+
+            let pending = DownloadProgressBar(progress: 1, isComplete: true, isRemoving: true)
+            let removing = try renderBar(pending, in: scheme)
+            XCTAssertEqual(removing.colorAt(x: 100, y: 5), try swatch(Colors.progressBarTrack, in: scheme))
+            let fill = Colors.cardOutlineDefault.background(Colors.progressBarTrack)
+            XCTAssertEqual(removing.colorAt(x: 100, y: 12), try swatch(fill, in: scheme))
+        }
+    }
+
     func testProgressBarMovesInTwoPercentStepsThenEachPercentFrom95() {
         let cases: [(progress: Double, bar: Double)] = [
             (-0.1, 0),
@@ -121,6 +153,18 @@ final class TorrentCardMotionTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func renderBar(_ bar: DownloadProgressBar, in scheme: ColorScheme) throws -> NSBitmapImageRep {
+        let renderer = ImageRenderer(content: bar.frame(width: 200).environment(\.colorScheme, scheme))
+        renderer.scale = 2
+        return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+    }
+
+    private func swatch(_ content: some View, in scheme: ColorScheme) throws -> NSColor {
+        let renderer = ImageRenderer(content: content.frame(width: 1, height: 1).environment(\.colorScheme, scheme))
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        return try XCTUnwrap(image.colorAt(x: 0, y: 0))
+    }
 
     private final class LitUp {
         var count = 0

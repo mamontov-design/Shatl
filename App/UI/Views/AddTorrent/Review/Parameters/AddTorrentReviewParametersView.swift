@@ -7,6 +7,7 @@ import SwiftUI
 /// window actions; this view receives their values and bindings.
 struct AddTorrentReviewParametersView: View {
     @Environment(\.shatlUsesMonochromeAppearance) private var monochrome
+    @Environment(\.shatlBehaviorHeading) private var behaviorHeading
     @State private var presentation = AddTorrentBehaviorPresentation()
     @State private var showsBehaviorExplanation = false
     @State private var behaviorHovered = false
@@ -51,7 +52,7 @@ struct AddTorrentReviewParametersView: View {
     }
 
     private var behaviorHeader: some View {
-        SettingsParameterHeader(localizedTitle: "settings.tab.behavior")
+        SettingsParameterHeader(localizedTitle: "settings.tab.behavior", color: behaviorHeading)
             .overlay(alignment: .trailing) {
                 Button { showsBehaviorExplanation = true } label: {
                     BehaviorBadge(monochrome: monochrome, isHovered: behaviorHovered)

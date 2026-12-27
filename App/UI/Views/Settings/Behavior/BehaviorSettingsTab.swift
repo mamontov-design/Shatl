@@ -10,12 +10,13 @@ struct BehaviorSettingsTab: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.shatlUsesMonochromeAppearance) private var usesMonochrome
     @Environment(\.shatlUsesSystemAccent) private var usesSystemAccent
+    @Environment(\.shatlBehaviorHeading) private var behaviorHeading
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var queueChoices = SelectionChoiceAvailability(isEnabled: false)
     @State private var seedingChoice = SelectionChoiceAvailability(isEnabled: false)
     @State private var removalChoice = SelectionChoiceAvailability(isEnabled: false)
-    @State private var completionChoicesInitialized = false
+    @State private var choicesInitialized = false
     @State private var queueCountCaption = SelectionChoiceCaption(5)
 
     var body: some View {
@@ -33,7 +34,7 @@ struct BehaviorSettingsTab: View {
                     .padding(.top, 16)
                     .transition(reduceMotion ? .opacity : Motion.appearFromTop)
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.adding")
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.adding", color: behaviorHeading)
                 SettingsParameter {
                     OriginalTorrentRemovalOptions(
                         isOn: Binding(get: { store.preferences.removesOriginalTorrent },
@@ -45,7 +46,7 @@ struct BehaviorSettingsTab: View {
                                                  store.preferences.originalTorrentRemovalMode = permanent ? .permanently : .trash
                                              }))
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.during")
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.during", color: behaviorHeading)
                 SettingsParameter {
                     SettingsInfoToggleRow(
                         localizedTitle: "settings.behavior.allow_sleep",
@@ -71,15 +72,20 @@ struct BehaviorSettingsTab: View {
                         ])
                     }
                     SettingsParameterDivider()
-                    SettingsToggleRow(localizedTitle: "settings.behavior.queue",
+                    SettingsInfoToggleRow(
+                        localizedTitle: "settings.behavior.queue",
+                        localizedHelp: "settings.behavior.queue.help",
                         isOn: Binding(get: { preferenceValues.current.downloadQueueEnabled },
-                                      set: { store.setDownloadQueueEnabled($0) }), showsBeta: true)
-                    queueCaption
+                                      set: { store.setDownloadQueueEnabled($0) }),
+                        subtitle: { queueCaption }
+                    ) {
+                        Self.queueHelp
+                    }
                     SelectionCardGroup {
                         ForEach(Preferences.downloadQueueLimits, id: \.self) { limit in
                             SelectionCard(title: "", showsTitle: false, tintsContentOnActivation: true,
                                 isSelected: store.preferences.downloadQueueLimit == limit,
-                                isEnabled: queueChoices.isEnabled,
+                                isEnabled: queueSelectorEnabled,
                                 placement: .builtIn, imageContainerHeight: 73,
                                 imageContentVerticalPadding: 16, overlaysSelectionMark: true,
                                 action: { store.setDownloadQueueLimit(limit) }) {
@@ -87,16 +93,16 @@ struct BehaviorSettingsTab: View {
                                     .font(.system(size: 24, weight: .regular).width(.expanded))
                             }
                             .accessibilityLabel(Text(verbatim: String(limit)))
-                            .accessibilityAddTraits(queueChoices.isEnabled
+                            .accessibilityAddTraits(queueSelectorEnabled
                                 && store.preferences.downloadQueueLimit == limit ? .isSelected : [])
                         }
                     }
                 }
-                SettingsParameterHeader(localizedTitle: "settings.behavior.section.after")
+                SettingsParameterHeader(localizedTitle: "settings.behavior.section.after", color: behaviorHeading)
                 SettingsParameter {
                     SettingsToggleRow(localizedTitle: "settings.behavior.share",
                         isOn: Binding(get: {
-                            completionChoicesInitialized ? seedingChoice.isEnabled : store.preferences.seedsAfterDownload
+                            choicesInitialized ? seedingChoice.isEnabled : store.preferences.seedsAfterDownload
                         }, set: { enabled in
                             store.preferences.chooseSeedingAfterDownload(enabled)
                             seedingChoice.reset(enabled)
@@ -106,7 +112,7 @@ struct BehaviorSettingsTab: View {
                     SettingsInfoToggleRow(localizedTitle: "settings.behavior.remove_completed",
                         localizedHelp: "settings.behavior.remove_completed.help",
                         isOn: Binding(get: {
-                            completionChoicesInitialized ? removalChoice.isEnabled : store.preferences.removesCompletedDownloads
+                            choicesInitialized ? removalChoice.isEnabled : store.preferences.removesCompletedDownloads
                         }, set: { enabled in
                             store.preferences.chooseCompletedDownloadRemoval(enabled)
                             removalChoice.reset(enabled)
@@ -137,9 +143,9 @@ struct BehaviorSettingsTab: View {
         .onAppear {
             seedingChoice.reset(store.preferences.seedsAfterDownload)
             removalChoice.reset(store.preferences.removesCompletedDownloads)
-            completionChoicesInitialized = true
             queueChoices.reset(preferenceValues.current.downloadQueueEnabled)
             queueCountCaption.reset(store.preferences.downloadQueueLimit)
+            choicesInitialized = true
         }
         .onChange(of: preferenceValues.current.downloadQueueEnabled) { _, enabled in
             queueChoices.update(enabled)
@@ -156,34 +162,37 @@ struct BehaviorSettingsTab: View {
         .onDisappear {
             seedingChoice.cancel()
             removalChoice.cancel()
-            completionChoicesInitialized = false
+            choicesInitialized = false
             queueChoices.cancel()
             queueCountCaption.cancel()
         }
     }
 
+    static var queueHelp: some View {
+        InfoPopover(titleKey: "settings.behavior.queue.title", paragraphKeys: [
+            "settings.behavior.queue.caption",
+            "settings.behavior.queue.analysis"
+        ])
+    }
+
+    // On the first frame use the saved values. Animate only subsequent changes.
+    private var queueSelectorEnabled: Bool {
+        choicesInitialized ? queueChoices.isEnabled : preferenceValues.current.downloadQueueEnabled
+    }
+
     private var queueCaption: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("settings.behavior.queue.caption")
-            ZStack(alignment: .leading) {
-                if queueChoices.isEnabled {
-                    Text("settings.behavior.queue.count \(Text(verbatim: String(queueCountCaption.value)).monospacedDigit())")
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(queueCountCaption.value)))
-                        .animation(reduceMotion ? nil : Motion.metricResize, value: queueCountCaption.value)
-                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
-                } else {
-                    Text("settings.behavior.queue.unlimited")
-                        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
-                }
+        let limit = choicesInitialized ? queueCountCaption.value : preferenceValues.current.downloadQueueLimit
+        return ZStack(alignment: .leading) {
+            if queueSelectorEnabled {
+                Text("settings.behavior.queue.count \(Text(verbatim: String(limit)).monospacedDigit())")
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: Double(limit)))
+                    .animation(reduceMotion ? nil : Motion.metricResize, value: limit)
+                    .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+            } else {
+                Text("settings.behavior.queue.unlimited")
+                    .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
             }
-            .foregroundStyle(Colors.typographyPrimary)
-            .animation(reduceMotion ? nil : Motion.onboardingStepChange, value: queueChoices.isEnabled)
         }
-        .shatlTypography(Typography.captionRegular)
-        .foregroundStyle(Colors.typographySecondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .animation(reduceMotion ? nil : Motion.onboardingStepChange, value: queueSelectorEnabled)
     }
 }

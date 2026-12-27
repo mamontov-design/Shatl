@@ -14,10 +14,11 @@ private struct SettingsControlVerticalDivider: View {
 }
 
 /// A toggle with an "i" before it that opens a popover explaining it.
-struct SettingsInfoToggleRow<Popover: View>: View {
+struct SettingsInfoToggleRow<Subtitle: View, Popover: View>: View {
     let title: TextContent
     let help: TextContent
     @Binding var isOn: Bool
+    let subtitle: Subtitle
     let popover: () -> Popover
     @State private var isPopoverPresented = false
 
@@ -25,21 +26,27 @@ struct SettingsInfoToggleRow<Popover: View>: View {
         localizedTitle key: String,
         localizedHelp helpKey: String,
         isOn: Binding<Bool>,
+        @ViewBuilder subtitle: () -> Subtitle = { EmptyView() },
         @ViewBuilder popover: @escaping () -> Popover
     ) {
         self.title = .localized(key)
         self.help = .localized(helpKey)
         self._isOn = isOn
+        self.subtitle = subtitle()
         self.popover = popover
     }
 
     var body: some View {
         HStack(spacing: 16) {
-            title.text
-                .shatlTypography(Typography.bodyRegular)
-                .foregroundStyle(Colors.typographyPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                title.text
+                    .foregroundStyle(Colors.typographyPrimary)
+                    .accessibilityHidden(true)
+                subtitle
+                    .foregroundStyle(Colors.typographySecondary)
+            }
+            .shatlTypography(Typography.bodyRegular)
+            .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 0)
 

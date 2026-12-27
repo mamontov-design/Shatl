@@ -17,13 +17,18 @@ final class ColorTokenTests: XCTestCase {
         XCTAssertEqual(try components(token, in: .dark), [0xDD, 0xEE, 0xFF, 0x80])
     }
 
-    func testQuickAddBehaviorGradientAndOuterEdgeFollowAppearance() throws {
-        for edge in [Colors.Extra.quickAddBehaviorTop, Colors.Extra.quickAddBehaviorOutline] {
-            XCTAssertEqual(try components(edge, in: .light), [224, 248, 243, 255])
-            XCTAssertEqual(try components(edge, in: .dark), [13, 45, 42, 255])
+    func testBehaviorHeadingsUseTealOnlyForTheAppAccent() throws {
+        var environment = EnvironmentValues()
+        XCTAssertEqual(try components(environment.shatlBehaviorHeading, in: .light), [0, 133, 115, 255])
+        XCTAssertEqual(try components(environment.shatlBehaviorHeading, in: .dark), [11, 216, 182, 255])
+        for (mono, system) in [(true, false), (false, true), (true, true)] {
+            environment.shatlUsesMonochromeAppearance = mono
+            environment.shatlUsesSystemAccent = system
+            for scheme in [ColorScheme.light, .dark] {
+                XCTAssertEqual(try components(environment.shatlBehaviorHeading, in: scheme),
+                               try components(Colors.typographyPrimary, in: scheme))
+            }
         }
-        XCTAssertEqual(try components(Colors.Extra.quickAddBehaviorBottom, in: .light), [243, 251, 249, 255])
-        XCTAssertEqual(try components(Colors.Extra.quickAddBehaviorBottom, in: .dark), [17, 28, 27, 255])
     }
 
     func testBehaviorIndicatorMatchesFigmaInBothAppearances() throws {

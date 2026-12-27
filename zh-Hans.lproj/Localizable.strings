@@ -247,6 +247,7 @@
 "add_torrent.quick.title" = "添加下载";
 "add_torrent.quick.folder" = "下载到：";
 "add_torrent.quick.torrents" = "种子：";
+"add_torrent.quick.behavior" = "行为：";
 "add_torrent.quick.configure" = "配置";
 "add_torrent.quick.busy" = "正在处理…";
 "add_torrent.quick.remove_torrent.trash" = "将 .torrent 文件移到废纸篓";
@@ -649,7 +650,9 @@
 "settings.behavior.section.completion" = "下载完成时";
 "settings.behavior.section.all_completed" = "所有下载完成时";
 "settings.behavior.queue" = "自动管理队列";
-"settings.behavior.queue.caption" = "下载顺序取决于下载速度、预计剩余时间和排队等候的时间。分析时，队列中等待的下载会短暂启动，同时下载的数量可能超出所选数量。";
+"settings.behavior.queue.title" = "自动管理队列";
+"settings.behavior.queue.help" = "自动管理队列的工作原理";
+"settings.behavior.queue.caption" = "应用会在设定的并发下载数量限制内自动调整下载顺序，让较慢的下载为较快的下载让位，以便较快的下载尽早完成。";
 "settings.behavior.allow_sleep" = "允许 Mac 进入睡眠";
 "settings.behavior.allow_sleep.help" = "了解下载期间的睡眠";
 "settings.behavior.allow_sleep.title" = "下载期间的睡眠";
@@ -709,7 +712,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "永久删除 .torrent 文件";
 
-"settings.behavior.queue.analysis" = "下载卡片上的“行为”图标会显示何时正在分析。";
+"settings.behavior.queue.analysis" = "为此，应用会定期分析正在排队等候的下载任务的速度和预计剩余时间。";
 
 "settings.behavior.queue.count %@" = "同时下载数量：%@。";
 

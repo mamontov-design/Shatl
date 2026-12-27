@@ -253,6 +253,7 @@
 "add_torrent.quick.title" = "Ajouter des téléchargements";
 "add_torrent.quick.folder" = "Télécharger dans :";
 "add_torrent.quick.torrents" = "Torrents :";
+"add_torrent.quick.behavior" = "Comportement :";
 "add_torrent.quick.configure" = "Configurer";
 "add_torrent.quick.busy" = "Traitement…";
 "add_torrent.quick.remove_torrent.trash" = "Placer les fichiers .torrent dans la Corbeille";
@@ -660,7 +661,9 @@
 "settings.behavior.section.completion" = "À la fin d’un téléchargement";
 "settings.behavior.section.all_completed" = "À la fin de tous les téléchargements";
 "settings.behavior.queue" = "Gérer automatiquement la file";
-"settings.behavior.queue.caption" = "L’ordre des téléchargements dépend de leur vitesse, du temps restant estimé et du temps passé en file d’attente. Pour l’analyse, des téléchargements en attente démarrent brièvement au-delà de la limite choisie.";
+"settings.behavior.queue.title" = "Gestion automatique de la file d’attente";
+"settings.behavior.queue.help" = "Fonctionnement de la gestion automatique de la file d’attente";
+"settings.behavior.queue.caption" = "L’app ajuste automatiquement l’ordre des téléchargements en respectant la limite définie. Les téléchargements les plus lents cèdent la place aux plus rapides pour que ces derniers se terminent plus tôt.";
 "settings.behavior.allow_sleep" = "Autoriser la mise en veille du Mac";
 "settings.behavior.allow_sleep.help" = "En savoir plus sur la veille pendant le téléchargement";
 "settings.behavior.allow_sleep.title" = "Veille pendant le téléchargement";
@@ -720,7 +723,7 @@
 
 "settings.behavior.remove_torrent.toggle.permanently" = "Supprimer définitivement le fichier .torrent";
 
-"settings.behavior.queue.analysis" = "L’icône « Comportement » sur la carte du téléchargement indique qu’une analyse est en cours.";
+"settings.behavior.queue.analysis" = "Pour cela, l’app analyse régulièrement la vitesse et le temps restant estimé des téléchargements en attente.";
 
 "settings.behavior.queue.count %@" = "Téléchargements simultanés : %@.";
 

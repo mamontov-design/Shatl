@@ -303,16 +303,15 @@ final class CardMotionBenchTests: XCTestCase {
             file: "card-motion-bench-finishing.md",
             lines: lines,
             extra: """
-            Завершение идёт по шагам (`TorrentCardView`, `ShatlMotion`): скорость уходит, пауза 1,5 с, \
-            уходит бейдж, через 1 с полоска, через 1 с заголовок съезжает и бейдж встаёт рядом, \
-            через ~1,2 с возвращается кнопка; всё вместе около 5,2 с. Окно замера — 6 с; перед \
-            возвратом карточка ждёт 6,5 с, чтобы завершение доиграло.
+            При завершении исчезают скорость и оставшееся время, меняются шкала, бейдж и подпись. \
+            Высота карточки сохраняется. Для сравнения с прежними замерами оставлены окно в 6 с \
+            и пауза в 6,5 с перед возвратом к скачиванию.
             """,
             bench: bench
         )
     }
 
-    /// Finishing takes about 5.2 s in steps; coming back, one move.
+    /// Keep both sample windows comparable with earlier measurements.
     private static func finishingSteps(_ compact: BenchState) -> [BenchStep] {
         [
             BenchStep(
@@ -524,7 +523,7 @@ private struct BenchState: Equatable {
     var isIdle = false
     var isExpanded = false
     var isSelected = false
-    /// Downloaded: «Скачана», the card on one line.
+    /// Downloaded: «Скачана», with a full bar and an icon-only badge.
     var isFinished = false
     var simplification = CardSimplificationLevel.full
     var mode = MetricsPresentationMode.simplified
@@ -610,7 +609,7 @@ private struct BenchState: Equatable {
             .etaNumber: etaItem?.number ?? "",
             .etaWidth: (etaItem?.number.map(MetricWidthAnimationPattern.forText) ?? "") + (etaItem?.unit ?? ""),
             .percent: isFinished ? "" : "\(TorrentProgressBarSteps.wholePercent(progress))",
-            .bar: isFinished ? "" : "\(TorrentProgressBarSteps.displayedProgress(progress, simplification: simplification))",
+            .bar: "\(TorrentProgressBarSteps.displayedProgress(record.progress, simplification: simplification))",
             .badge: "\(isIdle)",
             .shadow: "\(simplification == .full)",
             .speedFolded: "\(simplification.foldsDownloadSpeed)",

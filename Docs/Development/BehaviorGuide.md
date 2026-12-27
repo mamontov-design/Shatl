@@ -104,7 +104,7 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   known origin below the corresponding explanation.
   `Shared/BehaviorBadge.swift` owns only the 20 pt artwork and animated palette;
   its consumers are the Behavior introduction (scaled to 18 × 18 pt in an 18 × 14 pt slot),
-  the detailed and Quick Add Behavior headers and the card's `TorrentBehaviorBadge` wrapper in
+  the detailed review's Behavior header and the card's `TorrentBehaviorBadge` wrapper in
   `TorrentCardView.swift`. The wrapper retains its 16 pt slot, interaction,
   diagnostics and popover lifetime. `SavedDownloadInfoPopover` also lives in
   that card file; its existing two-second refresh remains active only while open.
@@ -170,7 +170,9 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   the full row update for structural changes such as expansion or an error.
   `CardContextMenu` reads `TorrentCardCommandState` inside the modifier.
   It also owns Open and Show in Finder availability for the current file key.
-  When restore ends, retry an unresolved location even if the key stayed the
+  The file key travels with the menu commands. Reaching 100% can change
+  that key without invalidating the card layout. When restore ends,
+  retry an unresolved location even if the key stayed the
   same. Keep a successful lookup across that transition. Only the menu should
   update when the result arrives. Progress and speed ticks must not probe
   the disk. The main menu still uses the store's selection independently.
@@ -185,8 +187,8 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   when adding a dependency. Check actual component evaluations and geometry
   alongside the row cache and width signature tests.
 
-- Status badges (`StatusBadgePalette`): the card's badge, on one line
-  too, the demo cards and the monochrome appearance. The symbol occupies
+- Status badges (`StatusBadgePalette`): the card's badge, the demo cards
+  and the monochrome appearance. The symbol occupies
   a centred 15 pt slot (18 pt in the larger CJK profile). The badge sizes
   to its percentage or status text. See Figma
   `components / torrent-card / statusBadge` and the `status/*` token
@@ -251,6 +253,9 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   cards keep the full speed and normal motion. At 25 they omit metric shadows
   and digit rolls. The collapsed card shows the speed level icon and reveals
   its number under the pointer. Expansion keeps the number visible.
+  A threshold change reaches the metric sections directly. A collapsed
+  finished card has no speed set or intermediate progress steps, so its row
+  inputs ignore both policies until the user opens it or downloading resumes.
   The middle progress step is 2% through 25 and 5% above 25. Both the badge
   and the bar read `TorrentRowState.progressPercent`. Compute whole percentages
   once from the original fraction and apply the step only to the bar. Converting
@@ -264,17 +269,24 @@ Also read [queue and adaptive taster](#queue-and-adaptive-taster) for analysis b
   (`CopyPromiseTests`). For 1.0.6 its switch is hidden from Settings and
   the code kept (`Preferences.showsNumberAnimationSetting`); while
   hidden, digits roll whatever was saved (`rollsNumberChanges`), so nobody
-  is left with a switch they cannot see turned off. A finished
-  download's card is one line, the status badge beside the title naming the
-  status under the pointer (`TorrentRowState.usesFinishedLayout`). Cards
-  built for finished downloads, at launch too, start on one line without
-  animation; a card that finishes in view takes `TorrentCardFinishStage`
-  steps one after another, and goes back in one move. Its expand button and
-  selection mark stand in the middle of its row, and at the top once the
-  card is open, as on a card of several lines; they move only a second
-  after the click (`Motion.cardControlsSettleDelay`), once the expand
-  symbol has been replaced in place: a symbol replaced while it moves draws
-  artefacts. If a hang returns,
+  is left with a switch they cannot see turned off.
+
+- Completion keeps the header, bar and status row in place, including on
+  restore and at both levels of visual detail. The compact card keeps its
+  height. Expanded details remain open and can change with the available
+  metrics. The badge shows just its symbol when completed, seeding or
+  rechecking a full download. Hover and selection highlight the badge
+  without widening it. The label beside it always uses
+  `statusTextCompletedHover` for completed downloads and the matching
+  seeding or stalled seeding hover token for seeds. The two seeding tones
+  match. Monochrome keeps the neutral status token.
+  `DownloadProgressBar` keeps the outline, clears the track and fills the
+  full width with `typographyPrimary` at 8% opacity on completion. Width follows
+  the progress animation while a change of tone fades between layers.
+  Pending removal and message countdowns retain their own tracks.
+  Verify the mounted parts, neighboring cards and document height while
+  changing 99% to 100%. Measure crossings of the shared 25-download
+  threshold separately from ordinary completion. If a hang returns,
   sample it first. The large add-review file tree may use its separate
   cached/flattened `LazyVStack` path.
 
@@ -918,12 +930,16 @@ Also read the affected feature section: [add window](#add-window-and-download-ch
   `settings.downloads.performance.section`).
 
 Settings uses adding / downloading / after-downloading groups (Figma 5586:15346).
+Their headings and the Behavior headings in Quick Add and detailed review
+use `shatlBehaviorHeading`. The app accent uses `typographySecondaryBehavior`.
+System accents and monochrome use `typographyPrimary`.
 Removal selectors hide visible labels but retain help and accessibility names;
-only the row title changes with native blurReplace. Queue has a noninteractive
-beta badge (extra/beta-status-badge tokens). Its caption explains speed,
-estimated time remaining, time spent waiting and temporary extra downloads.
-The count follows 4 pt below in SF Pro with monospaced digits and numericText. Sleep,
-sequential, removal and quit details use shatlPopover; seeding-conflict and quit
+only the row title changes with native blurReplace. The queue row uses
+`SettingsInfoToggleRow` without a beta badge. Its info button explains
+prioritization and the analysis of waiting downloads in two paragraphs.
+The count sits 2 pt below the title in `bodyRegular` and `typographySecondary`
+with monospaced digits and numericText. Sleep, sequential, queue, removal and
+quit details use shatlPopover; seeding-conflict and quit
 consequences remain outside. Start Now is temporarily hidden in both menus through
 QueueCommandPresentation; keep the command/model and old manual scenarios.
 Settings title blurReplace uses onboardingStepChange (0.48 s), not the short
@@ -932,13 +948,17 @@ limit. Numeric selector content opts into the existing icon/plate activation
 pulse through tintsContentOnActivation, including system accent and monochrome.
 
 Queue selector availability uses the same 500 ms debounce as original-torrent
-removal. Selector clicks and preferences update immediately; removal-mode and
+removal. Show the saved queue state and limit from the first frame, without
+animating from an unlimited placeholder. Selector clicks and preferences
+update immediately; removal-mode and
 queue-count captions follow the latest choice after 300 ms. Cancel delayed
 updates on disappearance and reset from saved preferences on appearance.
 
 Turning off original .torrent removal in Settings resets its mode to Trash
 in the same preference write. Ignore selector clicks while disabled, including
-during the 500 ms visual delay. Keep the 300 ms title delay. On launch, ignore
+during the 500 ms visual delay. The previous checkmark and outline disappear
+in place. Re-enabling uses the current preference even during the delay.
+Keep the 300 ms title delay. On launch, ignore
 a legacy permanent choice if removal is off. Keep the saved mode when on.
 Existing add-window drafts retain their own choices.
 
@@ -956,7 +976,7 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   [session saves](#session-saves) and
   [DownloadQueueStoreTests](../../Tests/DownloadQueueStoreTests.swift).
 
-- Settings → Behavior enables the download queue and adaptive taster v24 in live
+- Settings → Behavior enables the download queue and adaptive taster v25 in live
   Debug and Release. Default off, saved ordinary limit 1/5/10/15, initially 5.
   Use AdaptiveDownloadTaster for probe selection and pairwise decisions, AppStore
   for serialised engine commands, FIFO admission, manual priority and recovery.
@@ -988,9 +1008,14 @@ and [automatic actions](#automatic-actions-and-lifecycle) before changing queue 
   eight-second and final two-second rates for the incumbent and the lowest
   of the three measured rates for the scout. For incumbent ETA T, use margin
   max(0.10T, min(600 s, 0.25T)). A scout finishing at least that much earlier
-  wins, one finishing that much later cannot win on speed. Eight seconds
-  without ordinary payload still allow a productive replacement. Protect
-  downloads within three minutes of finishing. Saturated-cap ETA trials
+  wins, one finishing that much later cannot win on speed. Protect T ≤ 180 s.
+  For 180 s < T ≤ 300 s keep scouting, but require a scout ETA ≤ 0.75T even
+  when the incumbent stalls. Continue checking other targets if a pair fails.
+  For T > 300 s a productive scout can replace an idle incumbent after eight
+  seconds without ordinary payload. If the frozen rate was positive and the scout
+  trails by at least the margin, require 20 continuous seconds of ordinary
+  history without useful bytes through the same comparison deadline. Do not
+  extend the trial to wait for this history. Saturated-cap ETA trials
   retain the pre-probe group forecast and the 25% and 30 s thresholds.
   If the incumbent rate at rejection has at least halved and the scout
   delivered at least 35% more, observe ten seconds without any probes.
@@ -1136,13 +1161,15 @@ Also read [settings groups](#settings-and-shared-controls), [original files](#or
   or VoiceOver. Restart at the first name for a new summary. Give unused
   lines to the cover, moving its contents smoothly without moving the
   buttons. Stack metric plates vertically if needed. Show only enabled
-  behavior options as full-width, read-only text. Keep the behavior
-  badge in the header and all controls in the detailed review.
+  behavior options as full-width, read-only text. Keep the badge and
+  interactive controls in the detailed review. Quick Add (Figma 6027:25697)
+  uses plain folder, torrent and optional Behavior sections separated by
+  1 pt dividers at half opacity. Titles use bodyMedium with a localized
+  colon. Values use bodyRegular and typographySecondary.
   Use the group's Quick Add labels for original removal, seeding and
   completed cards. Each label fits in two lines at 248 pt in
-  all seven languages. Only the app accent uses the vertical teal 3 to 2
-  gradient and 0.5 pt outer teal 3 stroke in both appearances. With no
-  behavior rows leave 14 pt above the actions. The card closes silently
+  all seven languages. With no behavior rows omit the heading and its
+  divider and leave 14 pt above the actions. The card closes silently
   including on Escape in its own window. Detailed review
   keeps its close guard and individual confirmation.
 - Quick Add binds the button and Return to the displayed summary ID.

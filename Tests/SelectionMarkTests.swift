@@ -19,18 +19,20 @@ final class SelectionMarkTests: XCTestCase {
         XCTAssertEqual(SelectionMark.inset(in: CornerRadius.containerSelectionCorner), 10)
     }
 
-    /// In a card of several lines the circle stands as far from the top as
-    /// from the side, so its centre is the centre of the card's corner.
-    func testTheMarkStandsInTheCornerOfAFullCard() throws {
-        for number in [nil, 2] as [Int?] {
-            let name = number.map { "number \($0)" } ?? "check mark"
-            let drawn = try drawCard(makeTestRecord(status: .downloading, progress: 0.4), number: number)
-            let mark = try XCTUnwrap(drawn.mark, name)
+    /// The circle stays in the same corner after the download finishes.
+    func testTheMarkStandsInTheCornerBeforeAndAfterCompletion() throws {
+        for status in [TorrentStatus.downloading, .completed, .seeding, .checking] {
+            let record = makeTestRecord(status: status, progress: status == .downloading ? 0.4 : 1)
+            for number in [nil, 2] as [Int?] {
+                let name = "\(status) " + (number.map { "number \($0)" } ?? "check mark")
+                let drawn = try drawCard(record, number: number)
+                let mark = try XCTUnwrap(drawn.mark, name)
 
-            XCTAssertEqual(mark.width, 16, accuracy: Self.accuracy, name)
-            XCTAssertEqual(mark.height, 16, accuracy: Self.accuracy, name)
-            XCTAssertEqual(drawn.width - mark.maxX, 10, accuracy: Self.accuracy, name)
-            XCTAssertEqual(mark.minY, 10, accuracy: Self.accuracy, name)
+                XCTAssertEqual(mark.width, 16, accuracy: Self.accuracy, name)
+                XCTAssertEqual(mark.height, 16, accuracy: Self.accuracy, name)
+                XCTAssertEqual(drawn.width - mark.maxX, 10, accuracy: Self.accuracy, name)
+                XCTAssertEqual(mark.minY, 10, accuracy: Self.accuracy, name)
+            }
         }
     }
 
@@ -55,26 +57,7 @@ final class SelectionMarkTests: XCTestCase {
         }
     }
 
-    /// On one line the circle stands in the middle, with the title and the
-    /// status badge beside it.
-    func testTheMarkStandsInTheMiddleOfAOneLineCard() throws {
-        for number in [nil, 2] as [Int?] {
-            let name = number.map { "number \($0)" } ?? "check mark"
-            let drawn = try drawCard(makeTestRecord(status: .seeding, progress: 1), number: number)
-            let mark = try XCTUnwrap(drawn.mark, name)
-
-            XCTAssertEqual(mark.width, 16, accuracy: Self.accuracy, name)
-            XCTAssertEqual(mark.height, 16, accuracy: Self.accuracy, name)
-            XCTAssertEqual(drawn.width - mark.maxX, 10, accuracy: Self.accuracy, name)
-            XCTAssertEqual(mark.minY, drawn.height - mark.maxY, accuracy: Self.accuracy, name)
-        }
-    }
-
-    /// An open one-line card keeps its controls at the top, as a card of
-    /// several lines does: the circle 10 pt from the top and the side, the
-    /// expand symbol in the top 18 pt of the row. A card that appears open
-    /// places them at once; one opened in view moves them after a pause.
-    func testAnOpenOneLineCardKeepsItsControlsAtTheTop() throws {
+    func testAnOpenSeedingCardKeepsItsControlsAtTheTop() throws {
         let drawn = try drawCard(
             makeTestRecord(status: .seeding, progress: 1),
             number: nil,
@@ -198,7 +181,6 @@ final class SelectionMarkTests: XCTestCase {
         var mark: CGRect?
         var expandSymbol: CGRect?
         var width: CGFloat
-        var height: CGFloat
     }
 
     /// Draws the selected download card and finds the circle in its top
@@ -236,11 +218,8 @@ final class SelectionMarkTests: XCTestCase {
             ? try drawInWindow(card, size: CGSize(width: 600, height: 120))
             : try draw(card.frame(width: 600))
 
-        // The title row ends at 28 pt in a full card, and the progress bar
-        // starts at 36 pt; a one-line card has nothing below its row.
-        // In a window the picture runs past the card, so a one-line card is
-        // searched only down to its title row's top part.
-        let bottom = row.usesFinishedLayout && !inWindow ? bitmap.height - 8 : 32
+        // Stop between the title row and the progress bar.
+        let bottom: CGFloat = 32
         // The expand button's box stands 8 pt to the left of the mark.
         let expandRight = bitmap.width - TorrentCardLayout.contentInset - SelectionMark.diameter - 8
         let expandArea = CGRect(
@@ -252,8 +231,7 @@ final class SelectionMarkTests: XCTestCase {
         return DrawnCard(
             mark: bitmap.mark(in: bitmap.cornerArea(bottom: bottom)),
             expandSymbol: bitmap.mark(in: expandArea),
-            width: bitmap.width,
-            height: bitmap.height
+            width: bitmap.width
         )
     }
 

@@ -23,38 +23,6 @@ private struct ProgressGroupResizeAnimationKey: Equatable {
     var textWidthPattern: String?
 }
 
-/// The steps a card takes into the one-line layout of a finished download.
-/// They run one after another, each once the one before has settled, so the
-/// parts of the card do not move all at once.
-private enum TorrentCardFinishStage: Int, Comparable {
-    /// Progress bar, and the status under the title.
-    case regular
-    /// The download has just finished: its speed set leaves, the new status
-    /// shows for a second, then an open card closes. The expand button hides
-    /// until the last step.
-    case closing
-    /// The badge and the status under the title have left together.
-    case statusHidden
-    /// The progress bar has left.
-    case barHidden
-    /// The title has slid aside, and the status badge has come in beside it,
-    /// on one line.
-    case merged
-    /// The expand button is back.
-    case finished
-
-    static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-}
-
-/// What a card knew when it appeared. Not observed: it changes only while
-/// the card already shows what it says.
-private final class TorrentCardFinishSteps {
-    /// Whether the card appeared with a finished download; nil before it did.
-    var appearedFinished: Bool?
-}
-
 private enum TorrentCardOutlineState: Equatable {
     case normal
     case selected
@@ -162,7 +130,7 @@ private struct CardSection<Content: View>: View {
 /// The menu builder can run while SwiftUI installs the modifier. Keep its
 /// command dependencies out of the card body, even with the menu closed.
 private struct CardContextMenu<Items: View>: ViewModifier {
-    let navigationKey: String?
+    let allowsNavigation: Bool
     let resolve: @Sendable () async -> ManagedTorrentLocation?
     let commands: () -> TorrentCardCommandState
     @ViewBuilder let items: (TorrentCardCommandState, Bool, Bool) -> Items
@@ -177,24 +145,25 @@ private struct CardContextMenu<Items: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let commands = commands()
+        let navigationKey = allowsNavigation ? commands.navigationAvailabilityKey : nil
         let canReveal = location != nil && location?.key == navigationKey
         let canOpen = canReveal && location?.canOpen == true
         content
             .contextMenu {
                 items(commands, canOpen, canReveal)
-                    .onAppear { Task { await refreshNavigationAvailability() } }
+                    .onAppear { Task { await refreshNavigationAvailability(for: navigationKey) } }
             }
-            .task(id: navigationKey) { await refreshNavigationAvailability() }
+            .task(id: navigationKey) { await refreshNavigationAvailability(for: navigationKey) }
             .onChange(of: commands.isRestoringSession) { _, restoring in
                 // The folder may have been unavailable before restore finished
                 // even though the file key has not changed.
                 if !restoring && !canReveal {
-                    Task { await refreshNavigationAvailability() }
+                    Task { await refreshNavigationAvailability(for: navigationKey) }
                 }
             }
     }
 
-    private func refreshNavigationAvailability() async {
+    private func refreshNavigationAvailability(for navigationKey: String?) async {
         guard !Task.isCancelled else { return }
         navigationRequest &+= 1
         let request = navigationRequest
@@ -232,8 +201,6 @@ struct TorrentCardView: View, Equatable {
     var onStopSelected: () -> Void = {}
     var onSetStopAfterDownload: (Bool) -> Void = { _ in }
     var onSetGroupSeeding: ([UUID], Bool) -> Void = { _, _ in }
-    /// Closes the card when its download finishes open.
-    var onCollapse: () -> Void = {}
     /// Looks for an unavailable folder again.
     var onRecheckFolder: () -> Void = {}
     /// Stops and starts a download the engine stopped with an error.
@@ -256,10 +223,8 @@ struct TorrentCardView: View, Equatable {
     fileprivate final class Hover {
         var card = false
         var button = false
-        var badge = false
         let cardIntent = TorrentCardHoverIntent()
         let buttonIntent = TorrentCardHoverIntent()
-        let badgeIntent = TorrentCardHoverIntent()
 
         func set(_ target: ReferenceWritableKeyPath<Hover, Bool>, _ inside: Bool, intent: TorrentCardHoverIntent) {
             if inside {
@@ -276,19 +241,11 @@ struct TorrentCardView: View, Equatable {
     @State private var savedInfoStatus: SavedDownloadSpaceStatus?
     /// Counts the answers a press of the "i" brought; each opens the popover.
     @State private var savedInfoAnswerCount = 0
-    /// Set once the card first changes its layout; see `layoutStage`.
-    @State private var finishStage: TorrentCardFinishStage?
-    @State private var finishSteps = TorrentCardFinishSteps()
     /// Set while the card says why it did not join the selected ones.
     @State private var isRefusingSelection = false
     /// Counts the refusals; each one shakes the card.
     @State private var selectionRefusalCount = 0
     @State private var selectionRefusalTask: Task<Void, Never>?
-    /// A one-line card's trailing controls stand at its top (see
-    /// `followControlsPlace`).
-    @State private var areControlsRaised = false
-    @State private var hasPlacedControls = false
-
     static func == (lhs: TorrentCardView, rhs: TorrentCardView) -> Bool {
         lhs.row == rhs.row && lhs.updates === rhs.updates
             && lhs.statusTitleWidth == rhs.statusTitleWidth
@@ -306,6 +263,8 @@ struct TorrentCardView: View, Equatable {
     private var isAutomaticRemovalPending: Bool { updates?.isAutomaticRemovalPending ?? row.isAutomaticRemovalPending }
     private var probePhase: TorrentRowState.ProbePhase { updates?.probePhase ?? row.probePhase }
     private var usesProbeSpeed: Bool { updates?.usesProbeSpeed ?? row.showsSpeedProbe }
+    private var simplification: CardSimplificationLevel { updates?.simplification ?? row.simplification }
+    private var rollsDigits: Bool { updates?.rollsDigits ?? row.rollsDigits }
     private var compactMetrics: CompactTransferMetricSet? {
         if let updates { updates.compact } else { row.compactTransferMetricSet }
     }
@@ -324,17 +283,14 @@ struct TorrentCardView: View, Equatable {
                     #if DEBUG
                     .modifier(BenchMetricMotion())
                     #endif
-                    .transition(progressBarTransition)
+                    .transition(.opacity)
             }
 
-            if layoutStage < .statusHidden {
-                primaryMetricContainer
-                    #if DEBUG
-                    .modifier(BenchMetricMotion())
-                    #endif
-                    .shatlFocusBlur(showsSelectionRefusal)
-                    .transition(statusRowTransition)
-            }
+            primaryMetricContainer
+                #if DEBUG
+                .modifier(BenchMetricMotion())
+                #endif
+                .shatlFocusBlur(showsSelectionRefusal)
 
             if row.errorState == nil, row.isExpanded, row.canExpand, row.expandedMetricGroups != nil {
                 CardSection {
@@ -388,8 +344,7 @@ struct TorrentCardView: View, Equatable {
         .shatlSelectionRefusalShake(trigger: selectionRefusalCount)
         .contentShape(RoundedRectangle(cornerRadius: TorrentCardLayout.cornerRadius))
         .modifier(CardContextMenu(
-            navigationKey: allowsCardMenu && row.errorState == nil && !row.isPendingAddition
-                ? row.navigationAvailabilityKey : nil,
+            allowsNavigation: allowsCardMenu && row.errorState == nil && !row.isPendingAddition,
             resolve: resolvePrimaryLocation,
             commands: { updates?.commands ?? TorrentCardCommandState(row) }
         ) { commands, canOpen, canReveal in
@@ -397,12 +352,6 @@ struct TorrentCardView: View, Equatable {
                 contextMenuContent(commands: commands, canOpen: canOpen, canReveal: canReveal)
             }
         })
-        .task(id: row.usesFinishedLayout) {
-            await followFinishedLayout()
-        }
-        .task(id: controlsBelongAtTop) {
-            await followControlsPlace()
-        }
         .onHover { isInside in
             guard presentationMode.allowsHoverEffects else { return }
             hover.set(\.card, isInside, intent: hover.cardIntent)
@@ -413,12 +362,10 @@ struct TorrentCardView: View, Equatable {
                 refuseSelection()
             }
         }
-        // With the most downloads running, digits stop rolling.
         .onChange(of: row.errorState != nil) { _, hasError in
             if hasError { isBehaviorPopoverPresented = false }
         }
         .environment(\.cardMetricReadings, updates?.readings)
-        .environment(\.shatlRollsMetricDigits, row.rollsDigits)
         #if DEBUG
         .environment(\.benchCardID, row.id)
         #endif
@@ -583,25 +530,10 @@ struct TorrentCardView: View, Equatable {
         #if DEBUG
         let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .header)
         #endif
-        let layout = layoutStage >= .merged
-            ? AnyLayout(HStackLayout(spacing: 8))
-            : AnyLayout(TorrentNameHeaderLayout(
-                reservesBehaviorAndSelection: presentationMode == .normal,
-                reservesExpansion: showsExpansionToggle
-            ))
-        return layout {
-            if layoutStage >= .merged {
-                // Comes in once the title is out of its way, and names the
-                // status under a resting pointer.
-                progressGroup
-                    .onHover { isInside in
-                        guard presentationMode.allowsHoverEffects else { return }
-                        hover.set(\.badge, isInside, intent: hover.badgeIntent)
-                    }
-                    .accessibilityLabel(Text(displayedStatusTitle))
-                    .transition(Motion.finishedStatusBesideTitle)
-            }
-
+        return TorrentNameHeaderLayout(
+            reservesBehaviorAndSelection: presentationMode == .normal,
+            reservesExpansion: showsExpansionToggle
+        ) {
             behaviorBadgePlacement
                 .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .behavior)
 
@@ -633,9 +565,6 @@ struct TorrentCardView: View, Equatable {
                 }
                 .frame(width: TorrentCardLayout.expandButtonSize, height: TorrentCardLayout.expandButtonSize)
                 .layoutValue(key: TorrentNameHeaderLayout.RoleKey.self, value: .expansion)
-                .alignmentGuide(VerticalAlignment.center) { [lift = controlLift(height: TorrentCardLayout.expandButtonSize)] slot in
-                    slot[VerticalAlignment.center] + lift
-                }
             }
 
             if selected {
@@ -651,14 +580,8 @@ struct TorrentCardView: View, Equatable {
         .animation(Motion.cardControlSlide, value: row.isExpanded)
         .animation(Motion.cardControlSlide, value: selected)
         .animation(reduceMotion ? nil : Motion.behaviorBadgeSlide, value: showsBehaviorBadge)
-        // The badge beside the title widens with its status under the
-        // pointer, or with a new status, and the title moves with it.
-        .animation(Motion.progressGroupResize, value: hover.badge)
-        .animation(Motion.progressStatusReplace, value: layoutStage >= .merged ? statusPresentationKey : nil)
     }
 
-    /// Hidden while a finished download takes its steps, so a click cannot
-    /// open the card halfway through.
     private var showsBehaviorBadge: Bool {
         behavior.isVisible || isBehaviorPopoverPresented
     }
@@ -700,7 +623,7 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var showsExpandButton: Bool {
-        (updates?.canExpand ?? row.canExpand) && (layoutStage == .regular || layoutStage == .finished)
+        updates?.canExpand ?? row.canExpand
     }
 
     private var expandButton: some View {
@@ -762,52 +685,9 @@ struct TorrentCardView: View, Equatable {
             .animation(Motion.cardControlSlide, value: selectionNumber)
     }
 
-    /// In a card of several lines the circle stands at the top of the title
-    /// row, as far from the card's top as from its side, so it follows the
-    /// card's corner. On one line it stays in the middle, with the title and
-    /// the status badge.
     private var selectedIndicatorLift: CGFloat {
-        controlLift(height: SelectionMark.diameter)
-    }
-
-    /// How far a trailing control rises from the middle of the title row to
-    /// its top: always in a card of several lines, where the row is the
-    /// expand button's height; in a one-line card, where the row is the
-    /// status badge's, only once the card is open (`areControlsRaised`).
-    private func controlLift(height: CGFloat) -> CGFloat {
         guard row.errorState == nil, showsExpansionToggle else { return 0 }
-        if layoutStage < .merged {
-            return (TorrentCardLayout.expandButtonSize - height) / 2
-        }
-        guard areControlsRaised else { return 0 }
-        return (MetricLayout.containerHeight - height) / 2
-    }
-
-    /// An open one-line card keeps its controls at the top, as a card of
-    /// several lines does; a closed one keeps them in the middle of the row,
-    /// with the title and the badge.
-    private var controlsBelongAtTop: Bool {
-        layoutStage >= .merged && row.isExpanded
-    }
-
-    /// The controls go to their new place only after a pause, once the
-    /// expand symbol has been replaced in place; a click back before then
-    /// cancels the move. A card that appears places them at once.
-    @MainActor
-    private func followControlsPlace() async {
-        let target = controlsBelongAtTop
-        guard hasPlacedControls else {
-            areControlsRaised = target
-            hasPlacedControls = true
-            return
-        }
-        guard areControlsRaised != target else { return }
-
-        try? await Task.sleep(for: Motion.cardControlsSettleDelay)
-        guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : Motion.cardControlSlide) {
-            areControlsRaised = target
-        }
+        return (TorrentCardLayout.expandButtonSize - SelectionMark.diameter) / 2
     }
 
     private func titleLine(_ title: String) -> some View {
@@ -880,7 +760,7 @@ struct TorrentCardView: View, Equatable {
             widthSignature: compactMetrics?.items.metricWidthAnimationSignature,
             colorizesDownloadSpeed: row.colorizesDownloadSpeed,
             usesMonochromeAppearance: row.usesMonochromeAppearance,
-            foldsDownloadSpeed: foldsDownloadSpeed
+            foldsDownloadSpeed: compactMetrics != nil && foldsDownloadSpeed
         )
     }
 
@@ -904,7 +784,7 @@ struct TorrentCardView: View, Equatable {
             // The outer geometry group still moves it with the badge's edge.
             ZStack(alignment: .leading) {
                 if statusKind != .error || isAutomaticRemovalPending {
-                    StatusTitle(id: row.id, fallback: row.statusTitle, updates: updates)
+                    StatusTitle(id: row.id, fallback: row.statusTitle, updates: updates, color: statusTitleColor)
                         .transition(.identity)
                 }
             }
@@ -930,10 +810,25 @@ struct TorrentCardView: View, Equatable {
         AnyTransition.opacity.animation(Motion.progressStatusReplace)
     }
 
+    // The status is always visible. Hover and selection affect the badge only.
+    var statusTitleColor: Color {
+        guard !isAutomaticRemovalPending else { return Colors.typographyPrimary }
+        switch statusKind {
+        case .completed:
+            return row.usesMonochromeAppearance ? Colors.statusTextMonochromaticHover : Colors.statusTextCompletedHover
+        case .seeding:
+            if row.usesMonochromeAppearance { return Colors.statusTextMonochromaticHover }
+            return isIdle ? Colors.statusTextSeedingStalledHover : Colors.statusTextSeedingHover
+        default:
+            return Colors.typographyPrimary
+        }
+    }
+
     private struct StatusTitle: View {
         let id: UUID
         let fallback: String
         let updates: TorrentCardUpdates?
+        let color: Color
 
         var body: some View {
             let text = updates?.statusTitle ?? fallback
@@ -942,7 +837,7 @@ struct TorrentCardView: View, Equatable {
             #endif
             return Text(text)
                 .shatlTypography(Typography.metricSemibold)
-                .foregroundStyle(Colors.typographyPrimary)
+                .foregroundStyle(color)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .contentTransition(.identity)
@@ -1004,10 +899,10 @@ struct TorrentCardView: View, Equatable {
             usesMonochromeAppearance: row.usesMonochromeAppearance,
             showsShadows: showsMetricShadows,
             foldsDownloadSpeed: foldsDownloadSpeed,
-            foldedDownloadSpeed: foldsDownloadSpeed || (usesProbeSpeed && row.simplification.foldsDownloadSpeed) ? foldedDownloadSpeed : nil,
+            foldedDownloadSpeed: foldsDownloadSpeed || (usesProbeSpeed && simplification.foldsDownloadSpeed) ? foldedDownloadSpeed : nil,
             isAnalysis: usesProbeSpeed
         )
-        .environment(\.shatlRollsMetricDigits, row.rollsDigits && !usesProbeSpeed)
+        .environment(\.shatlRollsMetricDigits, rollsDigits && !usesProbeSpeed)
         #if DEBUG
         .environment(\.shatlMetricSetDiagnosticsContext, metricDiagnosticsContext(source: "compactTransfer"))
         #endif
@@ -1023,6 +918,7 @@ struct TorrentCardView: View, Equatable {
                 cardDivider
                     .shatlCardPreviewBlur(.divider)
                 extraMetric(metricGroups)
+                    .environment(\.shatlRollsMetricDigits, rollsDigits)
             }
         }
     }
@@ -1074,12 +970,12 @@ struct TorrentCardView: View, Equatable {
     /// Only in the list: the onboarding and the settings preview have no
     /// pointer to unfold it.
     private var foldsDownloadSpeed: Bool {
-        presentationMode == .normal && !usesProbeSpeed && row.simplification.foldsDownloadSpeed && !row.isExpanded
+        presentationMode == .normal && !usesProbeSpeed && simplification.foldsDownloadSpeed && !row.isExpanded
     }
 
     /// Off from the first card simplification.
     private var showsMetricShadows: Bool {
-        row.simplification == .full
+        simplification == .full
     }
 
     private var hidesExpandedMetricIcons: Bool {
@@ -1159,7 +1055,6 @@ struct TorrentCardView: View, Equatable {
         let palette = badgePalette(usesSystemAccent: usesSystemAccent)
 
         // A second copy darkens the antialiased edges, even with identical colours.
-        // Keep the same foreground for both the percentage and the one-line badge.
         return TorrentStatusBadgeContent(symbolName: progressIconName, text: progressText)
             .padding(6)
             .foregroundStyle(progressGroupForegroundColorOverride ?? palette.text)
@@ -1226,14 +1121,8 @@ struct TorrentCardView: View, Equatable {
         updates?.waiting ?? row.isWaitingInDownloadQueue
     }
 
-    var statusPresentationKey: String {
-        if isAutomaticRemovalPending { return "automatic-removal" }
-        if probePhase != .inactive { return "analysis" }
-        if showsWaitingStatus { return "queued" }
-        if row.isSavedForLater {
-            return "saved"
-        }
-        return row.isIdle ? "\(statusKind.rawValue)-idle" : statusKind.rawValue
+    private var isIdle: Bool {
+        updates?.isIdle ?? row.isIdle
     }
 
     func badgePalette(usesSystemAccent: Bool) -> StatusBadgePalette {
@@ -1255,13 +1144,13 @@ struct TorrentCardView: View, Equatable {
         if showsWaitingStatus { return .downloadingIdle }
         switch statusKind {
         case .downloading:
-            return row.isIdle ? .downloadingIdle : .downloading
+            return isIdle ? .downloadingIdle : .downloading
         case .checking:
             return .downloading
         case .stopped:
             return .paused
         case .seeding:
-            return row.isIdle ? .seedingIdle : .seeding
+            return isIdle ? .seedingIdle : .seeding
         case .completed:
             return .completed
         case .error:
@@ -1302,16 +1191,13 @@ struct TorrentCardView: View, Equatable {
             return nil
         }
 
-        if layoutStage >= .merged {
-            // One line: the badge names the status only under the pointer.
-            return hover.badge ? displayedStatusTitle : nil
-        }
-
         switch statusKind {
         case .seeding, .completed:
             return nil
         case .error:
             return displayedStatusTitle
+        case .checking where progressPercent == 100:
+            return nil
         case .downloading, .stopped, .checking:
             guard progressPercent >= 1 else { return nil }
             return "\(progressPercent)%"
@@ -1367,148 +1253,17 @@ struct TorrentCardView: View, Equatable {
     }
 
     private var showsProgressBar: Bool {
-        row.errorState == nil && layoutStage < .barHidden
-    }
-
-    /// Where the card stands on its way to the finished layout. A card built
-    /// for a finished download, at launch too, is one line from the start.
-    /// After that the card changes its layout only in `followFinishedLayout`,
-    /// inside an animation, so the cards below move with it.
-    private var layoutStage: TorrentCardFinishStage {
-        if let finishStage {
-            return finishStage
-        }
-        let isFinished = finishSteps.appearedFinished ?? row.usesFinishedLayout
-        return isFinished ? .finished : .regular
-    }
-
-    /// Parts leave on the way to the finished layout the way the speed set does.
-    private func finishStepTransition(otherwise transition: AnyTransition) -> AnyTransition {
-        layoutStage == .regular ? transition : Motion.appearFromTop
-    }
-
-    /// The bar comes back once the title above it has settled: the card
-    /// grows around its new parts, and a bar that showed at once would pass
-    /// under the title.
-    private var progressBarTransition: AnyTransition {
-        .asymmetric(
-            insertion: Motion.finishedCardPartReturn,
-            removal: finishStepTransition(otherwise: .opacity)
-        )
-    }
-
-    /// The badge and the status under the title leave as one, the way the
-    /// speed set does, shrinking towards the edge they sit at; on the way
-    /// back they come in with the bar.
-    private var statusRowTransition: AnyTransition {
-        .asymmetric(
-            insertion: Motion.finishedCardPartReturn,
-            removal: .scale(scale: 0.85, anchor: .leading).combined(with: .opacity)
-        )
-    }
-
-    /// Takes a download that finished in view into the one-line layout step
-    /// by step, each step once the one before has settled and the card has
-    /// rested a moment. A finished download that starts again or fails goes
-    /// back in one move.
-    private func followFinishedLayout() async {
-        guard finishSteps.appearedFinished != nil else {
-            finishSteps.appearedFinished = row.usesFinishedLayout
-            return
-        }
-
-        guard row.usesFinishedLayout else {
-            // The badge beside the title leaves; so does its pointer.
-            hover.set(\.badge, false, intent: hover.badgeIntent)
-            guard layoutStage != .regular else { return }
-            withAnimation(reduceMotion ? nil : (row.errorState != nil ? Motion.cardErrorLayout : Motion.cardLayout)) {
-                finishStage = .regular
-            }
-            return
-        }
-
-        guard layoutStage < .finished else { return }
-
-        if reduceMotion || presentationMode != .normal {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                onCollapse()
-                finishStage = .finished
-            }
-            return
-        }
-
-        if layoutStage < .closing {
-            withAnimation(Motion.metricResize) {
-                finishStage = .closing
-            }
-            // The speed set leaves and the status changes with the finish;
-            // the new status stays a moment before the card rearranges.
-            guard await settle(for: Motion.finishedCardPause) else { return }
-        }
-
-        // With many downloads running the list has no room for the steps.
-        if row.simplification == .lightest {
-            withAnimation(Motion.cardLayout) {
-                onCollapse()
-                finishStage = .finished
-            }
-            return
-        }
-
-        if layoutStage < .statusHidden, row.isExpanded {
-            withAnimation(Motion.cardLayout) {
-                onCollapse()
-            }
-            guard await settle(for: Motion.cardLayoutDuration + Motion.finishedCardStepPause) else { return }
-        }
-
-        if layoutStage < .statusHidden {
-            withAnimation(Motion.metricResize) {
-                finishStage = .statusHidden
-            }
-            guard await settle(for: Motion.metricResizeDuration + Motion.finishedCardStepPause) else { return }
-        }
-
-        if layoutStage < .barHidden {
-            withAnimation(Motion.metricResize) {
-                finishStage = .barHidden
-            }
-            guard await settle(for: Motion.metricResizeDuration + Motion.finishedCardStepPause) else { return }
-        }
-
-        if layoutStage < .merged {
-            withAnimation(Motion.metricResize) {
-                finishStage = .merged
-            }
-            guard await settle(for: Motion.finishedStatusSettleDuration + Motion.finishedCardStepPause) else { return }
-        }
-
-        withAnimation(Motion.metricResize) {
-            finishStage = .finished
-        }
-    }
-
-    /// Waits for a step to settle; false once the steps are called off.
-    private func settle(for duration: TimeInterval) async -> Bool {
-        do {
-            try await Task.sleep(for: .seconds(duration))
-            return true
-        } catch {
-            return false
-        }
+        row.errorState == nil
     }
 
     private var progressBar: some View {
         #if DEBUG
         let _ = PerformanceBenchRecorder.current?.onCardPart?(row.id, .bar(displayedBarProgress))
         #endif
-        return DownloadProgressBar(progress: displayedBarProgress, isComplete: isProgressBarComplete, isRemoving: isAutomaticRemovalPending)
-    }
-
-    private var isProgressBarComplete: Bool {
-        row.status == .completed || row.status == .seeding || displayedBarProgress >= 1
+        // The store presents both completed and seeding at 100%. Only the
+        // displayed progress and pending removal need to wake the bar.
+        return DownloadProgressBar(progress: displayedBarProgress, isComplete: displayedBarProgress >= 1,
+                                   isRemoving: isAutomaticRemovalPending)
     }
 
     /// The actions an error card shows as buttons.
@@ -1624,7 +1379,6 @@ struct TorrentCardView: View, Equatable {
             status: updates?.status ?? row.status,
             progressPercent: progressPercent,
             showsProgressBar: showsProgressBar,
-            finishStage: "\(layoutStage)",
             hasCompactTransferMetricSet: compactMetrics != nil,
             compactTransferItemIDs: compactMetrics?.items.map(\.id) ?? [],
             isExpanded: row.isExpanded,
@@ -1706,8 +1460,6 @@ private struct TorrentCardLayoutDiagnosticsProbe: View {
             "progress.current=\(current.signature.progressPercent)",
             "progressBar.previous=\(previous?.signature.showsProgressBar.description ?? "-")",
             "progressBar.current=\(current.signature.showsProgressBar)",
-            "finish.previous=\(previous?.signature.finishStage ?? "-")",
-            "finish.current=\(current.signature.finishStage)",
             "compactTransfer.previous=\(previous?.signature.hasCompactTransferMetricSet.description ?? "-")",
             "compactTransfer.current=\(current.signature.hasCompactTransferMetricSet)",
             "compactItems.previous=\(previous?.signature.compactTransferItemIDs.joined(separator: ",") ?? "-")",
@@ -1732,7 +1484,6 @@ private struct TorrentCardLayoutSignature: Equatable {
     var status: TorrentStatus
     var progressPercent: Int
     var showsProgressBar: Bool
-    var finishStage: String
     var hasCompactTransferMetricSet: Bool
     var compactTransferItemIDs: [String]
     var isExpanded: Bool

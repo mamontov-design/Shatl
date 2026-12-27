@@ -30,7 +30,7 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
         )
     }
 
-    func testQuickAddKeepsThreeLinesAndUsesGradientOnlyForTheAppAccent() throws {
+    func testQuickAddKeepsThreeLinesAndTintsOnlyTheBehaviorHeading() throws {
         let names = ["Orion Drift", "Solar Wind Notes", "Stellar Cartography and Observatory Atlas",
                      "Deep Sky Field Guide and Observatory Atlas"]
         for scheme in [ColorScheme.light, .dark] {
@@ -59,15 +59,27 @@ final class AddTorrentReviewAppearanceTests: XCTestCase {
                     let image = try XCTUnwrap(renderer.cgImage)
                     heights.insert(image.height)
                     let bitmap = NSBitmapImageRep(cgImage: image)
-                    // Sample the left inset above the action buttons, away
-                    // from rounded corners, icons, and translated text.
-                    let a = try XCTUnwrap(bitmap.colorAt(x: 24, y: image.height - 212)?.usingColorSpace(.sRGB))
-                    let b = try XCTUnwrap(bitmap.colorAt(x: 24, y: image.height - 274)?.usingColorSpace(.sRGB))
-                    if mono || system {
-                        XCTAssertEqual(a, b, mode)
-                    } else {
-                        XCTAssertGreaterThan(abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent), 0.01)
+                    // Only the Behavior heading should contain teal in the
+                    // summary. Ignore the cover and the two action buttons.
+                    var tintedRows = Set<Int>()
+                    for y in stride(from: 310, to: image.height - 173, by: 2) {
+                        for x in stride(from: 20, to: 204, by: 3) {
+                            let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            if pixel.greenComponent - pixel.redComponent > 0.2 {
+                                tintedRows.insert(y)
+                                break
+                            }
+                        }
                     }
+                    if mono || system {
+                        XCTAssertTrue(tintedRows.isEmpty, mode)
+                    } else {
+                        let first = try XCTUnwrap(tintedRows.min())
+                        let last = try XCTUnwrap(tintedRows.max())
+                        XCTAssertLessThanOrEqual(last - first, 32)
+                    }
+                    let inset = try XCTUnwrap(bitmap.colorAt(x: 24, y: image.height - 212))
+                    XCTAssertEqual(inset, bitmap.colorAt(x: 24, y: image.height - 274), mode)
                     if let folder = ProcessInfo.processInfo.environment["SHATL_QUICK_ADD_PREVIEW_DIR"], folder.hasPrefix("/") {
                         let url = URL(fileURLWithPath: folder).appendingPathComponent("\(scheme)-\(mode)-\(count).png")
                         try bitmap.representation(using: .png, properties: [:])?.write(to: url, options: .withoutOverwriting)

@@ -460,6 +460,10 @@ final class PerformanceBenchTests: XCTestCase {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
+        // AppKit can still send tracking-area events to a click-through
+        // window. Only the explicit hover below should reach these cards.
+        let rightEdge = NSScreen.screens.map { $0.frame.maxX }.max() ?? 0
+        window.setFrameOrigin(NSPoint(x: rightEdge + 100, y: 0))
         window.contentView = host
         defer {
             recorder.onExpandHoverTarget = nil
@@ -468,6 +472,7 @@ final class PerformanceBenchTests: XCTestCase {
             window.close()
         }
         window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) })
         try await Task.sleep(for: .milliseconds(400))
         host.layoutSubtreeIfNeeded()
         for source in [model, other] {
@@ -477,8 +482,12 @@ final class PerformanceBenchTests: XCTestCase {
             if source.id == id {
                 XCTAssertTrue(mounted.contains(.bar(0)) && mounted.contains(.badge("1%")))
                 XCTAssertTrue(mounted.contains(.metric("download-speed", "2")) && mounted.contains(.metric("eta", "10")))
+            } else {
+                XCTAssertTrue(mounted.contains(.bar(1)) && mounted.contains(.badge(nil)))
+                XCTAssertTrue(mounted.contains(.status(neighbor.statusTitle)))
             }
         }
+        XCTAssertEqual(frames[other.id]?.height, frames[id]?.height, "A restored download keeps the regular height")
 
         // SwiftUI can defer a closed menu until AppKit requests it. Ask the
         // mounted card for its actual menu, without sending a click or an action.
@@ -553,9 +562,10 @@ final class PerformanceBenchTests: XCTestCase {
             recorder.counts = .init()
             frameChanges = 0
             let movesBadge = model.state.showsBehaviorBadge != next.showsBehaviorBadge
+            let finishes = model.state.progressPercent < 100 && next.progressPercent == 100
             model.update(state: next)
-            // Cover the 480 ms slide, including removal of the outgoing view.
-            try await Task.sleep(for: .milliseconds(movesBadge ? 1_200 : 160))
+            // Include the outgoing behavior badge or the speed set and final bar animation.
+            try await Task.sleep(for: .milliseconds(movesBadge ? 1_200 : (finishes ? 650 : 160)))
             host.layoutSubtreeIfNeeded()
             if expected == [.menu] { try checkMenu(next, file: file, line: line) }
             let observed = events[id] ?? []
@@ -564,6 +574,10 @@ final class PerformanceBenchTests: XCTestCase {
                     XCTAssertLessThanOrEqual(observed.filter { $0 == part }.count, 1,
                                              "\(name) repeated \(part): \(observed)", file: file, line: line)
                 }
+            }
+            if finishes {
+                XCTAssertEqual(observed.filter { $0 != .menu }.count, expected.count,
+                               "\(name) repeated a card part: \(observed)", file: file, line: line)
             }
             XCTAssertEqual(frameChanges, 0, "\(name) moved a card", file: file, line: line)
             XCTAssertNil(events[other.id], "\(name) touched the neighbor", file: file, line: line)
@@ -576,6 +590,24 @@ final class PerformanceBenchTests: XCTestCase {
             } else {
                 XCTAssertEqual(recorder.counts.sets, 0, name, file: file, line: line)
             }
+        }
+
+        // Crossing 100% also makes Open available. Refresh only the menu's
+        // location alongside the visible parts, even with details on screen.
+        func finish(as status: TorrentStatus, title: String) async throws {
+            let requests = activeLookup.requests
+            try await check("finish as \(title)", [.bar(1), .badge(nil), .status(title)], allowed: [.menu]) {
+                $0.status = status
+                $0.statusTitle = title
+                $0.progressPercent = 100
+                $0.compactTransferMetricSet = nil
+                $0.simplification = .full
+                $0.progressBarStep = nil
+                $0.showsStopAfterDownloadSetting = false
+                $0.canChangeStopAfterDownload = false
+                $0.navigationAvailabilityKey = "open-ready"
+            }
+            XCTAssertEqual(activeLookup.requests, requests + 1)
         }
 
         // Drive the real hover delay without moving the user's pointer.
@@ -707,6 +739,17 @@ final class PerformanceBenchTests: XCTestCase {
         XCTAssertFalse(events[id]?.contains(.card) ?? true)
         XCTAssertNil(events[other.id])
 
+        try await check("expanded at 99%", [.bar(0.99), .badge("99%"), .status("Downloading")]) {
+            $0.status = .downloading
+            $0.statusTitle = "Downloading"
+            $0.progressPercent = 99
+        }
+        try await finish(as: .seeding, title: "Seeding")
+        try await check("details after completion", [.metric("upload-speed", "7")]) {
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].number = "7"
+            $0.expandedMetricGroups?.dynamicGroups[0].items[0].numericValue = 7
+        }
+
         // Probe numbers use the same cell delivery as ordinary ones. Enter
         // the queue first so the compact set really starts out absent.
         var waiting = initial
@@ -745,10 +788,43 @@ final class PerformanceBenchTests: XCTestCase {
             $0.statusTitle = "Waiting"
         }
 
-        // Pending removal keeps the regular height and the individual settings badge.
+        // A finished row can start sharing, stall or be checked again. Keep
+        // the full bar in place while only the badge and its label change.
         var finishing = initial
         finishing.status = .downloading
         finishing.progressPercent = 99
+        // Completing at the threshold also retires the folded speed.
+        finishing.simplification = .lightest
+        model.updateNumbers(finishing, animated: false)
+        try await Task.sleep(for: .milliseconds(160))
+        host.layoutSubtreeIfNeeded()
+        activeLookup.location = restoredLookup.location
+        try await finish(as: .completed, title: "Downloaded")
+        try await check("start sharing", [.badge(nil), .status("Seeding")], allowed: [.menu]) {
+            $0.status = .seeding
+            $0.statusTitle = "Seeding"
+        }
+        try await check("idle seed", [.badge(nil), .status("Idle")]) {
+            $0.isIdle = true
+            $0.statusTitle = "Idle"
+        }
+        activeLookup.location?.openItemURL = nil
+        try await check("check finished files", [.badge(nil), .status("Checking")], allowed: [.menu]) {
+            $0.isIdle = false
+            $0.status = .checking
+            $0.statusTitle = "Checking"
+            $0.navigationAvailabilityKey = "open-not-ready"
+        }
+        XCTAssertEqual(try menuItems(for: id).prefix(2).map(\.isEnabled), [false, true])
+        activeLookup.location?.openItemURL = file
+        try await check("verified", [.badge(nil), .status("Downloaded")], allowed: [.menu]) {
+            $0.status = .completed
+            $0.statusTitle = "Downloaded"
+            $0.navigationAvailabilityKey = "open-ready"
+        }
+        XCTAssertEqual(try menuItems(for: id).prefix(2).map(\.isEnabled), [true, true])
+
+        // Pending removal keeps the regular height and the individual settings badge.
         finishing.behavior.items = [.init(kind: .removal, source: .addition)]
         model.updateNumbers(finishing, animated: false)
         try await Task.sleep(for: .milliseconds(750))

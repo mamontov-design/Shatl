@@ -319,7 +319,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             reply.verificationAttemptID = row.attemptID
             await f.engine.setRestoreSnapshot(reply, for: row.id)
             f.store.selectTorrent(id: row.id)
-            XCTAssertEqual(f.store.rowState(for: row.id)?.usesFinishedLayout, true)
+            XCTAssertEqual(f.store.rowState(for: row.id)?.status, .completed)
             XCTAssertEqual(f.store.toolbarRunAction, .start)
             f.store.toggleSelectedTorrentsRunningState()
             try await f.wait()
@@ -342,7 +342,7 @@ final class SessionPersistenceIssueTests: XCTestCase {
             XCTAssertEqual(saved.progress, verdict == .roundedPartial ? Double(1).nextDown : 1)
             XCTAssertEqual(live.status, saved.status)
             XCTAssertEqual(live.progress, saved.progress)
-            XCTAssertEqual(f.store.rowState(for: row.id)?.usesFinishedLayout, verdict == .full)
+            XCTAssertEqual(f.store.rowState(for: row.id)?.status, saved.status, "\(verdict)")
             XCTAssertEqual(live.permitsPayloadOpening, verdict == .full)
             let pauses = await f.pausesWithoutRemoval()
             let started = await f.engine.startedTorrentIDs
