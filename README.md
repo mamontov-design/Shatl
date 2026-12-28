@@ -38,15 +38,19 @@ settings, and follow progress without unnecessary visual noise.
   automatic queue management and choose 1, 5, 10 or 15 simultaneous downloads.
   Shatl checks waiting downloads and can pause a slower download to let a
   faster one finish sooner. The paused download keeps its progress.
-- **Keep your place in the list.** Finished cards keep their height and show
-  a muted full progress bar. Expanded details stay open when a download finishes.
+- **Automate routine tasks.** In Settings → Behavior, choose whether Shatl
+  automatically removes original `.torrent` files, keeps seeding after a
+  download finishes, and removes completed downloads from the list. You can
+  override these defaults for individual downloads.
+- **Start watching while you download.** Sequential downloading gives priority
+  to earlier parts of a file. If the file format and your media player support
+  it, you can start watching before the download finishes.
+- **Leave downloads running unattended.** Shatl can keep your Mac awake while
+  downloading or checking files and quit automatically when all downloads finish.
 - **See the right amount of detail.** Use simplified metrics for an at-a-glance
   view or switch to detailed values when precision matters. Settings → Display
   also lets you show total speeds in the Dock or menu bar, always in simplified
   form. By default, total speeds appear only in the main window.
-- Four symbols indicate download speed, from a tortoise to a hare.
-  The Behavior badge explains per-download choices. The bottom panel
-  explains active speed limits, sleep prevention and automatic quit.
 - **Tune performance in one step.** Pick Halo, Orbit, or Nova instead of editing
   low-level libtorrent settings by hand.
 - **Make downloads recognizable.** Give a torrent a clear alias while keeping
@@ -58,15 +62,6 @@ settings, and follow progress without unnecessary visual noise.
 
 Shatl is built on [libtorrent](https://www.libtorrent.org/) and restores your
 session between launches, including downloads that need attention.
-
-### Removing a download in 1.0.7
-
-Choose **Remove from List** to keep the downloaded files. **Delete with Files**
-permanently deletes the selected files after confirmation, bypassing the Trash.
-If you edited a downloaded file in place, choose **Remove from List** to keep
-your edits. Shatl leaves files needed by other downloads in place and reports
-any incomplete removal. Removing a completed download automatically keeps its
-files.
 
 ## Download
 
