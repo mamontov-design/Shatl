@@ -35,8 +35,8 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         switch self {
         case .boost: nil
         case .libtorrent: "2.0.14"
-        case .openSSL: "3.6.1"
-        case .sparkle: "2.9.2"
+        case .openSSL: "3.6.5"
+        case .sparkle: "2.11.1"
         case .squareBotSans: "2.009"
         case .radixColors: "3.0.0"
         }
@@ -69,7 +69,7 @@ nonisolated enum ThirdPartyComponent: CaseIterable, Identifiable, Sendable {
         case .openSSL:
             URL(string: "https://openssl-library.org/source/license/")!
         case .sparkle:
-            URL(string: "https://github.com/sparkle-project/Sparkle/blob/2.9.2/LICENSE")!
+            URL(string: "https://github.com/sparkle-project/Sparkle/blob/2.11.1/LICENSE")!
         case .squareBotSans: URL(string: "https://github.com/thierryc/SquareBotSans/blob/v2.009/OFL.txt")!
         case .radixColors:
             URL(string: "https://github.com/radix-ui/colors/blob/main/LICENSE")!

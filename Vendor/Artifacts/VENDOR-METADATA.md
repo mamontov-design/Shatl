@@ -12,7 +12,8 @@ Last updated: 2026-09-21 13:12:41 +0700
 
 ## OpenSSL
 
-- Version: 3.6.1
+- Version: 3.6.5
+- Source SHA-256: a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
 - Source: vendored static build produced by `Scripts/build-openssl.sh`
 - Artifact root: `Vendor/Artifacts/openssl/macos-arm64`
 - Artifacts:

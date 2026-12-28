@@ -545,19 +545,30 @@ if [ "$profile" = full ]; then
         build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$info")
         if /usr/bin/python3 - "$info" <<'PLIST' >> "$run/release.log" 2>&1
 import plistlib
+import subprocess
 import sys
 from pathlib import Path
 
 source = plistlib.loads(Path("Shatl-Info.plist").read_bytes())
 built = plistlib.loads(Path(sys.argv[1]).read_bytes())
-for key in ("CFBundleDocumentTypes", "CFBundleURLTypes", "UTImportedTypeDeclarations", "SUFeedURL"):
+for key in ("CFBundleDocumentTypes", "CFBundleURLTypes", "UTImportedTypeDeclarations", "SUFeedURL", "SUPublicEDKey"):
     if not source.get(key) or built.get(key) != source[key]:
         sys.exit(f"Release: значение {key} отличается от Shatl-Info.plist")
+for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed"):
+    if built.get(key) is not True:
+        sys.exit(f"Release: отсутствует обязательная защита {key}")
 if built.get("CFBundleIdentifier") != "mamontov.design.shatl" or "ShatlUITestStorageRoot" in built:
     sys.exit("Release содержит идентификатор или настройки тестового приложения")
+app = Path(sys.argv[1]).parent.parent
+subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+result = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", str(app)],
+                        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+rights = plistlib.loads(result.stdout) if result.stdout else {}
+if rights.get("com.apple.security.get-task-allow") is True:
+    sys.exit("Release содержит отладочное право get-task-allow")
 PLIST
         then
-            say "ПРОЙДЕНО  Собрана Release $version ($build), проверены идентификатор, обработчики и адрес обновлений"
+            say "ПРОЙДЕНО  Собрана Release $version ($build), проверены идентификатор, обработчики, подпись, настройки обновлений и отсутствие get-task-allow"
         else
             say "ОШИБКА  Настройки Release отличаются от настроек поставки. Подробности в release.log."
             failed=1
