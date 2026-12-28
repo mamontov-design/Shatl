@@ -22,7 +22,16 @@ final class ShatlUpdaterConfigurationTests: XCTestCase {
         XCTAssertEqual(info["SURequireSignedFeed"] as? Bool, true)
 
         let publicKey = try XCTUnwrap(info["SUPublicEDKey"] as? String)
+        // Previously shipped clients must be able to trust this release.
+        XCTAssertEqual(publicKey, "Th5kTuhRtDy2XHntqyQPT+MvcYHi6nuslgaGjbLYzEo=")
         let decodedPublicKey = try XCTUnwrap(Data(base64Encoded: publicKey))
         XCTAssertEqual(decodedPublicKey.count, 32)
+    }
+
+    func testEmbeddedSparkleMatchesAbout() throws {
+        let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
+        let sparkle = try XCTUnwrap(Bundle(url: frameworks.appendingPathComponent("Sparkle.framework")))
+        let version = try XCTUnwrap(sparkle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        XCTAssertEqual(version, ThirdPartyComponent.sparkle.version)
     }
 }

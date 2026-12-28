@@ -10,6 +10,7 @@ Scripts/release-check.sh --only Suite[/test]    Один класс тестов
 Scripts/release-check.sh --ui                   Только пользовательские действия в отдельном приложении
 Scripts/release-check.sh --performance          Измерения интерфейса в отдельном окне
 Scripts/release-check.sh --report ПАПКА         Пересоздать список результатов из завершённого прогона
+Scripts/release-check.sh --verify-release ПУТЬ  Проверить готовый Shatl.app без запуска приложения
 Scripts/release-check.sh --hosted-probe         Изолированный опыт G/H на ревизии S00, отдельный отчёт
 Scripts/release-check.sh --hosted-probe-self-test  Проверка самого опыта без запуска Xcode
 Scripts/release-check.sh --hosted-candidate-prepare  Проверить состав кандидата без Xcode
@@ -21,6 +22,7 @@ Scripts/release-check.sh --hosted-candidate SHA ОПЫТ SHA_ОТЧЁТА  То�
 снимок TestingGuide.md, отчёт по возможностям capabilities.md, журналы Xcode и .xcresult. Команда печатает путь к папке отчёта.
 SHATL_CHECK_RESULTS задаёт родительскую папку отчётов. По умолчанию она временная.
 SHATL_CHECK_PACKAGES позволяет использовать готовую папку Xcode SourcePackages.
+SHATL_CHECK_KEEP_RELEASE=1 сохраняет проверенный Shatl.app в отчёте успешного полного прогона.
 Для --hosted-probe эти переменные не используются. Отчёт в /private/tmp содержит
 summary.txt и verdict.json. Точное воспроизведение нарушения G/H возвращает 1.
 --hosted-probe-self-test печатает результат автономной проверки в терминал.
@@ -261,11 +263,84 @@ sys.exit(1 if failures else 2 if missing else 0)
 PY
 }
 
+verify_release() {
+    /usr/bin/python3 -I -B - "$1" "$root" <<'PY'
+import json
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+app = Path(sys.argv[1]).absolute()
+root = Path(sys.argv[2])
+source = plistlib.loads((root / "Shatl-Info.plist").read_bytes())
+built = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+for key in ("CFBundleDocumentTypes", "CFBundleURLTypes", "UTImportedTypeDeclarations", "SUFeedURL", "SUPublicEDKey"):
+    if not source.get(key) or built.get(key) != source[key]:
+        sys.exit(f"Release: значение {key} отличается от Shatl-Info.plist")
+# Trust the update channel embedded in the shipped 1.0.7 (8), independently of this checkout.
+if built["SUPublicEDKey"] != "Th5kTuhRtDy2XHntqyQPT+MvcYHi6nuslgaGjbLYzEo=":
+    sys.exit("Release: изменился публичный ключ обновлений")
+if built["SUFeedURL"] != "https://mamontov-design.github.io/shatl-updates/appcast.xml":
+    sys.exit("Release: изменился адрес ленты обновлений")
+for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed"):
+    if built.get(key) is not True:
+        sys.exit(f"Release: отсутствует обязательная защита {key}")
+if (built.get("CFBundleIdentifier") != "mamontov.design.shatl" or built.get("CFBundleExecutable") != "Shatl" or
+        "ShatlUITestStorageRoot" in built or "ShatlOriginalRemovalDiagnostics" in built):
+    sys.exit("Release: проверьте идентификатор, имя программы и отсутствие настроек тестового приложения")
+
+sparkle = app / "Contents/Frameworks/Sparkle.framework"
+if subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)]).returncode:
+    sys.exit("Release: не пройдена проверка подписи приложения и его компонентов")
+# Deep verification checks signatures, but does not inspect each helper's entitlements.
+for item in (app, sparkle, sparkle / "Autoupdate", sparkle / "Updater.app",
+             sparkle / "XPCServices/Installer.xpc", sparkle / "XPCServices/Downloader.xpc"):
+    result = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", str(item)],
+                            capture_output=True)
+    if result.returncode:
+        sys.exit(f"Release: не удалось проверить права {item.name}")
+    rights = plistlib.loads(result.stdout) if result.stdout else {}
+    if rights.get("com.apple.security.get-task-allow"):
+        sys.exit(f"Release: {item.name} содержит отладочное право get-task-allow")
+
+lock = root / "Shatl.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+pins = json.loads(lock.read_text())["pins"]
+versions = [pin["state"]["version"] for pin in pins if pin["identity"] == "sparkle"]
+version = plistlib.loads((sparkle / "Resources/Info.plist").read_bytes())["CFBundleShortVersionString"]
+if versions != [version]:
+    sys.exit(f"Release: версия встроенного Sparkle {version} отличается от Package.resolved")
+
+binary = (app / "Contents/MacOS/Shatl").read_bytes()
+# OpenSSL is statically linked. Match its version string in the executable,
+# not just the header used by the last compilation.
+metadata = root / "Vendor/Artifacts/openssl/macos-arm64/BUILD-METADATA.md"
+openssl = next((line.removeprefix("- Version: ") for line in metadata.read_text().splitlines()
+                if line.startswith("- Version: ")), "")
+if not openssl or f"OpenSSL {openssl} ".encode() not in binary:
+    sys.exit("Release: не удалось подтвердить версию OpenSSL в приложении")
+for marker in (b"DiagnosticsBridge", b"Diagnostics.log", b"mamontov.design.shatl.file-logger",
+               b"Shatl.log", b"download-queue.jsonl", b"Shatl Original Removal.log"):
+    if marker in binary:
+        sys.exit(f"Release: обнаружен признак файловой диагностики {marker.decode()}")
+print(f"Release {built['CFBundleShortVersionString']} ({built['CFBundleVersion']}), Sparkle {version}, OpenSSL {openssl}. "
+      "Проверены подпись, права, настройки приложения, канал обновлений и маркеры диагностики.")
+PY
+}
+
 profile=full
 filter=
 case "$1" in
     '') [ "$#" -eq 0 ] || { usage; exit 2; } ;;
     --help|-h) usage; exit 0 ;;
+    --verify-release)
+        [ "$#" -eq 2 ] && [ -r "$2/Contents/Info.plist" ] || {
+            echo "Укажите путь к готовому Shatl.app." >&2; exit 2;
+        }
+        root=$(cd "$(dirname "$0")/.." && pwd -P)
+        verify_release "$2"
+        exit $?
+        ;;
     --hosted-probe|--hosted-probe-self-test)
         [ "$#" -eq 1 ] || { usage; exit 2; }
         # Replace the shell. The probe holds the same ShatlReleaseCheck.lock
@@ -365,7 +440,7 @@ say "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m)"
 if ! xcodebuild -version >> "$summary"; then say "НЕ ПРОВЕРЕНО  Xcode недоступен"; exit 2; fi
 if [ "$(id -u)" -eq 0 ]; then say "НЕ ПРОВЕРЕНО  Запускайте тесты рабочего стола от обычного пользователя"; exit 2; fi
 unset SHATL_APP_BUNDLE_IDENTIFIER SHATL_APP_INFO_PLIST SHATL_APP_ENTITLEMENTS
-base=(-project Shatl.xcodeproj -scheme Shatl -destination 'platform=macOS,arch=arm64'
+base=(-project Shatl.xcodeproj -scheme Shatl -destination 'platform=macOS,arch=arm64' -jobs 1
       -derivedDataPath "$derived" -disableAutomaticPackageResolution -skipPackageUpdates)
 if [ -n "${SHATL_CHECK_PACKAGES:-}" ]; then
     if [ ! -d "$SHATL_CHECK_PACKAGES/checkouts" ]; then say "НЕ ПРОВЕРЕНО  Указанная папка SourcePackages не содержит checkouts"; exit 2; fi
@@ -540,35 +615,18 @@ esac
 if [ "$profile" = full ]; then
     say "Собирается приложение в конфигурации Release (release.log)"
     if xcodebuild build "${base[@]}" -configuration Release -resultBundlePath "$run/Release.xcresult" > "$run/release.log" 2>&1; then
-        info="$derived/Build/Products/Release/Shatl.app/Contents/Info.plist"
-        version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$info")
-        build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$info")
-        if /usr/bin/python3 - "$info" <<'PLIST' >> "$run/release.log" 2>&1
-import plistlib
-import subprocess
-import sys
-from pathlib import Path
-
-source = plistlib.loads(Path("Shatl-Info.plist").read_bytes())
-built = plistlib.loads(Path(sys.argv[1]).read_bytes())
-for key in ("CFBundleDocumentTypes", "CFBundleURLTypes", "UTImportedTypeDeclarations", "SUFeedURL", "SUPublicEDKey"):
-    if not source.get(key) or built.get(key) != source[key]:
-        sys.exit(f"Release: значение {key} отличается от Shatl-Info.plist")
-for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed"):
-    if built.get(key) is not True:
-        sys.exit(f"Release: отсутствует обязательная защита {key}")
-if built.get("CFBundleIdentifier") != "mamontov.design.shatl" or "ShatlUITestStorageRoot" in built:
-    sys.exit("Release содержит идентификатор или настройки тестового приложения")
-app = Path(sys.argv[1]).parent.parent
-subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-result = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", str(app)],
-                        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-rights = plistlib.loads(result.stdout) if result.stdout else {}
-if rights.get("com.apple.security.get-task-allow") is True:
-    sys.exit("Release содержит отладочное право get-task-allow")
-PLIST
-        then
-            say "ПРОЙДЕНО  Собрана Release $version ($build), проверены идентификатор, обработчики, подпись, настройки обновлений и отсутствие get-task-allow"
+        app="$derived/Build/Products/Release/Shatl.app"
+        if result=$(verify_release "$app" 2>> "$run/release.log"); then
+            say "ПРОЙДЕНО  Собрана $result"
+            if [ "${SHATL_CHECK_KEEP_RELEASE:-0}" = 1 ] && [ "$failed" -eq 0 ] && [ "$incomplete" -eq 0 ]; then
+                if /usr/bin/ditto "$app" "$run/Shatl.app" >> "$run/release.log" 2>&1 &&
+                    verify_release "$run/Shatl.app" >> "$run/release.log" 2>&1; then
+                    say "ПРОЙДЕНО  Сохранена и проверена копия $run/Shatl.app"
+                else
+                    say "ОШИБКА  Не удалось сохранить и проверить копию Release. Подробности в release.log."
+                    failed=1
+                fi
+            fi
         else
             say "ОШИБКА  Настройки Release отличаются от настроек поставки. Подробности в release.log."
             failed=1
