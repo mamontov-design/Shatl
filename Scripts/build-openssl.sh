@@ -10,7 +10,20 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-OPENSSL_VERSION="${OPENSSL_VERSION:-3.6.1}"
+OPENSSL_VERSION="${OPENSSL_VERSION:-3.6.5}"
+if [[ ! "${OPENSSL_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Expected a stable OpenSSL version (major.minor.patch)" >&2
+  exit 1
+fi
+if [[ "${OPENSSL_VERSION}" == "3.6.5" ]]; then
+  OPENSSL_ARCHIVE_SHA256="a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98"
+else
+  : "${OPENSSL_ARCHIVE_SHA256:?Set the published SHA-256 for a custom OpenSSL version}"
+fi
+if [[ ! "${OPENSSL_ARCHIVE_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "Expected a lowercase 64-digit SHA-256" >&2
+  exit 1
+fi
 OPENSSL_ARCHIVE_NAME="openssl-${OPENSSL_VERSION}.tar.gz"
 OPENSSL_SOURCE_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/${OPENSSL_ARCHIVE_NAME}"
 
@@ -40,7 +53,16 @@ download_sources_if_needed() {
   fi
 
   log "Downloading OpenSSL ${OPENSSL_VERSION} sources"
-  curl -L "${OPENSSL_SOURCE_URL}" -o "${SOURCE_ARCHIVE_PATH}"
+  curl --fail --location --proto "=https" --proto-redir "=https" --retry 2 "${OPENSSL_SOURCE_URL}" -o "${SOURCE_ARCHIVE_PATH}"
+}
+
+verify_source_archive() {
+  local actual_sha256
+  actual_sha256="$(shasum -a 256 "${SOURCE_ARCHIVE_PATH}" | awk '{print $1}')"
+  if [[ "${actual_sha256}" != "${OPENSSL_ARCHIVE_SHA256}" ]]; then
+    echo "Unexpected OpenSSL source archive SHA-256: ${actual_sha256}" >&2
+    exit 1
+  fi
 }
 
 extract_sources() {
@@ -75,12 +97,23 @@ configure_and_build() {
       no-tests \
       no-module \
       no-apps \
-      --prefix="${INSTALL_DIR}" \
-      --openssldir="${INSTALL_DIR}/ssl"
+      --prefix=/usr/local \
+      --openssldir=/etc/ssl \
+      --libdir=lib
 
     make -j "$(sysctl -n hw.ncpu 2>/dev/null || echo 8)"
-    make install_sw
+    # Stage under the checkout; never install into the system prefix.
+    make install_sw DESTDIR="${INSTALL_DIR}/.stage"
   )
+  cp -R "${INSTALL_DIR}/.stage/usr/local/." "${INSTALL_DIR}/"
+  rm -rf "${INSTALL_DIR}/.stage"
+  # Keep the vendored pkg-config files relocatable.
+  for pc in "${INSTALL_DIR}"/lib/pkgconfig/*.pc; do
+    sed -i '' 's|^prefix=.*$|prefix=${pcfiledir}/../..|; s/[[:blank:]]*$//' "${pc}"
+  done
+  for cmake in "${INSTALL_DIR}"/lib/cmake/OpenSSL/*.cmake; do
+    sed -i '' 's/[[:blank:]]*$//' "${cmake}"
+  done
 }
 
 write_metadata() {
@@ -92,6 +125,7 @@ Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
 
 - Version: ${OPENSSL_VERSION}
 - Source: ${OPENSSL_SOURCE_URL}
+- Source SHA-256: ${OPENSSL_ARCHIVE_SHA256}
 - Linkage: static
 - Artifacts:
   - \`lib/libssl.a\`
@@ -106,8 +140,10 @@ main() {
   require_command make
   require_command tar
   require_command xcrun
+  require_command shasum
 
   download_sources_if_needed
+  verify_source_archive
   extract_sources
   configure_and_build
   write_metadata
