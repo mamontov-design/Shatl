@@ -1,6 +1,6 @@
 # Vendored Artifacts
 
-Last updated: 2026-09-21 13:12:41 +0700
+Last updated: 2026-12-28 13:33:31 +0700
 
 ## libtorrent
 

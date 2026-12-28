@@ -31,6 +31,9 @@ SOURCE_ARCHIVE_PATH="${ROOT_DIR}/Vendor/Sources/${OPENSSL_ARCHIVE_NAME}"
 SOURCE_ROOT_DIR="${ROOT_DIR}/.build/vendor-src"
 SOURCE_DIR="${SOURCE_ROOT_DIR}/openssl-${OPENSSL_VERSION}"
 INSTALL_DIR="${ROOT_DIR}/Vendor/Artifacts/openssl/macos-arm64"
+STAGE_DIR="${SOURCE_DIR}/.stage"
+ARTIFACTS="${STAGE_DIR}/usr/local"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-26.0}"
 
 log() {
   printf '\n[%s] %s\n' "build-openssl" "$1"
@@ -49,16 +52,23 @@ download_sources_if_needed() {
 
   if [[ -f "${SOURCE_ARCHIVE_PATH}" ]]; then
     log "Source archive already exists: ${SOURCE_ARCHIVE_PATH}"
+    verify_source_archive "${SOURCE_ARCHIVE_PATH}"
     return
   fi
 
   log "Downloading OpenSSL ${OPENSSL_VERSION} sources"
-  curl --fail --location --proto "=https" --proto-redir "=https" --retry 2 "${OPENSSL_SOURCE_URL}" -o "${SOURCE_ARCHIVE_PATH}"
+  (
+    download="$(mktemp "${SOURCE_ARCHIVE_PATH}.XXXXXX")"
+    trap 'rm -f "${download}"' EXIT
+    curl --fail --location --proto "=https" --proto-redir "=https" --retry 2 "${OPENSSL_SOURCE_URL}" -o "${download}"
+    verify_source_archive "${download}"
+    mv "${download}" "${SOURCE_ARCHIVE_PATH}"
+  )
 }
 
 verify_source_archive() {
   local actual_sha256
-  actual_sha256="$(shasum -a 256 "${SOURCE_ARCHIVE_PATH}" | awk '{print $1}')"
+  actual_sha256="$(shasum -a 256 "$1" | awk '{print $1}')"
   if [[ "${actual_sha256}" != "${OPENSSL_ARCHIVE_SHA256}" ]]; then
     echo "Unexpected OpenSSL source archive SHA-256: ${actual_sha256}" >&2
     exit 1
@@ -74,9 +84,6 @@ extract_sources() {
 
 configure_and_build() {
   log "Configuring OpenSSL"
-
-  rm -rf "${INSTALL_DIR}"
-  mkdir -p "${INSTALL_DIR}"
 
   (
     cd "${SOURCE_DIR}"
@@ -101,24 +108,22 @@ configure_and_build() {
       --openssldir=/etc/ssl \
       --libdir=lib
 
-    make -j "$(sysctl -n hw.ncpu 2>/dev/null || echo 8)"
+    make -j "${OPENSSL_BUILD_JOBS:-2}"
     # Stage under the checkout; never install into the system prefix.
-    make install_sw DESTDIR="${INSTALL_DIR}/.stage"
+    make install_sw DESTDIR="${STAGE_DIR}"
   )
-  cp -R "${INSTALL_DIR}/.stage/usr/local/." "${INSTALL_DIR}/"
-  rm -rf "${INSTALL_DIR}/.stage"
   # Keep the vendored pkg-config files relocatable.
-  for pc in "${INSTALL_DIR}"/lib/pkgconfig/*.pc; do
+  for pc in "${ARTIFACTS}"/lib/pkgconfig/*.pc; do
     sed -i '' 's|^prefix=.*$|prefix=${pcfiledir}/../..|; s/[[:blank:]]*$//' "${pc}"
   done
-  for cmake in "${INSTALL_DIR}"/lib/cmake/OpenSSL/*.cmake; do
+  for cmake in "${ARTIFACTS}"/lib/cmake/OpenSSL/*.cmake; do
     sed -i '' 's/[[:blank:]]*$//' "${cmake}"
   done
 }
 
 write_metadata() {
   log "Updating OpenSSL metadata"
-  cat > "${INSTALL_DIR}/BUILD-METADATA.md" <<EOF
+  cat > "${ARTIFACTS}/BUILD-METADATA.md" <<EOF
 # OpenSSL Build Metadata
 
 Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
@@ -126,12 +131,30 @@ Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
 - Version: ${OPENSSL_VERSION}
 - Source: ${OPENSSL_SOURCE_URL}
 - Source SHA-256: ${OPENSSL_ARCHIVE_SHA256}
+- Target: arm64, macOS ${MACOSX_DEPLOYMENT_TARGET}
 - Linkage: static
 - Artifacts:
   - \`lib/libssl.a\`
   - \`lib/libcrypto.a\`
   - \`include/openssl/\`
 EOF
+}
+
+install_artifacts() {
+  # Leave the last working set intact until the complete build has succeeded.
+  for lib in ssl crypto; do
+    xcrun lipo -verify_arch arm64 "${ARTIFACTS}/lib/lib${lib}.a"
+  done
+  grep -Fq "\"${OPENSSL_VERSION}\"" "${ARTIFACTS}/include/openssl/opensslv.h"
+  mkdir -p "$(dirname "${INSTALL_DIR}")"
+  local previous="${STAGE_DIR}/previous"
+  if [[ -d "${INSTALL_DIR}" ]]; then
+    mv "${INSTALL_DIR}" "${previous}"
+  fi
+  if ! mv "${ARTIFACTS}" "${INSTALL_DIR}"; then
+    if [[ -d "${previous}" ]]; then mv "${previous}" "${INSTALL_DIR}"; fi
+    return 1
+  fi
 }
 
 main() {
@@ -143,10 +166,10 @@ main() {
   require_command shasum
 
   download_sources_if_needed
-  verify_source_archive
   extract_sources
   configure_and_build
   write_metadata
+  install_artifacts
 
   log "Done: vendored OpenSSL artifacts are up to date"
 }

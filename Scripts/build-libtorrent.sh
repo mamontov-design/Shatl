@@ -151,8 +151,9 @@ configure_and_build() {
 
 write_metadata() {
   log "Updating vendored artifact metadata"
-  local openssl_version
+  local openssl_version openssl_sha256
   openssl_version="$(sed -n 's/^- Version: //p' "${OPENSSL_INSTALL_DIR}/BUILD-METADATA.md" | head -n 1)"
+  openssl_sha256="$(sed -n 's/^- Source SHA-256: //p' "${OPENSSL_INSTALL_DIR}/BUILD-METADATA.md" | head -n 1)"
   cat > "${ROOT_DIR}/Vendor/Artifacts/VENDOR-METADATA.md" <<EOF
 # Vendored Artifacts
 
@@ -169,6 +170,7 @@ Last updated: $(date '+%Y-%m-%d %H:%M:%S %z')
 ## OpenSSL
 
 - Version: ${openssl_version}
+- Source SHA-256: ${openssl_sha256}
 - Source: vendored static build produced by \`Scripts/build-openssl.sh\`
 - Artifact root: \`Vendor/Artifacts/openssl/macos-arm64\`
 - Artifacts:
